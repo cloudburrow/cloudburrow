@@ -198,6 +198,7 @@ type rawFlags struct {
 	allowRemote      bool
 	cbHostSteps      bool
 	allowUnconfined  bool
+	localImagePulls  bool
 	acceptMSSQLEULA  bool
 	acceptOmniTerms  bool
 	acceptTimesFM    bool
@@ -419,6 +420,7 @@ func newFlagSet(out io.Writer) (*flag.FlagSet, *rawFlags) {
 	fs.BoolVar(&r.acceptOmniTerms, "accept-alloydb-omni-terms", false, "accept Google's AlloyDB Omni licence terms ("+OmniTermsURL+") yourself, for the AlloyDB clusters this instance creates: their instances then run Google's AlloyDB Omni image instead of PostgreSQL; who accepted and when is recorded with each cluster (also CLOUDBURROW_ACCEPT_ALLOYDB_OMNI_TERMS=Y)")
 	fs.BoolVar(&r.acceptOracle, "accept-oracle-instant-client-terms", false, "accept Oracle's licence terms for Oracle Instant Client ("+OracleInstantClientTermsURL+") yourself, for the AlloyDB clusters this instance creates: their PostgreSQL servers then run an image that downloads Instant Client and builds oracle_fdw 1.2 with it; who accepted and when is recorded with each cluster (also CLOUDBURROW_ACCEPT_ORACLE_INSTANT_CLIENT_TERMS=Y)")
 	fs.BoolVar(&r.cbHostSteps, "cloudbuild-host-steps", false, "let Cloud Build run steps other than docker build, docker push and pack, for builds submitted from this machine's loopback only; each runs as a container with the host's Docker socket, which gives it control of the host (unsafe)")
+	fs.BoolVar(&r.localImagePulls, "local-image-pulls", false, "pull every image the kind nodes need from the instance's image mirror (the offline cache) alone, never from a registry outside this machine: a pull of an image the cache lacks fails at once and is logged UNPREFETCHED (implied by up --offline; also CLOUDBURROW_LOCAL_IMAGE_PULLS=true)")
 	fs.BoolVar(&r.allowUnconfined, "allow-unconfined-containers", false, "let the Dataproc DOCKER optional component run each node's Docker daemon with seccomp, AppArmor and the /proc and /sys masks unconfined, which weakens the isolation between those containers and this machine (unsafe; also CLOUDBURROW_ALLOW_UNCONFINED_CONTAINERS=true)")
 	fs.StringVar(&r.appEngineURL, "appengine-url", "", "base URL of a local HTTP server standing in for the App Engine app, such as http://localhost:8080: Cloud Tasks and Cloud Scheduler deliver App Engine targets there (default: none, and every App Engine attempt fails 404)")
 	fs.IntVar(&r.emulatorHeapMiB, "emulator-heap-mib", 0, fmt.Sprintf("maximum Java heap, in MiB, of the Pub/Sub, Firestore and Datastore emulators, which also sizes their containers' memory limit; 0 = unbounded (default %d)", DefaultEmulatorHeapMiB))
@@ -799,6 +801,13 @@ func applyEnv(cfg *Config, getenv func(string) string) error {
 		}
 		cfg.AllowUnconfinedContainers = b
 	}
+	if v := getenv(EnvPrefix + "LOCAL_IMAGE_PULLS"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("%sLOCAL_IMAGE_PULLS: must be a boolean (got %q)", EnvPrefix, v)
+		}
+		cfg.LocalImagePulls = b
+	}
 	if v := getenv(EnvPrefix + "CORS_ALLOW_ORIGIN"); v != "" {
 		cfg.Storage.CORSAllowOrigins = splitList(v)
 	}
@@ -969,6 +978,9 @@ func applyFlags(cfg *Config, raw *rawFlags, set map[string]bool) {
 	}
 	if set["cloudbuild-host-steps"] {
 		cfg.CloudBuildHostSteps = raw.cbHostSteps
+	}
+	if set["local-image-pulls"] {
+		cfg.LocalImagePulls = raw.localImagePulls
 	}
 	if set["allow-unconfined-containers"] {
 		cfg.AllowUnconfinedContainers = raw.allowUnconfined

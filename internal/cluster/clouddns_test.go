@@ -78,8 +78,8 @@ func TestCorefileRootForwarding(t *testing.T) {
 	}
 	for _, want := range []string{
 		"    rewrite edns0 local set 0xffee gke=k " + rootTag + "\n    forward . 192.168.65.254:9077 { " + rootTag + "\n",
-		"        next REFUSED " + rootTag + "\n    } " + rootTag + "\n    forward . /etc/resolv.conf { " + rootTag + "\n       max_concurrent 1000\n    }\n    cache 30",
-		"corp.internal:53 {\n    rewrite edns0 local set 0xffee gke=k\n    forward . 192.168.65.254:9077 {\n        force_tcp\n        max_fails 0\n        next REFUSED\n    }\n    forward . /etc/resolv.conf {\n    }\n}"} {
+		"        next REFUSED " + rootTag + "\n    } " + rootTag + "\n    forward . /etc/resolv.conf { " + rootTag + "\n        max_fails 0 " + rootTag + "\n       max_concurrent 1000\n    }\n    cache 30",
+		"corp.internal:53 {\n    rewrite edns0 local set 0xffee gke=k\n    forward . 192.168.65.254:9077 {\n        force_tcp\n        max_fails 0\n        next REFUSED\n    }\n    forward . /etc/resolv.conf {\n        max_fails 0\n    }\n}"} {
 		if !strings.Contains(root, want) {
 			t.Errorf("missing %q in\n%s", want, root)
 		}

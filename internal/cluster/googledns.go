@@ -160,6 +160,51 @@ var localTemplate = []string{
 	`}`,
 }
 
+// upstreamTag ends the max_fails line noUpstreamHealthCheck adds to the
+// main server block's forward.
+const upstreamTag = "# cloudburrow-upstream"
+
+// noUpstreamHealthCheck is corefile with "max_fails 0" in the main server
+// block's forward to the node's resolver, as kind writes it (#2765).
+//
+// CoreDNS's forward plugin, at its default max_fails 2, health-checks an
+// upstream after any exchange with it fails (a timeout, a refused or reset
+// connection): a ". IN NS" query, every half second (health_check's
+// default), until one is answered (plugin/forward ServeDNS and
+// plugin/pkg/proxy, CoreDNS 1.14.2). kind's forward has one upstream, the
+// node's resolver (Docker's, the only nameserver of the resolv.conf Docker
+// writes), and forward asks it even when it is marked down (every upstream
+// down: "assume healthcheck is completely broken"), so the check decides
+// nothing; each of its queries goes on from Docker's resolver to the
+// host's, off the machine. Behind the kind egress block, a few seconds of
+// failed exchanges made 21 to 26 of them in a CI part (main run
+// 49052439799: sql 7/31, run 22/22, alloydbmetrics 4/8). Google's
+// resolver is not probed from the cluster at all: a GKE node's pods reach
+// the metadata server's resolver, 169.254.169.254, which never leaves
+// the VPC. max_fails 0 turns the check off (forward starts it only when
+// max_fails is not 0) and nothing else: a failed exchange still fails over
+// within the query's deadline, and is still logged by the errors plugin.
+//
+// A Root forward (withRoot) has max_fails 0 already and is not kind's
+// line, so it gets none. The line is removed and added again on each
+// rewrite, so a Corefile that has it comes back unchanged.
+func noUpstreamHealthCheck(corefile string) string {
+	var b strings.Builder
+	done := false
+	for _, l := range strings.SplitAfter(corefile, "\n") {
+		trim := strings.TrimRight(l, "\n")
+		if strings.HasSuffix(trim, upstreamTag) {
+			continue
+		}
+		b.WriteString(l)
+		if m := mainForward.FindStringSubmatch(trim); m != nil && !done {
+			b.WriteString(m[1] + "    max_fails 0 " + upstreamTag + "\n")
+			done = true
+		}
+	}
+	return b.String()
+}
+
 // withLocalNames is corefile without the main block's localTemplate lines
 // and, when on, with them again, after its google template lines.
 func withLocalNames(corefile string, on bool) string {
@@ -226,6 +271,7 @@ func CorefileWithGoogle(corefile string) (string, error) {
 	// Without Root's lines (CorefileWithDNS), the main block answers the
 	// local names itself.
 	out = withLocalNames(b.String(), !strings.Contains(b.String(), rootTag))
+	out = noUpstreamHealthCheck(out)
 	if placed {
 		return strings.TrimRight(out, "\n") + "\n", nil
 	}

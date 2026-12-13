@@ -65,6 +65,8 @@ Flags:
     	host path to a .litertlm model; enables the local generation endpoint
   -local-ai-model-id string
     	model ID clients must request (default: the catalogue entry for the artifact)
+  -local-image-pulls
+    	pull every image the kind nodes need from the instance's image mirror (the offline cache) alone, never from a registry outside this machine: a pull of an image the cache lacks fails at once and is logged UNPREFETCHED (implied by up --offline; also CLOUDBURROW_LOCAL_IMAGE_PULLS=true)
   -log-level string
     	log level: trace, debug, info, warn, error
   -mode string

@@ -572,6 +572,8 @@
 # (two node type changes, each replacing both nodes); given twice that, 160.
 # #2746 (2026-12-13): TestRedisClusterDiscoveryEndpointFixed2746 ran 28 s on
 # a Mac (one node type change of a one-node cluster); given twice that, 60.
+# #2750 (2026-12-13): TestValkeyNodeTypeReplacesNodes2750 ran 96 s on a Mac
+# (two Valkey instances of two nodes, each node type change replacing both); given twice that, 190.
 acceptance	c	TestAcceptanceWorkflow	84
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -664,6 +666,7 @@ alloydbmetrics	c	TestAlloyDBReplicationMetrics2261	340
 alloydbmetrics	c	TestAlloyDBTrackClientAddress2353	300
 bqforecast	c	TestBigQueryAIForecast2293	180
 bqforecast	c	TestBigQueryGatedModels2295	90
+computepublicimages2759	c	TestComputeVMFromEachPublicImage2759	80
 computevms	c	TestComputeAutoscalerScalesOnRealCPU	140
 computevms	c	TestComputeConcurrentVMBootsAnswerSSH2250	163
 computevms	c	TestComputeCryptReleasesLoops2536	240
@@ -3264,6 +3267,7 @@ sql	c	TestBackupDRProjectLien	90
 served	c	TestBackupDRProjectLien	80
 sql	c	TestServiceNetworkingPeeredDNSDomainFromAlloyDB2507	180
 memorystore	c	TestServiceNetworkingPeeredDNSDomainFromMemorystore2507	15
+memorystore	c	TestValkeyNodeTypeReplacesNodes2750	190
 run	c	TestServiceNetworkingPeeredDNSDomainFromMemorystore2507	15
 gke	c	TestGKEPodResolvesServiceNetworkingDNSZone2508	76
 gke	c	TestGKEPodsMasqueradeToAPublicSitePrefix2443	370

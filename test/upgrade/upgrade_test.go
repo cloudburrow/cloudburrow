@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -51,6 +52,36 @@ var parts = map[string]struct {
 	"core": {services: "storage,pubsub,tasks,run,secretmanager,firestore,datastore,bigtable,spanner,cloudsql,bigquery,memorystore,cloudsql-mysql,scheduler,logging,kms,alloydb"},
 	"infra": {services: "storage,pubsub,tasks,run,secretmanager,gke,compute", seeds: map[string]bool{
 		"storage": true, "pubsub": true, "tasks": true, "secretmanager": true, "projects": true, "gke": true, "compute": true}},
+}
+
+// servedBy is the set of services a part's instance serves, projects
+// included: what its seeds may write.
+func servedBy(pt string) map[string]bool {
+	out := map[string]bool{"projects": true}
+	for _, s := range strings.Split(parts[pt].services, ",") {
+		out[s] = true
+	}
+	return out
+}
+
+// seedFailures are the seeds that failed but must not: those of every
+// service the part serves, written by a release the upgrade promise covers
+// (CIReleases). A failed seed only leaves its service out of what is
+// verified after the upgrade, so without this a run could pass having
+// upgraded nothing of AlloyDB, a GKE cluster or a VM (#2624). Releases
+// before the promise (olderReleases' others) are still only logged.
+func seedFailures(tag, pt string, seeded map[string]error) []string {
+	if !slices.Contains(strings.Fields(CIReleases), tag) {
+		return nil
+	}
+	served := servedBy(pt)
+	var out []string
+	for _, s := range sortedKeys(seeded) {
+		if err := seeded[s]; err != nil && served[s] {
+			out = append(out, fmt.Sprintf("%s: %v", s, err))
+		}
+	}
+	return out
 }
 
 // part is the part under test.
@@ -245,7 +276,13 @@ func TestUpgradeFromOlderRelease(t *testing.T) {
 	up(t, oldBin, append([]string{"--mode", "persistent"}, olderFlags...))
 	old := connect(t, oldBin, name, stateDir, olderFlags)
 	old.served = parts[pt].seeds
+	if old.served == nil {
+		old.served = servedBy(pt)
+	}
 	seeded := seed(ctx, t, old)
+	for _, f := range seedFailures(tag, pt, seeded) {
+		t.Errorf("seed with %s: %s", tag, f)
+	}
 	archive := filepath.Join(tmp, "older.tar.gz")
 	cli(t, oldBin, append([]string{"state", "save", archive}, olderFlags...)...)
 	cli(t, oldBin, "stop", "--name", name, "--state-dir", stateDir)

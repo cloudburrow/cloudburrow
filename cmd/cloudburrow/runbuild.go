@@ -262,6 +262,16 @@ func (b *localImageBuilder) pack(ctx context.Context, spec runadapter.BuildSpec,
 		// build cannot fetch anything past the machine (#2696).
 		runArgs = append(runArgs, "--dns", "127.0.0.1")
 	}
+	// Offline, a Ruby or PHP build's downloads past its runtime come from
+	// the build's mirror (#2775, #2776): its hosts are the registry's
+	// loopback, where the mirror listens.
+	useMirror := false
+	if offline {
+		d, _ := buildpacks.Detect(filepath.Join(dir, spec.Context), spec.Env)
+		if useMirror = buildpacks.UsesMirror(d.Runtime); useMirror {
+			runArgs = append(runArgs, mirrorAddHosts()...)
+		}
+	}
 	runArgs = append(runArgs, "--mount", "type=volume,dst=/var/lib/registry,volume-label="+dockergc.Label(b.cfg.Name))
 	// Picked rather than left to Docker: the build is told the port.
 	var port int
@@ -313,12 +323,37 @@ func (b *localImageBuilder) pack(ctx context.Context, spec runadapter.BuildSpec,
 			return err
 		}
 	}
+	var volumes []string
+	var mirror *buildMirror
+	if useMirror {
+		if mirror, err = startBuildMirror(ctx, b.cfg.Name, name, "cb-build-mirror-"+b.cfg.Name+"-"+suffix); err != nil {
+			return err
+		}
+		defer mirror.stop()
+		volumes = []string{mirror.caDir + ":" + buildpacks.MirrorCADir + ":ro"}
+		env["SSL_CERT_FILE"] = buildpacks.MirrorCAFile
+	}
 	repo := "build-" + suffix + ":latest"
 	err = (&buildpacks.Builder{}).Build(ctx, buildpacks.Request{
 		Source: filepath.Join(dir, spec.Context), Image: registry + "/" + repo, Registry: registry, Network: "container:" + name,
 		Insecure: true, FunctionTarget: spec.FunctionTarget, Env: env, RunImage: run,
-		SecretEnv: spec.Secrets,
+		SecretEnv: spec.Secrets, Volumes: volumes,
 	})
+	if mirror != nil {
+		// What the build asked the mirror for, in the build's log (the
+		// instance's output when the build has none); a file it does not
+		// hold is a 404 there (#2775, #2776).
+		logs := mirror.logs()
+		if w := spec.Log; logs != "" {
+			if w == nil {
+				w = os.Stdout
+			}
+			fmt.Fprintf(w, "offline download mirror (%s):\n%s\n", spec.LocalImage, logs)
+		}
+		if err != nil {
+			return fmt.Errorf("%w\nthe offline download mirror's requests:\n%s", err, logs)
+		}
+	}
 	if err != nil {
 		return err
 	}

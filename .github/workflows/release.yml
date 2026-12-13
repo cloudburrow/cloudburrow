@@ -146,7 +146,12 @@ jobs:
           fi
           RELEASE_NOTES_LINK_BASE="https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}" \
             sh scripts/release-notes.sh "${TAG}" > section.md
-          { echo "## Release notes for ${TAG}"; echo; cat section.md; } >> "${GITHUB_STEP_SUMMARY}"
+          # The upgrade policy the published notes carry (#2624), from this
+          # tree's CIReleases and state format: a tree it cannot read fails
+          # here, before anything is built.
+          RELEASE_NOTES_LINK_BASE="https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}" \
+            sh scripts/upgrade-policy.sh "${TAG}" > upgrade.md
+          { echo "## Release notes for ${TAG}"; echo; cat section.md; echo; cat upgrade.md; } >> "${GITHUB_STEP_SUMMARY}"
 
   # The local-AI runtime image, built from deploy/litert-lm on a native
   # runner per architecture: the Bazel build is ~6 minutes per arch on a fast
@@ -1140,12 +1145,20 @@ jobs:
           # newline as a line break, and CHANGELOG.md is hard-wrapped, so
           # v0.8.0's notes broke mid-sentence.
           sh scripts/unwrap-markdown.sh < section.md > section.unwrapped.md
+          # Which releases upgrade in place, the state format this release
+          # writes, and that a newer format is refused (#2624; docs/install.md,
+          # Upgrading). Read from this tag's test/upgrade CIReleases and
+          # internal/statefmt, so it says what the release does.
+          RELEASE_NOTES_LINK_BASE="https://github.com/${GITHUB_REPOSITORY}/blob/${VERSION}" \
+            sh scripts/upgrade-policy.sh "${VERSION}" > upgrade.md
           {
             echo "## CloudBurrow ${VERSION}"
             echo
             cat section.unwrapped.md
             echo
             echo "See [what actually works](https://github.com/${GITHUB_REPOSITORY}/blob/${VERSION}/docs/status.md) before installing — it is explicit about what does not."
+            echo
+            cat upgrade.md
             echo
             echo "### Component versions"
             echo

@@ -86,6 +86,9 @@ func offlinePlan(ctx context.Context, cfg config.Config, r prefetch.Runner) pref
 	for _, ref := range append(buildpacks.Images(), buildpacks.RuntimeImageRefs()...) {
 		plan.OnDemandHostPlatform[ref] = buildpacks.BuilderPlatform
 	}
+	// MySQL 5.7's and 5.6's servers and XtraBackup 2.4 are linux/amd64
+	// only, and an arm64 node runs them through binfmt_misc (#2768).
+	plan.OnDemandNodePlatform = components.NodeImagePlatforms
 	if needsStorageImage(cfg) {
 		plan.Storage = true
 		if bin, err := storageimage.Binary(plan.Arch); err == nil {
