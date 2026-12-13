@@ -68,7 +68,8 @@ func TestKubernetesEnginePagesWorkloadActionsThroughTheBrowser(t *testing.T) {
 	})
 	// An image that never needs pulling for the object to exist: the
 	// actions change the object, whatever its pods do.
-	gkeKubectl(t, kubeconfig, "create", "deployment", name, "--image=example.invalid/web:1", "--replicas=1", "-n", "default")
+	expectUnpullableLookup(t)
+	gkeKubectl(t, kubeconfig, "create", "deployment", name, "--image="+unpullableImage+":1", "--replicas=1", "-n", "default")
 
 	p := open(t)
 	page := "/kubernetes/workloads/" + name

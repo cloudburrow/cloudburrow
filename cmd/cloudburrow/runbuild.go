@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -237,9 +236,7 @@ func (b *localImageBuilder) pack(ctx context.Context, spec runadapter.BuildSpec,
 	if ok, note := buildpacks.SupportedHere(); !ok {
 		return fmt.Errorf("%s", note)
 	}
-	if upOffline.Load() {
-		return errBuildpacksOffline
-	}
+	offline := upOffline.Load()
 	suffix := strconv.FormatInt(time.Now().UnixNano()%1e9, 10)
 	network, name := "cb-build-"+b.cfg.Name+"-"+suffix, "cb-build-registry-"+b.cfg.Name+"-"+suffix
 	if out, err := exec.CommandContext(ctx, "docker", "network", "create", network).CombinedOutput(); err != nil {
@@ -258,6 +255,13 @@ func (b *localImageBuilder) pack(ctx context.Context, spec runadapter.BuildSpec,
 	// port is chosen here, from the instance's range when it has one
 	// (#2376): the pack below is told it.
 	runArgs := append([]string{"run", "-d", "--name", name, "--network", network}, dockergc.LabelArgs(b.cfg.Name)...)
+	if offline {
+		// The build's containers share the registry's network namespace,
+		// and with it its resolver: offline, one that answers no outside
+		// name (Docker's embedded DNS, forwarding to nothing), so the
+		// build cannot fetch anything past the machine (#2696).
+		runArgs = append(runArgs, "--dns", "127.0.0.1")
+	}
 	runArgs = append(runArgs, "--mount", "type=volume,dst=/var/lib/registry,volume-label="+dockergc.Label(b.cfg.Name))
 	// Picked rather than left to Docker: the build is told the port.
 	var port int
@@ -303,10 +307,16 @@ func (b *localImageBuilder) pack(ctx context.Context, spec runadapter.BuildSpec,
 	if err != nil {
 		return err
 	}
+	env := spec.Env
+	if offline {
+		if env, err = offlineRuntimes(ctx, filepath.Join(dir, spec.Context), registry, spec.Env); err != nil {
+			return err
+		}
+	}
 	repo := "build-" + suffix + ":latest"
 	err = (&buildpacks.Builder{}).Build(ctx, buildpacks.Request{
 		Source: filepath.Join(dir, spec.Context), Image: registry + "/" + repo, Registry: registry, Network: "container:" + name,
-		Insecure: true, FunctionTarget: spec.FunctionTarget, Env: spec.Env, RunImage: run,
+		Insecure: true, FunctionTarget: spec.FunctionTarget, Env: env, RunImage: run,
 		SecretEnv: spec.Secrets,
 	})
 	if err != nil {
@@ -327,21 +337,46 @@ func (b *localImageBuilder) pack(ctx context.Context, spec runadapter.BuildSpec,
 	return nil
 }
 
-// errBuildpacksOffline refuses a buildpacks build under `up --offline` at
-// once (#2696). The images it runs on are pinned and prefetch's buildpacks
-// group stores them, but Google's builder installs the language runtime
-// (Go, Node.js, Python, Java, Ruby, PHP, .NET) from
-// dl.google.com/runtimes during the build (GoogleCloudPlatform/buildpacks
-// pkg/runtime/install.go), which no local cache can stand in for: the
-// build would fail there after minutes. A Dockerfile build is served
-// offline.
-var errBuildpacksOffline = errors.New("up --offline cannot build with buildpacks: Google's builder downloads the " +
-	"language runtime from dl.google.com during the build; deploy a container image, or build from a Dockerfile, " +
-	"whose base image prefetch or Docker holds")
+// dockerHasImage reports whether Docker has ref; a var, for tests.
+var dockerHasImage = func(ctx context.Context, ref string) bool {
+	return exec.CommandContext(ctx, "docker", "image", "inspect", ref).Run() == nil
+}
 
-// pushRunImage copies the pinned run image into the build's registry as
-// target, which pack and the lifecycle read it from: Docker's copy, the
-// offline cache's when it holds it, or pulled for the builder's platform.
+// offlineRuntimes readies an offline build's language runtimes (#2696):
+// the runtime images of the source's language (all of them when Detect
+// cannot tell), loaded from the offline cache and pushed into the build's
+// registry where the builder looks for them, and the build's environment
+// with buildpacks.OfflineEnv's settings that send the builder there.
+// Google's builder would otherwise download the runtime from
+// dl.google.com during the build.
+func offlineRuntimes(ctx context.Context, src, registry string, env map[string]string) (map[string]string, error) {
+	d, _ := buildpacks.Detect(src, env)
+	for _, r := range buildpacks.RuntimesFor(d.Runtime) {
+		if err := prefetch.EnsureHostImage(ctx, r.Image); err != nil {
+			return nil, err
+		}
+		if !dockerHasImage(ctx, r.Image) {
+			return nil, fmt.Errorf("up --offline: the %s %s runtime image (%s) is not in the offline cache: "+
+				"run `cloudburrow prefetch --on-demand=buildpacks` online first", r.Runtime, r.Version, r.Image)
+		}
+		if _, err := pushRunImage(ctx, r.Image, buildpacks.RuntimeRef(registry, r)); err != nil {
+			return nil, fmt.Errorf("the %s runtime: %w", r.Runtime, err)
+		}
+	}
+	out := map[string]string{}
+	for k, v := range env {
+		out[k] = v
+	}
+	for k, v := range buildpacks.OfflineEnv(registry, env) {
+		out[k] = v
+	}
+	return out, nil
+}
+
+// pushRunImage copies the pinned run image (or a runtime image) into the
+// build's registry as target, which pack and the lifecycle read it from:
+// Docker's copy, the offline cache's when it holds it, or pulled for the
+// builder's platform.
 func pushRunImage(ctx context.Context, image, target string) (string, error) {
 	if exec.CommandContext(ctx, "docker", "image", "inspect", image).Run() != nil {
 		if out, err := exec.CommandContext(ctx, "docker", "pull", "--quiet", "--platform", buildpacks.BuilderPlatform, image).CombinedOutput(); err != nil {

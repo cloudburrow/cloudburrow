@@ -16,7 +16,10 @@
 # field's. Each source package's files (the .dsc and the tarballs it names)
 # are listed by snapshot.debian.org's machine-readable API, downloaded by
 # their SHA-1, checked against it, and then checked against the .dsc's own
-# Checksums-Sha256, which must name every file but the .dsc. <out-dir>
+# Checksums-Sha256, which must name every other file but one the archive
+# keeps beside the source package: a tag2upload source's <source>_<version>
+# .git.tar.xz (dgit's git history of it, which the .dsc does not name) is
+# kept, checked against its SHA-1, and said so (#2742). <out-dir>
 # receives <source>_<version>/ for each source package, PACKAGES.tsv (binary
 # package, architecture, version, source, source version) and SHA256SUMS
 # over every file. Any package whose source cannot be fetched and checked
@@ -137,8 +140,18 @@ cut -f4,5 "$out/PACKAGES.tsv" | sort -u | while IFS=$'\t' read -r src ver; do
     [ -f "$dir/$name" ] || fail "$src $ver: $(basename "$dsc") names $name, which snapshot.debian.org did not list"
     [ "$(sha 256 "$dir/$name")" = "$sum" ] || fail "$src $ver: $name does not match $(basename "$dsc")'s SHA-256"
   done <<<"$listed"
-  [ "$(printf '%s\n' "$listed" | wc -l | tr -d ' ')" -eq $((n - 1)) ] ||
-    fail "$src $ver: snapshot.debian.org listed $n files, $(basename "$dsc") names $(printf '%s\n' "$listed" | wc -l | tr -d ' ') beside itself"
+  # Any other file snapshot.debian.org lists must be a tag2upload git
+  # tarball; anything else means the listing is not this source package's.
+  for f in "$dir"/*; do
+    name=$(basename "$f")
+    [ "$f" != "$dsc" ] || continue
+    if ! printf '%s\n' "$listed" | cut -d' ' -f2 | grep -qxF "$name"; then
+      case $name in
+        "${src}_${ver#*:}.git.tar.xz") echo "== $src $ver: keeping $name, the tag2upload git history the archive holds beside the source, checked by its SHA-1" ;;
+        *) fail "$src $ver: snapshot.debian.org lists $name, which $(basename "$dsc") does not name" ;;
+      esac
+    fi
+  done
   echo "== $src $ver: $n files, $(du -sk "$dir" | cut -f1) KB"
 done
 

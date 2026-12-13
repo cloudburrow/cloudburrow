@@ -3,7 +3,9 @@ package redisadmin
 import (
 	"io"
 	"net"
+	"strconv"
 	"sync"
+	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
@@ -22,6 +24,12 @@ type endpoint struct {
 	// no [::1] or the port is taken there.
 	ln6 net.Listener
 
+	// resolve, when set, gives the servers each new connection may go to,
+	// read at the time it comes in, in place of set's, in the order it
+	// tries them, with no turns (a cluster's discovery endpoint,
+	// clusterdiscovery.go, #2746).
+	resolve func() []string
+
 	mu    sync.Mutex
 	ups   []string
 	next  int
@@ -30,12 +38,32 @@ type endpoint struct {
 }
 
 // listen opens an endpoint on host, on a port the OS assigns.
-func listen(host string) (*endpoint, error) {
-	ln, err := portrange.Listen("tcp", net.JoinHostPort(host, "0"))
+func listen(host string) (*endpoint, error) { return listenKept(host, 0, nil) }
+
+// listenKept opens an endpoint on host at prev, the port it had before a
+// restart, when that is free, else on a port the range keeps for
+// resources that outlive a restart (portrange.ListenKept); prev 0 and
+// resolve nil are listen's port the OS assigns. resolve, when not nil, is
+// the endpoint's resolve.
+func listenKept(host string, prev int, resolve func() []string) (*endpoint, error) {
+	var ln net.Listener
+	var err error
+	switch {
+	case prev == 0 && resolve == nil:
+		ln, err = portrange.Listen("tcp", net.JoinHostPort(host, "0"))
+	default:
+		if _, ranged := portrange.Current(); !ranged && prev > 0 {
+			// No range: the port itself, when it is free.
+			ln, err = portrange.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(prev)))
+		}
+		if ln == nil {
+			ln, err = portrange.ListenKept(host, prev)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
-	e := &endpoint{ln: ln, conns: map[net.Conn]struct{}{}}
+	e := &endpoint{ln: ln, resolve: resolve, conns: map[net.Conn]struct{}{}}
 	go e.serve(ln)
 	if host == "127.0.0.1" {
 		_, port, _ := net.SplitHostPort(ln.Addr().String())
@@ -67,16 +95,22 @@ func (e *endpoint) set(ups []string, drop bool) {
 	}
 }
 
-// pick is the next server a connection goes to, "" for none.
-func (e *endpoint) pick() string {
+// pick is the servers a connection may go to, in the order it tries
+// them: resolve's order, or set's next one in turn first, then the
+// others; none for none.
+func (e *endpoint) pick() []string {
+	if e.resolve != nil {
+		return e.resolve()
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if len(e.ups) == 0 {
-		return ""
+	ups := e.ups
+	if len(ups) == 0 {
+		return nil
 	}
-	up := e.ups[e.next%len(e.ups)]
+	first := e.next % len(ups)
 	e.next++
-	return up
+	return append(append([]string(nil), ups[first:]...), ups[:first]...)
 }
 
 func (e *endpoint) track(c net.Conn, on bool) bool {
@@ -105,12 +139,16 @@ func (e *endpoint) serve(ln net.Listener) {
 
 func (e *endpoint) carry(c net.Conn) {
 	defer c.Close()
-	up := e.pick()
-	if up == "" {
-		return
+	// A server that does not answer is passed over for the next: a node
+	// being replaced (#2746), a replica the reader endpoint still names.
+	var u net.Conn
+	for _, up := range e.pick() {
+		var err error
+		if u, err = net.DialTimeout("tcp", up, endpointDialTimeout); err == nil {
+			break
+		}
 	}
-	u, err := net.Dial("tcp", up)
-	if err != nil {
+	if u == nil {
 		return
 	}
 	defer u.Close()
@@ -127,6 +165,9 @@ func (e *endpoint) carry(c net.Conn) {
 	go func() { _, _ = io.Copy(c, u); done <- struct{}{} }()
 	<-done
 }
+
+// endpointDialTimeout bounds each server a connection tries.
+const endpointDialTimeout = 5 * time.Second
 
 // close stops the endpoint and every connection it carries.
 func (e *endpoint) close() {

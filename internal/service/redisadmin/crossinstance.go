@@ -787,6 +787,13 @@ func (s *Server) sourceAddr(ip string, port int) (string, int) {
 			continue
 		}
 		c.mu.Lock()
+		if p := c.discoveryNode(addr); p != nil && p.podIP != "" {
+			// A cluster's discovery endpoint (clusterdiscovery.go): a
+			// node that serves.
+			h, pt := c.nodeHost(p), p.port
+			c.mu.Unlock()
+			return h, pt
+		}
 		for _, r := range c.byName {
 			if r.primaryAddr == addr {
 				// A CLUSTER_DISABLED instance's primary endpoint

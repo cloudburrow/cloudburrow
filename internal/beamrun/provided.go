@@ -539,11 +539,16 @@ const (
 // the builds' Maven repository with mavenflags.Flags (bounded reads, and
 // the transfers logged instead of -q's silence, so a failure names the
 // download it waited on) for at most mavenAttemptTimeout, and again while
-// it fails, mavenAttempts times in all.
-var mavenPrelude = fmt.Sprintf("mvnr() { i=1; while :; do"+
-	" timeout %d mvn -B -Dmaven.repo.local=/m2%s \"$@\" && return 0;"+
+// it fails, mavenAttempts times in all. An attempt after a failed one adds
+// -U: Maven records an artifact a repository answered as missing in /m2
+// and, by its update policy, would not ask for it again, so a miss Maven
+// Central answered wrongly would fail every attempt (nightly runs
+// 47065743335 and 47539155241: "Could not find artifact" for an artifact
+// 20 other modules resolved).
+var mavenPrelude = fmt.Sprintf("mvnr() { i=1; u=; while :; do"+
+	" timeout %d mvn -B -Dmaven.repo.local=/m2%s $u \"$@\" && return 0;"+
 	" [ \"$i\" -ge %d ] && return 1;"+
-	" echo \"cloudburrow: Maven attempt $i of %d failed, retrying\" >&2; i=$((i+1)); sleep 5; done; }",
+	" echo \"cloudburrow: Maven attempt $i of %d failed, retrying\" >&2; i=$((i+1)); u=-U; sleep 5; done; }",
 	int(mavenAttemptTimeout/time.Second), mavenflags.Flags, mavenAttempts, mavenAttempts)
 
 // ErrOfflineBuild is a Google-provided template's build refused offline
@@ -653,6 +658,9 @@ func (p *Provided) maven(ctx context.Context, module, script string) (string, er
 	if err := fetchSources(ctx, src); err != nil {
 		return "", err
 	}
+	if err := dropPublishWagon(src); err != nil {
+		return "", err
+	}
 	m2 := filepath.Join(filepath.Dir(dir), "m2")
 	if err := os.MkdirAll(m2, 0o777); err != nil {
 		return "", err
@@ -715,6 +723,34 @@ func fetchSources(ctx context.Context, dir string) error {
 	}
 	defer f.Close()
 	return untar(f, dir)
+}
+
+// dropPublishWagon removes the release's .mvn/extensions.xml when the one
+// extension it loads is Google's Artifact Registry wagon, which only
+// publishing to Artifact Registry uses: no repository of the release's
+// poms is an artifactregistry:// one, so a build that does not publish
+// never needs it. Maven resolves a core extension before anything else,
+// and Maven Central answered the wagon's descriptor as missing in whole
+// builds (nightly runs 47065743335, 47539155241 and 47583681463: three
+// attempts in a row, "Failed to read artifact descriptor for
+// com.google.cloud.artifactregistry:artifactregistry-maven-wagon:jar:2.2.5"),
+// which failed the module's build before it fetched anything it uses. A
+// file that loads anything else is left alone.
+func dropPublishWagon(src string) error {
+	p := filepath.Join(src, ".mvn", "extensions.xml")
+	b, err := os.ReadFile(p)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	x := string(b)
+	if strings.Count(x, "<extension>") != 1 || !strings.Contains(x, "<groupId>com.google.cloud.artifactregistry</groupId>") ||
+		!strings.Contains(x, "<artifactId>artifactregistry-maven-wagon</artifactId>") {
+		return nil
+	}
+	return os.Remove(p)
 }
 
 // untar writes a gzipped tar's files into dir, without its one top

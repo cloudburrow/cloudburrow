@@ -109,12 +109,25 @@ BEGIN
 	DECLARE v_index VARCHAR(64);
 	DECLARE v_mem BIGINT;
 	DECLARE v_rows BIGINT;
+	DECLARE v_late TEXT;
+	DECLARE v_late_n INT DEFAULT 0;
 	SET v_measure = (SELECT DIST_MEASURE FROM mysql.cloudsql_vector_index_list WHERE TABLE_NAME = CONCAT(v_db, '.', in_table) LIMIT 1);
 	SET v_index = (SELECT INDEX_NAME FROM mysql.cloudsql_vector_index_list WHERE TABLE_NAME = CONCAT(v_db, '.', in_table) LIMIT 1);
 	SET v_mem = (SELECT TREE_MEMORY FROM mysql.cloudsql_vector_index_list WHERE TABLE_NAME = CONCAT(v_db, '.', in_table) LIMIT 1);
 	SET v_rows = (SELECT n_rows FROM mysql.innodb_table_stats WHERE database_name = v_db AND table_name = in_table);
 	SET v_want = UPPER(REGEXP_REPLACE(REGEXP_SUBSTR(LOWER(in_opts), 'distance_measure[[:space:]]*=[[:space:]]*[a-z0-9_]+'), '^distance_measure[[:space:]]*=[[:space:]]*', ''));
 	IF v_measure IS NULL THEN
+		SET v_late = (SELECT GROUP_CONCAT(ii.NAME) FROM information_schema.INNODB_TABLES it JOIN information_schema.INNODB_INDEXES ii ON ii.TABLE_ID = it.TABLE_ID WHERE it.NAME = CONCAT(v_db, '/', in_table) AND NOT EXISTS (SELECT 1 FROM information_schema.STATISTICS s WHERE s.TABLE_SCHEMA = v_db AND s.TABLE_NAME = in_table AND s.INDEX_NAME = ii.NAME));
+		IF v_late IS NOT NULL THEN
+			BEGIN
+				DECLARE CONTINUE HANDLER FOR SQLEXCEPTION SET v_late_n = 0;
+				SELECT COUNT(*) INTO v_late_n FROM mysql.cloudsql_vector_indexes WHERE db = v_db AND tbl = in_table AND FIND_IN_SET(index_name, v_late) > 0 FOR SHARE;
+			END;
+		END IF;
+	END IF;
+	IF v_measure IS NULL AND v_late_n > 0 THEN
+		SET v_why = 'the vector index is invisible to the current transaction';
+	ELSEIF v_measure IS NULL THEN
 		SET v_why = 'there is no vector index on the base table';
 	ELSEIF v_want IS NOT NULL AND v_want <> v_measure THEN
 		SET v_why = 'the vector index uses a different distance measure';
@@ -215,8 +228,19 @@ cloudsql_vector_ddl_check_body: BEGIN
 	DECLARE v_failed INT DEFAULT 0;
 	DECLARE v_inst INT DEFAULT 0;
 	DECLARE v_reason VARCHAR(160) DEFAULT NULL;
-	IF v_db IS NULL OR NOT EXISTS (SELECT 1 FROM mysql.cloudsql_vector_indexes v JOIN information_schema.STATISTICS s ON s.TABLE_SCHEMA = v.db AND s.TABLE_NAME = v.tbl AND s.INDEX_NAME = v.index_name WHERE v.db = v_db AND v.tbl = in_table) THEN
+	DECLARE v_refuse VARCHAR(160) DEFAULT NULL;
+	DECLARE v_indexed INT DEFAULT 0;
+	DECLARE v_vec INT DEFAULT 0;
+	IF v_db IS NULL THEN
 		LEAVE cloudsql_vector_ddl_check_body;
+	END IF;
+	SET v_indexed = EXISTS (SELECT 1 FROM mysql.cloudsql_vector_indexes v JOIN information_schema.STATISTICS s ON s.TABLE_SCHEMA = v.db AND s.TABLE_NAME = v.tbl AND s.INDEX_NAME = v.index_name WHERE v.db = v_db AND v.tbl = in_table);
+	SET v_vec = EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = v_db AND TABLE_NAME = in_table AND COLUMN_COMMENT LIKE 'cloudsql\_vector VECTOR(%');
+	IF v_indexed = 0 AND v_vec = 0 THEN
+		LEAVE cloudsql_vector_ddl_check_body;
+	END IF;
+	IF v_indexed = 0 THEN
+		SET in_instant = '';
 	END IF;
 	SET v_qs = CONCAT('`', REPLACE(v_db, '`', '``'), '`.`', v_shadow, '`');
 	BEGIN
@@ -254,7 +278,11 @@ cloudsql_vector_ddl_check_body: BEGIN
 			SET v_space = (SELECT SPACE_TYPE FROM information_schema.INNODB_TABLES WHERE NAME = CONCAT(v_db, '/', v_shadow));
 			SET v_pk1 = (SELECT GROUP_CONCAT(COLUMN_NAME, ':', COALESCE(SUB_PART, '') ORDER BY SEQ_IN_INDEX) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = v_db AND TABLE_NAME = v_shadow AND INDEX_NAME = 'PRIMARY');
 			SET v_c1 = (SELECT COUNT(*) FROM information_schema.TABLE_CONSTRAINTS tc LEFT JOIN information_schema.CHECK_CONSTRAINTS cc ON cc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA AND cc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME WHERE tc.TABLE_SCHEMA = v_db AND tc.TABLE_NAME = v_shadow AND tc.CONSTRAINT_TYPE IN ('CHECK', 'FOREIGN KEY') AND EXISTS (SELECT 1 FROM information_schema.STATISTICS s WHERE s.TABLE_SCHEMA = v_db AND s.TABLE_NAME = v_shadow AND s.INDEX_NAME = 'PRIMARY' AND ((tc.CONSTRAINT_TYPE = 'CHECK' AND LOCATE(CONCAT('`', s.COLUMN_NAME, '`'), cc.CHECK_CLAUSE) > 0) OR EXISTS (SELECT 1 FROM information_schema.KEY_COLUMN_USAGE k WHERE k.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA AND k.CONSTRAINT_NAME = tc.CONSTRAINT_NAME AND k.TABLE_NAME = v_shadow AND k.COLUMN_NAME = s.COLUMN_NAME))));
-			IF NOT (v_pk0 <=> v_pk1) THEN
+			IF v_vec = 1 AND EXISTS (SELECT 1 FROM information_schema.COLUMNS o JOIN information_schema.COLUMNS c ON c.TABLE_SCHEMA = o.TABLE_SCHEMA AND c.TABLE_NAME = v_shadow AND c.COLUMN_NAME = o.COLUMN_NAME WHERE o.TABLE_SCHEMA = v_db AND o.TABLE_NAME = in_table AND o.COLUMN_COMMENT LIKE 'cloudsql\_vector VECTOR(%' AND NOT (c.COLUMN_TYPE <=> o.COLUMN_TYPE AND c.COLUMN_COMMENT <=> o.COLUMN_COMMENT)) THEN
+				SET v_refuse = 'This version of MySQL doesn''t yet support ''modifying or dropping the comment or constraint of a vector embedding column''';
+			ELSEIF v_indexed = 0 THEN
+				SET v_reason = NULL;
+			ELSEIF NOT (v_pk0 <=> v_pk1) THEN
 				SET v_reason = 'You can''t drop or change the primary key of a table with a vector index. Drop the vector index first.';
 			ELSEIF v_space = 'General' THEN
 				SET v_reason = 'You can''t move a table with a vector index to a general tablespace. Drop the vector index first.';
@@ -273,6 +301,9 @@ cloudsql_vector_ddl_check_body: BEGIN
 		DEALLOCATE PREPARE cloudsql_vector_stmt;
 	END;
 	SET @cloudsql_vector_q = NULL;
+	IF v_refuse IS NOT NULL THEN
+		SIGNAL SQLSTATE '42000' SET MYSQL_ERRNO = 1235, MESSAGE_TEXT = v_refuse;
+	END IF;
 	IF v_reason IS NOT NULL THEN
 		SIGNAL SQLSTATE '0A000' SET MYSQL_ERRNO = 1846, MESSAGE_TEXT = v_reason;
 	END IF;

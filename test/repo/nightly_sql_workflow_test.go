@@ -148,13 +148,15 @@ func TestNightlySQLEphemeralIsPinnedAndReadOnly(t *testing.T) {
 		// the prebuild jobs fetch an earlier night's artifact
 		// (fetch-artifact.sh --from-main); the dataflow parts fetch their
 		// modules' template builds with fetch-artifact.sh while the
-		// instance starts (#2276).
-		case name == "job-durations" || name == "sql-ephemeral" || name == "dataflow" || nightlyCarried[name]:
+		// instance starts (#2276); the parts (sql-ephemeral, spark,
+		// dataflow) download the run's instance-images-<shard>, and the
+		// spark parts' kindblock watch node-images-dataprocgke.
+		case name == "job-durations" || name == "sql-ephemeral" || name == "spark" || name == "dataflow" || nightlyCarried[name]:
 			if n != 1 || !strings.Contains(j, "    permissions:\n      contents: read\n      actions: read\n") {
 				t.Errorf("%s's %s does not ask for exactly contents: read and actions: read", nightlySQLWorkflow, name)
 			}
 		case n != 0:
-			t.Errorf("%s's %s job sets permissions; only job-durations, sql-ephemeral, dataflow and the prebuild jobs read more than the repository", nightlySQLWorkflow, name)
+			t.Errorf("%s's %s job sets permissions; only job-durations, the parts and the prebuild jobs read more than the repository", nightlySQLWorkflow, name)
 		}
 	}
 	if strings.Contains(body, "secrets.") {
@@ -348,7 +350,7 @@ func TestNightlyPrebuildsAreCachedAndShared(t *testing.T) {
 	if strings.Contains(dt, "-for ") {
 		t.Errorf("%s's dataflow-templates job stops early; as the last stage it must finish the build", nightlySQLWorkflow)
 	}
-	if !strings.Contains(jobs["dataflow"], "needs: [matrix, build, test-binaries, dataflow-templates]") ||
+	if !strings.Contains(jobs["dataflow"], "needs: [matrix, build, test-binaries, dataflow-templates, instance-images]") ||
 		!strings.Contains(jobs["dataflow"], `compat_dataflow_modules "$d/c"`) ||
 		!strings.Contains(jobs["dataflow"], "bash .github/scripts/dataflow-part-templates.sh") {
 		t.Errorf("%s's dataflow parts are not given the dataflow-templates jobs' builds", nightlySQLWorkflow)
@@ -365,7 +367,7 @@ func TestNightlyPrebuildsAreCachedAndShared(t *testing.T) {
 			t.Errorf("%s's ranger-image job does not contain %q", nightlySQLWorkflow, want)
 		}
 	}
-	if !strings.Contains(jobs["spark"], "needs: [matrix, build, test-binaries, ranger-image, spark-jars]") ||
+	if !strings.Contains(jobs["spark"], "needs: [matrix, build, test-binaries, ranger-image, spark-jars, node-images, instance-images]") ||
 		!strings.Contains(jobs["spark"], "pattern: dataproc-ranger-*\n          path: ${{ runner.temp }}/ranger-image\n") ||
 		!strings.Contains(jobs["spark"], `docker load -i "$RUNNER_TEMP/ranger-image/ranger-image.tar"`) {
 		t.Errorf("%s's spark parts are not given the ranger-image job's image", nightlySQLWorkflow)
@@ -497,4 +499,52 @@ func matrixModules(job string) []string {
 		mods = append(mods, strings.TrimSpace(s))
 	}
 	return mods
+}
+
+// TestNightlyPartsRestoreTheInstanceImages: the nightly's parts start
+// their instances behind kindblock's block as ci.yml's do, so, as there,
+// each shard's instance images are prefetched once a run (instance-images)
+// and every part restores its shard's copy before the block (nightly run
+// 47539155241: each part's own prefetch took about three minutes of its
+// thirteen). The spark parts prefetch before any `up`, the browser step's
+// included (spark 12 of that run started with nothing cached, and Pub/Sub's
+// image was asked of gcr.io behind the block), and sql-ephemeral's
+// instance gets the shard's UP_FLAGS as ci.yml's does (its AlloyDB key
+// checks, TestAlloyDBCMEK).
+func TestNightlyPartsRestoreTheInstanceImages(t *testing.T) {
+	_, jobs := workflowJobs(t, nightlySQLWorkflow)
+	ii := jobs["instance-images"]
+	if !strings.Contains(ii, "shard: [sql, sqlreplicas, alloydb, spark, dataflow]") ||
+		!strings.Contains(ii, "name: instance-images-${{ matrix.shard }}") ||
+		!strings.Contains(ii, `./bin/cloudburrow prefetch "${CB[@]}"`) {
+		t.Errorf("%s's instance-images job does not prefetch and upload every shard's instance images", nightlySQLWorkflow)
+	}
+	for _, name := range []string{"sql-ephemeral", "spark", "dataflow"} {
+		j := jobs[name]
+		restore := strings.Index(j, "- name: Restore the shard's instance images")
+		block := strings.Index(j, "- name: Block the instance's kind nodes' egress")
+		if restore < 0 || block < 0 || restore > block ||
+			!strings.Contains(j[restore:block], `.github/scripts/fetch-artifact.sh "$RUNNER_TEMP/cb/cache" "instance-images-$SHARD"`) {
+			t.Errorf("%s's %s parts do not restore instance-images-<shard> into $RUNNER_TEMP/cb/cache before the block", nightlySQLWorkflow, name)
+		}
+		if !strings.Contains(j, "needs.instance-images.result == 'success' || needs.instance-images.result == 'failure'") {
+			t.Errorf("%s's %s parts do not run whatever instance-images' result", nightlySQLWorkflow, name)
+		}
+	}
+	sp := jobs["spark"]
+	pre := strings.Index(sp, `./bin/cloudburrow prefetch "${CB[@]}"`)
+	up := strings.Index(sp, "./bin/cloudburrow up ")
+	gate := strings.Index(sp, `if [ -s "$PART_DIR/c" ] || grep -qx hdfsrestart "$PART_DIR/x"; then`)
+	if pre < 0 || up < 0 || gate < 0 || pre > up || pre > gate ||
+		strings.Contains(sp[:pre], `grep -qx -e hdfsrestart -e dockeroff "$PART_DIR/x"; then`) {
+		t.Errorf("%s's spark parts do not prefetch before every `up` (a part with only browser tests too)", nightlySQLWorkflow)
+	}
+	if !strings.Contains(jobs["sql-ephemeral"], `--mode ephemeral "${FIXTURES[@]}" ${UP_FLAGS[@]+"${UP_FLAGS[@]}"}`) {
+		t.Errorf("%s's sql-ephemeral instance is not given the shard's UP_FLAGS", nightlySQLWorkflow)
+	}
+	for _, name := range []string{"sql-ephemeral", "spark"} {
+		if !strings.Contains(jobs[name], "bash .github/scripts/tools-image.sh build > tools-build.log 2>&1 &") {
+			t.Errorf("%s's %s parts do not build the tools image while the instance starts", nightlySQLWorkflow, name)
+		}
+	}
 }

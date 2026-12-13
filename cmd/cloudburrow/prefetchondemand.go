@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -101,12 +102,15 @@ func onDemandGroups(cfg config.Config, arch string) (nodes, host map[string][]st
 	}
 	// Source builds' (opt-in: Cloud Run source deploys, functions, Cloud
 	// Build's buildpacks steps): Google's builders, their run images and
-	// the lifecycle, all pinned, and the registry the build publishes to.
-	// Opt-in, since the builder downloads each language runtime during
-	// the build, which `up --offline` therefore refuses
-	// (errBuildpacksOffline): stored, a build pulls no image.
+	// the lifecycle, all pinned, the registry the build publishes to, and
+	// the language runtimes the builder installs during the build (the
+	// version of each it picks by default, and Go's, which prefetch
+	// builds from the pinned release): stored, an offline build pulls no
+	// image and downloads nothing (buildpacks.OfflineEnv). Opt-in: about
+	// 2.5 GB.
 	if enabled(config.ServiceRun) {
-		host[onDemandBuildpacks] = append([]string{buildRegistryImage}, buildpacks.Images()...)
+		host[onDemandBuildpacks] = append(append([]string{buildRegistryImage}, buildpacks.Images()...),
+			buildpacks.RuntimeImageRefs()...)
 	}
 	// Compute Engine's public images' systemd containers, which this CLI
 	// builds from the pinned bases with packages from the distributions'
@@ -236,6 +240,9 @@ func newOnDemandBuilder(cfg config.Config, arch string, out io.Writer) *onDemand
 
 // build builds ref and reports true, or reports false for one to pull.
 func (b *onDemandBuilder) build(ctx context.Context, ref string) (bool, error) {
+	if ref == buildpacks.GoRuntimeImage() {
+		return true, buildGoRuntime(ctx, b.out)
+	}
 	if b.dataproc[ref] {
 		b.once.Do(func() { b.err = prefetchDataproc(ctx, b.cfg, b.out) })
 		return true, b.err
@@ -341,4 +348,13 @@ func parseTemplateModules(v string, found bool) ([]string, error) {
 		return nil, errors.New("--dataflow-templates: name a module, or all")
 	}
 	return out, nil
+}
+
+// buildGoRuntime builds buildpacks' Go runtime image for prefetch
+// (#2696), unless Docker has it.
+func buildGoRuntime(ctx context.Context, out io.Writer) error {
+	if exec.CommandContext(ctx, "docker", "image", "inspect", buildpacks.GoRuntimeImage()).Run() == nil {
+		return nil
+	}
+	return buildpacks.BuildGoRuntime(ctx, out)
 }

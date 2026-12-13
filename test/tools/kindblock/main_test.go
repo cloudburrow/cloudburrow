@@ -42,20 +42,27 @@ func TestIsGoogleNamesGoogleHostsOnly(t *testing.T) {
 		// A Google front end's or DirectPath's address, dialled with no
 		// lookup (#2390), IPv4, IPv6 and mapped; and Google's resolver over
 		// TCP with no query in it.
-		"EGRESS tcp 142.250.0.1:443 from 10.244.0.23":                   true,
-		"EGRESS tcp 216.58.214.10:443 from 10.244.0.5":                  true,
-		"EGRESS tcp 34.126.10.1:443 from 10.244.0.5":                    true,
-		"EGRESS tcp [2607:f8b0:4004:c1b::5f]:443 from 10.244.0.5":       true,
-		"EGRESS tcp [2001:4860:8040::1]:443 from 10.244.0.5":            true,
-		"EGRESS tcp [::ffff:142.250.0.1]:443 from 10.244.0.5":           true,
-		"EGRESS dns-tcp 8.8.8.8:53 from 10.244.0.23":                    true,
-		"EGRESS dns-tcp 1.1.1.1:53 from 10.244.0.23":                    false,
-		"EGRESS tcp 34.118.224.10:443 from 10.244.0.5":                  false, // GKE's default Service range, which the block lets by
-		"EGRESS tcp [2606:4700::1111]:443 from 10.244.0.5":              false,
-		"EGRESS tcp not-an-address from 10.244.0.5":                     false,
-		"EGRESS dns registry-1.docker.io type 1 from 172.18.0.2":        false,
-		"EGRESS dns notgoogleapis.com type 1":                           false,
-		"EGRESS dns googleapis.com.corp.example type 1":                 true, // a Google name with a search domain after it
+		"EGRESS tcp 142.250.0.1:443 from 10.244.0.23":             true,
+		"EGRESS tcp 216.58.214.10:443 from 10.244.0.5":            true,
+		"EGRESS tcp 34.126.10.1:443 from 10.244.0.5":              true,
+		"EGRESS tcp [2607:f8b0:4004:c1b::5f]:443 from 10.244.0.5": true,
+		"EGRESS tcp [2001:4860:8040::1]:443 from 10.244.0.5":      true,
+		"EGRESS tcp [::ffff:142.250.0.1]:443 from 10.244.0.5":     true,
+		"EGRESS dns-tcp 8.8.8.8:53 from 10.244.0.23":              true,
+		"EGRESS dns-tcp 1.1.1.1:53 from 10.244.0.23":              false,
+		"EGRESS tcp 34.118.224.10:443 from 10.244.0.5":            false, // GKE's default Service range, which the block lets by
+		"EGRESS tcp [2606:4700::1111]:443 from 10.244.0.5":        false,
+		"EGRESS tcp not-an-address from 10.244.0.5":               false,
+		"EGRESS dns registry-1.docker.io type 1 from 172.18.0.2":  false,
+		"EGRESS dns notgoogleapis.com type 1":                     false,
+		"EGRESS dns googleapis.com.corp.example type 1":           true, // a Google name with a search domain after it
+		// Google's top-level domain, all of it (#2755): Cloud SQL's names.
+		"EGRESS dns 2e51d21ceeb4.usuysd6ay7vf4.us-central1.sql-psc.goog type 28 from 10.244.0.5": true,
+		"EGRESS dns 40456d6e46d8.ck7lins5saqiq.us-central1.sql.goog type 1 from 10.244.0.4":      true,
+		"EGRESS dns ssh.cloud.goog type 1":                              true,
+		"EGRESS dns goog type 2":                                        true,
+		"EGRESS dns notgoog type 1":                                     false,
+		"EGRESS dns goog.example type 1":                                true,
 		"EGRESS tcp 198.18.0.1:443 from 10.244.0.5":                     false,
 		"EGRESS tcp 140.82.112.3:443 from 10.244.0.5":                   false,
 		"EGRESS refused 3 packets (the filter table: no sink saw them)": false,
