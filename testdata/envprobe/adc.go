@@ -98,7 +98,7 @@ func adcProbe(ctx context.Context, q url.Values) (string, error) {
 	}
 	seen := &bearerSeen{}
 	hc := &http.Client{Transport: &oauth2.Transport{Source: creds.TokenSource, Base: seen}}
-	sc, err := storage.NewClient(ctx, option.WithHTTPClient(hc))
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithHTTPClient(hc))
 	if err != nil {
 		return "", fmt.Errorf("storage.NewClient with the ADC token: %w", err)
 	}

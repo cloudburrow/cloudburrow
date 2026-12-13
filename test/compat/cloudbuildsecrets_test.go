@@ -52,7 +52,7 @@ func buildSecret(ctx context.Context, t *testing.T, h *Harness, project, value s
 // buildLogText reads a build's log-{id}.txt from its logs bucket.
 func buildLogText(ctx context.Context, t *testing.T, h *Harness, bucket, prefix, id string) string {
 	t.Helper()
-	sc, err := storage.NewClient(ctx, option.WithoutAuthentication(),
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithoutAuthentication(),
 		option.WithEndpoint(runShardEndpoint(h, "CLOUDBURROW_TEST_RUN_STORAGE", EnvStorage)+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)

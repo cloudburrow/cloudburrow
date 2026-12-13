@@ -22,7 +22,7 @@ func storageClient(t *testing.T, h *Harness) *storage.Client {
 	t.Helper()
 	endpoint := h.Endpoint(EnvStorage)
 	t.Setenv("STORAGE_EMULATOR_HOST", endpoint)
-	c, err := storage.NewClient(h.Context(),
+	c, err := storage.NewClient(h.Context(), storage.WithDisabledClientMetrics(),
 		option.WithoutAuthentication(),
 		option.WithEndpoint(endpoint+"/storage/v1/"))
 	if err != nil {

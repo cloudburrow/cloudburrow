@@ -476,6 +476,20 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   release scripts' API calls (`require-ci-green.sh`, `scheduled-release.sh`), `bounded.sh`'s `gh`
   calls (release view and download, the main-broken issue) and
   `fetch-artifact.sh` share the same handling, `.github/scripts/gh-api.sh` (#2816).
+- No Cloud SQL or AlloyDB Go connector dialer in the repository exports built-in telemetry to
+  Google any more. Since cloudsqlconn v1.27.2 (#2711) a dialer sends its built-in metrics to
+  `monitoring.googleapis.com` unless told not to, and a host run of `internal/service/sqladmin`'s
+  unit tests sent one `CreateServiceTimeSeries` call there (with the tests' placeholder token, no
+  credentials; Google refused it). Every `cloudsqlconn` dialer, through `NewDialer` or a driver's
+  `RegisterDriver`, now passes `cloudsqlconn.WithBuiltInMetrics(false)` (the compat suite's
+  `connectorOptions` helpers carry it), and every `alloydbconn` dialer keeps
+  `WithOptOutOfBuiltInTelemetry()` with its HTTP client. Every Cloud Storage JSON client
+  (`storage.NewClient`) passes `storage.WithDisabledClientMetrics()` too, so a shell's
+  `GCP_STORAGE_GO_ENABLE_OTEL_METRICS` cannot turn its export on. test/repo's
+  `TestSQLConnectorsOptOutOfTelemetry` fails on a connector dialer without its opt-out, following
+  options through helpers, local variables and pass-through wrappers, and
+  `TestOfficialClientsGoThroughLocalclient` now covers `storage.NewClient` and files not yet
+  committed.
 - The CI kind egress block (`test/tools/kindblock`) now names a UDP datagram's original
   destination, from the node's conntrack table, as it does a TCP connection's, and fails the run on
   one to a Google address (QUIC to 142.250.0.0/15, or a datagram that is no query to 8.8.8.8:53),

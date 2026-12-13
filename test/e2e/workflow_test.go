@@ -66,7 +66,7 @@ func TestAcceptanceWorkflow(t *testing.T) {
 
 	// --- 1. Upload, through the official Cloud Storage SDK ---
 	t.Setenv("STORAGE_EMULATOR_HOST", storageHost)
-	sc, err := storage.NewClient(ctx,
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(),
 		option.WithoutAuthentication(),
 		option.WithEndpoint(storageHost+"/storage/v1/"))
 	if err != nil {

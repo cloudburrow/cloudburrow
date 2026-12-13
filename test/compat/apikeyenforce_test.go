@@ -86,7 +86,7 @@ func TestAPIKeysEnforced(t *testing.T) {
 		BrowserKeyRestrictions: &ak.V2BrowserKeyRestrictions{AllowedReferrers: []string{"https://app.example.com/*"}}})
 
 	// Cloud Storage over REST, the key as option.WithAPIKey sends it.
-	sc, err := storage.NewClient(h.Context(), option.WithEndpoint(h.Endpoint(EnvStorage)+"/storage/v1/"), option.WithAPIKey(storageOnly))
+	sc, err := storage.NewClient(h.Context(), storage.WithDisabledClientMetrics(), option.WithEndpoint(h.Endpoint(EnvStorage)+"/storage/v1/"), option.WithAPIKey(storageOnly))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestAPIKeysEnforced(t *testing.T) {
 	if _, err := it.Next(); err != nil && err != iterator.Done {
 		t.Errorf("buckets.list with a key for Cloud Storage: %v", err)
 	}
-	bad, err := storage.NewClient(h.Context(), option.WithEndpoint(h.Endpoint(EnvStorage)+"/storage/v1/"), option.WithAPIKey("AIzaNotAKeyCloudBurrowEverMade0000000"))
+	bad, err := storage.NewClient(h.Context(), storage.WithDisabledClientMetrics(), option.WithEndpoint(h.Endpoint(EnvStorage)+"/storage/v1/"), option.WithAPIKey("AIzaNotAKeyCloudBurrowEverMade0000000"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestAPIKeysEnforced(t *testing.T) {
 	}
 
 	// A websites key from no referrer.
-	wc, err := storage.NewClient(h.Context(), option.WithEndpoint(h.Endpoint(EnvStorage)+"/storage/v1/"), option.WithAPIKey(sites))
+	wc, err := storage.NewClient(h.Context(), storage.WithDisabledClientMetrics(), option.WithEndpoint(h.Endpoint(EnvStorage)+"/storage/v1/"), option.WithAPIKey(sites))
 	if err != nil {
 		t.Fatal(err)
 	}
