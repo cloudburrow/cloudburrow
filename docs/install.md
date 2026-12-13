@@ -862,6 +862,10 @@ the promise to the latest tags.
 Before 1.0 the promise covers two releases back: upgrading across more goes through each, or
 through `state save` and `state load`.
 
+Every release's notes state this policy under "Upgrading": the releases it upgrades from (test/upgrade's
+`CIReleases`), the state format it writes, and that a newer format is refused. `scripts/upgrade-policy.sh`
+renders that section from the tag's own tree, so it cannot drift from what the release does.
+
 ### The state format, and downgrading
 
 **Every state directory records its format (#2624).** `up` writes `state-format.json` in the
