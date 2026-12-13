@@ -251,7 +251,13 @@ func (b *onDemandBuilder) build(ctx context.Context, ref string) (bool, error) {
 }
 
 // buildOnDemand builds a Compute Engine public image's container for
-// prefetch (#2696), and reports false for any other reference.
+// prefetch (#2696), and reports false for any other reference. One
+// already in Docker is kept, and one saved under CLOUDBURROW_VM_IMAGES
+// (tools/vmimages; CI's vm-images job) is loaded rather than built, as
+// an instance's first VM does (computeVMs.ensureImage): CI's
+// instance-images job then reaches no distribution mirror (main run
+// 49075073682, where a mirror's 3-10 kB/s ran its rocky-linux-9 build
+// past every attempt).
 func buildOnDemand(ctx context.Context, ref string, out io.Writer) (bool, error) {
 	for _, img := range compute.PublicImages {
 		if img.ImageRef() != ref {
@@ -260,14 +266,13 @@ func buildOnDemand(ctx context.Context, ref string, out io.Writer) (bool, error)
 		if vmimages.Built(ctx, img) {
 			return true, nil
 		}
-		// A saved build (CLOUDBURROW_VM_IMAGES, CI's vm-images job) first,
-		// as an instance's first VM loads it: building reaches the
-		// distribution's mirrors, which ran at 11 kB/s in main run
-		// 49075073682 and failed two instance-images jobs.
-		if _, ok, err := vmimages.Load(ctx, img); err == nil && ok {
+		if path, ok, err := vmimages.Load(ctx, img); err != nil {
+			fmt.Fprintf(out, "cloudburrow: the %s image: %v; building it\n", img.Family, err)
+		} else if ok {
+			fmt.Fprintf(out, "  loaded %s from %s\n", ref, path)
 			return true, nil
-		} else if err != nil {
-			fmt.Fprintf(out, "  %s: %v; building it\n", img.Family, err)
+		} else if path != "" {
+			fmt.Fprintf(out, "  no %s image %s in %s; building it\n", img.Family, ref, path)
 		}
 		_, err := vmimages.Build(ctx, img, nil, out)
 		return true, err

@@ -9,10 +9,33 @@
 # hang the build (main run 46394824719, where a VM image build printed
 # nothing for 15 minutes); a build that still fails is run again
 # (internal/vmimages, Attempts and AttemptTimeout).
+#
+# The distribution's packages come from one fixed minor release,
+# ROCKY_RELEASE, the base image's own (/etc/rocky-release), read from
+# Rocky Linux's own dl.rockylinux.org (behind a CDN) rather than through
+# the mirror list: in main run 49075073682 the mirror list's mirror served
+# CI's runners at 3 to 10 kB/s and the build ran past every attempt, while
+# dl.rockylinux.org answered in under 0.1 s. Each repository the base
+# enables (rocky.repo's baseos and appstream, rocky-extras.repo's extras)
+# reads pub/rocky/<release> first and, once that release is superseded
+# and moved, vault/rocky/<release>, where it stays unchanged: the build
+# then installs the same versions every time, as APT_SNAPSHOT does for
+# Debian and Ubuntu. dnf still checks every package's signature against
+# the base's Rocky Linux key. Move ROCKY_RELEASE with the base's digest.
+# The image's last step puts the base's own repository files back, so a
+# VM's dnf reads the mirror list as a Compute Engine Rocky Linux VM's does.
 ARG BASE
 FROM ${BASE}
 ENV container=docker
-RUN printf '%s\n' 'timeout=30' 'minrate=1000' 'retries=10' >> /etc/dnf/dnf.conf \
+ARG ROCKY_RELEASE=9.9
+RUN grep -q "release ${ROCKY_RELEASE} " /etc/rocky-release \
+      || { echo "the base is $(cat /etc/rocky-release), not Rocky Linux ${ROCKY_RELEASE}: move ROCKY_RELEASE with the base's digest" >&2; exit 1; } \
+ && mkdir /etc/cloudburrow-rocky-repos && cp -p /etc/yum.repos.d/rocky*.repo /etc/cloudburrow-rocky-repos/ \
+ && sed -i -e 's|^mirrorlist=|#mirrorlist=|' \
+      -e "s|^#baseurl=http://dl.rockylinux.org/\$contentdir/\$releasever/\(.*\)\$|baseurl=https://dl.rockylinux.org/pub/rocky/${ROCKY_RELEASE}/\1\n        https://dl.rockylinux.org/vault/rocky/${ROCKY_RELEASE}/\1|" \
+      /etc/yum.repos.d/rocky*.repo \
+ && if grep -h '^mirrorlist=' /etc/yum.repos.d/rocky*.repo; then echo "a Rocky Linux repository still reads the mirror list" >&2; exit 1; fi \
+ && printf '%s\n' 'timeout=30' 'minrate=1000' 'retries=10' >> /etc/dnf/dnf.conf \
  && dnf -y install --setopt=install_weak_deps=False systemd openssh-server openssh-clients sudo iproute procps-ng passwd shadow-utils less nftables nmap-ncat socat perl-interpreter perl-IO \
  && dnf clean all && rm -rf /var/cache/dnf \
  && rm -f /etc/ssh/ssh_host_*
@@ -75,7 +98,8 @@ RUN printf '%s\n' '[google-compute-engine]' 'name=Google Compute Engine' \
  && dnf clean all && rm -rf /var/cache/dnf \
  && groupadd -r cloudburrow-guestagent
 COPY root/ /
-RUN chmod 0755 /usr/lib/cloudburrow/* \
+RUN cp -p /etc/cloudburrow-rocky-repos/*.repo /etc/yum.repos.d/ && rm -r /etc/cloudburrow-rocky-repos \
+ && chmod 0755 /usr/lib/cloudburrow/* \
  && systemctl mask systemd-udevd.service systemd-udevd-kernel.socket systemd-udevd-control.socket getty.target console-getty.service systemd-logind.service \
  && systemctl enable cloudburrow-network.service cloudburrow-vpc.service cloudburrow-relay6.service cloudburrow-guest-agent.service google-startup-scripts.service sshd.service \
     cloudburrow-ops-agent-fence.service cloudburrow-metadata-server.service google-cloud-ops-agent.service \

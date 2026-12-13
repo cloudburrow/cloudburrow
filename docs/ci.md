@@ -912,7 +912,15 @@ own `prefetch` then finds every image there and starts no cluster. Each part pre
 itself took about three minutes of its twelve (PR #2456's run 47148810910: emulators 12/13's
 suite step took 654 s against 288 s before the block, and its browser step ran out of time). A
 part whose artifact is missing prefetches what is missing itself. The prefetched images are not
-kept in the Actions cache (the budget below has no room for them).
+kept in the Actions cache (the budget below has no room for them). Compute Engine's VM images are
+not built there: `instance-images` needs `vm-images`, downloads its tars where a prefetch stores
+the `compute` on-demand group (remotehosts' walk-through, whose prefetch stores the default groups;
+the parts' own prefetches store only `CI_PREFETCH_ON_DEMAND`'s groups, from `scripts/compat-shards.sh`)
+and sets `CLOUDBURROW_VM_IMAGES`, and `prefetch` loads a family's tar rather than build it (it builds only one it does not find, as when `vm-images` failed). In main run
+49075073682 alloydb's and sqlreplicas' `instance-images` each built `rocky-linux-9` from a Rocky
+Linux mirror serving 3 to 10 kB/s, ran out both 6-minute tries, and failed `ci-green`. The
+`rocky-linux-9` build itself now reads one fixed minor release (`ROCKY_RELEASE`, the base's) from
+dl.rockylinux.org, `pub/rocky/<release>` and then `vault/rocky/<release>`, instead of the mirror list.
 
 What the block costs a part, measured on main run 47766943133 (bffe38b85, 317 compat parts of
 24 shards; remotehosts' did not run in it): restoring the shard's `instance-images` copy takes a

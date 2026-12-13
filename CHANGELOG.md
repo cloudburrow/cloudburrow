@@ -335,6 +335,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   block now also lets a Kubernetes Engine node reach the prefixes its VPC routes (a VPN or
   Interconnect site's LAN), and CI's compat parts store in their instance cache only the on-demand
   images no other artifact brings them, and load Compute Engine's VM images rather than build them.
+- Compute Engine's `rocky-linux-9` image installs Rocky Linux's packages from one fixed minor
+  release (9.9, the base image's) on dl.rockylinux.org, falling back to its vault once that release
+  is superseded, rather than through the mirror list, whose mirror could serve a few kB/s and run
+  the build past every attempt; the build stops, naming the fix, if the base is another release.
+  `cloudburrow prefetch` now loads a VM image saved under `CLOUDBURROW_VM_IMAGES` instead of
+  building it again (part of #2620).
 - Dataflow's Google-provided templates no longer fail to build when Maven Central answers the
   Artifact Registry wagon as missing (#2254, #2276). The release's `.mvn/extensions.xml` loads
   only that wagon, which only publishing to Artifact Registry uses, so the build now removes it
