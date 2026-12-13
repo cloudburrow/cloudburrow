@@ -273,9 +273,11 @@ not fit is split:
     were one part until it took 13.9 minutes on macOS (main run 47692260063, #2621).
     `vertexai-rest` runs the rest of that package.
   - `embedding` and `speech` are one WebAssembly package each.
+  - `bigquery` is `internal/bigqueryfront` alone: its compile under `-race` and its tests held
+    `rest-1` at 12.5 and 12.8 minutes on macOS (main runs 47766943133 and 47796761772, #2621).
   - `cli-1` and `cli-2` are `cmd/cloudburrow`, its tests split in two. The `unit-cli` job runs
     them from the binary `race-binaries` compiles; see below.
-  - `rest-1` to `rest-7` hold every other package but `test/repo`. They are balanced by the
+  - `rest-1` to `rest-7` hold every other package but `test/repo` and `internal/bigqueryfront`. They are balanced by the
     seconds in `RACE_WEIGHTS` (each package's longest on macos-latest in main runs 47239808392,
     47303490173 and 47374693358, and in the runs of 2026-12-06 where more), and a package with no
     weight goes to a part chosen by a hash of its path. They were four until `rest-4` took 13.4
@@ -358,13 +360,26 @@ not fit is split:
   push runs before it (a cancelled run is passed over), and fails, naming the job, when one took
   longer than 12 minutes in all three. A job over 12 in this run alone gets a warning only, since
   runner speed varies (the macOS race build took 5.2 to 15.6 minutes in six runs of one day). A
-  job is known by its name, so a split or renamed one starts again from its first run.
+  job is known by its name, so a split or renamed one starts again from its first run. It costs
+  few API calls: the 15-minute guard keeps the times it read (`CI_JOB_DURATIONS_OUT`) for this
+  run's check and as the run's `ci-job-durations` artifact (7 days), so each earlier run is two
+  calls (its artifact) rather than about 16 pages of jobs, which it falls back to for a run without
+  one. It never fails on GitHub's own trouble: a run it cannot read is left out with a warning, and
+  with fewer than three runs nothing can fail.
   `scripts/ci-job-trend-allowances.tsv` gives a job that no split can bring under 12 (one test
   longer than a part's share) its own minutes, never more than 15. Each line names the test and
   its issue. Today it names none: `gkeupgrade`'s first part, `TestGKERollbackSafeUpgradeRollback`
   alone (588 s: two control plane upgrades, a rollback and a create), had one until the control
   plane upgrade restarted once (#2621). Run it on any main run with
   `sh scripts/ci-job-trend.sh cloudburrow/cloudburrow <run-id> <attempt> 12 3 scripts/ci-job-trend-allowances.tsv`.
+
+**The compat tools image, built once.** The `tools-image` job builds
+`test/compat/testdata/tools` (the Google Cloud CLI, Terraform, OpenTofu and their providers) once a
+run, in up to three tries, and uploads it as `compat-tools-image`; each compat part downloads it and
+loads it while its instance starts (`.github/scripts/tools-image.sh`, #2621). Each part built it
+before, about 300 MB from releases.hashicorp.com and GitHub a part, and one download cut short
+failed two parts of main run 49052439799. A part whose download or load fails builds it itself,
+and a failed build prints its error lines (ERROR, curl, sha256sum), not only the log's tail.
 
 **Refreshing the durations.** When a part comes close to 12 minutes, or a shard gains many tests,
 refresh `scripts/compat-durations.tsv` from a main push run. Run

@@ -490,6 +490,7 @@ jobs:
 
   # make test-race, in parts (scripts/race-shards.sh, make test-race-part):
   # the WebAssembly packages one a part (internal/service/vertexai in three),
+  # internal/bigqueryfront alone (12.8 minutes in rest-1 on macOS, #2621),
   # cmd/cloudburrow in two (unit-cli), the rest by their measured times in
   # seven, and test/repo's tests by theirs in three (708 s of rest-1 alone on
   # macOS, main run 47374693358, which ran out the job's 15 minutes). Every
@@ -509,7 +510,7 @@ jobs:
       matrix:
         target: ${{ fromJSON((github.event_name == 'merge_group' || github.event_name == 'pull_request') && '[{"go":"1.27","os":"ubuntu-latest"}]' || '[{"go":"1.26","os":"ubuntu-latest"},{"go":"1.27","os":"ubuntu-latest"},{"go":"1.27","os":"macos-latest"}]') }}
         # cli-1 and cli-2, cmd/cloudburrow's, are unit-cli's.
-        part: [vertexai-wasm-1, vertexai-wasm-2, vertexai-rest, embedding, speech, rest-1, rest-2, rest-3, rest-4, rest-5, rest-6, rest-7, repo-1, repo-2, repo-3]
+        part: [vertexai-wasm-1, vertexai-wasm-2, vertexai-rest, embedding, speech, bigquery, rest-1, rest-2, rest-3, rest-4, rest-5, rest-6, rest-7, repo-1, repo-2, repo-3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -1316,6 +1317,40 @@ jobs:
           # Image archives are compressed already.
           compression-level: 0
 
+  # The compat tools image (test/compat/testdata/tools: the Google Cloud
+  # CLI, Terraform, OpenTofu and their providers), built once a run for the
+  # compat parts (.github/scripts/tools-image.sh, #2621): each part built
+  # it, about 300 MB of downloads from releases.hashicorp.com and GitHub a
+  # part, and one cut short failed sqlreplicas 7/21 and 17/21 in main run
+  # 49052439799. Three tries here; a part whose download or load fails
+  # builds it itself.
+  tools-image:
+    name: compat tools image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration'))
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            .github/scripts/tools-image.sh
+            test/compat/testdata/tools
+          sparse-checkout-cone-mode: false
+      - name: Build the tools image
+        run: .github/scripts/tools-image.sh build "$RUNNER_TEMP/tools-image"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compat-tools-image
+          path: ${{ runner.temp }}/tools-image
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+          # zstd already.
+          compression-level: 0
+
   # The test binaries the compat parts and the builtin storage job run
   # (.github/scripts/test-bin.sh), compiled once: each compat job compiled
   # the compat package itself for 3 to 6 minutes, and the browser package
@@ -2019,7 +2054,7 @@ jobs:
     # And the on-demand node images (node-images), whatever its result: a
     # part's watch downloads one only when a node asks for it, and a missing
     # artifact then fails the part's kindblock check, naming it.
-    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries, node-images, instance-images]
+    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries, node-images, instance-images, tools-image]
     if: &compat-if >-
       !cancelled() && needs.changes.result == 'success' && needs.build.result == 'success' &&
       needs.build-onnx.result == 'success' && needs.test-binaries.result == 'success' &&
@@ -2028,6 +2063,7 @@ jobs:
       (needs.instance-images.result == 'success' || needs.instance-images.result == 'failure') &&
       (needs.alloydb-images.result == 'success' || needs.alloydb-images.result == 'failure') &&
       (needs.remotehosts-binaries.result == 'success' || needs.remotehosts-binaries.result == 'failure') &&
+      (needs.tools-image.result == 'success' || needs.tools-image.result == 'failure') &&
       (github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration'))
     strategy:
       fail-fast: false
@@ -2637,6 +2673,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/cb/cache" "instance-images-$SHARD"
+      # The compat tools image the tools-image job built once (#2621), which
+      # the suite step loads while the instance starts. Missing is not an
+      # error: that step then builds it (.github/scripts/tools-image.sh).
+      - name: Download the compat tools image
+        if: steps.part.outputs.instance == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/tools-image" compat-tools-image
 
       - name: Block the instance's kind nodes' egress
         if: steps.part.outputs.instance == 'true'
@@ -2758,15 +2803,17 @@ jobs:
           # block does not cover, as kind's containerd pulled in the
           # instance's node before.
           # The tools image (test/compat's toolsImage: its tag is the
-          # Dockerfile's hash) builds while the instance's images are
-          # fetched and it starts; compat.test then finds it built. Built by
+          # Dockerfile's hash) loads while the instance's images are
+          # fetched and it starts; compat.test then finds it. Built by
           # compat.test after `up`, it took 55 to 67 s of every part's test
-          # time (PR #2456's run 47207823942). Outside the cages either way:
-          # compat.test's build goes through gocage's docker build relay.
+          # time (PR #2456's run 47207823942); built in each part, its
+          # downloads failed two parts of main run 49052439799, so the
+          # tools-image job builds it once a run (#2621) and a part builds
+          # it only when that image does not load.
           tools_build=""
           if [ -s "$PART_DIR/c" ]; then
-            tools_image=cloudburrow-compat-tools:$(sha256sum test/compat/testdata/tools/Dockerfile | cut -c1-12)
-            docker build -q --platform linux/amd64 -t "$tools_image" -f test/compat/testdata/tools/Dockerfile test/compat/testdata/tools > tools-build.log 2>&1 &
+            tools_image=$(.github/scripts/tools-image.sh tag)
+            .github/scripts/tools-image.sh load "$RUNNER_TEMP/tools-image" > tools-build.log 2>&1 &
             tools_build=$!
           fi
           # remotehosts' flags name the stand-in (--compute): prefetch
@@ -2938,7 +2985,7 @@ jobs:
               # before the first test: main run 46636109120's gke 4/9 spent
               # 3.7 minutes there with nothing in its log.
               if [ -n "$tools_build" ] && ! wait "$tools_build"; then
-                tail -30 tools-build.log; echo "the tools image ($tools_image) did not build"; exit 1
+                cat tools-build.log; echo "the tools image ($tools_image) neither loaded nor built"; exit 1
               fi
               echo "== $(date -u +%T) compat.test: $(wc -l < "$PART_DIR/c") tests, -timeout $(left)"
               test_bin "$COMPAT_TEST" test/compat -timeout "$(left)" -v -run "^($(paste -sd'|' "$PART_DIR/c"))\$" | tee compat.log
@@ -3530,7 +3577,7 @@ jobs:
     name: official SDK compatibility (${{ matrix.shard }} ${{ matrix.part }}/${{ matrix.parts }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries, node-images, instance-images]
+    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries, node-images, instance-images, tools-image]
     if: *compat-if
     strategy:
       fail-fast: false
@@ -3738,13 +3785,14 @@ jobs:
   # on a check that will not run. It also fails when any job of the run took
   # longer than 15 minutes (docs/ci.md, "No job over 15 minutes"), and on a
   # push to main when a job took longer than 12 in each of the last three
-  # main runs (#2621). 10 minutes: the second check reads three runs' jobs,
-  # about 15 pages each, side by side (3.7 minutes one after another).
+  # main runs (#2621). 10 minutes: the second check reads the two earlier
+  # runs' ci-job-durations artifacts, or their jobs' pages (about 15 of
+  # 30 each) where a run has none.
   ci-green:
     name: ci-green
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-warm-mod, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, localai-models, node-images, instance-images, compat, compat-b, compat-coverage]
+    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-warm-mod, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, localai-models, node-images, instance-images, tools-image, compat, compat-b, compat-coverage]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:
@@ -3768,10 +3816,24 @@ jobs:
           sparse-checkout-cone-mode: false
       # Every job of this run attempt (they all finished: ci-green needs
       # them), by its runner time; a re-run attempt is checked alone.
+      # It keeps the times it read (CI_JOB_DURATIONS_OUT) for the trend
+      # check below and, as this run's ci-job-durations artifact, for the
+      # next two main runs' (#2621: two API calls a run instead of about 16
+      # pages of jobs).
       - name: No job took longer than 15 minutes
         env:
           GH_TOKEN: ${{ github.token }}
+          CI_JOB_DURATIONS_OUT: ${{ runner.temp }}/durations.tsv
         run: sh scripts/ci-job-durations.sh "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" 15
+      - name: Keep the job times for the next main runs' trend check
+        if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && hashFiles(format('{0}/durations.tsv', runner.temp)) != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-job-durations
+          path: ${{ runner.temp }}/durations.tsv
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
       # And no job over 12 minutes run after run (#2621): one that took
       # longer in this run and in each of the two main push runs before it
       # fails main, naming it, while it still has up to three minutes to
@@ -3780,8 +3842,11 @@ jobs:
       # most 15, in scripts/ci-job-trend-allowances.tsv. Pushes to main
       # only: a pull request runs the fast jobs alone, and the main runs'
       # times are not its own.
+      # Never fails on an API error, only on times it read: a run it cannot
+      # read is left out with a warning (scripts/ci-job-trend.sh).
       - name: No job took longer than 12 minutes in each of the last 3 main runs
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
+          CI_JOB_TREND_THIS_RUN: ${{ runner.temp }}/durations.tsv
         run: sh scripts/ci-job-trend.sh "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" 12 3 scripts/ci-job-trend-allowances.tsv
