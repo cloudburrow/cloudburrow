@@ -45,7 +45,7 @@ import (
 // both from the server's metadata, for the table its qualifier names or
 // the session's database.
 //
-// UNVERIFIED (2026-12-13; Google documents none of these): the code and
+// UNVERIFIED (re-read 2026-12-13, work-with-vectors-preview; Google documents none of these): the code and
 // wording of each refusal (1235 for a form Google says is unsupported,
 // 1231 for a bad option); that an option other than the two documented
 // ones is refused; that NEAREST..TO on a table without a vector index is
