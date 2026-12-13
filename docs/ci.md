@@ -391,6 +391,48 @@ before, about 300 MB from releases.hashicorp.com and GitHub a part, and one down
 failed two parts of main run 49052439799. A part whose download or load fails builds it itself,
 and a failed build prints its error lines (ERROR, curl, sha256sum), not only the log's tail.
 
+**The compat tests' own images, built once.** The `test-images` job of `ci.yml` and of
+`nightly-sql-ephemeral.yml` builds each image a compat test builds from its own Dockerfile, one
+matrix entry an image, once a run, in up to three tries of 220 s, and uploads it as
+`compat-test-image-<name>` (`.github/scripts/test-image.sh`, #2806):
+
+| Image (`test/compat/testdata/<name>`) | What it holds | Tests |
+|---|---|---|
+| `sqlpscconnectors` | Google's Java, Python and Node.js Cloud SQL connectors, run on a VM in a chroot of it | `TestCloudSQLConnectorsPSCJavaPythonNode{Postgres,MySQL}2348` |
+| `alloydbconnectors` | the AlloyDB Java and Python connectors and the Auth Proxy | `TestAlloyDBConnectorsSendRealSQL` |
+| `egress` | the no-egress container's Python and Node.js clients | `TestServedClientsSendNothingOffTheMachine`, `TestEnvResolvesNoGoogleName` |
+| `envdns` | gcloud and Java beside egress's clients | `TestEnvResolvesNoGoogleName` |
+
+Each part that ran one of those tests built its image inside the test, with Maven, pip and npm
+installs: 34 s to 1m44s in main run 49063106371, and main run 49089741994's sqlreplicas 2/21
+stalled after pip's downloads until the build's 6 minutes. Only the parts that run one of those
+tests (`COMPAT_TEST_IMAGE_TESTS_<name>`, `compat_part_test_images`) download and load the images
+they need, in "Load the compat test images", before the part's clock starts. Unlike the tools
+image, nothing falls back: a failed build fails the job and `ci-green`, a part that needs a missing
+image fails in that step, naming it, and the test itself fails rather than build it
+(`CLOUDBURROW_REQUIRE_PREBUILT_TEST_IMAGES`, checked in `prebuiltTestImage`, the only caller of
+`buildTestImage`). An image's tag is the hash of its directory's regular files, which the test and
+the script compute alike, so a change to a Dockerfile, a lockfile or a probe is built by the job of
+the same run. Every package the images install from a registry is locked with its hash:
+
+- Python: `requirements.txt`, compiled from `requirements.in` (the command is in its header), under
+  `pip install --require-hashes --no-deps --only-binary=:all:`, in all four;
+- Node.js: `package-lock.json` under `npm ci`, in `sqlpscconnectors`, `egress` and `envdns`
+  (`egress` and `envdns` share their lockfiles byte for byte, and so their first layers);
+- Java: Apache Maven 3.9 (checked against Apache's SHA-512), whose resolver checks every jar and
+  POM it fetches, the dependency plugin's own included, against `maven-checksums.sha256`;
+  `maven.config` turns the trusted-checksums post-processor on and makes it fail on any artifact
+  the list lacks. Bookworm's Maven 3.8 cannot. After a change to a `pom.xml`, run
+  `.github/scripts/test-image.sh maven-lock <name>`, which resolves the pom from nothing with the
+  images' own Maven and JDK and records each artifact's SHA-256 (then remove the tools image it
+  names);
+- Debian packages come from the snapshot.debian.org pin (#2258), Go modules are checked against
+  `go.sum`, and the downloaded binaries (the Auth Proxy, gcloud, Maven) against published checksums.
+
+`TestTestImagesArePrebuiltAndLoaded` (test/repo) holds the jobs, the loads, the tags, the lockfiles
+and the lists of tests to each other.
+Each test's planned time (`scripts/compat-durations.tsv`) is the test alone.
+
 **Refreshing the durations.** When a part comes close to 12 minutes, or a shard gains many tests,
 refresh `scripts/compat-durations.tsv` from a main push run. Run
 `scripts/compat-durations.sh <run-id>...`, which reads the runs' `compat-log-*` artifacts and keeps

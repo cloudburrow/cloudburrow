@@ -366,9 +366,12 @@
 # 78 s in all; both given 10 more).
 # #2348's PSC tests, measured on an M-series Mac beside other instances 2026-12-02:
 # TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348 50 s and ...MySQL2348 54 s with
-# the connectors' image built (155 s with its probe layers rebuilt; its build from
-# nothing, Maven, npm and pip installs and jlink, is not measured, and each part
-# that runs one builds it), given 330 each for CI's runners; TestCloudSQLPSCAutoConnectionStatuses2348 28 s (given 60)
+# the connectors' image built (155 s with its probe layers rebuilt), given 330 each
+# while each part that ran one built the image (Maven, npm and pip installs and
+# jlink) inside the test. Since #2806 the test-images job builds it once a run
+# and the part loads it before its clock starts, so each is given 180, the test
+# alone (its VM, the root filesystem's export and copy, three connectors) at
+# about three times the Mac's; TestCloudSQLPSCAutoConnectionStatuses2348 28 s (given 60)
 # and TestCloudSQLPSCDNSAutomationFields2348 (sql, browser) 17 s (given 40).
 # The Service Directory tests (#2357)
 # likewise: TestGcloudServiceDirectory 15 s, TestTerraformServiceDirectory
@@ -447,8 +450,14 @@
 # Round 7 (#2350), measured locally 2026-12-02: TestGKECloudDNSClusterScope2350 84 and 91 s (given 220),
 # TestTerraformContainerCloudDNSClusterScope2350 69 s (given 180), TestGcloudContainerCloudDNS2350 now 67 s
 # (still given 150), TestZonalCloudDNS2350 under 1 s (given 5, served).
-# TestAlloyDBConnectorsSendRealSQL (alloydb) is 210: 195 s in main run 46863935392's
+# TestAlloyDBConnectorsSendRealSQL (alloydb) was 210: 195 s in main run 46863935392's
 # alloydb 10/11 (job 143420461871), whose part reached its deadline past its plan of 170.
+# Since #2806 the test-images job builds its connectors' image once a run and the part
+# loads it before its clock starts: main run 49063106371's alloydb 16/21 took 204.5 s,
+# 1m44s of it the image's build, so the test alone is about 100 s, given 120.
+# Likewise TestServedClientsSendNothingOffTheMachine (served 9/28 there: 79.6 s, 34 s
+# of it the egress image's build) is given 65, and TestEnvResolvesNoGoogleName
+# (storage 2/13: 136.1 s, 34 s for the egress image and 46 s for envdns's) 100.
 # iam x alone (240) is an estimate (#2393): the step starts a Spanner-only and then a
 # Bigtable-only instance with --iam-enforcement=on and runs one test on each (under 1 s each,
 # and 12 to 44 s to start on a Mac), against spark's dockeroff step's 90 s for one start,
@@ -596,7 +605,7 @@ alloydb	c	TestAlloyDBCMEK	116
 alloydb	c	TestAlloyDBCMEKReleasesLoops2519	150
 alloydb	c	TestAlloyDBCMEKVolumeGrows	187
 alloydb	c	TestAlloyDBConnectionPoolingAndAddresses	105
-alloydb	c	TestAlloyDBConnectorsSendRealSQL	210
+alloydb	c	TestAlloyDBConnectorsSendRealSQL	120
 alloydb	c	TestAlloyDBPrivateIPReachableFromAVM	391
 alloydb	c	TestAlloyDBDefaultVersion2291	48
 alloydb	c	TestAlloyDBExportAndImport	54
@@ -2352,7 +2361,7 @@ served	c	TestPinnedToolsGainNoUnmappedEndpoint	9
 served	c	TestPrivateCAKMSKeysCMEKAndIssuanceRules	10
 served	c	TestProxylessGRPCClientTLSOverXDSOverTLS	6
 served	c	TestSecureWebProxyThroughTheGoClients	20
-served	c	TestServedClientsSendNothingOffTheMachine	99
+served	c	TestServedClientsSendNothingOffTheMachine	65
 served	c	TestServiceDirectoryQuotas2357	5
 served	c	TestTerraformCertificateManager	40
 served	c	TestTerraformComputeConnectionDraining2226	17
@@ -2694,8 +2703,8 @@ sqlreplicas	c	TestCloudSQLMySQLRootDeletedReplica	53
 sqlreplicas	c	TestCloudSQLPSCAutoConnections	11
 sqlreplicas	c	TestCloudSQLPasswordAuthentication	326
 sqlreplicas	c	TestCloudSQLPSCAutoConnectionStatuses2348	60
-sqlreplicas	c	TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348	330
-sqlreplicas	c	TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348	330
+sqlreplicas	c	TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348	180
+sqlreplicas	c	TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348	180
 sqlreplicas	c	TestCloudSQLPhysicalRestoreHighAvailability2445	305
 sqlreplicas	c	TestCloudSQLPhysicalRestoreReplica2445	176
 sqlreplicas	c	TestCloudSQLPrivateIPAndPSCReachableFromAVM	200
@@ -2887,7 +2896,7 @@ storage	c	TestConsoleReadsHoldNoCredentials	8
 storage	c	TestConsoleStateSaveResetLoadRestores	2
 storage	c	TestConsoleTerminalReachesThisInstanceAndNotGoogle	46
 storage	c	TestDiagnoseBundleHoldsNoCredentials	9
-storage	c	TestEnvResolvesNoGoogleName	182
+storage	c	TestEnvResolvesNoGoogleName	100
 storage	c	TestFaultInjectionAgainstTheSDKRetry	10
 storage	c	TestGcloudAppEngineTargets	51
 storage	c	TestGcloudAsset2361	20

@@ -26,26 +26,40 @@ RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' > /etc/
 # Java runtime of the modules they use (jdeps --print-module-deps, plus the
 # EC and DNS providers TLS and the connector's TXT lookups load by name),
 # small enough to copy onto the VM.
-FROM base AS java
-RUN apt-get update && apt-get install -y --no-install-recommends openjdk-17-jdk-headless maven ca-certificates \
+FROM base AS javatools
+RUN apt-get update && apt-get install -y --no-install-recommends openjdk-17-jdk-headless ca-certificates curl \
  && rm -rf /var/lib/apt/lists/*
+# Apache Maven 3.9 (#2806): bookworm's Maven 3.8 cannot check what it
+# downloads against a committed list, and 3.9's resolver can. Its release
+# archive from Maven Central, checked against the SHA-512 Apache publishes
+# for it (dependencies.json's testOracles.apacheMaven).
+RUN curl --retry 5 --retry-all-errors --connect-timeout 20 --speed-limit 1024 --speed-time 60 -fsSLo /tmp/maven.tar.gz \
+      https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.16/apache-maven-3.9.16-bin.tar.gz \
+ && echo "831a8591fe20c8243b1dbe7d71e3244f31d1665b0804b2e825e38cbbe5ce0cafb8338851f90780735568773e0a6cd07bbec107cda0b896b008b861075358b6f6  /tmp/maven.tar.gz" | sha512sum -c - \
+ && tar -xzf /tmp/maven.tar.gz -C /opt && rm /tmp/maven.tar.gz \
+ && ln -s /opt/apache-maven-3.9.16/bin/mvn /usr/local/bin/mvn
+
+FROM javatools AS java
 COPY pom.xml Probe.java /java/
-# Maven 3.8 (bookworm's) downloads through Wagon, whose read timeout is the
-# maven.wagon.rto system property, 30 minutes by default: Maven 3.8's
-# resolver hands Wagon only one timeout, the larger of
-# aether.connector.connectTimeout and requestTimeout, as its connect
-# timeout, so neither bounds a download stalled on an open connection.
-# Main run 47578321699 sat silent here for six minutes (-q hid which
-# download). So a connection is given 20 s, a read stalled 30 s fails, an
-# attempt is cut at 2 minutes, and the whole resolution is retried (what it
-# fetched is kept); the transfers are logged, so a failure names the
-# artifact. The dependency plugin is pinned: the super-POM's 2.8 costs some
-# 80 more downloads, one at a time.
+COPY maven.config /java/.mvn/maven.config
+COPY maven-checksums.sha256 /java/trusted/checksums.sha256
+# Every jar and POM Maven fetches, the dependency plugin's own included, is
+# checked against maven-checksums.sha256 (SHA-256s by repository path) by
+# the resolver's trusted-checksums post-processor, which maven.config turns
+# on and makes fail on any artifact the list lacks (#2806); docs/ci.md says
+# how to regenerate the list after a change to pom.xml. Maven 3.9's native
+# HTTP transport bounds a read stalled on an open connection with
+# aether.connector.requestTimeout (Maven 3.8's Wagon did not: main run
+# 47578321699 sat silent here for six minutes). So a connection is given
+# 20 s, a read stalled 30 s fails, an attempt is cut at 2 minutes, and the
+# whole resolution is retried (what it fetched is kept, and checked again);
+# the transfers are logged, so a failure names the artifact. The dependency
+# plugin is pinned: the super-POM's costs many more downloads.
 RUN cd /java && for i in 1 2 3; do \
-      timeout 120 mvn -B -Dmaven.wagon.rto=30000 -Daether.connector.connectTimeout=20000 -Daether.connector.requestTimeout=20000 \
+      timeout 120 mvn -B -Daether.connector.connectTimeout=20000 -Daether.connector.requestTimeout=30000 \
         org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies -DoutputDirectory=/java/lib && break; \
       [ "$i" = 3 ] && exit 1; sleep 5; \
-    done && rm -rf /root/.m2 \
+    done && rm -rf /root/.m2 /java/.mvn /java/trusted \
  && mkdir classes && javac -cp '/java/lib/*' -d classes Probe.java
 RUN jlink --no-header-files --no-man-pages --compress=2 --output /jre \
       --add-modules java.base,java.desktop,java.management,java.naming,java.net.http,java.security.jgss,java.security.sasl,java.sql,jdk.jfr,jdk.unsupported,jdk.crypto.ec,jdk.crypto.cryptoki,jdk.naming.dns,jdk.localedata
@@ -53,10 +67,18 @@ RUN jlink --no-header-files --no-man-pages --compress=2 --output /jre \
 FROM base
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv ca-certificates \
  && rm -rf /var/lib/apt/lists/*
-RUN python3 -m venv /py && /py/bin/pip install --no-cache-dir \
-    cloud-sql-python-connector[pg8000,pymysql]==1.24.1 pg8000==1.31.7 PyMySQL==1.2.4
-COPY package.json /node/package.json
-RUN cd /node && npm install --omit=dev --no-audit --no-fund --fetch-timeout=60000 --fetch-retries=5 && npm cache clean --force \
+# The Python and Node.js packages from lockfiles with every package's hash
+# (#2806): requirements.txt (pip-compile style, from requirements.in) under
+# --require-hashes, which refuses any distribution not hashed there, and
+# package-lock.json under npm ci, which installs exactly the lock and checks
+# each package's integrity. The same packages on every build, whatever the
+# registries publish meanwhile.
+COPY requirements.txt /py-requirements.txt
+RUN python3 -m venv /py && /py/bin/pip install --no-cache-dir --require-hashes --no-deps --only-binary=:all: \
+      --timeout 60 --retries 5 -r /py-requirements.txt \
+ && rm /py-requirements.txt
+COPY package.json package-lock.json /node/
+RUN cd /node && npm ci --omit=dev --no-audit --no-fund --fetch-timeout=60000 --fetch-retries=5 && npm cache clean --force \
  && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /opt/yarn-*
 COPY --from=java /java /java
 COPY --from=java /jre /jre

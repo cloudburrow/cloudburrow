@@ -1418,6 +1418,51 @@ jobs:
           # zstd already.
           compression-level: 0
 
+  # The compat tests' own images (test/compat/testdata/<name>: the Cloud SQL
+  # PSC connectors (#2348), the AlloyDB connectors, the no-egress container's
+  # clients and envdns's gcloud and Java), built once a run, one an entry,
+  # for the compat parts that run a test of one (.github/scripts/
+  # test-image.sh, compat_part_test_images, #2806). Each such part built
+  # them inside its tests, Maven, pip and npm installs, 34 s to 3 minutes,
+  # and main run 49089741994's sqlreplicas 2/21 stalled after pip's
+  # downloads until the build's 6 minutes. Three tries here, and no
+  # fallback: a failed build fails this job and so ci-green, and the parts
+  # that need the image fail in "Load the compat test images", naming it;
+  # the other parts run. TestTestImagesArePrebuiltAndLoaded holds
+  # matrix.image to test-image.sh's names.
+  test-images:
+    name: compat test image (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration'))
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [sqlpscconnectors, alloydbconnectors, egress, envdns]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            .github/scripts/test-image.sh
+            test/compat/testdata/${{ matrix.image }}
+          sparse-checkout-cone-mode: false
+      - name: Build the image
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: .github/scripts/test-image.sh build "$IMAGE" "$RUNNER_TEMP/test-images"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compat-test-image-${{ matrix.image }}
+          path: ${{ runner.temp }}/test-images
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+          # zstd already.
+          compression-level: 0
+
   # The test binaries the compat parts and the builtin storage job run
   # (.github/scripts/test-bin.sh), compiled once: each compat job compiled
   # the compat package itself for 3 to 6 minutes, and the browser package
@@ -2150,7 +2195,10 @@ jobs:
     # And the on-demand node images (node-images), whatever its result: a
     # part's watch downloads one only when a node asks for it, and a missing
     # artifact then fails the part's kindblock check, naming it.
-    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries, node-images, instance-images, tools-image, cloudsql-ml-images]
+    # And the compat tests' own images (test-images), whatever its result:
+    # only the parts that run a test of one load it, and without it they
+    # fail ("Load the compat test images"); ci-green needs it.
+    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries, node-images, instance-images, tools-image, cloudsql-ml-images, test-images]
     if: &compat-if >-
       !cancelled() && needs.changes.result == 'success' && needs.build.result == 'success' &&
       needs.build-onnx.result == 'success' && needs.test-binaries.result == 'success' &&
@@ -2160,6 +2208,7 @@ jobs:
       (needs.alloydb-images.result == 'success' || needs.alloydb-images.result == 'failure') &&
       (needs.remotehosts-binaries.result == 'success' || needs.remotehosts-binaries.result == 'failure') &&
       (needs.tools-image.result == 'success' || needs.tools-image.result == 'failure') &&
+      (needs.test-images.result == 'success' || needs.test-images.result == 'failure') &&
       (github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration'))
     strategy:
       fail-fast: false
@@ -2180,6 +2229,9 @@ jobs:
       # The build job's CLI embeds the patched Spanner emulator, so the test
       # of it fails, naming the pin, rather than skip (#2263, #2336).
       CLOUDBURROW_REQUIRE_PATCHED_SPANNER: "1"
+      # The compat tests' own images come from the test-images job: a test
+      # fails without its image rather than build it (#2806).
+      CLOUDBURROW_REQUIRE_PREBUILT_TEST_IMAGES: "1"
     steps: &compat-steps
       # The job's deadlines, from its first step (#2620,
       # .github/scripts/watchdog.sh): STEP_DEADLINE, 90 s before the job's
@@ -2362,6 +2414,7 @@ jobs:
             echo "vm=$vm"
             echo "alloydb=$alloydb"
             echo "alloydb_majors=$alloydb_majors"
+            echo "test_images=$(compat_part_test_images "$d/items")"
             echo "sample=$sample"
             echo "browser=$browser"
             echo "standin=$(grep -qx standin "$d/x" && echo true || echo false)"
@@ -2814,6 +2867,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/tools-image" compat-tools-image
+      # The compat tests' own images the test-images job built once (#2806),
+      # those the part's tests run (compat_part_test_images). No fallback:
+      # without one the part fails here, naming it, and the test never
+      # builds it (CLOUDBURROW_REQUIRE_PREBUILT_TEST_IMAGES).
+      - name: Load the compat test images
+        if: steps.part.outputs.test_images != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGES: ${{ steps.part.outputs.test_images }}
+          RESULT: ${{ needs.test-images.result }}
+        run: |
+          read -ra images <<<"$IMAGES"
+          if [ "$RESULT" != success ]; then
+            echo "::warning title=test-images::the test-images job's result is $RESULT: an image it did not build fails this part below; re-run test-images (compat test image (NAME)) and this part"
+          fi
+          artifacts=()
+          for n in "${images[@]}"; do artifacts+=("compat-test-image-$n"); done
+          .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/test-images" "${artifacts[@]}"
+          for n in "${images[@]}"; do .github/scripts/test-image.sh load "$n" "$RUNNER_TEMP/test-images"; done
 
       - name: Block the instance's kind nodes' egress
         if: steps.part.outputs.instance == 'true'
@@ -3718,7 +3790,7 @@ jobs:
     name: official SDK compatibility (${{ matrix.shard }} ${{ matrix.part }}/${{ matrix.parts }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries, node-images, instance-images, tools-image, cloudsql-ml-images]
+    needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries, node-images, instance-images, tools-image, cloudsql-ml-images, test-images]
     if: *compat-if
     strategy:
       fail-fast: false
@@ -3951,7 +4023,7 @@ jobs:
     name: ci-green
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, embedded, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, localai-models, node-images, instance-images, tools-image, compat, compat-b, compat-coverage, cloudsql-ml-images]
+    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, embedded, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, localai-models, node-images, instance-images, tools-image, test-images, compat, compat-b, compat-coverage, cloudsql-ml-images]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:

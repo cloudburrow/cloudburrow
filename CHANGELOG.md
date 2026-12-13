@@ -467,6 +467,16 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   metadata server), and a test lists its own site host (`to ADDR FROM UNTIL` in the block's
   expected file), so the #2443 hybrid tests' probes of 11.0.73.10 and 11.0.74.10 show as EXPECTED,
   not BLOCKED (#2787).
+- CI: the compat tests' own images (`test/compat/testdata/` `sqlpscconnectors`, Google's Java,
+  Python and Node.js Cloud SQL connectors; `alloydbconnectors`; `egress`; `envdns`) are built once
+  a run by a `test-images` job, in `ci.yml` and in `nightly-sql-ephemeral.yml`, and loaded by the
+  compat parts that run a test of one, rather than built inside each of those tests: 34 s to 1m44s
+  of a part, and in main run 49089741994's sqlreplicas 2/21 a stall after pip's downloads until the
+  build's 6 minutes. A failed build fails the run, a part without its image fails naming it, and in
+  CI a test never builds one. Every image's packages install from lockfiles with hashes:
+  `requirements.txt` with `pip --require-hashes`, `package-lock.json` with `npm ci`, and Maven's jars
+  and POMs checked by Maven 3.9's trusted checksums against `maven-checksums.sha256`
+  (`test-image.sh maven-lock` regenerates it). The tests' planned times are the tests alone (#2806).
 - CI: a compat part's setup no longer runs out of its 10 minutes on one slow download (main run
   49089741994's memorystore 13/17 and sqlreplicas 1/21). `fetch-artifact.sh` fetches 32 MB chunks
   that its 16 streams take in turn, requests a chunk again once it has been on its way 20 s with

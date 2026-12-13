@@ -21,7 +21,14 @@ RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' > /etc/
  && rm -f /etc/apt/sources.list
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv iptables iproute2 ca-certificates \
  && rm -rf /var/lib/apt/lists/*
-RUN python3 -m venv /py && /py/bin/pip install --no-cache-dir \
-    google-cloud-kms==3.19.0 google-auth==2.63.1 google-api-core==2.44.0
-RUN mkdir /node && cd /node && npm init -y >/dev/null \
- && npm install --no-audit --no-fund --fetch-timeout=60000 --fetch-retries=5 @google-cloud/kms@6.3.0 google-gax@6.17.0 google-auth-library@11.3.4 @grpc/grpc-js
+# The Python and Node.js packages from lockfiles with every package's hash
+# (#2806), as testdata/sqlpscconnectors installs its own: requirements.txt
+# (from requirements.in) under --require-hashes, which refuses any
+# distribution not hashed there, and package-lock.json under npm ci, which
+# installs exactly the lock and checks each package's integrity.
+COPY requirements.txt /py-requirements.txt
+RUN python3 -m venv /py && /py/bin/pip install --no-cache-dir --require-hashes --no-deps --only-binary=:all: \
+      --timeout 60 --retries 5 -r /py-requirements.txt \
+ && rm /py-requirements.txt
+COPY package.json package-lock.json /node/
+RUN cd /node && npm ci --omit=dev --no-audit --no-fund --fetch-timeout=60000 --fetch-retries=5 && npm cache clean --force

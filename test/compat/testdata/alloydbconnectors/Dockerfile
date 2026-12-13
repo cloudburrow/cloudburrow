@@ -20,27 +20,45 @@ RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' > /etc/
       > /etc/apt/sources.list.d/debian.sources \
  && rm -f /etc/apt/sources.list
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv iptables iproute2 ca-certificates \
-    openjdk-17-jdk-headless maven curl \
+    openjdk-17-jdk-headless curl \
  && rm -rf /var/lib/apt/lists/*
-RUN python3 -m venv /py && /py/bin/pip install --no-cache-dir \
-    google-cloud-alloydb-connector[pg8000]==1.15.0
+# The Python connector from a lockfile with every distribution's hash
+# (#2806), as testdata/sqlpscconnectors installs its own: requirements.txt
+# (from requirements.in) under --require-hashes, which refuses any
+# distribution not hashed there.
+COPY requirements.txt /py-requirements.txt
+RUN python3 -m venv /py && /py/bin/pip install --no-cache-dir --require-hashes --no-deps --only-binary=:all: \
+      --timeout 60 --retries 5 -r /py-requirements.txt \
+ && rm /py-requirements.txt
+# Apache Maven 3.9 (#2806): bookworm's Maven 3.8 cannot check what it
+# downloads against a committed list, and 3.9's resolver can. Its release
+# archive from Maven Central, checked against the SHA-512 Apache publishes
+# for it (dependencies.json's testOracles.apacheMaven).
+RUN curl --retry 5 --retry-all-errors --connect-timeout 20 --speed-limit 1024 --speed-time 60 -fsSLo /tmp/maven.tar.gz \
+      https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.16/apache-maven-3.9.16-bin.tar.gz \
+ && echo "831a8591fe20c8243b1dbe7d71e3244f31d1665b0804b2e825e38cbbe5ce0cafb8338851f90780735568773e0a6cd07bbec107cda0b896b008b861075358b6f6  /tmp/maven.tar.gz" | sha512sum -c - \
+ && tar -xzf /tmp/maven.tar.gz -C /opt && rm /tmp/maven.tar.gz \
+ && ln -s /opt/apache-maven-3.9.16/bin/mvn /usr/local/bin/mvn
 COPY pom.xml /java/pom.xml
-# Maven 3.8 (bookworm's) downloads through Wagon, whose read timeout is the
-# maven.wagon.rto system property, 30 minutes by default: Maven 3.8's
-# resolver hands Wagon only one timeout, the larger of
-# aether.connector.connectTimeout and requestTimeout, as its connect
-# timeout, so neither bounds a download stalled on an open connection.
-# Main run 47578321699 sat silent here for six minutes (-q hid which
-# download). So a connection is given 20 s, a read stalled 30 s fails, an
-# attempt is cut at 2 minutes, and the whole resolution is retried (what it
-# fetched is kept); the transfers are logged, so a failure names the
-# artifact. The dependency plugin is pinned: the super-POM's 2.8 costs some
-# 80 more downloads, one at a time.
+COPY maven.config /java/.mvn/maven.config
+COPY maven-checksums.sha256 /java/trusted/checksums.sha256
+# Every jar and POM Maven fetches, the dependency plugin's own included, is
+# checked against maven-checksums.sha256 (SHA-256s by repository path) by
+# the resolver's trusted-checksums post-processor, which maven.config turns
+# on and makes fail on any artifact the list lacks (#2806); docs/ci.md says
+# how to regenerate the list after a change to pom.xml. Maven 3.9's native
+# HTTP transport bounds a read stalled on an open connection with
+# aether.connector.requestTimeout (Maven 3.8's Wagon did not: main run
+# 47578321699 sat silent here for six minutes). So a connection is given
+# 20 s, a read stalled 30 s fails, an attempt is cut at 2 minutes, and the
+# whole resolution is retried (what it fetched is kept, and checked again);
+# the transfers are logged, so a failure names the artifact. The dependency
+# plugin is pinned: the super-POM's costs many more downloads.
 RUN cd /java && for i in 1 2 3; do \
-      timeout 120 mvn -B -Dmaven.wagon.rto=30000 -Daether.connector.connectTimeout=20000 -Daether.connector.requestTimeout=20000 \
+      timeout 120 mvn -B -Daether.connector.connectTimeout=20000 -Daether.connector.requestTimeout=30000 \
         org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies -DoutputDirectory=/java/lib && break; \
       [ "$i" = 3 ] && exit 1; sleep 5; \
-    done && rm -rf /root/.m2
+    done && rm -rf /root/.m2 /java/.mvn /java/trusted
 # The Auth Proxy, checked against the SHA-256 its release page lists
 # (github.com/GoogleCloudPlatform/alloydb-auth-proxy/releases/tag/v1.18.0).
 ARG TARGETARCH

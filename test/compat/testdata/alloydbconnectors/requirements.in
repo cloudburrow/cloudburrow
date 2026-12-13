@@ -1,0 +1,6 @@
+# Google's AlloyDB Python connector for TestAlloyDBConnectorsSendRealSQL.
+# requirements.txt locks it, with hashes (#2806); after a change here:
+#   uv pip compile --universal --python-version 3.11 --generate-hashes --no-header \
+#     --emit-index-url requirements.in -o requirements.txt
+# (Python 3.11 is bookworm's python3, which the Dockerfile's venv runs.)
+google-cloud-alloydb-connector[pg8000]==1.15.0
