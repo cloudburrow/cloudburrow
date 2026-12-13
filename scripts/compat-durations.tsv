@@ -669,7 +669,9 @@ alloydb	c	TestGcloudAlloyDBCMEK	11
 alloydb	c	TestGcloudDatabaseMigration	90
 alloydb	c	TestTerraformAlloyDB	116
 alloydb	c	TestTerraformAlloyDBObservability2353	120
-alloydb	c	TestAlloyDBInsightsExecutions2261	71
+# #2888 (Landing 214): the Ultra Fast Cache hit-rate wait adds up to 240 s (Google's 60 s sampling plus 180 s delay)
+# to the measured 71 s; planned at the worst case.
+alloydb	c	TestAlloyDBInsightsExecutions2261	311
 alloydb	c	TestDataMigrationConversionWorkspaces	74
 alloydb	c	TestDataMigrationPostgresCloudSQLSelectedDatabases	111
 alloydbai	c	TestAlloyDBAIForecast2288	165
