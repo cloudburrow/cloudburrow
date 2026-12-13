@@ -1,0 +1,33 @@
+# The ghcr.io/cloudburrow/litert-lm images released on debian:trixie-slim,
+# before the distroless base (#2742): every release from v0.1.0 to the last
+# one NOTICE says was built on trixie-slim, in order. For each, the index
+# digest its release published (from its release notes, or for v0.16.0 the
+# run's log: run 48291930829 pushed the image, the release was not
+# published), the manifest of the Debian packages it holds, and a note.
+#
+# .github/workflows/litert-lm-released-sources.yml, run by the maintainer,
+# publishes ghcr.io/cloudburrow/litert-lm:<tag>-source for each image listed
+# here (.github/scripts/litert-lm-released.sh reads this file), after
+# checking the image's own dpkg database against its manifest.
+# TestReleasedLiteRTLM* in test/repo/litertlmreleased_test.go fails when a
+# release is missing, out of order, or names no manifest. A release retried
+# under the same tag publishes a new digest: add it here before running the
+# workflow for that tag (the run warns when the tag has moved).
+#
+# tag	image	manifest	note
+v0.1.0	none	-	release.yml built no runtime image before v0.2.0 (#602)
+v0.2.0	sha256:7a53bcd951abd345a643be94dd5d76c01f6eea18b2cb8d3d9c865adfcbe83a75	deploy/litert-lm/released/trixie-slim-20261120.tsv	built 2026-11-18T14:50Z from deb.debian.org
+v0.3.0	sha256:733544ef93ecdff8447f25306f54f4836d48785a004124a7f70a33138b4669b8	deploy/litert-lm/released/trixie-slim-20261120.tsv	built 2026-11-18T23:46Z from deb.debian.org
+v0.4.0	sha256:2dc504c0fa4347b70ca6d8c111ce1e9f43b4581caf3738845e6e7bc3a84e0611	deploy/litert-lm/released/trixie-slim-20261120.tsv	built 2026-11-19T22:57Z from deb.debian.org
+v0.5.0	sha256:aaf910daa43cdee2413317a21f7862a872c2bf584e8d11b303894daf230dbc23	deploy/litert-lm/released/trixie-slim-20261121.tsv	built 2026-11-21T21:51Z from deb.debian.org
+v0.6.0	sha256:8fce31143c15053a5a64f38e55012e91be09002656034f5a417d2ef972343499	deploy/litert-lm/released/trixie-slim-20261121.tsv	built 2026-11-24T00:47Z from deb.debian.org
+v0.7.0	sha256:d928e618a13e3169b784b2545b92182df460ef81d08eee7294afe0c4c41378f3	deploy/litert-lm/released/trixie-slim-20261121.tsv	built 2026-11-25T10:07Z from deb.debian.org
+v0.8.0	sha256:5040a06674b7f62e38bf3aaca853f85fd353aeab3c0e7102ab01ebf3504d24bc	deploy/litert-lm/released/trixie-slim-20261121.tsv	built 2026-11-26T16:52Z from deb.debian.org
+v0.9.0	sha256:dc63717b4d7a744ddb4761447f11c0af3314d84b52e996d48b5e6d960626a55c	deploy/litert-lm/released/trixie-slim-20261120.tsv	snapshot.debian.org 20261120T000000Z, pinned (#2258)
+v0.10.0	sha256:3808c454a25f2b06754f3fc4beaba992624633b9b9df861d8a9081e270c2bce1	deploy/litert-lm/released/trixie-slim-20261120.tsv	snapshot.debian.org 20261120T000000Z, pinned
+v0.11.0	sha256:dea1c10aa908b23cdebeefd43c9c988628285915939ae615f12b8e39fcc7e162	deploy/litert-lm/released/trixie-slim-20261120.tsv	snapshot.debian.org 20261120T000000Z, pinned
+v0.12.0	sha256:a6af4198999504ea1156f02f88d467e7a437ae64f16cfabd8037cc7c4ffbdc8d	deploy/litert-lm/released/trixie-slim-20261120.tsv	snapshot.debian.org 20261120T000000Z, pinned
+v0.13.0	sha256:0cbe2338279e13df277aa7bb2f972f07a4b17a5365948145c8b80546febc4eea	deploy/litert-lm/released/trixie-slim-20261120.tsv	snapshot.debian.org 20261120T000000Z, pinned
+v0.14.0	sha256:73fcf7699640f03f1cc8a4fa3a363a100858f2b8a5022c79f372a4c4efe38d29	deploy/litert-lm/released/trixie-slim-20261120.tsv	snapshot.debian.org 20261120T000000Z, pinned
+v0.15.0	sha256:71a5e3568412a739d6684ef8c5993b04ea6665314acabd5d9330d27ebf45d0c2	deploy/litert-lm/released/trixie-slim-20261120.tsv	snapshot.debian.org 20261120T000000Z, pinned
+v0.16.0	sha256:b921b710de15ccf6e9c3284ebe34556ef33f0372867e985ee34cf1e26ebe2c1c	deploy/litert-lm/released/trixie-slim-20261120.tsv	snapshot.debian.org 20261120T000000Z, pinned; pushed 2026-12-09 by run 48291930829, release not yet published

@@ -301,7 +301,10 @@ the Dockerfile disagrees (#687). `deploy/litert-lm/runtime-packages.tsv` lists t
 packages for both platforms, read from its own dpkg metadata, and marks the GPL and LGPL ones.
 Each release publishes the Debian source of every package in the image beside it, as
 `ghcr.io/cloudburrow/litert-lm:<release tag>-source`, and fails if the image holds a package the
-list does not (NOTICE). The image has no shell, so run its programs as entrypoints
+list does not (NOTICE). The images released before that base, v0.2.0 to v0.16.0, are recorded by
+digest in `deploy/litert-lm/released-images.tsv`, each with the manifest of its Debian packages;
+`litert-lm-released-sources.yml`, run by the maintainer, publishes their source the same way as
+`ghcr.io/cloudburrow/litert-lm:<tag>-source` (#2742). The image has no shell, so run its programs as entrypoints
 (`docker run --entrypoint /usr/local/bin/cloudburrow_generate …`), as the CLI does.
 
 ### What would still change things
