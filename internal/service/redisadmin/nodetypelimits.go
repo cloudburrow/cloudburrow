@@ -217,8 +217,8 @@ func (r *clusterRecord) checkConfigsOn(nt memorystorepb.Instance_NodeType, cfg m
 // type to scale down vertically"), and on a scale-down a key of 128 MB or
 // more ("You can't update your cluster"). It reads the primaries, so the
 // caller holds c.mu, as an update does while it sets configs on the nodes.
-// The wording of each refusal is UNVERIFIED (the pages give the limits,
-// not Google's errors).
+// The wording of each refusal is UNVERIFIED (re-read 2026-12-13: the
+// pages give the limits, not Google's errors).
 func (c *clusters) checkNodeTypeMove(ctx context.Context, r *clusterRecord, nt memorystorepb.Instance_NodeType, cfg map[string]string) error {
 	if err := r.checkConfigsOn(nt, cfg); err != nil {
 		return err

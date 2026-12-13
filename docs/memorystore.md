@@ -868,8 +868,8 @@ cluster's `REDIS_` node types have the same values as Valkey's:
 - A change to a smaller node type while a primary holds a key of 128 MB or more (`MEMORY USAGE`)
   is `FAILED_PRECONDITION`: "You can't update your cluster" until the key is "less than 128 MB".
 
-The errors' wording is UNVERIFIED (the pages give the limits, not Google's errors; re-read
-2026-12-13: https://docs.cloud.google.com/memorystore/docs/cluster/about-scaling-instance-capacity,
+The errors' wording is UNVERIFIED (re-read 2026-12-13: the pages give the limits, not Google's
+errors; https://docs.cloud.google.com/memorystore/docs/cluster/about-scaling-instance-capacity,
 https://docs.cloud.google.com/memorystore/docs/cluster/supported-instance-configurations).
 
 **Zone distribution (#1908).** A Redis cluster's and a Valkey instance's
