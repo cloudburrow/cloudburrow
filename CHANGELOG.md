@@ -233,6 +233,15 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- CI: the CLI integration run's `TestStopKeepsSharedImageAnotherInstanceUses` (#2597) no longer
+  hangs its shard (#2727). Its first on-premises site builds the routers' image from Compute
+  Engine's debian-12 VM image. A fresh runner had to build that image from nothing, which
+  `ci.yml` allows 12.5 minutes for, inside a shard whose four tests had 12 minutes in all. Main
+  run 49052439730 timed out with the build still running. The test now runs alone in a third
+  shard. That shard loads the debian-12 image (`CLOUDBURROW_VM_IMAGES`) from a new `vm-image`
+  job, which restores the tar `ci.yml`'s `vm-images` job saves on main. A site that never runs
+  now fails before the binary's timeout, with its last status and the tail of the instance's
+  `up.log`.
 - AlloyDB: a server logging far more than usual (`alloydb.enable_auto_explain` with
   `auto_explain.log_min_duration` 0 logs a 1 MB plan for each INSERT of `CREATE EXTENSION
   postgis_tiger_geocoder`, 13 GB a minute) no longer holds its later log lines back for hours or
