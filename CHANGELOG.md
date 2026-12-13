@@ -279,6 +279,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- Cloud SQL: an instance on an older maintenance version (`POSTGRES_17_10.R20260707.00_00`,
+  `POSTGRES_16_14.R20260708.00_00`, `POSTGRES_18_4.R20260707.00_00`, MySQL 8.4's earlier build) runs
+  that release's server again, so its `databaseInstalledVersion` is the release's minor version
+  (`POSTGRES_17_10`), as Google's is. Since every PostgreSQL 12+ and MySQL 8.0.36+ server runs
+  `google_ml_integration`'s image (#2556, #2732), that image was always built from the version's
+  newest release, and an instance put on an older one kept running the newest minor; the image is
+  now built over the instance's own release (#2432, #2416).
 - CI: the CLI integration run's `TestStopKeepsSharedImageAnotherInstanceUses` (#2597) no longer
   hangs its shard (#2727). Its first on-premises site builds the routers' image from Compute
   Engine's debian-12 VM image. A fresh runner had to build that image from nothing, which

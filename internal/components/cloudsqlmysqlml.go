@@ -105,6 +105,14 @@ var cloudSQLMySQLMLMajors = map[string]string{"MYSQL_8_0": "8.0", "MYSQL_8_4": "
 // integration: its tag and build arguments; ok is false for a version
 // with none.
 func CloudSQLMySQLMLBuild(version string) (tag string, args []string, ok bool) {
+	return CloudSQLMySQLMLBuildRelease(version, "")
+}
+
+// CloudSQLMySQLMLBuildRelease is CloudSQLMySQLMLBuild over the image of
+// version's maintenance version mv (CloudSQLMLReleaseImage, #2432): a
+// server on an older release keeps that release's build. The newest
+// release's tag is CloudSQLMySQLMLBuild's.
+func CloudSQLMySQLMLBuildRelease(version, mv string) (tag string, args []string, ok bool) {
 	major := ""
 	for prefix, m := range cloudSQLMySQLMLMajors {
 		if version == prefix || strings.HasPrefix(version, prefix+"_") {
@@ -112,7 +120,7 @@ func CloudSQLMySQLMLBuild(version string) (tag string, args []string, ok bool) {
 			version = prefix
 		}
 	}
-	base := CloudSQLVersionImages[version]
+	base := CloudSQLMLReleaseImage(version, mv)
 	if major == "" || base == "" {
 		return "", nil, false
 	}
