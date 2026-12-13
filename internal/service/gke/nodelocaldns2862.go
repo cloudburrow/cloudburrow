@@ -63,7 +63,7 @@ func (s *Server) setDNSCacheLocked(p parsed, e *entry, next *containerpb.AddonsC
 	c := e.cluster
 	enabled := dnsCacheEnabled(next)
 	if c.GetAutopilot().GetEnabled() {
-		// UNVERIFIED wording; the rule is documented.
+		// UNVERIFIED wording (re-read 2026-12-13, kubernetes-engine/docs/how-to/nodelocal-dns-cache: it gives none); the rule is documented.
 		return nil, status.Error(codes.InvalidArgument, "NodeLocal DNSCache is enabled by default on Autopilot clusters and cannot be disabled.")
 	}
 	kind, project, dc := e.kind, e.project, c.GetNetworkConfig().GetDnsConfig()
