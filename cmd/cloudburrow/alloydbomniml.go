@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -35,12 +37,24 @@ func alloyDBOmniKeysDir(cfg config.Config) string {
 }
 
 // alloyDBRelayWait bounds how long an Omni server's start waits for the
-// relay's Service to be published.
-const alloyDBRelayWait = 2 * time.Minute
+// relay's Service to be published, and alloyDBRelayPoll how often it
+// looks (#2681); tests shorten them.
+var (
+	alloyDBRelayWait = 2 * time.Minute
+	alloyDBRelayPoll = time.Second
+)
 
 // serveOmniRelay starts the relay at the port it had before when it is
-// free, and gives the engine each server's settings.
+// free; serveOmniRelayLocked does it with relayMu held.
 func (s *alloyDBService) serveOmniRelay(api *alloydb.Server) error {
+	s.relayMu.Lock()
+	defer s.relayMu.Unlock()
+	s.relayStopped = false
+	_, err := s.serveOmniRelayLocked(api)
+	return err
+}
+
+func (s *alloyDBService) serveOmniRelayLocked(api *alloydb.Server) (*alloydb.OmniRelay, error) {
 	host := s.cfg.BindAddress
 	var r *alloydb.OmniRelay
 	var err error
@@ -51,42 +65,111 @@ func (s *alloyDBService) serveOmniRelay(api *alloydb.Server) error {
 	}
 	if r == nil {
 		if r, err = api.ServeOmniRelay(net.JoinHostPort(host, "0"), alloyDBOmniKeysDir(s.cfg)); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	_, port, _ := net.SplitHostPort(r.Addr())
 	_ = os.WriteFile(alloyDBOmniRelayPortFile(s.cfg), []byte(port+"\n"), 0o644)
 	s.omniRelay = r
-	s.engine.mlKey = r.Key
-	s.engine.removeKey = r.RemoveKey
-	s.engine.omniML = func(ctx context.Context, spec alloydb.ServerSpec) (components.AlloyDBOmniML, error) {
-		key, err := r.Key(spec.Server, spec.Project)
-		if err != nil {
-			return components.AlloyDBOmniML{}, err
-		}
-		ip := ""
-		deadline := time.Now().Add(alloyDBRelayWait)
-		for s.host != nil && s.host() != nil {
-			if ip = s.host().ServiceIP(alloyDBOmniRelayService); ip != "" || time.Now().After(deadline) {
-				break
-			}
-			select {
-			case <-ctx.Done():
-				return components.AlloyDBOmniML{}, ctx.Err()
-			case <-time.After(time.Second):
-			}
-		}
-		return components.AlloyDBOmniML{RelayIP: ip, Names: alloydb.OmniRelayNames(), Key: key, CAPEM: api.CACertPEM()}, nil
+	return r, nil
+}
+
+// relay is the relay serving now, nil when none is.
+func (s *alloyDBService) relay() *alloydb.OmniRelay {
+	s.relayMu.Lock()
+	defer s.relayMu.Unlock()
+	return s.omniRelay
+}
+
+// ensureOmniRelay is the relay serving now, started again when it is not
+// (its start at `up` failed): a relay that comes back is picked up.
+func (s *alloyDBService) ensureOmniRelay(api *alloydb.Server) (*alloydb.OmniRelay, error) {
+	s.relayMu.Lock()
+	defer s.relayMu.Unlock()
+	if s.omniRelay != nil {
+		return s.omniRelay, nil
 	}
-	return nil
+	if s.relayStopped {
+		return nil, errors.New("AlloyDB is stopping")
+	}
+	r, err := s.serveOmniRelayLocked(api)
+	if err == nil {
+		s.logf("AlloyDB: the AlloyDB Omni model relay is serving at %s", r.Addr())
+	}
+	return r, err
+}
+
+// relayServiceIP is the relay's Service's cluster IP as the cluster-host
+// publication reads it now, "" while it is not published.
+func (s *alloyDBService) relayServiceIP() string {
+	if s.host == nil {
+		return ""
+	}
+	return s.host().ServiceIP(alloyDBOmniRelayService)
+}
+
+// wireOmniML gives the engine the relay's keys and each Omni server's ML
+// settings, whether or not the relay started: an Omni server's start
+// starts it again when it is not serving, waits for its Service, and
+// fails when either never comes (withOmniML).
+func (s *alloyDBService) wireOmniML(api *alloydb.Server) {
+	s.engine.mlKey = func(server, project string) ([]byte, error) {
+		if r := s.relay(); r != nil {
+			return r.Key(server, project)
+		}
+		return nil, nil
+	}
+	s.engine.removeKey = func(server string) {
+		if r := s.relay(); r != nil {
+			r.RemoveKey(server)
+		}
+	}
+	s.engine.omniML = func(ctx context.Context, spec alloydb.ServerSpec) (components.AlloyDBOmniML, error) {
+		r, err := s.ensureOmniRelay(api)
+		if err != nil {
+			return components.AlloyDBOmniML{}, fmt.Errorf("CloudBurrow's AlloyDB Omni model relay is not running: %w", err)
+		}
+		return omniRelaySettings(ctx, spec, r.Key, s.relayServiceIP, api.CACertPEM(), alloyDBRelayWait, alloyDBRelayPoll)
+	}
+}
+
+// omniRelaySettings are spec's ML agent's settings: its key, and the
+// relay's Service's cluster IP, read again every poll until it is
+// published (a relay published, or published again, meanwhile is picked
+// up) for at most wait, after which it fails naming the relay.
+func omniRelaySettings(ctx context.Context, spec alloydb.ServerSpec, key func(server, project string) ([]byte, error),
+	relayIP func() string, ca string, wait, poll time.Duration) (components.AlloyDBOmniML, error) {
+	k, err := key(spec.Server, spec.Project)
+	if err != nil {
+		return components.AlloyDBOmniML{}, fmt.Errorf("its service account key from CloudBurrow's AlloyDB Omni model relay: %w", err)
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		if ip := relayIP(); ip != "" {
+			return components.AlloyDBOmniML{RelayIP: ip, Names: alloydb.OmniPinnedNames(), Key: k, CAPEM: ca}, nil
+		}
+		if !time.Now().Before(deadline) {
+			return components.AlloyDBOmniML{}, fmt.Errorf("CloudBurrow's AlloyDB Omni model relay (Service %s) was not published in the cluster within %s",
+				dedicatedServiceName(alloyDBOmniRelayService), wait)
+		}
+		select {
+		case <-ctx.Done():
+			return components.AlloyDBOmniML{}, fmt.Errorf("waiting for CloudBurrow's AlloyDB Omni model relay (Service %s): %w",
+				dedicatedServiceName(alloyDBOmniRelayService), ctx.Err())
+		case <-time.After(poll):
+		}
+	}
 }
 
 // OmniRelayAddr is the relay's bound address, "" when it is not serving.
 func (s *alloyDBService) OmniRelayAddr() string {
-	if s == nil || s.omniRelay == nil {
+	if s == nil {
 		return ""
 	}
-	return s.omniRelay.Addr()
+	if r := s.relay(); r != nil {
+		return r.Addr()
+	}
+	return ""
 }
 
 // recordedAlloyDBOmniRelay is the relay's address as `up` last bound it,
@@ -107,27 +190,30 @@ func recordedAlloyDBOmniRelay(cfg config.Config) string {
 	return net.JoinHostPort(host, strconv.Itoa(p))
 }
 
-// withOmniML gives b, an Omni server's backend, its ML agent's settings;
-// without the relay, or its Service, the server runs as before, and the
-// log says its model calls are not served.
-// A server on PostgreSQL is unchanged: its calls go to the model gateway.
-func (e *alloyDBEngine) withOmniML(ctx context.Context, b components.Backend, spec alloydb.ServerSpec) components.Backend {
+// withOmniML gives b, an Omni server's backend, its ML agent's settings.
+// An Omni server never starts without them (#2681): with no relay, or no
+// published Service for it in time, its start fails with an error naming
+// the relay, so its google_ml_integration never has a Google endpoint to
+// fall back to. A server on PostgreSQL is unchanged: its calls go to the
+// model gateway.
+func (e *alloyDBEngine) withOmniML(ctx context.Context, b components.Backend, spec alloydb.ServerSpec) (components.Backend, error) {
 	omni := components.AlloyDBOmniImage(spec.Version)
-	if e.omniML == nil || !spec.Omni.Accepted() || omni == "" || b.Image != omni {
-		return b
+	if !spec.Omni.Accepted() || omni == "" || b.Image != omni {
+		return b, nil
+	}
+	fail := func(why error) (components.Backend, error) {
+		return b, fmt.Errorf("AlloyDB Omni server %s is not started without CloudBurrow's model relay, so its google_ml_integration calls never reach Google: %w",
+			spec.Server, why)
+	}
+	if e.omniML == nil {
+		return fail(errors.New("the relay is not configured"))
 	}
 	ml, err := e.omniML(ctx, spec)
-	if err != nil || ml.RelayIP == "" {
-		e.logf("AlloyDB: %s runs AlloyDB Omni without CloudBurrow's model relay (%v): its google_ml_integration's Vertex AI calls are not served or counted",
-			spec.Server, errOr(err, "the relay's Service is not published"))
-		return b
+	switch {
+	case err != nil:
+		return fail(err)
+	case ml.RelayIP == "" || len(ml.Key) == 0:
+		return fail(errors.New("the relay gave no address or key"))
 	}
-	return components.WithAlloyDBOmniML(b, ml)
-}
-
-func errOr(err error, msg string) string {
-	if err != nil {
-		return err.Error()
-	}
-	return msg
+	return components.WithAlloyDBOmniML(b, ml), nil
 }
