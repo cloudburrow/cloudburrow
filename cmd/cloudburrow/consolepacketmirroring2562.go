@@ -122,6 +122,10 @@ func (p computePacketMirroringProvider) CreateFormFor(ctx context.Context, proje
 			}
 		}
 	}
+	if len(out) == 0 {
+		// None yet: the collector is typed (REGION/FORWARDING_RULE).
+		return pmFields(nil)
+	}
 	sort.Strings(out)
 	return pmFields(out)
 }
