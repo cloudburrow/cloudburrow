@@ -244,7 +244,7 @@ func MirrorDockerfile() string {
 		}
 		fmt.Fprintf(&b, "ADD --checksum=sha256:%s %s /srv/%s%s\n", f.SHA256, f.URL, f.Host, f.Path)
 	}
-	// ADD makes a URL's file 0600 (and --chmod its directories 0644):
+	// ADD makes a file it downloads 0600:
 	// nginx's workers read the tree as the nginx user.
 	b.WriteString("RUN chmod -R a+rX /srv\n")
 	return b.String()
