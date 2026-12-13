@@ -229,6 +229,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   it, and the image's `com.cloudburrow.debian-source` label names it.
   `deploy/litert-lm/runtime-packages.tsv` lists the image's Debian packages and marks the GPL and
   LGPL ones; the image build and the release fail when the image holds any other package.
+- The litert-lm images already released on `debian:trixie-slim` (v0.2.0 to v0.16.0) get their
+  Debian source too (#2742). `deploy/litert-lm/released-images.tsv` records each by digest with
+  the manifest of its Debian packages (`deploy/litert-lm/released/`), and the hand-run workflow
+  `litert-lm-released-sources.yml` reads each image's own dpkg database, fails unless it matches
+  that manifest, and publishes `ghcr.io/cloudburrow/litert-lm:<tag>-source` the way releases do.
+  `debian-sources.sh` keeps a tag2upload source's `.git.tar.xz`, which snapshot.debian.org lists
+  beside the `.dsc` (debianutils 5.23.2), instead of failing on it.
 
 ### Developer tools
 

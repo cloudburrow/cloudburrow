@@ -1,0 +1,158 @@
+name: litert-lm released-image sources
+
+# Publishes the corresponding Debian source of the ghcr.io/cloudburrow/
+# litert-lm images released before the distroless base (#2742): v0.2.0 to
+# v0.16.0, built on debian:trixie-slim with ca-certificates and libstdc++6,
+# about 80 Debian packages each (bash, coreutils, dash, the GNU C Library,
+# the GCC runtime and others, under the GPL and LGPL). Releases from the
+# first one after v0.16.0 publish their own in release.yml's
+# runtime-image-source job (#2718); this does the same, with the same script
+# and checks, for the images that were already out.
+#
+# deploy/litert-lm/released-images.tsv records each released image by its
+# index digest and names the manifest of the Debian packages it holds. For
+# each image this reads both platforms' dpkg database from the published
+# digest, fails unless the installed packages are exactly the manifest's
+# (debian-sources.sh --expect), fetches every source package at its exact
+# version from snapshot.debian.org, checks each file, and pushes
+# ghcr.io/cloudburrow/litert-lm:<tag>-source, a FROM scratch image in the
+# layout NOTICE describes. Run by the maintainer, by hand only:
+#   gh workflow run litert-lm-released-sources.yml -R cloudburrow/cloudburrow -f tags=all
+on:
+  workflow_dispatch:
+    inputs:
+      tags:
+        description: 'Release tags, space-separated, or "all" for every image in deploy/litert-lm/released-images.tsv'
+        required: true
+        default: all
+      replace:
+        description: Push <tag>-source again even when it is published already
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  # No job may reach Google Cloud.
+  GOOGLE_APPLICATION_CREDENTIALS: ""
+  LOCAL_AI_IMAGE: ghcr.io/cloudburrow/litert-lm
+
+concurrency:
+  group: litert-lm-released-sources
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: the images to publish source for
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: plan
+        env:
+          TAGS: ${{ inputs.tags }}
+        run: .github/scripts/litert-lm-released.sh "${TAGS}" >> "${GITHUB_OUTPUT}"
+
+  source:
+    name: ${{ matrix.tag }}-source
+    needs: plan
+    runs-on: ubuntu-latest
+    # About 80 packages from about 40 source packages, a few hundred MB:
+    # fetched and pushed well within the limit (docs/ci.md, "No job over
+    # 15 minutes").
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      # Gentle on snapshot.debian.org.
+      max-parallel: 3
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      TAG: ${{ matrix.tag }}
+      DIGEST: ${{ matrix.digest }}
+      MANIFEST: ${{ matrix.manifest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to ghcr.io
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "${GH_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Skip an image whose source is published already
+        id: published
+        env:
+          REPLACE: ${{ inputs.replace }}
+        run: |
+          set -eu
+          if [ "${REPLACE}" != true ] && timeout 120 docker buildx imagetools inspect "${LOCAL_AI_IMAGE}:${TAG}-source" >/dev/null 2>&1; then
+            echo "::notice::${LOCAL_AI_IMAGE}:${TAG}-source is published already; rerun with replace to push it again"
+            echo "skip=true" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Read the installed Debian packages from the published image
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          set -eu
+          case "${DIGEST}" in sha256:*) ;; *) echo "::error::no image digest for ${TAG}"; exit 1 ;; esac
+          # The record pins the digest the release published. Say so when the
+          # tag has moved since (a retried release), but read the recorded one.
+          now="$(timeout 120 docker buildx imagetools inspect "${LOCAL_AI_IMAGE}:${TAG}" --format '{{json .Manifest}}' | jq -r .digest || true)"
+          [ "${now}" = "${DIGEST}" ] || echo "::warning::${LOCAL_AI_IMAGE}:${TAG} now names ${now:-nothing}, not the recorded ${DIGEST}; add a row for the newer image to deploy/litert-lm/released-images.tsv"
+          for arch in amd64 arm64; do
+            .github/scripts/bounded.sh -m 300 -t 3 "the ${TAG} runtime image for linux/${arch}" -- \
+              docker pull -q --platform "linux/${arch}" "${LOCAL_AI_IMAGE}@${DIGEST}"
+            # Copied out and read rather than queried with dpkg in the image,
+            # so the image's own metadata is read and nothing in it runs.
+            id="$(docker create --platform "linux/${arch}" "${LOCAL_AI_IMAGE}@${DIGEST}")"
+            mkdir -p "$RUNNER_TEMP/dpkg"
+            docker cp -q "${id}:/var/lib/dpkg" "$RUNNER_TEMP/dpkg/${arch}"
+            docker rm "${id}" >/dev/null
+          done
+
+      - name: Fetch and check the Debian source packages
+        if: steps.published.outputs.skip != 'true'
+        # --expect: the image must hold exactly the packages its manifest
+        # (and so NOTICE) describes.
+        run: .github/scripts/debian-sources.sh --expect "${MANIFEST}" "$RUNNER_TEMP/debian-source" "$RUNNER_TEMP/dpkg/amd64" "$RUNNER_TEMP/dpkg/arm64"
+
+      - name: Push the source beside the image
+        if: steps.published.outputs.skip != 'true'
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP/debian-source"
+          printf 'FROM scratch\nCOPY . /debian-source/\n' > "$RUNNER_TEMP/source.Dockerfile"
+          docker buildx build . \
+            --file "$RUNNER_TEMP/source.Dockerfile" \
+            --platform linux/amd64 \
+            --provenance=false \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.version=${TAG}" \
+            --label "org.opencontainers.image.description=Debian source packages of ${LOCAL_AI_IMAGE}@${DIGEST} (${TAG})" \
+            --label "org.opencontainers.image.documentation=https://github.com/${GITHUB_REPOSITORY}/blob/main/NOTICE" \
+            --label "com.cloudburrow.source-of=${LOCAL_AI_IMAGE}@${DIGEST}" \
+            --metadata-file "$RUNNER_TEMP/source-metadata.json" \
+            --output "type=image,name=${LOCAL_AI_IMAGE}:${TAG}-source,push=true"
+          src="$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/source-metadata.json")"
+          case "${src}" in sha256:*) ;; *) echo "::error::no digest for the source image"; exit 1 ;; esac
+          # What the tag now names is what was pushed.
+          got="$(timeout 120 docker buildx imagetools inspect "${LOCAL_AI_IMAGE}:${TAG}-source" --format '{{json .Manifest}}' | jq -r .digest)"
+          [ "${got}" = "${src}" ] || { echo "::error::${LOCAL_AI_IMAGE}:${TAG}-source is ${got}, not the pushed ${src}"; exit 1; }
+          {
+            echo "## ${TAG}: runtime image Debian source"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Tag | \`${LOCAL_AI_IMAGE}:${TAG}-source\` |"
+            echo "| Digest | \`${src}\` |"
+            echo "| Source of | \`${LOCAL_AI_IMAGE}@${DIGEST}\` |"
+            echo "| Manifest | \`${MANIFEST}\` |"
+            echo "| Source packages | $(cut -f4,5 PACKAGES.tsv | sort -u | wc -l) ($(du -sh . | cut -f1)) |"
+          } >> "${GITHUB_STEP_SUMMARY}"

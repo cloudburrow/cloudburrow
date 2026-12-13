@@ -1,0 +1,170 @@
+# The Debian packages of the ghcr.io/cloudburrow/litert-lm images released on
+# debian:trixie-slim (#2742), v0.2.0 to v0.4.0 and v0.9.0 to v0.16.0, as debian-sources.sh's
+# PACKAGES.tsv lists them: package, architecture, version, source package,
+# source version, for linux/amd64 and linux/arm64. deploy/litert-lm/
+# released-images.tsv names the images that hold exactly these packages.
+#
+# Their runtime stage was debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a
+# plus `apt-get install --no-install-recommends ca-certificates libstdc++6`
+# from deb.debian.org (v0.2.0 to v0.4.0, built 2026-11-18 and 2026-11-19), or from
+# snapshot.debian.org at 20261120T000000Z, pinned by the Dockerfile (v0.9.0 on).
+# This list is that stage rebuilt on both platforms against
+# snapshot.debian.org at 20261120T000000Z, and at each of the earlier
+# releases' build times, its /var/lib/dpkg/status read
+# (the same list 2 hours later, too). The published images could not be
+# pulled to read theirs (ghcr.io refuses anonymous pulls of the package), so
+# litert-lm-released-sources.yml reads each image's own dpkg database and
+# publishes nothing for an image whose packages differ from this list
+# (debian-sources.sh --expect); a failed run prints the difference.
+#
+# package	architecture	version	source	source version
+apt	amd64	3.0.3	apt	3.0.3
+apt	arm64	3.0.3	apt	3.0.3
+base-files	amd64	13.8+deb13u7	base-files	13.8+deb13u7
+base-files	arm64	13.8+deb13u7	base-files	13.8+deb13u7
+base-passwd	amd64	3.6.7	base-passwd	3.6.7
+base-passwd	arm64	3.6.7	base-passwd	3.6.7
+bash	amd64	5.2.37-2+b10	bash	5.2.37-2
+bash	arm64	5.2.37-2+b10	bash	5.2.37-2
+bsdutils	amd64	1:2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1
+bsdutils	arm64	1:2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1
+ca-certificates	all	20250419+deb13u1	ca-certificates	20250419+deb13u1
+coreutils	amd64	9.7-3	coreutils	9.7-3
+coreutils	arm64	9.7-3	coreutils	9.7-3
+dash	amd64	0.5.12-12	dash	0.5.12-12
+dash	arm64	0.5.12-12	dash	0.5.12-12
+debconf	all	1.5.91	debconf	1.5.91
+debian-archive-keyring	all	2025.1	debian-archive-keyring	2025.1
+debianutils	amd64	5.23.2	debianutils	5.23.2
+debianutils	arm64	5.23.2	debianutils	5.23.2
+diffutils	amd64	1:3.10-4	diffutils	1:3.10-4
+diffutils	arm64	1:3.10-4	diffutils	1:3.10-4
+dpkg	amd64	1.22.22	dpkg	1.22.22
+dpkg	arm64	1.22.22	dpkg	1.22.22
+findutils	amd64	4.10.0-3	findutils	4.10.0-3
+findutils	arm64	4.10.0-3	findutils	4.10.0-3
+gcc-14-base	amd64	14.2.0-19	gcc-14	14.2.0-19
+gcc-14-base	arm64	14.2.0-19	gcc-14	14.2.0-19
+grep	amd64	3.11-4	grep	3.11-4
+grep	arm64	3.11-4+b1	grep	3.11-4
+gzip	amd64	1.13-1+deb13u1	gzip	1.13-1+deb13u1
+gzip	arm64	1.13-1+deb13u1	gzip	1.13-1+deb13u1
+hostname	amd64	3.25	hostname	3.25
+hostname	arm64	3.25	hostname	3.25
+init-system-helpers	all	1.69~deb13u1	init-system-helpers	1.69~deb13u1
+libacl1	amd64	2.3.2-2+b1	acl	2.3.2-2
+libacl1	arm64	2.3.2-2+b1	acl	2.3.2-2
+libapt-pkg7.0	amd64	3.0.3	apt	3.0.3
+libapt-pkg7.0	arm64	3.0.3	apt	3.0.3
+libattr1	amd64	1:2.5.2-3	attr	1:2.5.2-3
+libattr1	arm64	1:2.5.2-3	attr	1:2.5.2-3
+libaudit-common	all	1:4.0.2-2+deb13u1	audit	1:4.0.2-2+deb13u1
+libaudit1	amd64	1:4.0.2-2+deb13u1	audit	1:4.0.2-2+deb13u1
+libaudit1	arm64	1:4.0.2-2+deb13u1	audit	1:4.0.2-2+deb13u1
+libblkid1	amd64	2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1
+libblkid1	arm64	2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1
+libbsd0	amd64	0.12.2-2	libbsd	0.12.2-2
+libbsd0	arm64	0.12.2-2	libbsd	0.12.2-2
+libbz2-1.0	amd64	1.0.8-6	bzip2	1.0.8-6
+libbz2-1.0	arm64	1.0.8-6	bzip2	1.0.8-6
+libc-bin	amd64	2.41-12+deb13u4	glibc	2.41-12+deb13u4
+libc-bin	arm64	2.41-12+deb13u4	glibc	2.41-12+deb13u4
+libc6	amd64	2.41-12+deb13u4	glibc	2.41-12+deb13u4
+libc6	arm64	2.41-12+deb13u4	glibc	2.41-12+deb13u4
+libcap-ng0	amd64	0.8.5-4+b1	libcap-ng	0.8.5-4
+libcap-ng0	arm64	0.8.5-4+b1	libcap-ng	0.8.5-4
+libcap2	amd64	1:2.75-10+deb13u1+b3	libcap2	1:2.75-10+deb13u1
+libcap2	arm64	1:2.75-10+deb13u1+b3	libcap2	1:2.75-10+deb13u1
+libcrypt1	amd64	1:4.4.38-1	libxcrypt	1:4.4.38-1
+libcrypt1	arm64	1:4.4.38-1	libxcrypt	1:4.4.38-1
+libdb5.3t64	amd64	5.3.28+dfsg2-9	db5.3	5.3.28+dfsg2-9
+libdb5.3t64	arm64	5.3.28+dfsg2-9	db5.3	5.3.28+dfsg2-9
+libdebconfclient0	amd64	0.280	cdebconf	0.280
+libdebconfclient0	arm64	0.280	cdebconf	0.280
+libgcc-s1	amd64	14.2.0-19	gcc-14	14.2.0-19
+libgcc-s1	arm64	14.2.0-19	gcc-14	14.2.0-19
+libgmp10	amd64	2:6.3.0+dfsg-3	gmp	2:6.3.0+dfsg-3
+libgmp10	arm64	2:6.3.0+dfsg-3	gmp	2:6.3.0+dfsg-3
+libhogweed6t64	amd64	3.10.1-1	nettle	3.10.1-1
+libhogweed6t64	arm64	3.10.1-1	nettle	3.10.1-1
+liblastlog2-2	amd64	2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1
+liblastlog2-2	arm64	2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1
+liblz4-1	amd64	1.10.0-4	lz4	1.10.0-4
+liblz4-1	arm64	1.10.0-4	lz4	1.10.0-4
+liblzma5	amd64	5.8.1-1+deb13u1	xz-utils	5.8.1-1+deb13u1
+liblzma5	arm64	5.8.1-1+deb13u1	xz-utils	5.8.1-1+deb13u1
+libmd0	amd64	1.1.0-2+b1	libmd	1.1.0-2
+libmd0	arm64	1.1.0-2+b1	libmd	1.1.0-2
+libmount1	amd64	2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1
+libmount1	arm64	2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1
+libnettle8t64	amd64	3.10.1-1	nettle	3.10.1-1
+libnettle8t64	arm64	3.10.1-1	nettle	3.10.1-1
+libpam-modules	amd64	1.7.0-5	pam	1.7.0-5
+libpam-modules	arm64	1.7.0-5	pam	1.7.0-5
+libpam-modules-bin	amd64	1.7.0-5	pam	1.7.0-5
+libpam-modules-bin	arm64	1.7.0-5	pam	1.7.0-5
+libpam-runtime	all	1.7.0-5	pam	1.7.0-5
+libpam0g	amd64	1.7.0-5	pam	1.7.0-5
+libpam0g	arm64	1.7.0-5	pam	1.7.0-5
+libpcre2-8-0	amd64	10.46-1~deb13u2	pcre2	10.46-1~deb13u2
+libpcre2-8-0	arm64	10.46-1~deb13u2	pcre2	10.46-1~deb13u2
+libseccomp2	amd64	2.6.0-2	libseccomp	2.6.0-2
+libseccomp2	arm64	2.6.0-2	libseccomp	2.6.0-2
+libselinux1	amd64	3.8.1-1	libselinux	3.8.1-1
+libselinux1	arm64	3.8.1-1	libselinux	3.8.1-1
+libsemanage-common	all	3.8.1-1	libsemanage	3.8.1-1
+libsemanage2	amd64	3.8.1-1	libsemanage	3.8.1-1
+libsemanage2	arm64	3.8.1-1	libsemanage	3.8.1-1
+libsepol2	amd64	3.8.1-1	libsepol	3.8.1-1
+libsepol2	arm64	3.8.1-1	libsepol	3.8.1-1
+libsmartcols1	amd64	2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1
+libsmartcols1	arm64	2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1
+libsqlite3-0	amd64	3.46.1-7+deb13u2	sqlite3	3.46.1-7+deb13u2
+libsqlite3-0	arm64	3.46.1-7+deb13u2	sqlite3	3.46.1-7+deb13u2
+libssl3t64	amd64	3.5.7-1~deb13u3	openssl	3.5.7-1~deb13u3
+libssl3t64	arm64	3.5.7-1~deb13u3	openssl	3.5.7-1~deb13u3
+libstdc++6	amd64	14.2.0-19	gcc-14	14.2.0-19
+libstdc++6	arm64	14.2.0-19	gcc-14	14.2.0-19
+libsystemd0	amd64	257.13-1~deb13u1	systemd	257.13-1~deb13u1
+libsystemd0	arm64	257.13-1~deb13u1	systemd	257.13-1~deb13u1
+libtinfo6	amd64	6.5+20250216-2	ncurses	6.5+20250216-2
+libtinfo6	arm64	6.5+20250216-2	ncurses	6.5+20250216-2
+libudev1	amd64	257.13-1~deb13u1	systemd	257.13-1~deb13u1
+libudev1	arm64	257.13-1~deb13u1	systemd	257.13-1~deb13u1
+libuuid1	amd64	2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1
+libuuid1	arm64	2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1
+libxxhash0	amd64	0.8.3-2	xxhash	0.8.3-2
+libxxhash0	arm64	0.8.3-2	xxhash	0.8.3-2
+libzstd1	amd64	1.5.7+dfsg-1	libzstd	1.5.7+dfsg-1
+libzstd1	arm64	1.5.7+dfsg-1	libzstd	1.5.7+dfsg-1
+login	amd64	1:4.16.0-2+really2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1
+login	arm64	1:4.16.0-2+really2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1
+login.defs	all	1:4.17.4-2	shadow	1:4.17.4-2
+mawk	amd64	1.3.4.20250131-1	mawk	1.3.4.20250131-1
+mawk	arm64	1.3.4.20250131-1	mawk	1.3.4.20250131-1
+mount	amd64	2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1
+mount	arm64	2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1
+ncurses-base	all	6.5+20250216-2	ncurses	6.5+20250216-2
+ncurses-bin	amd64	6.5+20250216-2	ncurses	6.5+20250216-2
+ncurses-bin	arm64	6.5+20250216-2	ncurses	6.5+20250216-2
+openssl	amd64	3.5.7-1~deb13u3	openssl	3.5.7-1~deb13u3
+openssl	arm64	3.5.7-1~deb13u3	openssl	3.5.7-1~deb13u3
+openssl-provider-legacy	amd64	3.5.7-1~deb13u3	openssl	3.5.7-1~deb13u3
+openssl-provider-legacy	arm64	3.5.7-1~deb13u3	openssl	3.5.7-1~deb13u3
+passwd	amd64	1:4.17.4-2	shadow	1:4.17.4-2
+passwd	arm64	1:4.17.4-2	shadow	1:4.17.4-2
+perl-base	amd64	5.40.1-6+deb13u1	perl	5.40.1-6+deb13u1
+perl-base	arm64	5.40.1-6+deb13u1	perl	5.40.1-6+deb13u1
+sed	amd64	4.9-2+deb13u1	sed	4.9-2+deb13u1
+sed	arm64	4.9-2+deb13u1	sed	4.9-2+deb13u1
+sqv	amd64	1.3.0-3+b2	rust-sequoia-sqv	1.3.0-3
+sqv	arm64	1.3.0-3+b2	rust-sequoia-sqv	1.3.0-3
+sysvinit-utils	amd64	3.14-4	sysvinit	3.14-4
+sysvinit-utils	arm64	3.14-4	sysvinit	3.14-4
+tar	amd64	1.35+dfsg-3.1	tar	1.35+dfsg-3.1
+tar	arm64	1.35+dfsg-3.1	tar	1.35+dfsg-3.1
+tzdata	all	2026c-0+deb13u1	tzdata	2026c-0+deb13u1
+util-linux	amd64	2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1
+util-linux	arm64	2.41.5-0+deb13u1	util-linux	2.41.5-0+deb13u1
+zlib1g	amd64	1:1.3.dfsg+really1.3.1-1+b1	zlib	1:1.3.dfsg+really1.3.1-1
+zlib1g	arm64	1:1.3.dfsg+really1.3.1-1+b1	zlib	1:1.3.dfsg+really1.3.1-1

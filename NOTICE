@@ -93,10 +93,21 @@ source, and SHA256SUMS. The release fails rather than publish an image
 whose packages differ from runtime-packages.tsv. To extract it:
   docker create --name src ghcr.io/cloudburrow/litert-lm:<release tag>-source x
   docker cp src:/debian-source . && docker rm src
-Images published with v0.16.0 and earlier were built on debian:trixie-slim
-with Debian packages from snapshot.debian.org at 20261120T000000Z or
-earlier; the source of each of their packages is in that archive under its
-exact version.
+Images published with v0.16.0 and earlier (v0.2.0 to v0.16.0; v0.1.0
+published none) were built on debian:trixie-slim with Debian's
+ca-certificates and libstdc++6: about 80 unmodified Debian binary packages
+each, among them bash, coreutils, dash, the GNU C Library and the GCC
+runtime libraries (GPL and LGPL). deploy/litert-lm/released-images.tsv lists
+each of those images by digest and names the manifest, under
+deploy/litert-lm/released/, of the Debian packages it holds on linux/amd64
+and linux/arm64. The workflow
+.github/workflows/litert-lm-released-sources.yml publishes the complete
+corresponding source of each of those images, in the layout above, as
+ghcr.io/cloudburrow/litert-lm:<tag>-source when the maintainer runs it: it
+reads the image's own dpkg database and fails rather than publish when the
+packages differ from the manifest. Whether or not a tag's -source image has
+been published yet, each of those source packages is also in
+snapshot.debian.org's archive under its exact version.
 
 The binary is linked with Google's license classifier,
 github.com/google/licensecheck v0.3.1, Copyright (c) 2019 The Go Authors,
