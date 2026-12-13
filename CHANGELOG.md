@@ -297,6 +297,15 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   over. A faster one, about 220 MB/s, still reaches the 1 GiB bound, and its WARNING line appears.
   The pass's rate line now splits its time into reads, parsing and shipping.
 
+- AlloyDB: the server log collector reads and ships continuously through a burst (#2810). Each
+  server now has two long-lived `docker exec` streams on its kind node, which answer the
+  collector's reads in order (`dd | pigz`, one gzip member each), instead of one `docker exec` per
+  128 MB chunk. Up to six 64 MB chunks are read ahead of the collector, between its passes too,
+  and a pass ships one chunk's lines while it parses the next. A failed stream is opened again
+  once; a second failure falls back to SQL for a minute, as before. Line order, the 256 KiB entry
+  limit, the 1 GiB bound with its WARNING line and redaction are unchanged. A pass that reads
+  64 MB or more now logs its rate line even when it keeps up.
+
 - Cloud SQL (#2445): a `PHYSICAL` backup restored into a high-availability (`REGIONAL`) PostgreSQL
   or MySQL instance swaps its primary's data directory too, and makes its standby again from the
   restored primary, with synchronous replication on, before the restore ends. A restore into a

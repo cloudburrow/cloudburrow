@@ -12,36 +12,101 @@ import (
 )
 
 // filesEngine is an Engine that reads the servers' files where they are
-// (LogFileReader), from a memLog: as the kind node's docker exec would.
+// (LogFileStreamer), from a memLog: as the kind node's docker exec would,
+// each read when it is asked (the node reads on as soon as it may).
 type filesEngine struct {
 	*fakeEngine
 	log *memLog
 	mu  sync.Mutex
-	// reads are the reads made, and fail says whether the read numbered
-	// n (from 1) fails.
-	reads []string
-	fail  func(n int) bool
+	// reads are the reads asked, and fail says whether the read numbered
+	// n (from 1) fails; opened counts the streams opened, and open
+	// those not closed.
+	reads        []string
+	fail         func(n int) bool
+	opened, open int
 }
 
-func (e *filesEngine) ReadServerFile(ctx context.Context, server, path string, offset, n int64) ([]byte, error) {
+func (e *filesEngine) StreamServerFiles(ctx context.Context, server string) (ServerFileStream, error) {
 	e.mu.Lock()
-	e.reads = append(e.reads, fmt.Sprintf("%s %s %d %d", server, path, offset, n))
+	defer e.mu.Unlock()
+	e.opened++
+	e.open++
+	return &fakeFileStream{e: e, server: server}, nil
+}
+
+type fakeAnswer struct {
+	b   []byte
+	err error
+}
+
+// fakeFileStream answers its reads in the order asked, as each was when
+// it was asked.
+type fakeFileStream struct {
+	e      *filesEngine
+	server string
+	mu     sync.Mutex
+	asked  []fakeAnswer
+	failed error
+	closed bool
+}
+
+func (f *fakeFileStream) Ask(path string, offset, n int64) error {
+	e := f.e
+	e.mu.Lock()
+	e.reads = append(e.reads, fmt.Sprintf("%s %s %d %d", f.server, path, offset, n))
 	k := len(e.reads)
 	e.mu.Unlock()
-	if e.fail != nil && e.fail(k) {
-		return nil, errors.New("exit status 1: dd: no such file")
-	}
+	var a fakeAnswer
 	name, ok := strings.CutPrefix(path, "/var/lib/postgresql/data/log/")
-	if !ok {
-		return nil, fmt.Errorf("path %q", path)
+	switch {
+	case e.fail != nil && e.fail(k):
+		a.err = errors.New("exit status 1: dd: no such file")
+	case !ok:
+		a.err = fmt.Errorf("path %q", path)
+	default:
+		e.log.mu.Lock()
+		if b := e.log.files[name]; offset < int64(len(b)) {
+			a.b = append([]byte(nil), b[offset:min(offset+n, int64(len(b)))]...)
+		}
+		e.log.mu.Unlock()
 	}
-	e.log.mu.Lock()
-	defer e.log.mu.Unlock()
-	b := e.log.files[name]
-	if offset >= int64(len(b)) {
-		return nil, nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closed || f.failed != nil {
+		return errors.New("the stream is closed")
 	}
-	return append([]byte(nil), b[offset:min(offset+n, int64(len(b)))]...), nil
+	f.asked = append(f.asked, a)
+	return nil
+}
+
+func (f *fakeFileStream) Answer() ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failed != nil {
+		return nil, f.failed
+	}
+	if len(f.asked) == 0 {
+		return nil, errors.New("no read asked")
+	}
+	a := f.asked[0]
+	f.asked = f.asked[1:]
+	f.failed = a.err
+	return a.b, a.err
+}
+
+func (f *fakeFileStream) Close() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.closed {
+		f.closed = true
+		if f.failed == nil {
+			f.failed = errors.New("the stream is closed")
+		}
+		f.e.mu.Lock()
+		f.e.open--
+		f.e.mu.Unlock()
+	}
+	return nil
 }
 
 // filesServer is burstServer's with an Engine that reads the log's files
@@ -168,8 +233,11 @@ func TestTelemetryLogFilesFallBack2810(t *testing.T) {
 		if got := shippedMessages(shipped); !slices.Equal(got, want) {
 			t.Fatalf("one failed read: shipped %d lines, want %d in the server's order", len(got), len(want))
 		}
-		if len(*logged) != 0 {
-			t.Errorf("one failed read ahead: logged %q", *logged)
+		// Nothing said but the pass's rate (it read a chunk or more).
+		for _, l := range *logged {
+			if !strings.Contains(l, "server log: read ") || strings.Contains(l, "read over SQL") {
+				t.Errorf("one failed read ahead: logged %q", l)
+			}
 		}
 	}
 	// Every read after the first fails: the source reads the rest.
