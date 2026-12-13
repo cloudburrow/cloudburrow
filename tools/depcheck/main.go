@@ -45,6 +45,23 @@ type component struct {
 	// against its source repository's releases. A reason is required, so a
 	// component is never silently excluded from checking.
 	SkipDiscovery string `json:"skipDiscovery"`
+	// PinnedFiles are distribution packages fetched by their own URL and
+	// checked against a SHA-256 (updateFeed "google-package-index"):
+	// Google's guest agent repositories list only the newest version, so a
+	// pin can vanish from the index and its file from the pool (#2254).
+	PinnedFiles map[string]pinnedFile `json:"pinnedFiles"`
+}
+
+// pinnedFile is one package file a Dockerfile fetches by URL. Index is the
+// repository index that lists the package: an apt Packages file, or a yum
+// repodata/repomd.xml whose primary.xml(.gz) lists it.
+type pinnedFile struct {
+	Dockerfile string `json:"dockerfile"`
+	Package    string `json:"package"`
+	Version    string `json:"version"`
+	URL        string `json:"url"`
+	SHA256     string `json:"sha256"`
+	Index      string `json:"index"`
 }
 
 // status is what depcheck concluded about one component. Every component in
@@ -56,6 +73,9 @@ const (
 	statusCurrent     status = "current"     // the pin matches the latest release
 	statusSkipped     status = "skipped"     // not auto-checkable; Detail says why
 	statusUnreachable status = "unreachable" // the upstream could not be asked
+	// statusWithdrawn is a pinned file its repository no longer serves:
+	// a build that fetches it falls back to another version, or fails.
+	statusWithdrawn status = "withdrawn"
 )
 
 // result is depcheck's finding for one component.
@@ -89,11 +109,21 @@ func main() {
 	report(os.Stdout, os.Stderr, results)
 	// Discovery finding an update is information, not a failure: exiting
 	// non-zero would make an ordinary upstream release break the build.
+	// A pinned file that is no longer served is a build that no longer
+	// installs its pin, so the run fails for it.
+	code := 0
 	for _, r := range results {
-		if r.Status == statusUnreachable {
-			os.Exit(2)
+		switch r.Status {
+		case statusWithdrawn:
+			fmt.Printf("::error title=depcheck::%s/%s: %s\n", r.Group, r.Name, r.Detail)
+			code = 3
+		case statusUnreachable:
+			if code == 0 {
+				code = 2
+			}
 		}
 	}
+	os.Exit(code)
 }
 
 // check classifies every component in the inventory, in group then name order.
@@ -141,6 +171,9 @@ func check(raw []byte, client *http.Client, api string) ([]result, error) {
 // component depcheck cannot check is reported as skipped with the reason,
 // never dropped.
 func classify(client *http.Client, api string, c component) result {
+	if len(c.PinnedFiles) > 0 {
+		return classifyPinnedFiles(client, c)
+	}
 	if c.SkipDiscovery != "" {
 		return result{Status: statusSkipped, Detail: c.SkipDiscovery}
 	}
@@ -250,9 +283,9 @@ func report(w, errw io.Writer, results []result) {
 	for _, r := range results {
 		by[r.Status] = append(by[r.Status], r)
 	}
-	fmt.Fprintf(w, "Checked %d component(s): %d candidate, %d current, %d skipped, %d unreachable.\n",
+	fmt.Fprintf(w, "Checked %d component(s): %d candidate, %d current, %d skipped, %d withdrawn, %d unreachable.\n",
 		len(results), len(by[statusCandidate]), len(by[statusCurrent]),
-		len(by[statusSkipped]), len(by[statusUnreachable]))
+		len(by[statusSkipped]), len(by[statusWithdrawn]), len(by[statusUnreachable]))
 
 	if cs := by[statusCandidate]; len(cs) == 0 {
 		fmt.Fprintln(w, "\nNo newer upstream versions found.")
@@ -278,6 +311,14 @@ func report(w, errw io.Writer, results []result) {
 		for _, c := range cs {
 			fmt.Fprintf(w, "  %s/%s: %s\n", c.Group, c.Name, c.Detail)
 		}
+	}
+
+	if cs := by[statusWithdrawn]; len(cs) > 0 {
+		fmt.Fprintf(errw, "\n%d component(s) pin a file their repository no longer serves:\n", len(cs))
+		for _, c := range cs {
+			fmt.Fprintf(errw, "  %s/%s: %s\n", c.Group, c.Name, c.Detail)
+		}
+		fmt.Fprintln(errw, "\nBump the pin (version, URL and SHA-256 in dependencies.json and the Dockerfile) to a version the index lists.")
 	}
 
 	if cs := by[statusUnreachable]; len(cs) > 0 {

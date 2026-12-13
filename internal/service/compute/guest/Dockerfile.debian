@@ -140,14 +140,27 @@ RUN --mount=type=cache,id=cloudburrow-vm-apt-lists-${BASE},target=/var/lib/apt/l
 # Google's google-compute-engine-<codename>-stable index lists only the
 # agent's newest version: when 1:20261204.00-g1 came out (2026-12), the
 # old pin 1:20261021.00-g1 was "not found" and every debian-12 build
-# failed, so every Compute Engine VM of the Cloud SQL ephemeral nightly
-# (which builds the image in each part) stayed unbuilt (#2254, run
-# 49036253171). The pin is installed when the index still lists it;
-# when its install fails and the freshly fetched index lists another
-# version only, the build installs that one and says so in the build
-# log, naming both, so the pin gets bumped (guest-agent-units still
-# checks the agent's units at build); any other failure fails the build.
+# failed (#2254, nightly run 49036253171; main run 49052439799's image
+# import test). So the pinned package is fetched by its own pool URL
+# (pool/google-compute-engine-<codename>-stable/google-guest-agent_
+# <version>_<arch>_<MD5>.deb, as the index names it), its SHA-256 is
+# checked against GUEST_AGENT_SHA256_<ARCH> (dependencies.json,
+# computeGuest.guestAgent, keeps the same values; test/repo checks they
+# agree), and apt installs that file, its dependency
+# google-compute-engine-oslogin from the repository. The pool is not
+# known to keep a version once the index drops it, so only when the
+# pool answers 404 does the build fall back: the pin through the index
+# when it still lists it, else the version the freshly fetched index
+# lists, saying so in the build log, naming both, so the pin gets
+# bumped (guest-agent-units still checks the agent's units at build).
+# A checksum mismatch or any other failure fails the build.
+# tools/depcheck (the daily Dependencies workflow) fails when the pinned
+# pool URL no longer answers or the index lists a newer version.
 ARG GUEST_AGENT_VERSION=1:20261204.00-g1
+ARG GUEST_AGENT_MD5_AMD64=d0eb739b7810e772f333337cb681070f
+ARG GUEST_AGENT_SHA256_AMD64=8d4783097566a460f71f8a46ab286521b0d1b017bb3c6728fd1a3e0f0c42bd8d
+ARG GUEST_AGENT_MD5_ARM64=3a8b268b926dd159fa08cf646eedd4e9
+ARG GUEST_AGENT_SHA256_ARM64=0100128ba7397e5889f2756f9ca886835eafcee80fc3bc48734bb40c5331a943
 RUN --mount=type=cache,id=cloudburrow-vm-apt-lists-${BASE},target=/var/lib/apt/lists,sharing=locked \
     --mount=type=cache,id=cloudburrow-vm-apt-cache-${BASE},target=/var/cache/apt,sharing=locked \
     --mount=type=bind,source=apt-install,target=/cloudburrow/apt-install \
@@ -156,12 +169,28 @@ RUN --mount=type=cache,id=cloudburrow-vm-apt-lists-${BASE},target=/var/lib/apt/l
  && if [ "$ID" = debian ]; then \
       curl -fsS --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 300 https://packages.cloud.google.com/apt/doc/apt-key.gpg -o /etc/apt/keyrings/google-compute-engine.asc \
       && echo "deb [signed-by=/etc/apt/keyrings/google-compute-engine.asc] https://packages.cloud.google.com/apt google-compute-engine-${VERSION_CODENAME}-stable main" > /etc/apt/sources.list.d/google-compute-engine.list \
-      && if ! sh /cloudburrow/apt-install "google-guest-agent=${GUEST_AGENT_VERSION}"; then \
-           listed=$(apt-cache madison google-guest-agent | awk -F'|' '{gsub(/ /, "", $2); print $2}'); \
-           { [ -n "$listed" ] && ! echo "$listed" | grep -qxF "${GUEST_AGENT_VERSION}"; } || exit 1; \
-           echo "WARNING: Google's google-compute-engine-${VERSION_CODENAME}-stable no longer lists google-guest-agent ${GUEST_AGENT_VERSION}; it lists only $(echo $listed); installing that: bump GUEST_AGENT_VERSION in internal/service/compute/guest/Dockerfile.debian" >&2; \
-           sh /cloudburrow/apt-install google-guest-agent; \
-         fi; \
+      && arch=$(dpkg --print-architecture) \
+      && case "$arch" in \
+           amd64) md5=$GUEST_AGENT_MD5_AMD64 sum=$GUEST_AGENT_SHA256_AMD64 ;; \
+           arm64) md5=$GUEST_AGENT_MD5_ARM64 sum=$GUEST_AGENT_SHA256_ARM64 ;; \
+           *) echo "no pinned google-guest-agent for $arch" >&2; exit 1 ;; \
+         esac \
+      && deb=/tmp/google-guest-agent_${arch}.deb \
+      && url="https://packages.cloud.google.com/apt/pool/google-compute-engine-${VERSION_CODENAME}-stable/google-guest-agent_${GUEST_AGENT_VERSION}_${arch}_${md5}.deb" \
+      && code=$(curl -sS --retry 5 --retry-delay 5 --connect-timeout 30 --max-time 600 -o "$deb" -w '%{http_code}' "$url" || echo failed) \
+      && if [ "$code" = 200 ]; then \
+           echo "$sum  $deb" | sha256sum -c - || { echo "google-guest-agent ${GUEST_AGENT_VERSION} from $url: SHA-256 is not the pinned $sum" >&2; exit 1; }; \
+           sh /cloudburrow/apt-install "$deb" || exit 1; \
+         elif [ "$code" = 404 ]; then \
+           echo "WARNING: Google's pool no longer serves google-guest-agent ${GUEST_AGENT_VERSION} ($url: 404); installing it through the index instead" >&2; \
+           if ! sh /cloudburrow/apt-install "google-guest-agent=${GUEST_AGENT_VERSION}"; then \
+             listed=$(apt-cache madison google-guest-agent | awk -F'|' '{gsub(/ /, "", $2); print $2}'); \
+             { [ -n "$listed" ] && ! echo "$listed" | grep -qxF "${GUEST_AGENT_VERSION}"; } || exit 1; \
+             echo "WARNING: Google's google-compute-engine-${VERSION_CODENAME}-stable no longer lists google-guest-agent ${GUEST_AGENT_VERSION}; it lists only $(echo $listed); installing that: bump GUEST_AGENT_VERSION and its checksums in internal/service/compute/guest/Dockerfile.debian and dependencies.json" >&2; \
+             sh /cloudburrow/apt-install google-guest-agent || exit 1; \
+           fi; \
+         else echo "google-guest-agent ${GUEST_AGENT_VERSION}: $url answered $code" >&2; exit 1; fi \
+      && rm -f "$deb"; \
     else sh /cloudburrow/apt-install google-guest-agent; fi \
  && groupadd -r cloudburrow-guestagent
 COPY root/ /

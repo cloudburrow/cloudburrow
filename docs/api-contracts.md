@@ -77,6 +77,14 @@ own note naming the feed it cannot read (`TestNonGitHubComponentWithoutSkipDisco
 feeds are not read, so every entry that declares one carries a `skipDiscovery` reason
 (`TestUnreadFeedsDeclareSkipDiscovery`).
 
+A component with `pinnedFiles` (updateFeed `google-package-index`: Google's guest agent, whose
+`google-compute-engine-*-stable` repositories list only the newest version) is checked against
+its repositories instead: each pinned file's URL must still answer, and each index (an apt
+`Packages` file or a yum `repomd.xml`) must list the pinned version. A file no longer served is
+a fifth status, **withdrawn**, which fails the run (exit 3, with a GitHub error annotation),
+because a VM image build can no longer install that pin (#2254); an index that lists only another
+version makes the component a candidate (`TestPinnedFiles*`).
+
 Two behaviours worth knowing, both added after the first run produced false positives:
 
 - **Versions compare without a leading `v`.** An inventory entry of `1.56.1` and a tag of
