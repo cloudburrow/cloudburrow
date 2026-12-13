@@ -488,7 +488,9 @@
           "test/compat/functionsfields_test.go:62 TestFunctionsFields",
           "test/compat/runbuilds_test.go:138 TestRunSubmitBuildDockerDeploys",
           "test/compat/runbuilds_test.go:217 TestFunctionsSubmitBuildBuildpacks",
-          "test/compat/runbuildsruntimes2696_test.go:74 TestFunctionsSubmitBuildRuntimes2696"
+          "test/compat/runbuildsruntimes2696_test.go:75 TestFunctionsSubmitBuildRuntimes2696",
+          "test/compat/runbuildsruntimes2759_test.go:111 TestFunctionsSubmitBuildPHPFunction2775",
+          "test/compat/runbuildsruntimes2759_test.go:79 TestFunctionsSubmitBuildRuntimesMore2759"
         ]
       },
       {
@@ -740,7 +742,7 @@
           "test/compat/hybridattach2443_test.go:247 TestRunDirectVPCEgressOverVLANAttachments2443",
           "test/compat/hybridegress2443_test.go:150 TestRunAllTrafficAndAConnectorReachAPublicSitePrefix2443",
           "test/compat/hybridegress2443_test.go:253 TestRunPrivateRangesOnlyDropsUncoveredPrivateDestinations2443",
-          "test/compat/hybridgkerun2417_test.go:206 TestRunDirectVPCEgressReachesAnOnPremSite2417",
+          "test/compat/hybridgkerun2417_test.go:210 TestRunDirectVPCEgressReachesAnOnPremSite2417",
           "test/compat/orgpolicycustom1891_test.go:523 TestOrgPolicyCustomConstraintsRun",
           "test/compat/run_test.go:60 TestRunServiceLifecycle",
           "test/compat/runcloudsql_test.go:89 TestRunServiceCloudSQLVolume",
@@ -2164,10 +2166,20 @@
     "Key": "developerconnect",
     "Title": "Developer Connect",
     "counts": {
-      "Unimplemented": 1,
+      "Unimplemented": 11,
       "Verified": 25
     },
     "rows": [
+      {
+        "method": "google.cloud.developerconnect.v1.DeveloperConnect/AddGitRepositoryLinkPullRequestComment",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.developerconnect.v1.DeveloperConnect/AddGitRepositoryLinkPullRequestReviewComment",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
       {
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/CreateAccountConnector",
         "status": "Verified",
@@ -2232,6 +2244,11 @@
         ]
       },
       {
+        "method": "google.cloud.developerconnect.v1.DeveloperConnect/DiffGitRepositoryLinkCommit",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/FetchAccessToken",
         "status": "Verified",
         "tests": [
@@ -2250,6 +2267,31 @@
           "test/compat/dataformbranchesnext2299_test.go:226 TestDataformDeveloperConnectBranchChoice2299",
           "test/compat/developerconnect_test.go:47 TestDeveloperConnectSourceManagerTrigger"
         ]
+      },
+      {
+        "method": "google.cloud.developerconnect.v1.DeveloperConnect/FetchGitRepositoryLinkCommit",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.developerconnect.v1.DeveloperConnect/FetchGitRepositoryLinkCommitList",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.developerconnect.v1.DeveloperConnect/FetchGitRepositoryLinkFileBlame",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.developerconnect.v1.DeveloperConnect/FetchGitRepositoryLinkPullRequest",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.developerconnect.v1.DeveloperConnect/FetchGitRepositoryLinkPullRequestList",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
       },
       {
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/FetchLinkableGitRepositories",
@@ -2340,6 +2382,16 @@
         "tests": [
           "test/compat/developerconnectaccounts_test.go:52 TestDeveloperConnectAccountConnectors"
         ]
+      },
+      {
+        "method": "google.cloud.developerconnect.v1.DeveloperConnect/ModifyGitRepositoryLinkPullRequest",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.developerconnect.v1.DeveloperConnect/OpenGitRepositoryLinkPullRequest",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
       },
       {
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/StartOAuth",
@@ -10609,7 +10661,7 @@
           "test/compat/memorystoreclustertls_test.go:130 TestMemorystoreValkeyInTransitEncryption",
           "test/compat/memorystorecmekdisk2113_test.go:262 TestMemorystoreValkeyCMEKFilesOnDisk",
           "test/compat/memorystoreiam1614_test.go:121 TestMemorystoreIAMAuthChecksTheToken",
-          "test/compat/memorystorenodetypes1524_test.go:31 TestMemorystoreValkeyNodeTypes1524",
+          "test/compat/memorystorenodetypes1524_test.go:32 TestMemorystoreValkeyNodeTypes1524",
           "test/compat/memorystorerestart1557_test.go:74 TestMemorystoreClustersAcrossRestart",
           "test/compat/memorystorevalkey_test.go:233 TestMemorystoreValkeyClusterDisabled",
           "test/compat/memorystorevalkey_test.go:309 TestMemorystoreValkeyRefusals",
@@ -10624,6 +10676,7 @@
           "test/compat/terraform_memorystoretls_test.go:23 TestTerraformMemorystoreInTransitEncryption",
           "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
           "test/compat/valkeymaintenance2458_test.go:66 TestValkeyMaintenanceVersions2458",
+          "test/compat/valkeynodetype2750_test.go:42 TestValkeyNodeTypeReplacesNodes2750",
           "test/compat/valkeypscendpoints2543_test.go:67 TestValkeyPscEndpointsFromAVM2543",
           "test/compat/valkeypscipv6_2513_test.go:51 TestValkeyPscIPv6_2513",
           "test/compat/valkeypscipversion2505_test.go:36 TestValkeyPscIPVersion2505"
@@ -10664,6 +10717,7 @@
           "test/compat/terraform_memorystore1563_test.go:21 TestTerraformMemorystore1563",
           "test/compat/terraform_memorystore_test.go:26 TestTerraformMemorystoreInstance",
           "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
+          "test/compat/valkeynodetype2750_test.go:42 TestValkeyNodeTypeReplacesNodes2750",
           "test/compat/valkeypscendpoints2543_test.go:67 TestValkeyPscEndpointsFromAVM2543"
         ]
       },
@@ -10763,6 +10817,7 @@
           "test/compat/terraform_memorystore_test.go:26 TestTerraformMemorystoreInstance",
           "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
           "test/compat/valkeymaintenance2458_test.go:66 TestValkeyMaintenanceVersions2458",
+          "test/compat/valkeynodetype2750_test.go:42 TestValkeyNodeTypeReplacesNodes2750",
           "test/compat/valkeypscendpoints2543_test.go:67 TestValkeyPscEndpointsFromAVM2543",
           "test/compat/valkeypscipv6_2513_test.go:51 TestValkeyPscIPv6_2513"
         ]
@@ -10882,7 +10937,7 @@
           "test/compat/memorystore1614_test.go:224 TestMemorystoreValkeyCrossInstanceFollowsFailover",
           "test/compat/memorystore2019_test.go:191 TestMemorystoreValkeyUpgrade90To91",
           "test/compat/memorystore2019_test.go:250 TestMemorystoreValkeyUpgrade80To91",
-          "test/compat/memorystorenodetypes1524_test.go:31 TestMemorystoreValkeyNodeTypes1524",
+          "test/compat/memorystorenodetypes1524_test.go:32 TestMemorystoreValkeyNodeTypes1524",
           "test/compat/memorystoretokenauthon1524_test.go:234 TestMemorystoreValkeyTurnOnTokenAuth1524",
           "test/compat/memorystoretokenauthon1524_test.go:366 TestGcloudMemorystoreTurnOnTokenAuth1524",
           "test/compat/memorystorevalkey_test.go:233 TestMemorystoreValkeyClusterDisabled",
@@ -10894,6 +10949,7 @@
           "test/compat/terraform_memorystore_test.go:26 TestTerraformMemorystoreInstance",
           "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
           "test/compat/valkeymaintenance2458_test.go:66 TestValkeyMaintenanceVersions2458",
+          "test/compat/valkeynodetype2750_test.go:42 TestValkeyNodeTypeReplacesNodes2750",
           "test/compat/valkeyv1beta2467_test.go:54 TestValkeyMaintenanceV1Beta2467"
         ]
       },
@@ -10947,7 +11003,7 @@
           "test/compat/memorystoreclusterfailover1910_test.go:168 TestRedisClusterAutomaticFailover",
           "test/compat/memorystoreclustertls_test.go:49 TestMemorystoreRedisClusterInTransitEncryption",
           "test/compat/memorystoreiam1614_test.go:121 TestMemorystoreIAMAuthChecksTheToken",
-          "test/compat/memorystorenodetypes1524_test.go:109 TestMemorystoreRedisClusterNodeTypes1524",
+          "test/compat/memorystorenodetypes1524_test.go:110 TestMemorystoreRedisClusterNodeTypes1524",
           "test/compat/memorystorerestart1557_test.go:74 TestMemorystoreClustersAcrossRestart",
           "test/compat/memorystorewindows1909_test.go:52 TestMemorystoreMaintenanceWindowSchedules",
           "test/compat/memorystorezones1908_test.go:90 TestMemorystoreZoneDistribution",
@@ -11178,7 +11234,7 @@
           "test/compat/memorystorecertrotation1918_test.go:40 TestRedisClusterServerCertRotation",
           "test/compat/memorystorecluster_test.go:136 TestMemorystoreRedisCluster",
           "test/compat/memorystoreiam1614_test.go:121 TestMemorystoreIAMAuthChecksTheToken",
-          "test/compat/memorystorenodetypes1524_test.go:109 TestMemorystoreRedisClusterNodeTypes1524",
+          "test/compat/memorystorenodetypes1524_test.go:110 TestMemorystoreRedisClusterNodeTypes1524",
           "test/compat/memorystoretokenauthon1524_test.go:128 TestMemorystoreRedisClusterTurnOnTokenAuth1524",
           "test/compat/memorystorezones1908_test.go:90 TestMemorystoreZoneDistribution",
           "test/compat/rediscluster_autoendpoints1578_test.go:36 TestRedisClusterAutoAndUserEndpoints1578",
@@ -15094,7 +15150,7 @@
         "method": "google.bigtable.v2.Bigtable/GetClientConfiguration",
         "status": "Verified",
         "tests": [
-          "test/compat/bigtablemethods_test.go:262 TestBigtableSessions"
+          "test/compat/bigtablemethods_test.go:264 TestBigtableSessions"
         ]
       },
       {
@@ -15117,14 +15173,14 @@
         "method": "google.bigtable.v2.Bigtable/OpenAuthorizedView",
         "status": "Verified",
         "tests": [
-          "test/compat/bigtablemethods_test.go:262 TestBigtableSessions"
+          "test/compat/bigtablemethods_test.go:264 TestBigtableSessions"
         ]
       },
       {
         "method": "google.bigtable.v2.Bigtable/OpenMaterializedView",
         "status": "Refused",
         "tests": [
-          "test/compat/bigtablemethods_test.go:262 TestBigtableSessions"
+          "test/compat/bigtablemethods_test.go:264 TestBigtableSessions"
         ],
         "note": "an official-SDK test proves it is refused"
       },
@@ -15132,7 +15188,7 @@
         "method": "google.bigtable.v2.Bigtable/OpenTable",
         "status": "Verified",
         "tests": [
-          "test/compat/bigtablemethods_test.go:262 TestBigtableSessions"
+          "test/compat/bigtablemethods_test.go:264 TestBigtableSessions"
         ]
       },
       {
@@ -20620,6 +20676,7 @@
         "method": "compute.images.getFromFamily",
         "status": "Verified",
         "tests": [
+          "test/compat/computepublicimages2759_test.go:24 TestComputeVMFromEachPublicImage2759",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
         ]
       },
@@ -21101,6 +21158,7 @@
           "test/compat/computeimageimport_test.go:42 TestComputeImageImportFromCloudStorageThroughTheGoClient",
           "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
           "test/compat/computemigrepair2220_test.go:34 TestComputeMIGRepairs2220",
+          "test/compat/computepublicimages2759_test.go:24 TestComputeVMFromEachPublicImage2759",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
           "test/compat/routerbgp2140_test.go:37 TestCloudRouterBGPWithARouterApplianceVM2140",
@@ -21183,6 +21241,7 @@
           "test/compat/computeconcurrentboot2250_test.go:34 TestComputeConcurrentVMBootsAnswerSSH2250",
           "test/compat/computeimageimport_test.go:42 TestComputeImageImportFromCloudStorageThroughTheGoClient",
           "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computepublicimages2759_test.go:24 TestComputeVMFromEachPublicImage2759",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
         ]
       },
@@ -21212,6 +21271,7 @@
           "test/compat/computediskciphertext_test.go:51 TestComputeDiskVolumeIsCiphertextWhileTheVMWrites",
           "test/compat/computeimageimport_test.go:42 TestComputeImageImportFromCloudStorageThroughTheGoClient",
           "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computepublicimages2759_test.go:24 TestComputeVMFromEachPublicImage2759",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
           "test/compat/gkeipv6nodes_2483_test.go:38 TestGKEDualStackCrossClusterIPv6_2483",
@@ -23496,8 +23556,8 @@
           "test/compat/hybridattach2443_test.go:304 TestGKEPodsOverVLANAttachments2443",
           "test/compat/hybridegress2443_test.go:150 TestRunAllTrafficAndAConnectorReachAPublicSitePrefix2443",
           "test/compat/hybridegress2443_test.go:38 TestGKEPodsMasqueradeToAPublicSitePrefix2443",
-          "test/compat/hybridgkerun2417_test.go:206 TestRunDirectVPCEgressReachesAnOnPremSite2417",
-          "test/compat/hybridgkerun2417_test.go:79 TestGKEPodsAndAnOnPremSiteOverHAVPN2417",
+          "test/compat/hybridgkerun2417_test.go:210 TestRunDirectVPCEgressReachesAnOnPremSite2417",
+          "test/compat/hybridgkerun2417_test.go:83 TestGKEPodsAndAnOnPremSiteOverHAVPN2417",
           "test/compat/interconnect2383r3_test.go:73 TestInterconnectToAnOnPremSiteThroughTheGoClient2383",
           "test/compat/routerbgp2140_test.go:37 TestCloudRouterBGPWithARouterApplianceVM2140",
           "test/compat/routers2140_test.go:211 TestCloudNATGivesVMsWithoutExternalIPsEgress",
@@ -23535,7 +23595,7 @@
         "method": "compute.routers.listBgpRoutes",
         "status": "Verified",
         "tests": [
-          "test/compat/hybridgkerun2417_test.go:79 TestGKEPodsAndAnOnPremSiteOverHAVPN2417",
+          "test/compat/hybridgkerun2417_test.go:83 TestGKEPodsAndAnOnPremSiteOverHAVPN2417",
           "test/compat/interconnect2383r3_test.go:425 TestGcloudInterconnectToAnOnPremSite2383",
           "test/compat/interconnect2383r3_test.go:73 TestInterconnectToAnOnPremSiteThroughTheGoClient2383"
         ]
@@ -24795,7 +24855,7 @@
     "Key": "networkconnectivity",
     "Title": "Network Connectivity API (v1)",
     "counts": {
-      "Unimplemented": 12,
+      "Unimplemented": 17,
       "Verified": 50
     },
     "rows": [
@@ -25012,6 +25072,11 @@
         ]
       },
       {
+        "method": "google.cloud.networkconnectivity.v1.HubService/CreateGatewayAdvertisedRoute",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
         "method": "google.cloud.networkconnectivity.v1.HubService/CreateHub",
         "status": "Verified",
         "tests": [
@@ -25036,6 +25101,11 @@
         ]
       },
       {
+        "method": "google.cloud.networkconnectivity.v1.HubService/DeleteGatewayAdvertisedRoute",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
         "method": "google.cloud.networkconnectivity.v1.HubService/DeleteHub",
         "status": "Verified",
         "tests": [
@@ -25053,6 +25123,11 @@
           "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400",
           "test/compat/ncctraffic2400_test.go:31 TestNCCTrafficAcrossSpokes2400"
         ]
+      },
+      {
+        "method": "google.cloud.networkconnectivity.v1.HubService/GetGatewayAdvertisedRoute",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/GetGroup",
@@ -25094,6 +25169,11 @@
           "test/compat/ncccli2400_test.go:27 TestGcloudNetworkConnectivity2400",
           "test/compat/ncctraffic2400_test.go:179 TestNCCHybridSpokeOverHAVPN2400"
         ]
+      },
+      {
+        "method": "google.cloud.networkconnectivity.v1.HubService/ListGatewayAdvertisedRoutes",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/ListGroups",
@@ -25162,6 +25242,11 @@
         "tests": [
           "test/compat/ncc2400_test.go:173 TestNCCHubsThroughTheGoClient2400"
         ]
+      },
+      {
+        "method": "google.cloud.networkconnectivity.v1.HubService/UpdateGatewayAdvertisedRoute",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
       },
       {
         "method": "google.cloud.networkconnectivity.v1.HubService/UpdateGroup",
@@ -27282,6 +27367,7 @@
     "Key": "observability",
     "Title": "Observability API (v1)",
     "counts": {
+      "Unimplemented": 6,
       "Verified": 45
     },
     "rows": [
@@ -27577,6 +27663,36 @@
           "test/compat/observability2117_test.go:81 TestObservabilitySettings2117",
           "test/compat/observabilitygrpc2117_test.go:53 TestObservabilityGRPC2117"
         ]
+      },
+      {
+        "method": "observability.projects.locations.reports.create",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "observability.projects.locations.reports.delete",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "observability.projects.locations.reports.get",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "observability.projects.locations.reports.list",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "observability.projects.locations.reports.patch",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "observability.projects.locations.reports.send",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
       },
       {
         "method": "observability.projects.locations.scopes.get",
@@ -29514,7 +29630,7 @@
     "Key": "dataform",
     "Title": "Dataform (v1)",
     "counts": {
-      "Verified": 74
+      "Verified": 75
     },
     "rows": [
       {
@@ -29638,6 +29754,13 @@
           "test/compat/dataform_test.go:121 TestDataformWorkspaceFilesAndGit",
           "test/compat/dataform_test.go:369 TestDataformCompileAndInvoke",
           "test/compat/dataform_test.go:676 TestDataformSecureSourceManagerRemote"
+        ]
+      },
+      {
+        "method": "google.cloud.dataform.v1.Dataform/CreateWorkspaceLongRunning",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataform2762_test.go:25 TestDataformCreateWorkspaceLongRunning2762"
         ]
       },
       {
@@ -30155,7 +30278,7 @@
     "Key": "dataformv1beta1",
     "Title": "Dataform (v1beta1)",
     "counts": {
-      "Verified": 81
+      "Verified": 82
     },
     "rows": [
       {
@@ -30239,14 +30362,16 @@
         "method": "google.cloud.dataform.v1beta1.Dataform/CreateWorkflowConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger"
+          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger",
+          "test/compat/dataformlineage2772_test.go:40 TestDataformV1beta1LineageEmissionMode2772"
         ]
       },
       {
         "method": "google.cloud.dataform.v1beta1.Dataform/CreateWorkflowInvocation",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger"
+          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger",
+          "test/compat/dataformlineage2772_test.go:40 TestDataformV1beta1LineageEmissionMode2772"
         ]
       },
       {
@@ -30254,6 +30379,13 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataform_beta_test.go:103 TestDataformV1beta1WorkspacesAndBranches"
+        ]
+      },
+      {
+        "method": "google.cloud.dataform.v1beta1.Dataform/CreateWorkspaceLongRunning",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataform2762_test.go:25 TestDataformCreateWorkspaceLongRunning2762"
         ]
       },
       {
@@ -30442,14 +30574,16 @@
         "method": "google.cloud.dataform.v1beta1.Dataform/GetWorkflowConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger"
+          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger",
+          "test/compat/dataformlineage2772_test.go:40 TestDataformV1beta1LineageEmissionMode2772"
         ]
       },
       {
         "method": "google.cloud.dataform.v1beta1.Dataform/GetWorkflowInvocation",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger"
+          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger",
+          "test/compat/dataformlineage2772_test.go:40 TestDataformV1beta1LineageEmissionMode2772"
         ]
       },
       {
@@ -30491,14 +30625,16 @@
         "method": "google.cloud.dataform.v1beta1.Dataform/ListWorkflowConfigs",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger"
+          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger",
+          "test/compat/dataformlineage2772_test.go:40 TestDataformV1beta1LineageEmissionMode2772"
         ]
       },
       {
         "method": "google.cloud.dataform.v1beta1.Dataform/ListWorkflowInvocations",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger"
+          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger",
+          "test/compat/dataformlineage2772_test.go:40 TestDataformV1beta1LineageEmissionMode2772"
         ]
       },
       {
@@ -30715,7 +30851,8 @@
         "method": "google.cloud.dataform.v1beta1.Dataform/UpdateWorkflowConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger"
+          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger",
+          "test/compat/dataformlineage2772_test.go:40 TestDataformV1beta1LineageEmissionMode2772"
         ]
       },
       {
@@ -35328,7 +35465,7 @@
           "test/compat/gkeusererrorqueue2587_test.go:50 TestGKEServiceUserErrorQueue2587",
           "test/compat/hybridattach2443_test.go:304 TestGKEPodsOverVLANAttachments2443",
           "test/compat/hybridegress2443_test.go:38 TestGKEPodsMasqueradeToAPublicSitePrefix2443",
-          "test/compat/hybridgkerun2417_test.go:79 TestGKEPodsAndAnOnPremSiteOverHAVPN2417",
+          "test/compat/hybridgkerun2417_test.go:83 TestGKEPodsAndAnOnPremSiteOverHAVPN2417",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool",
           "test/compat/terraform_gkeprivate2365_test.go:25 TestTerraformContainerPrivateCluster2365"
         ]

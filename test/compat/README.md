@@ -569,7 +569,11 @@ the product leaves its workloads' egress as it was.
   attempt and fails the job on any attempt at a Google host (`*.googleapis.com`, `*.google.com`,
   `gcr.io`, `*.pkg.dev`, `metadata.google.internal`, 169.254.169.254, Google's DNS and the
   private access ranges, among others), on a node whose block failed or is gone, or if the
-  watch died. The escape probe's own attempts are listed as EXPECTED. A connection made to a
+  watch died. The escape probe's own attempts are listed as EXPECTED, and so is a test's own
+  attempt at a public-looking address that exists only on this machine, which the test lists
+  for its own run (`to ADDR FROM UNTIL` in the expected file; never a Google address): the
+  #2443 hybrid tests' on-premises site hosts, 11.0.73.10 and 11.0.74.10 (`expectSiteHost`,
+  #2787). A connection made to a
   Google address with no lookup counts as one too: the ranges Google's front ends answer from
   (142.250.0.0/15, 2607:f8b0::/32 and the like) and DirectPath's (34.126.0.0/18,
   2001:4860:8040::/42), as does a TCP connection to port 53 that carries no query, such as HTTP

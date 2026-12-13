@@ -249,3 +249,34 @@ func TestStorageEveryUnbuiltMethodIsNotImplemented(t *testing.T) {
 		t.Errorf("only %d unbuilt methods were checked", n)
 	}
 }
+
+// Every Object property in the discovery document has a treatment in an
+// upload's metadata and in a patch or update body, so a client that sends
+// back an object it read (output-only fields included, such as
+// zonalAvailabilityInfo from revision 20261111) is not refused for a field
+// Google ignores.
+func TestEveryObjectPropertyIsClassified(t *testing.T) {
+	var doc struct {
+		Schemas map[string]struct {
+			Properties map[string]json.RawMessage `json:"properties"`
+		} `json:"schemas"`
+	}
+	if err := json.Unmarshal(storageAPI, &doc); err != nil {
+		t.Fatal(err)
+	}
+	props := doc.Schemas["Object"].Properties
+	if len(props) == 0 {
+		t.Fatal("the discovery document has no Object properties")
+	}
+	for p := range props {
+		if _, ok := uploadFields[p]; !ok {
+			t.Errorf("Object.%s has no entry in uploadFields", p)
+		}
+		if _, ok := objectMutable[p]; !ok && !objectOutput[p] {
+			t.Errorf("Object.%s is in neither objectMutable nor objectOutput", p)
+		}
+	}
+	if err := checkObjectBody(map[string]any{"zonalAvailabilityInfo": map[string]any{"availableZones": []any{"us-central1-a"}}}); err != nil {
+		t.Errorf("a body carrying the output-only zonalAvailabilityInfo: %v; want it ignored", err)
+	}
+}

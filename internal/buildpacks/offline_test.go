@@ -39,7 +39,7 @@ func TestRuntimesFor2696(t *testing.T) {
 		return out
 	}
 	for lang, want := range map[string][]string{"go": {"golang"}, "nodejs": {"nodejs"}, "python": {"python"}, "java": {"canonicaljdk"},
-		"dotnet": {"dotnetsdk", "aspnetcore"}, "ruby": {"nodejs", "ruby"}, "php": {"php"}} {
+		"dotnet": {"dotnetsdk", "aspnetcore", "aspnetcore"}, "ruby": {"nodejs", "ruby"}, "php": {"php", "nginx", "pid1"}} {
 		if got := names(RuntimesFor(lang)); !slices.Equal(got, want) {
 			t.Errorf("RuntimesFor(%s) = %v, want %v", lang, got, want)
 		}

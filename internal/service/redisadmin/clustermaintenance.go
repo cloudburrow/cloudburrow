@@ -408,6 +408,10 @@ func (c *clusters) moveRelease(r *clusterRecord, op string) (*longrunningpb.Oper
 func (c *clusters) moveNodeType(r *clusterRecord, op string, first func(ctx context.Context) error) (*longrunningpb.Operation, error) {
 	r.state, r.message = clusterpb.Cluster_UPDATING, "changing the node type"
 	r.pendingNodeType = r.NodeType
+	if r.Valkey != nil {
+		// A Memorystore for Valkey instance's (#2750).
+		r.pendingNodeType = r.Valkey.NodeType
+	}
 	c.busy[r.Name] = op
 	name := r.Name
 	return c.api.launch(op, func() {

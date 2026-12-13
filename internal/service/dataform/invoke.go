@@ -248,6 +248,8 @@ func (s *Server) CreateWorkflowInvocation(ctx context.Context, req *dfpb.CreateW
 	}
 	now := s.now()
 	in.Name = req.GetParent() + "/workflowInvocations/" + newUUID()
+	// An invocation of a workflow config takes its lineage override.
+	s.inheritLineageLocked(in)
 	in.InvocationConfig = cfg
 	in.ResolvedCompilationResult = compName
 	// Output only: the compilation's pipeline.

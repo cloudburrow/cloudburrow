@@ -804,8 +804,29 @@ for the default `VALKEY_9_1`, below):
 node type of Google's node specification: 1.25 to 110 GB of `maxmemory`; `CUSTOM_PICO`,
 `CUSTOM_MICRO` and `CUSTOM_MINI` are 400 outside `CLUSTER_DISABLED` mode, as Google allows them
 only there, #1524), `engine_configs` and `persistence_config`, set on every running
-node, and keeps `labels`, `deletion_protection_enabled`, `endpoints`, zone distribution and
+node (a `node_type` change without a shard or replica count change replaces the nodes
+instead, below), and keeps `labels`, `deletion_protection_enabled`, `endpoints`, zone distribution and
 maintenance policy.
+
+**Node type changes (#2750).** As Google's "About scaling instance capacity" says, changing the
+node type "is similar to what happens with a maintenance operation" and the instance's
+availability "isn't impacted": a `node_type` change on its own (or with `engine_configs`, an ACL
+policy or token auth), as `gcloud memorystore instances update --node-type` sends it, replaces
+every node under the update's operation, in `CLUSTER` and `CLUSTER_DISABLED` mode alike, shard by
+shard, replicas first, each new node (of the new size) started and synced before the old one is
+removed, a primary handed over to its replacement. The instance is `UPDATING` with
+`state_info.update_info.target_node_type` until every node runs the new size; the keys stay
+readable, and the discovery endpoint (or the primary and reader endpoints) keep their addresses.
+With a shard or replica count change the nodes are resized in place instead, and with an engine
+upgrade the upgrade's new nodes take the new size. Refused, as Google documents: a change to
+`SHARED_CORE_NANO` ("You can't scale your instance down to the `shared-core-nano` node type"); a
+custom node type outside `CLUSTER_DISABLED` mode; a smaller node type whose nodes cannot hold the
+data a primary holds (`FAILED_PRECONDITION`, naming the smallest node type that can, as Google
+"provides you with a recommended node type"); and a `maxclients` engine config above the node
+type's max client connections (5,000 for `shared-core-nano`, 32,000 up to `standard-small`,
+64,000 above), which Google asks to "modify ... manually so that they're valid for the new node
+type" (checked at create too). The errors' wording is UNVERIFIED (re-read 2026-12-13:
+https://docs.cloud.google.com/memorystore/docs/valkey/about-scaling-instance-capacity).
 
 **Zone distribution (#1908).** A Redis cluster's and a Valkey instance's
 `zone_distribution_config` is kept and checked: `SINGLE_ZONE` needs `zone`, a zone of the

@@ -32,6 +32,7 @@ var notYetPrefetched = map[string]string{}
 // in the offline plan of an instance of every service.
 var runtimePinsNotPrefetched = map[string]string{
 	"internal/buildpacks/offline.go":        "golang is the base of the Go runtime image this CLI builds: prefetch stores the built image (the buildpacks group), not its base (#2696)",
+	"internal/buildpacks/mirror.go":         "nginx is the base of the offline download mirror image this CLI builds: prefetch stores the built image (the buildpacks group), not its base (#2775)",
 	"internal/beamrun/provided.go":          "Maven runs only in the templates' build, which needs Maven Central: `prefetch --dataflow-templates` builds ahead, and up --offline refuses it (#2696)",
 	"internal/service/compute/images.go":    "built by this CLI from these bases: prefetch stores the built images (the compute group, #2696)",
 	"internal/storageimage/storageimage.go": "built by this CLI: prefetch stores the built image (Plan.StorageImage), not its base",
