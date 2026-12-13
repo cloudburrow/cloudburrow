@@ -32,7 +32,8 @@ import (
 // read from its git directory.
 //
 // The proto's comments are the documentation (developer_connect.proto,
-// googleapis at developerconnect v1.4.0, read 2026-12-13): a pull request
+// googleapis at developerconnect v1.4.0, re-read 2026-12-13:
+// https://github.com/googleapis/googleapis/blob/master/google/cloud/developerconnect/v1/developer_connect.proto): a pull request
 // list's filter is one equality on state, OPEN by default, and DECLINED
 // is refused for providers that cannot decline (Secure Source Manager
 // cannot: a pull request closed without merging is CLOSED); its page size
