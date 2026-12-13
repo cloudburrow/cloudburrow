@@ -42,7 +42,6 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"hash/fnv"
 	"math"
@@ -485,9 +484,11 @@ type telemetryState struct {
 	behind bool
 	// dataDir is the server's data directory (data_directory), read
 	// when the collector connects, where the Engine reads its log files
-	// (LogFileReader, #2810); fileReadFailed is when such a read last
-	// failed: the log is read over SQL for fileReadRetry after one.
+	// (LogFileStreamer, #2810), and stream reads them, ahead of the
+	// passes; fileReadFailed is when such a read last failed: the log is
+	// read over SQL for fileReadRetry after one.
 	dataDir        string
+	stream         *logStream
 	fileReadFailed time.Time
 }
 
@@ -585,7 +586,7 @@ func (s *Server) RunTelemetry(stop <-chan struct{}) {
 		case <-stop:
 			s.telMu.Lock()
 			for _, st := range s.tel {
-				st.close()
+				st.end()
 			}
 			s.telMu.Unlock()
 			return
@@ -602,6 +603,16 @@ func (st *telemetryState) close() {
 		_ = st.conn.Close(context.Background())
 		st.conn = nil
 	}
+}
+
+// end closes st's connection and its log's streams: st is not read again.
+func (st *telemetryState) end() {
+	st.close()
+	st.mu.Lock()
+	stream := st.stream
+	st.stream = nil
+	st.mu.Unlock()
+	stream.close()
 }
 
 func (s *Server) telemetryTick() {
@@ -644,7 +655,7 @@ func (s *Server) telemetryTick() {
 				st.mu.Lock()
 				pos, ok = st.logPosition()
 				st.mu.Unlock()
-				st.close()
+				st.end()
 			}
 			st = newTelemetryState(mi)
 			if ok {
@@ -688,7 +699,7 @@ func (s *Server) telemetryTick() {
 				}
 				s.telLogs[k] = pos
 			}
-			st.close()
+			st.end()
 			delete(s.tel, k)
 		}
 	}
@@ -755,7 +766,7 @@ func (s *Server) collect(st *telemetryState) {
 		}
 		// Where the Engine reads the log's files (#2810).
 		var dataDir string
-		if _, ok := s.opts.Engine.(LogFileReader); ok {
+		if _, ok := s.opts.Engine.(LogFileStreamer); ok {
 			if err := c.QueryRow(ctx, `SELECT /* `+insightsMarker+` */ current_setting('data_directory')`).Scan(&dataDir); err != nil {
 				dataDir = ""
 			}
@@ -1014,31 +1025,6 @@ type logSource interface {
 	truncate(ctx context.Context, name string) error
 }
 
-// LogFileReader is an Engine that reads a server's files where they are,
-// on the volume its server writes, rather than over its tunnel (#2810):
-// the collector reads the log's bytes so. A server's tunnel (the
-// Kubernetes port-forward, internal/netfwd) carried pg_read_binary_file's
-// 4 MB in 300 to 400 ms, about 9 MB/s, where a user's auto_explain flood
-// writes 70 MB/s: the collector fell more than telemetryLogDiskMax behind
-// and passed lines over. Its listing, its start, its disk bound and every
-// read that fails are still over SQL.
-type LogFileReader interface {
-	// ReadServerFile is n bytes (fewer at its end) of server's file at
-	// path, an absolute path in its server's container, from offset on.
-	ReadServerFile(ctx context.Context, server, path string, offset, n int64) ([]byte, error)
-}
-
-// The Engine's reads of the log (LogFileReader): a chunk each, up to
-// telemetryFileReadMax of a file in a pass (whose time bounds it too: a
-// pass ended by telemetryReadMax waited for the next tick, up to a second,
-// with the log behind), and after one fails, the log's reads over SQL for
-// fileReadRetry.
-var (
-	telemetryFileChunk   int64 = 128 << 20
-	telemetryFileReadMax int64 = 1 << 30
-	fileReadRetry              = time.Minute
-)
-
 // bodyReader is a logSource with a faster way to read the log's bytes than
 // read, which the pass reads the files' bodies with: chunk bytes a call.
 type bodyReader interface {
@@ -1046,92 +1032,21 @@ type bodyReader interface {
 	chunk() int64
 	// readMax bounds one file's read in one pass.
 	readMax() int64
-	// readAhead reads as readBody does, but never from the source itself,
-	// so it may run beside the pass's other reads (the source's
-	// connection serves one statement at a time).
-	readAhead(ctx context.Context, name string, offset, n int64) ([]byte, error)
+	// readAhead has name's bytes from offset on, up to end, read ahead,
+	// beside the pass and after it.
+	readAhead(name string, offset, end int64)
 	// via says how the bodies are read, for the pass's rate line.
 	via() string
 }
 
-// telemetryReadAhead is how many of a file's next chunks a pass reads
-// ahead, while it parses and ships the last (readLogFrom), and
-// telemetryAheadMax how many in all: the reads, the node's gzip and the
-// pass's parsing overlap.
-var telemetryReadAhead, telemetryAheadMax = 2, 3
-
-// aheadRead is one chunk read ahead.
-type aheadRead struct {
-	offset, n int64
-	done      chan struct{}
-	b         []byte
-	err       error
-}
-
-// aheadReads are a pass's reads ahead, by file, in offset order.
-type aheadReads struct {
-	src      bodyReader
-	ctx      context.Context
-	byFile   map[string][]*aheadRead
-	inFlight int
-}
-
-// take is the read ahead of name at offset for n bytes, waited for; nil
-// when there is none or it failed (the caller reads it itself). Those
-// that do not start at offset are dropped.
-func (a *aheadReads) take(name string, offset, n int64) []byte {
-	q := a.byFile[name]
-	for len(q) > 0 && q[0].offset != offset {
-		a.inFlight--
-		q = q[1:]
-	}
-	if len(q) == 0 {
-		delete(a.byFile, name)
-		return nil
-	}
-	r := q[0]
-	a.byFile[name] = q[1:]
-	a.inFlight--
-	if r.n != n {
-		return nil
-	}
-	<-r.done
-	if r.err != nil || len(r.b) == 0 {
-		return nil
-	}
-	return r.b
-}
-
-// start reads ahead name's chunks from offset on, up to end.
-func (a *aheadReads) start(name string, offset, end, chunk int64) {
-	q := a.byFile[name]
-	if len(q) > 0 {
-		last := q[len(q)-1]
-		offset = last.offset + last.n
-	}
-	for len(q) < telemetryReadAhead && a.inFlight < telemetryAheadMax && offset < end {
-		r := &aheadRead{offset: offset, n: min(chunk, end-offset), done: make(chan struct{})}
-		go func() {
-			defer close(r.done)
-			r.b, r.err = a.src.readAhead(a.ctx, name, r.offset, r.n)
-		}()
-		q = append(q, r)
-		a.inFlight++
-		offset += r.n
-	}
-	a.byFile[name] = q
-}
-
 // fileLogSource is a log source whose files' bodies the Engine reads
-// where they are (LogFileReader), and the source itself when that fails.
+// where they are (LogFileStreamer, through st's logStream), and the source
+// itself when that fails.
 type fileLogSource struct {
 	logSource
-	// files reads server's files under dataDir. failed is called when a
-	// read fails, which the source then made.
-	files   LogFileReader
-	server  string
-	dataDir string
-	failed  func(error)
+	stream *logStream
+	// failed is called when a read fails, which the source then made.
+	failed func(error)
 	// down is set once a read failed: the pass's other reads are the
 	// source's.
 	down *atomic.Bool
@@ -1141,32 +1056,27 @@ func (f fileLogSource) via() string    { return "from its files" }
 func (f fileLogSource) chunk() int64   { return telemetryFileChunk }
 func (f fileLogSource) readMax() int64 { return telemetryFileReadMax }
 
-func (f fileLogSource) readAhead(ctx context.Context, name string, offset, n int64) ([]byte, error) {
-	if f.down != nil && f.down.Load() {
-		return nil, errors.New("its files are not read")
+func (f fileLogSource) readAhead(name string, offset, end int64) {
+	if f.down.Load() || !logFileName.MatchString(name) {
+		return
+	}
+	f.stream.ahead(name, offset, end)
+}
+
+// readBody reads through the stream, and from the source when it cannot.
+func (f fileLogSource) readBody(ctx context.Context, name string, offset, n int64) ([]byte, error) {
+	if f.down.Load() {
+		return f.read(ctx, name, offset, min(n, telemetryChunk))
 	}
 	if !logFileName.MatchString(name) {
 		return nil, fmt.Errorf("log file %q: not a csvlog file name", name)
 	}
-	return f.files.ReadServerFile(ctx, f.server, strings.TrimSuffix(f.dataDir, "/")+"/"+telemetryLogDir+"/"+name, offset, n)
-}
-
-// readBody reads through files, and from the source when it cannot.
-func (f fileLogSource) readBody(ctx context.Context, name string, offset, n int64) ([]byte, error) {
-	if f.down != nil && f.down.Load() {
-		return f.read(ctx, name, offset, min(n, telemetryChunk))
+	b, err := f.stream.read(ctx, name, offset, n)
+	if err == nil || ctx.Err() != nil {
+		return b, err
 	}
-	b, err := f.readAhead(ctx, name, offset, n)
-	if err == nil {
-		return b, nil
-	}
-	if !logFileName.MatchString(name) {
-		return nil, err
-	}
-	if f.down == nil || f.down.CompareAndSwap(false, true) {
-		if f.failed != nil {
-			f.failed(err)
-		}
+	if f.down.CompareAndSwap(false, true) && f.failed != nil {
+		f.failed(err)
 	}
 	return f.read(ctx, name, offset, min(n, telemetryChunk))
 }
@@ -1243,7 +1153,7 @@ func (s *Server) readLog(ctx context.Context, c *pgx.Conn, st *telemetryState) e
 }
 
 // logSourceOf is st's server's log over c, its bytes read by the Engine
-// where it reads them (LogFileReader, #2810) but for fileReadRetry after
+// where it reads them (LogFileStreamer, #2810) but for fileReadRetry after
 // such a read failed.
 func (s *Server) logSourceOf(c *pgx.Conn, st *telemetryState) logSource {
 	return s.withFiles(pgLogSource{c: c}, st)
@@ -1252,15 +1162,23 @@ func (s *Server) logSourceOf(c *pgx.Conn, st *telemetryState) logSource {
 // withFiles is src with its files' bodies read by the Engine where it
 // reads them, but for fileReadRetry after such a read failed.
 func (s *Server) withFiles(src logSource, st *telemetryState) logSource {
-	files, ok := s.opts.Engine.(LogFileReader)
+	files, ok := s.opts.Engine.(LogFileStreamer)
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if !ok || st.dataDir == "" || time.Since(st.fileReadFailed) < fileReadRetry {
 		return src
 	}
+	if st.stream == nil || st.stream.server != st.instance.Server || st.stream.dir != newLogStream(files, st.instance.Server, st.dataDir).dir {
+		st.stream.close()
+		st.stream = newLogStream(files, st.instance.Server, st.dataDir)
+	}
 	name := st.instance.Name
-	fs := fileLogSource{logSource: src, files: files, server: st.instance.Server, dataDir: st.dataDir, down: new(atomic.Bool)}
+	stream := st.stream
+	fs := fileLogSource{logSource: src, stream: stream, down: new(atomic.Bool)}
 	fs.failed = func(err error) {
+		// Its reads ahead are dropped; the streams open again after
+		// fileReadRetry.
+		stream.close()
 		st.mu.Lock()
 		st.fileReadFailed = time.Now()
 		st.mu.Unlock()
@@ -1329,17 +1247,13 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 	var pass []*passFile
 	began, passBytes := time.Now(), int64(0)
 	// The files' bodies: through the source's faster reads where it has
-	// them (LogFileReader, #2810), a chunk of its size each.
+	// them (LogFileStreamer, #2810), a chunk of its size each.
 	// Where the pass's time goes, for its rate line.
 	var readDur, parseDur, shipDur time.Duration
 	readBody, chunk, readMax, via := src.read, telemetryChunk, telemetryReadMax, "over SQL"
-	var ahead *aheadReads
+	readAhead := func(string, int64, int64) {}
 	if br, ok := src.(bodyReader); ok {
-		readBody, chunk, readMax, via = br.readBody, br.chunk(), br.readMax(), br.via()
-		// The reads ahead end with the pass.
-		actx, cancel := context.WithCancel(ctx)
-		defer cancel()
-		ahead = &aheadReads{src: br, ctx: actx, byFile: map[string][]*aheadRead{}}
+		readBody, chunk, readMax, via, readAhead = br.readBody, br.chunk(), br.readMax(), br.via(), br.readAhead
 	}
 	for _, f := range files {
 		head, err := src.read(ctx, f.name, 0, 64)
@@ -1422,19 +1336,13 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 			}
 			n := min(chunk, p.f.size-offset, readMax-p.read)
 			t0 := time.Now()
-			var b []byte
-			var err error
-			if ahead != nil {
-				b = ahead.take(p.f.name, offset, n)
-			}
-			if b == nil {
-				b, err = readBody(ctx, p.f.name, offset, n)
-			}
-			if ahead != nil && err == nil && len(b) > 0 {
+			b, err := readBody(ctx, p.f.name, offset, n)
+			if err == nil && len(b) > 0 {
 				// The file's next chunks, read while this one is parsed
-				// and shipped; a scan that keeps some bytes back (a
-				// resync) moves the offset elsewhere, and they are dropped.
-				ahead.start(p.f.name, offset+int64(len(b)), min(p.f.size, offset-p.read+readMax), chunk)
+				// and shipped, and on after the pass; a scan that keeps
+				// some bytes back (a resync) moves the offset elsewhere,
+				// and they are dropped.
+				readAhead(p.f.name, offset+int64(len(b)), p.f.size)
 			}
 			t1 := time.Now()
 			readDur += t1.Sub(t0)
@@ -1469,6 +1377,17 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 	t3 := time.Now()
 	ship(true)
 	shipDur += time.Since(t3)
+	// The files still behind are read on until the next pass, newest
+	// first, as the pass's rounds go (#2810: the node read nothing between
+	// passes).
+	for i := len(pass) - 1; i >= 0; i-- {
+		st.mu.Lock()
+		offset := pass[i].lf.offset
+		st.mu.Unlock()
+		if offset < pass[i].f.size {
+			readAhead(pass[i].f.name, offset, pass[i].f.size)
+		}
+	}
 	// Its own few seconds: the reads may have taken the pass's.
 	bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	s.boundLogDisk(bctx, src, st, files)
