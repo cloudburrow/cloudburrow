@@ -80,7 +80,10 @@ func TestNodeLocalDNSUpdateRecreatesNodes2862(t *testing.T) {
 		t.Helper()
 		op, err := s.CreateCluster(ctx, &containerpb.CreateClusterRequest{Parent: parent, Cluster: &containerpb.Cluster{
 			Name: name, InitialClusterVersion: newV, MaintenancePolicy: mp,
-			NodePools: []*containerpb.NodePool{{Name: "default-pool", InitialNodeCount: 2, UpgradeSettings: us}}}})
+			// Made without the add-on, on by default from
+			// 1.34.1-gke.3720000 (#2880).
+			AddonsConfig: &containerpb.AddonsConfig{DnsCacheConfig: &containerpb.DnsCacheConfig{}},
+			NodePools:    []*containerpb.NodePool{{Name: "default-pool", InitialNodeCount: 2, UpgradeSettings: us}}}})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -8,7 +8,9 @@ import (
 
 	"cloud.google.com/go/container/apiv1/containerpb"
 
+	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/console"
+	"github.com/cloudburrow/cloudburrow/internal/service/gke"
 )
 
 // NodeLocal DNSCache on the Kubernetes clusters pages (#2866), as Google
@@ -32,8 +34,19 @@ import (
 // UNVERIFIED (re-read 2026-12-13, the page above and
 // https://docs.cloud.google.com/kubernetes-engine/docs/how-to/cloud-dns):
 // the details page's NodeLocal DNSCache row and the Edit DNS provider
-// dialog's layout; Google's pages name the controls but show neither. CloudBurrow does not yet default the add-on on for
-// Standard 1.34.1-gke.3720000 and later (#2880).
+// dialog's layout; Google's pages name the controls but show neither.
+//
+// Standard clusters made on 1.34.1-gke.3720000 or later run it by default
+// (#2880, internal/service/gke/nodelocaldefault2880.go), so the create
+// checkbox starts checked when the version the cluster is made on is one
+// of them, and a cleared box sends enabled false. The version field is
+// free text, so the box follows the instance's default version; every
+// version an instance serves is on the same side of the cutoff as its
+// default (cmd/cloudburrow/gke.go's gkeVersions serves the previous
+// image only when it is older, and that image, 1.35, is past the cutoff).
+// UNVERIFIED (2026-12-13, how-to/nodelocal-dns-cache): Google's pages do
+// not say whether the console's checkbox starts checked; it follows the
+// API's default here.
 
 // gkeNodeLocalDNSCacheLabel is the checkbox's label on both pages.
 const gkeNodeLocalDNSCacheLabel = "Enable NodeLocal DNSCache"
@@ -41,6 +54,16 @@ const gkeNodeLocalDNSCacheLabel = "Enable NodeLocal DNSCache"
 // gkeNodeLocalDNSCacheHelp is the checkbox's help on both pages.
 const gkeNodeLocalDNSCacheHelp = "Runs a DNS caching agent on every node, which answers the node's pods' queries. " +
 	"Changing it on an existing cluster re-creates the nodes, respecting the maintenance policy."
+
+// gkeNodeLocalDefault is whether Create cluster's Enable NodeLocal
+// DNSCache starts checked: whether a Standard cluster made on the default
+// version runs it by default (#2880).
+func (p gkeClustersProvider) gkeNodeLocalDefault() bool {
+	if api := p.gkeAPI(); api != nil {
+		return gke.NodeLocalDNSCacheDefault(api.DefaultVersion())
+	}
+	return gke.NodeLocalDNSCacheDefault(gkeVersion(config.DefaultNodeImage))
+}
 
 // gkeNodeLocalDNSCache is whether the cluster runs NodeLocal DNSCache:
 // always on Autopilot, else as its dnsCacheConfig add-on says.

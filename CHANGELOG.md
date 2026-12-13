@@ -65,6 +65,15 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   `rewrite` rules and a `hosts` block it can migrate, which answer the same (the relay's names, the
   metadata server's address for metadata.google.internal, NXDOMAIN for other Google names, never
   upstream), and they come back afterwards on the migrated Corefile, so CoreDNS moves to the new version as on GKE.
+- GKE: NodeLocal DNSCache is now on by default for new Standard clusters created at
+  1.34.1-gke.3720000 or later, as Google's are (#2880): with no `addonsConfig.dnsCacheConfig` the
+  cluster reads back `enabled: true` and its nodes run the `node-local-dns` cache from the start, so
+  a Cloud DNS cluster's pods use 169.254.20.10. `dnsCacheConfig: {enabled: false}` at create
+  (`gcloud container clusters create --addons=NodeLocalDNS=DISABLED`) keeps it off; clusters made
+  before keep their add-on, upgrades included. Every version CloudBurrow serves is past the cutoff.
+  The console's **Enable NodeLocal DNSCache** now starts checked, and clearing it disables the
+  add-on.
+
 - Console: Kubernetes Engine's Create cluster has Google's **Enable NodeLocal DNSCache** checkbox
   (Standard only, under Networking's Advanced networking options), which sends
   `addonsConfig.dnsCacheConfig.enabled` (#2866). A cluster's Details show **NodeLocal DNSCache**,

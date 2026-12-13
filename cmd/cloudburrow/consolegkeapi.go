@@ -558,10 +558,11 @@ func (p gkeClustersProvider) servedCreate(ctx context.Context, project string, v
 			}
 			c.NetworkConfig = &containerpb.NetworkConfig{DnsConfig: dc}
 		}
-		// Enable NodeLocal DNSCache (#2866).
-		if v["nodeLocal"] == "true" || v["nodeLocal"] == "on" {
-			c.AddonsConfig = &containerpb.AddonsConfig{DnsCacheConfig: &containerpb.DnsCacheConfig{Enabled: true}}
-		}
+		// Enable NodeLocal DNSCache (#2866): the box as it is, so a
+		// cleared box disables the add-on that 1.34.1-gke.3720000 and
+		// later turn on by default (#2880).
+		on := v["nodeLocal"] == "true" || v["nodeLocal"] == "on"
+		c.AddonsConfig = &containerpb.AddonsConfig{DnsCacheConfig: &containerpb.DnsCacheConfig{Enabled: on}}
 	} else {
 		c.Autopilot = &containerpb.Autopilot{Enabled: true}
 	}
