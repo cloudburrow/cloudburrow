@@ -260,13 +260,39 @@ const nodeDNSName = "cloud-dns-node"
 // NodeDNSCorefile is the node DNS server's Corefile: every query to Cloud
 // DNS first, marked with the cluster and the asking pod, over TCP; then
 // the node's resolver, when Cloud DNS answers REFUSED (forwardViewTo).
-func NodeDNSCorefile(d NodeDNS) (string, error) {
-	for _, v := range []string{d.Addr, d.View, d.Target} {
+//
+// The kind cluster's own names (local: its control plane's container
+// name) go to the node's resolver alone (#2794 follow-up). kind's
+// kube-proxy and kindnet are host-network pods whose DNS is the kubelet's
+// resolvConf, this server, and they reach the API server by the control
+// plane's container name. That name is one label with hyphens, which
+// Cloud DNS answers NXDOMAIN as GCP does a hyphenated top-level domain
+// (#2755), not REFUSED: a new node's kube-proxy then never reached the
+// API server, kindnet never wrote the node's CNI configuration, and the
+// node stayed NotReady ("cni plugin not initialized"; main run
+// 49089741994, the three 2350 Cloud DNS clusters). A GKE node reaches its
+// control plane by address, so no name of Google's is answered here.
+func NodeDNSCorefile(d NodeDNS, local ...string) (string, error) {
+	for _, v := range append([]string{d.Addr, d.View, d.Target}, local...) {
 		if v == "" || strings.ContainsAny(v, " \t\n{}#\"") {
 			return "", fmt.Errorf("%q cannot be a Corefile token", v)
 		}
 	}
-	return fmt.Sprintf(`.:53 {
+	for _, n := range local {
+		if strings.ContainsAny(n, ":/") {
+			return "", fmt.Errorf("%q cannot be a Corefile zone", n)
+		}
+	}
+	var b strings.Builder
+	for _, n := range local {
+		fmt.Fprintf(&b, `%s:53 {
+    bind %s
+    errors
+    forward . /host/etc/resolv.conf
+}
+`, strings.TrimSuffix(n, "."), d.Addr)
+	}
+	fmt.Fprintf(&b, `.:53 {
     bind %s
     errors
     rewrite continue edns0 local set %s %s
@@ -274,7 +300,8 @@ func NodeDNSCorefile(d NodeDNS) (string, error) {
 %s    }
     reload 2s 1s
 }
-`, d.Addr, dnsViewOption, d.View, forwardViewTo("    ", d.Target, "/host/etc/resolv.conf", "")), nil
+`, d.Addr, dnsViewOption, d.View, forwardViewTo("    ", d.Target, "/host/etc/resolv.conf", ""))
+	return b.String(), nil
 }
 
 // applyNodeDNSServer applies the DaemonSet and its ConfigMap, once d has
@@ -284,7 +311,7 @@ func (g *GKE) applyNodeDNSServer(ctx context.Context, kind string, d NodeDNS) er
 	if d.Target == "" {
 		return nil
 	}
-	corefile, err := NodeDNSCorefile(d)
+	corefile, err := NodeDNSCorefile(d, kind+"-control-plane")
 	if err != nil {
 		return err
 	}
