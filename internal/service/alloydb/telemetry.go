@@ -59,14 +59,29 @@ import (
 
 // The server's log, as TelemetryArgs has every server write it: csvlog
 // in $PGDATA/log, a file a minute (postgresql-MM.csv), each overwritten
-// an hour later, so an hour of lines is kept on the volume.
+// an hour later, so an hour of lines is kept on the volume, and never
+// more than about telemetryLogDiskMax of them (boundLogDisk, #2659).
 const (
 	telemetryLogDir  = "log"
 	telemetryLogFile = "postgresql-%M.log"
+)
+
+// The bounds on reading the log and on its disk (readLogFrom, #2659):
+// variables so a test can scale them down.
+var (
 	// telemetryReadMax bounds one file's read in one pass.
-	telemetryReadMax = 8 << 20
+	telemetryReadMax int64 = 32 << 20
 	// telemetryChunk is one pg_read_binary_file call's length.
-	telemetryChunk = 1 << 20
+	telemetryChunk int64 = 4 << 20
+	// telemetryMaxRecord is the most of one csvlog record kept: a longer
+	// one is taken as its first telemetryMaxRecord bytes. Well over Cloud
+	// Logging's 256 KiB entry, which its line is truncated to anyway.
+	telemetryMaxRecord = 4 << 20
+	// telemetryMaxBacklog is the most of one file left unread: past it,
+	// the collector reads on from the file's last telemetryReadMax bytes.
+	telemetryMaxBacklog int64 = 256 << 20
+	// telemetryLogDiskMax bounds the server's csvlog files' total.
+	telemetryLogDiskMax int64 = 1 << 30
 )
 
 // telemetryProcessStart is when this process started: a server started
@@ -458,6 +473,13 @@ type telemetryState struct {
 	// last read (#2278).
 	audits                                 []AuditEntry
 	auditBytes, auditEntries, auditBacklog int64
+	// logSkipped are the bytes of the log passed over unread (a backlog
+	// past telemetryMaxBacklog, or unread bytes over the disk bound),
+	// logFreed the bytes freed to keep the log to telemetryLogDiskMax,
+	// and diskWarned whether some could not be (#2659).
+	logSkipped, logFreed int64
+	diskWarned           bool
+	skipLogged           time.Time
 }
 
 type latKey struct {
@@ -475,6 +497,26 @@ type lockKey struct {
 type logFile struct {
 	offset int64
 	head   []byte
+	// partial is the record begun before offset and not ended yet (no
+	// more than telemetryMaxRecord of it), and quoted whether offset is
+	// inside one of its quoted fields.
+	partial []byte
+	quoted  bool
+	// skip is whether the record begun is longer than telemetryMaxRecord
+	// (its first part taken, its rest passed over to its end); resync
+	// whether offset may be inside a record (the collector skipped ahead,
+	// or the file was emptied), so the next record's start is looked for.
+	skip, resync bool
+	// freed is how much of the file's start boundLogDisk punched out.
+	freed int64
+}
+
+// clone is a copy of lf.
+func (lf *logFile) clone() *logFile {
+	c := *lf
+	c.head = append([]byte(nil), lf.head...)
+	c.partial = append([]byte(nil), lf.partial...)
+	return &c
 }
 
 // logPosition is how far a server's log was read: its files' offsets,
@@ -492,7 +534,7 @@ func (st *telemetryState) logPosition() (logPosition, bool) {
 	}
 	files := make(map[string]*logFile, len(st.files))
 	for name, lf := range st.files {
-		files[name] = &logFile{offset: lf.offset, head: append([]byte(nil), lf.head...)}
+		files[name] = lf.clone()
 	}
 	return logPosition{server: st.instance.Server, files: files}, true
 }
@@ -720,6 +762,10 @@ func (s *Server) collect(st *telemetryState) {
 		}
 		// A primary's read pool nodes, for query forwarding (#2354).
 		fail(s.syncForwarding(ctx, conn, mi))
+	} else {
+		// The log's disk bound every second, between reads: a burst
+		// writes hundreds of MB a second (#2659).
+		fail(s.boundLog(ctx, pgLogSource{conn}, st))
 	}
 	if tick%planTuneEvery == 2 {
 		s.tunePlans(ctx, conn, st)
@@ -920,26 +966,117 @@ func (st *telemetryState) observeActivity(rows []activityRow, now time.Time) {
 
 // ---- the server's log ----
 
-// readLog reads what the server's log files gained since the last read.
-func (s *Server) readLog(ctx context.Context, c *pgx.Conn, st *telemetryState) error {
-	rows, err := c.Query(ctx, `SELECT /* `+insightsMarker+` */ name, size, modification FROM pg_ls_logdir() WHERE name LIKE '%.csv' ORDER BY modification, name`)
+// logEntry is one file of the server's log directory.
+type logEntry struct {
+	name     string
+	size     int64
+	modified time.Time
+}
+
+// logSource is a server's log directory as the collector reads it:
+// pgLogSource over SQL, or a test's.
+type logSource interface {
+	// list is the csvlog files, oldest first.
+	list(ctx context.Context) ([]logEntry, error)
+	// started is when the server started.
+	started(ctx context.Context) (time.Time, error)
+	// read is n bytes of name from offset on (fewer at its end).
+	read(ctx context.Context, name string, offset, n int64) ([]byte, error)
+	// free punches name's bytes before upTo out (they read as zeros,
+	// and take no disk), keeping its length.
+	free(ctx context.Context, name string, upTo int64) error
+	// truncate empties name.
+	truncate(ctx context.Context, name string) error
+}
+
+// pgLogSource reads the log over the collector's connection.
+type pgLogSource struct{ c *pgx.Conn }
+
+func (p pgLogSource) list(ctx context.Context) ([]logEntry, error) {
+	rows, err := p.c.Query(ctx, `SELECT /* `+insightsMarker+` */ name, size, modification FROM pg_ls_logdir() WHERE name LIKE '%.csv' ORDER BY modification, name`)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	type entry struct {
-		name     string
-		size     int64
-		modified time.Time
-	}
-	var files []entry
+	var files []logEntry
 	for rows.Next() {
-		var e entry
+		var e logEntry
 		if rows.Scan(&e.name, &e.size, &e.modified) == nil {
 			files = append(files, e)
 		}
 	}
 	rows.Close()
-	if err := rows.Err(); err != nil {
+	return files, rows.Err()
+}
+
+func (p pgLogSource) started(ctx context.Context) (time.Time, error) {
+	var t time.Time
+	err := p.c.QueryRow(ctx, `SELECT /* `+insightsMarker+` */ pg_postmaster_start_time()`).Scan(&t)
+	return t, err
+}
+
+func (p pgLogSource) read(ctx context.Context, name string, offset, n int64) ([]byte, error) {
+	return readChunk(ctx, p.c, name, offset, n)
+}
+
+// logFileName is a name the collector may truncate (TelemetryArgs'
+// log_filename, as csvlog).
+var logFileName = regexp.MustCompile(`^[A-Za-z0-9_.-]+\.csv$`)
+
+// truncate empties the file in place, as the server's own user (the
+// collector's role is the server's superuser, as CloudBurrow's Cloud SQL
+// servers' is for their pg_hba.conf). The logging collector writes it
+// with O_APPEND, so its next line lands at the new end.
+func (p pgLogSource) truncate(ctx context.Context, name string) error {
+	if !logFileName.MatchString(name) {
+		return fmt.Errorf("log file %q: not a csvlog file name", name)
+	}
+	_, err := p.c.Exec(ctx, `COPY (SELECT 1 WHERE false) TO PROGRAM `+quotePGLiteral(": > '"+telemetryLogDir+"/"+name+"'"))
+	return err
+}
+
+// logFreeProgram punches a file's first bytes out: fallocate(2) with
+// FALLOC_FL_PUNCH_HOLE|FALLOC_FL_KEEP_SIZE, through the python3 the
+// server image has for plpython3u (its busybox fallocate has no
+// --punch-hole).
+const logFreeProgram = `python3 -c 'import ctypes,os,sys
+fd=os.open(sys.argv[1],os.O_WRONLY)
+r=ctypes.CDLL(None,use_errno=True).fallocate(fd,3,ctypes.c_longlong(0),ctypes.c_longlong(int(sys.argv[2])))
+sys.exit(0 if r==0 else 1)'`
+
+func (p pgLogSource) free(ctx context.Context, name string, upTo int64) error {
+	if !logFileName.MatchString(name) {
+		return fmt.Errorf("log file %q: not a csvlog file name", name)
+	}
+	_, err := p.c.Exec(ctx, `COPY (SELECT 1 WHERE false) TO PROGRAM `+
+		quotePGLiteral(logFreeProgram+" '"+telemetryLogDir+"/"+name+"' "+strconv.FormatInt(upTo, 10)))
+	return err
+}
+
+// quotePGLiteral is s as a PostgreSQL string literal.
+func quotePGLiteral(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+
+// readLog reads what the server's log files gained since the last read.
+func (s *Server) readLog(ctx context.Context, c *pgx.Conn, st *telemetryState) error {
+	return s.readLogFrom(ctx, pgLogSource{c}, st)
+}
+
+// readLogFrom is readLog's pass over src (#2659 for its bounds):
+//
+//   - a record longer than telemetryMaxRecord (auto_explain's plan of a
+//     statement of a 1 MB extension script, which carries the script as
+//     its query text) is taken as its first telemetryMaxRecord bytes, and
+//     the rest passed over: Cloud Logging is given its line truncated
+//     (alloyDBLogWriter, logging.FitEntry), and no record, however long,
+//     stops the read;
+//   - a pass reads up to telemetryReadMax of each file, and a file whose
+//     unread part is over telemetryMaxBacklog is read on from its last
+//     telemetryReadMax bytes, the lines between passed over: the lines
+//     after a burst reach Cloud Logging within a few passes, not hours;
+//   - the disk the csvlog files take is kept to telemetryLogDiskMax:
+//     past it, the bytes read are freed (boundLogDisk).
+func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetryState) error {
+	files, err := src.list(ctx)
+	if err != nil {
 		return err
 	}
 	st.mu.Lock()
@@ -951,9 +1088,8 @@ func (s *Server) readLog(ctx context.Context, c *pgx.Conn, st *telemetryState) e
 	// first tick. One this process found running is read from now on.
 	var started time.Time
 	if !primed {
-		if err := c.QueryRow(ctx, `SELECT /* `+insightsMarker+` */ pg_postmaster_start_time()`).Scan(&started); err != nil ||
-			started.Before(telemetryProcessStart) {
-			started = time.Time{}
+		if t, err := src.started(ctx); err == nil && !t.Before(telemetryProcessStart) {
+			started = t
 		}
 	}
 	st.mu.Lock()
@@ -961,8 +1097,23 @@ func (s *Server) readLog(ctx context.Context, c *pgx.Conn, st *telemetryState) e
 	// The server writes csvlog: its log is read from here on.
 	st.logsRead = st.logsRead || len(files) > 0
 	st.mu.Unlock()
-	for _, f := range files {
-		head, err := readChunk(ctx, c, f.name, 0, 64)
+	for i, f := range files {
+		// This file's share of the pass's time left, among the files with
+		// lines unread: one far behind does not keep the newer ones,
+		// which hold the latest lines, from being read.
+		var until time.Time
+		if d, ok := ctx.Deadline(); ok {
+			behind := 0
+			st.mu.Lock()
+			for _, g := range files[i:] {
+				if lf := st.files[g.name]; lf == nil || g.size != lf.offset {
+					behind++
+				}
+			}
+			st.mu.Unlock()
+			until = time.Now().Add((time.Until(d) - time.Second) / time.Duration(max(behind, 1)))
+		}
+		head, err := src.read(ctx, f.name, 0, 64)
 		if err != nil {
 			continue
 		}
@@ -978,35 +1129,56 @@ func (s *Server) readLog(ctx context.Context, c *pgx.Conn, st *telemetryState) e
 			st.files[f.name] = lf
 		}
 		if f.size < lf.offset || len(lf.head) > 0 && !bytes.HasPrefix(head, lf.head) && !bytes.HasPrefix(lf.head, head) {
-			// The file was overwritten (log_truncate_on_rotation): read it
-			// from its start.
-			lf.offset = 0
+			// The file was overwritten (log_truncate_on_rotation) or
+			// emptied (boundLogDisk): read it from its start, from its
+			// first whole record.
+			lf.restart(0)
+			lf.freed = 0
 		}
 		lf.head = head
-		offset := lf.offset
-		st.mu.Unlock()
-		if f.size <= offset {
-			continue
+		if backlog := f.size - lf.offset; backlog > telemetryMaxBacklog {
+			// Too far behind to catch up in time: read on from the last
+			// telemetryReadMax bytes, from the first whole record there.
+			st.logSkipped += f.size - telemetryReadMax - lf.offset
+			lf.restart(f.size - telemetryReadMax)
+			if now := time.Now(); s.opts.Logf != nil && now.Sub(st.skipLogged) >= time.Minute {
+				st.skipLogged = now
+				s.opts.Logf("AlloyDB: %s's server log: %d bytes behind in %s; the collector reads on from its last %d bytes",
+					st.instance.Name, backlog, f.name, telemetryReadMax)
+			}
 		}
-		var buf []byte
-		for read := int64(0); offset+read < f.size && read < telemetryReadMax; {
-			n := min(int64(telemetryChunk), f.size-offset-read)
-			b, err := readChunk(ctx, c, f.name, offset+read, n)
+		st.mu.Unlock()
+		var lines []LogLine
+		for read := int64(0); read < telemetryReadMax; {
+			st.mu.Lock()
+			offset := lf.offset
+			st.mu.Unlock()
+			if offset >= f.size {
+				break
+			}
+			if d, ok := ctx.Deadline(); ok && time.Until(d) < time.Second || read > 0 && !until.IsZero() && time.Now().After(until) {
+				break // the rest next pass
+			}
+			n := min(telemetryChunk, f.size-offset, telemetryReadMax-read)
+			b, err := src.read(ctx, f.name, offset, n)
 			if err != nil || len(b) == 0 {
 				break
 			}
-			buf = append(buf, b...)
+			st.mu.Lock()
+			recs, used := lf.scan(b)
+			lf.offset += int64(used)
+			for _, rec := range recs {
+				if l, ok := st.observeRecord(rec, s.opts.AdminUser); ok {
+					lines = append(lines, l)
+				}
+			}
+			st.mu.Unlock()
 			read += int64(len(b))
-		}
-		recs, used := splitCSVRecords(buf)
-		st.mu.Lock()
-		lf.offset = offset + int64(used)
-		var lines []LogLine
-		for _, rec := range recs {
-			if l, ok := st.observeRecord(rec, s.opts.AdminUser); ok {
-				lines = append(lines, l)
+			if used == 0 {
+				break // a resync's few bytes: more next pass
 			}
 		}
+		st.mu.Lock()
 		audits := st.audits
 		st.audits = nil
 		st.mu.Unlock()
@@ -1024,6 +1196,10 @@ func (s *Server) readLog(ctx context.Context, c *pgx.Conn, st *telemetryState) e
 			}
 		}
 	}
+	// Its own few seconds: the reads may have taken the pass's.
+	bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+	s.boundLogDisk(bctx, src, st, files)
+	cancel()
 	// The audit backlog: what the server wrote that is not read yet.
 	backlog := int64(0)
 	st.mu.Lock()
@@ -1033,8 +1209,6 @@ func (s *Server) readLog(ctx context.Context, c *pgx.Conn, st *telemetryState) e
 		}
 	}
 	st.auditBacklog = backlog
-	st.mu.Unlock()
-	st.mu.Lock()
 	// Forget the files the server removed.
 	for name := range st.files {
 		found := false
@@ -1047,6 +1221,211 @@ func (s *Server) readLog(ctx context.Context, c *pgx.Conn, st *telemetryState) e
 	}
 	st.mu.Unlock()
 	return nil
+}
+
+// boundLog is boundLogDisk on its own, between the log's reads: on the
+// bytes read so far, once the collector has read the log.
+func (s *Server) boundLog(ctx context.Context, src logSource, st *telemetryState) error {
+	st.mu.Lock()
+	primed := st.primed
+	st.mu.Unlock()
+	if !primed {
+		return nil
+	}
+	files, err := src.list(ctx)
+	if err != nil {
+		return err
+	}
+	s.boundLogDisk(ctx, src, st, files)
+	return nil
+}
+
+// boundLogDisk keeps the disk the csvlog files take to
+// telemetryLogDiskMax: past it, each file's bytes the collector has read
+// (or passed over) are freed, oldest file first, by punching them out
+// (the file keeps its length and the server appends on, so no line yet
+// unread is lost), or, where that is refused, a file read to its end is
+// emptied; only if the unread parts alone are over the bound are they
+// passed over, oldest first. UNVERIFIED: Google documents no disk bound
+// or retention for an AlloyDB instance's own log files (its logs are read
+// in Cloud Logging, alloydb.googleapis.com/postgres.log); AlloyDB Omni's
+// log rotation page (docs.cloud.google.com/alloydb/omni/kubernetes/
+// current/docs/configure-log-rotation, re-read 2026-12-07) rotates at
+// 200 MB and keeps archives 7 days, gzipped. This bound is CloudBurrow's:
+// a server's log takes no more than about telemetryLogDiskMax plus what
+// it writes in a second or two (boundLog runs every second).
+func (s *Server) boundLogDisk(ctx context.Context, src logSource, st *telemetryState, files []logEntry) {
+	st.mu.Lock()
+	total := int64(0)
+	for _, f := range files {
+		total += f.size
+		if lf := st.files[f.name]; lf != nil {
+			total -= min(lf.freed, f.size)
+		}
+	}
+	st.mu.Unlock()
+	for overUnread := false; total > telemetryLogDiskMax; overUnread = true {
+		for _, f := range files {
+			if total <= telemetryLogDiskMax {
+				return
+			}
+			st.mu.Lock()
+			lf := st.files[f.name]
+			if lf == nil {
+				st.mu.Unlock()
+				continue
+			}
+			if overUnread && lf.offset < f.size {
+				// Every byte read is freed and the unread ones alone are
+				// over the bound: pass over this file's, to its end (the
+				// server may be inside a record there: read on from the
+				// first whole one, its start found from the last one's
+				// end, two bytes before).
+				st.logSkipped += f.size - lf.offset
+				lf.restart(max(f.size-2, 0))
+			}
+			upTo := lf.offset &^ (logBlock - 1)
+			freed, read := lf.freed, lf.offset >= f.size
+			st.mu.Unlock()
+			if upTo <= freed {
+				continue
+			}
+			err := src.free(ctx, f.name, upTo)
+			emptied := false
+			if err != nil && read {
+				err, emptied = src.truncate(ctx, f.name), true
+			}
+			if err != nil {
+				st.mu.Lock()
+				warned := st.diskWarned
+				st.diskWarned = true
+				st.mu.Unlock()
+				if !warned && s.opts.Logf != nil {
+					s.opts.Logf("AlloyDB: %s's server log: %d bytes of csvlog, over %d, and %s's cannot be freed: %v",
+						st.instance.Name, total, telemetryLogDiskMax, f.name, err)
+				}
+				return
+			}
+			st.mu.Lock()
+			if emptied {
+				total -= f.size - freed
+				lf.restart(0)
+				lf.freed = 0
+			} else {
+				total -= upTo - freed
+				lf.freed = upTo
+			}
+			// The file's head is zeros, or gone: the next pass takes it as
+			// it then is (readLogFrom's overwrite check).
+			lf.head = nil
+			st.logFreed += upTo - freed
+			st.mu.Unlock()
+		}
+		if overUnread {
+			return
+		}
+	}
+}
+
+// logBlock is the unit freed: a file system block.
+const logBlock = 4096
+
+// restart has lf read on from offset, at the first whole record there
+// (offset 0: the file's start, or its first record after a line cut in
+// two by an emptying).
+func (lf *logFile) restart(offset int64) {
+	lf.offset, lf.partial, lf.quoted, lf.skip, lf.resync = offset, nil, false, false, true
+}
+
+// recordStartRE is where a csvlog record starts: after the last one's
+// query_id (an integer, the last column from PostgreSQL 14 on) and its
+// newline, its log_time (log_timezone UTC, TelemetryArgs).
+var recordStartRE = regexp.MustCompile(`[0-9]\n[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3} [A-Z]{1,6},`)
+
+// fileStartRE is a record at a file's start.
+var fileStartRE = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3} [A-Z]{1,6},`)
+
+// recordStartLen bounds recordStartRE's match: a resync keeps that much
+// of a buffer's end to look at again with the next bytes.
+const recordStartLen = 40
+
+// scan takes b, the file's bytes from lf.offset on, and returns the
+// records they complete and how many of b's bytes were taken (all of
+// them, but for a resync that has not found a record's start, which
+// keeps the last few). A record's bytes are kept in lf.partial until its
+// end, up to telemetryMaxRecord: a longer one is returned then, as its
+// first telemetryMaxRecord bytes, its last field cut, and its rest passed
+// over. The caller holds the state's lock.
+func (lf *logFile) scan(b []byte) ([][]string, int) {
+	i := 0
+	if lf.resync {
+		if lf.offset == 0 && fileStartRE.Match(b) {
+			i = 0
+		} else if loc := recordStartRE.FindIndex(b); loc != nil {
+			i = loc[0] + 2
+		} else {
+			if len(b) <= recordStartLen {
+				return nil, 0
+			}
+			return nil, len(b) - recordStartLen
+		}
+		lf.resync, lf.skip, lf.quoted, lf.partial = false, false, false, nil
+	}
+	var out [][]string
+	start := i
+	for ; i < len(b); i++ {
+		if !lf.skip && len(lf.partial)+i-start >= telemetryMaxRecord {
+			head := append(lf.partial, b[start:i]...)
+			if rec, ok := parseRecordHead(head, lf.quoted); ok {
+				out = append(out, rec)
+			}
+			lf.partial, lf.skip = nil, true
+		}
+		switch b[i] {
+		case '"':
+			lf.quoted = !lf.quoted
+		case '\n':
+			if lf.quoted {
+				continue
+			}
+			if !lf.skip {
+				if rec, ok := parseRecord(append(lf.partial, b[start:i+1]...)); ok {
+					out = append(out, rec)
+				}
+			}
+			lf.partial, lf.skip, start = nil, false, i+1
+		}
+	}
+	if !lf.skip && start < len(b) {
+		lf.partial = append(lf.partial, b[start:]...)
+	}
+	return out, len(b)
+}
+
+// parseRecord is one whole csvlog record.
+func parseRecord(b []byte) ([]string, bool) {
+	r := csv.NewReader(bytes.NewReader(b))
+	r.FieldsPerRecord = -1
+	r.LazyQuotes = true
+	rec, err := r.Read()
+	return rec, err == nil
+}
+
+// parseRecordHead is a record's first part, its last field cut (quoted:
+// inside its quotes), with the columns after it empty.
+func parseRecordHead(head []byte, quoted bool) ([]string, bool) {
+	b := append([]byte(nil), head...)
+	if quoted {
+		b = append(b, '"')
+	}
+	rec, ok := parseRecord(append(b, '\n'))
+	if !ok || len(rec) <= csvMessage {
+		return nil, false
+	}
+	for len(rec) < csvColumns {
+		rec = append(rec, "")
+	}
+	return rec, true
 }
 
 func readChunk(ctx context.Context, c *pgx.Conn, name string, offset, n int64) ([]byte, error) {
@@ -1069,10 +1448,7 @@ func splitCSVRecords(buf []byte) ([][]string, int) {
 			if quoted {
 				continue
 			}
-			r := csv.NewReader(bytes.NewReader(buf[start : i+1]))
-			r.FieldsPerRecord = -1
-			r.LazyQuotes = true
-			if rec, err := r.Read(); err == nil {
+			if rec, ok := parseRecord(buf[start : i+1]); ok {
 				out = append(out, rec)
 			}
 			start = i + 1
