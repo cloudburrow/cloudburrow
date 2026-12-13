@@ -214,6 +214,7 @@ func (m *SecureSourceManagerServer) CreateHook(_ context.Context, req *ssmpb.Cre
 	if err := setHookAuthLocked(h.Name, hookAuthIn(req.GetHook())); err != nil {
 		return nil, err
 	}
+	clearHookAuth(h)
 	now := timestamppb.Now()
 	h.Uid, h.CreateTime, h.UpdateTime = uuid.NewString(), now, now
 	if q := h.GetSensitiveQueryString(); q != "" {

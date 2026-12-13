@@ -235,10 +235,12 @@ func TestBigtablePingAndWarm(t *testing.T) {
 // official Go client. Measured first: the emulator answers
 // GetClientConfiguration, OpenTable, OpenAuthorizedView and
 // OpenMaterializedView UNIMPLEMENTED "the emulator does not currently
-// support <Method>". The client (cloud.google.com/go/bigtable v1.58.0)
+// support <Method>". The client (cloud.google.com/go/bigtable v1.59.0)
 // builds a session client when it dials the endpoint itself, not through
 // BIGTABLE_EMULATOR_HOST, polls GetClientConfiguration, and sends the share
-// of its ReadRow and Apply calls session_load names through sessions. The
+// of its ReadRow, Apply (plain and conditional) and ApplyReadModifyWrite
+// calls the session diversion configuration names through sessions (v1.58.0
+// read the deprecated session_load; the front answers both). The
 // front answers Google's client default, session_load 0, to a client that
 // does not ask for sessions: its calls stay classic (#1824). With
 // CBT_FORCE_SESSION=true, the client's one opt-in, the client sends
@@ -482,13 +484,15 @@ func bigtableSessionsByHand(t *testing.T, h *Harness, inst, table string) {
 	d := bigtablepb.NewBigtableClient(conn)
 
 	cfg, err := d.GetClientConfiguration(ctx, &bigtablepb.GetClientConfigurationRequest{InstanceName: inst})
-	if err != nil || cfg.GetSessionConfiguration().GetSessionLoad() != 0 || cfg.GetPollingConfiguration().GetPollingInterval().AsDuration() <= 0 {
+	if err != nil || cfg.GetSessionConfiguration().GetSessionLoad() != 0 || cfg.GetSessionConfiguration().GetSessionDiversionConfiguration().GetGlobalDiversion() == nil ||
+		cfg.GetSessionConfiguration().GetSessionDiversionConfiguration().GetGlobalDiversion().GetSessionLoad() != 0 || cfg.GetPollingConfiguration().GetPollingInterval().AsDuration() <= 0 {
 		t.Fatalf("GetClientConfiguration = %v, %v, want session_load 0 (Google's client default) and a polling interval", cfg, err)
 	}
 	ff, _ := proto.Marshal(&bigtablepb.FeatureFlags{SessionsCompatible: true, SessionsRequired: true})
 	fctx := metadata.AppendToOutgoingContext(ctx, "bigtable-features", base64.URLEncoding.EncodeToString(ff))
-	if cfg, err := d.GetClientConfiguration(fctx, &bigtablepb.GetClientConfigurationRequest{InstanceName: inst}); err != nil || cfg.GetSessionConfiguration().GetSessionLoad() != 1 {
-		t.Errorf("GetClientConfiguration with sessions_required = %v, %v, want session_load 1", cfg, err)
+	if cfg, err := d.GetClientConfiguration(fctx, &bigtablepb.GetClientConfigurationRequest{InstanceName: inst}); err != nil || cfg.GetSessionConfiguration().GetSessionLoad() != 1 ||
+		cfg.GetSessionConfiguration().GetSessionDiversionConfiguration().GetGlobalDiversion().GetSessionLoad() != 1 {
+		t.Errorf("GetClientConfiguration with sessions_required = %v, %v, want session_load and the global diversion's 1", cfg, err)
 	}
 	if _, err := d.GetClientConfiguration(ctx, &bigtablepb.GetClientConfigurationRequest{InstanceName: "cb-instance"}); status.Code(err) != codes.InvalidArgument {
 		t.Errorf("GetClientConfiguration of a malformed name = %v, want InvalidArgument", err)

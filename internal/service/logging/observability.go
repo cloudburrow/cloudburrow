@@ -97,6 +97,13 @@ func (a *Admin) ServeObservability(w http.ResponseWriter, r *http.Request) bool 
 		}
 		return true
 	}
+	// Reports (google.golang.org/api v0.317.0's observability/v1: create,
+	// get, list, patch, delete and send, which emails a dashboard's
+	// rendering) are not built: refused UNIMPLEMENTED (#2762).
+	if len(parts) >= 4 && parts[3] == "reports" {
+		rest.WriteError(w, apierror.Unimplemented("the Observability API's reports (%s %s) are not implemented", r.Method, r.URL.Path))
+		return true
+	}
 	if len(parts) != 5 || parts[3] != "scopes" {
 		rest.WriteError(w, apierror.NotFound("no Observability API method answers %s %s", r.Method, r.URL.Path))
 		return true

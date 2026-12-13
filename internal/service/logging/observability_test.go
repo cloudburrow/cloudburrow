@@ -81,3 +81,25 @@ func TestObservabilityScopes(t *testing.T) {
 		t.Errorf("after deleting the default log scope %+v", s)
 	}
 }
+
+// TestObservabilityReportsAreUnimplemented (#2762): google.golang.org/api
+// v0.317.0's observability/v1 adds reports (create, get, list, patch,
+// delete, send); they are not built, so every one answers 501, never 404.
+func TestObservabilityReportsAreUnimplemented(t *testing.T) {
+	a := NewAdmin(store.NewMemory())
+	const base = "/v1/projects/proj-1/locations/global/reports"
+	for _, c := range []struct{ method, path string }{
+		{http.MethodPost, base + "?reportId=r"}, {http.MethodGet, base}, {http.MethodGet, base + "/r"},
+		{http.MethodPatch, base + "/r"}, {http.MethodDelete, base + "/r"}, {http.MethodPost, base + "/r:send"},
+	} {
+		if code, body := a.CallObservability(c.method, c.path, []byte(`{}`)); code != http.StatusNotImplemented {
+			t.Errorf("%s %s = %d %s; want 501", c.method, c.path, code, body)
+		}
+	}
+	st := ObservabilityMethodStatuses()
+	for _, m := range []string{"create", "delete", "get", "list", "patch", "send"} {
+		if built, ok := st["observability.projects.locations.reports."+m]; !ok || built {
+			t.Errorf("reports.%s status = %v %v; want listed as not built", m, built, ok)
+		}
+	}
+}
