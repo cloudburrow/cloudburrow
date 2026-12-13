@@ -3335,3 +3335,5 @@ sqlreplicas	c	TestCloudSQLMySQLVectorPrivateIPFromAVM2545	104
 sql	c	TestCloudSQLMySQLVectorMySQLClient2545	133
 sql	b	TestCloudSQLMySQLVectorStudioThroughThePage2545	53
 sql	b	TestCloudSQLMySQLVectorRunSQLAndTerminalThroughThePage2545	35
+run	c	TestMetadataRedirectRestartSetup2687	60
+run	c	TestMetadataRedirectAcrossRestart2687	30
