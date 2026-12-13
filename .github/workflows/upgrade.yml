@@ -250,8 +250,10 @@ jobs:
           tar -xzf "$ARCHIVE"
           echo "CLOUDBURROW_UPGRADE_OLD_BIN=$RUNNER_TEMP/older/${ARCHIVE%.tar.gz}/cloudburrow" >> "$GITHUB_ENV"
 
+      # And run its checks that need no instance: a failed seed fails a
+      # release the promise covers (#2624).
       - name: Compile the upgrade test
-        run: go test -tags upgrade -count=1 -run '^$' ./test/upgrade/
+        run: go test -tags upgrade -count=1 -run '^TestSeedFailures' ./test/upgrade/
 
       - name: Run the upgrade test
         env:

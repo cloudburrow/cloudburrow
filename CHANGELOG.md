@@ -324,6 +324,11 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   (`downgrading is not supported`). `scripts/upgrade-policy.sh` renders it from the tag's own tree,
   and the release's verify job fails on a tree it cannot read. docs/architecture.md no longer says
   only the latest release's state loads.
+- The upgrade test fails when an older release covered by the promise cannot seed a service its part
+  serves (#2624). Before, a failed seed only left that service out of what was read back, so a run
+  could pass without upgrading AlloyDB, a GKE cluster or a VM at all. The core part no longer tries
+  to seed Kubernetes Engine and Compute Engine, which it does not serve. Local runs from the
+  published v0.15.0 (core and infra parts, every seed and read-back ok) pass.
 
 ### Fixed
 
