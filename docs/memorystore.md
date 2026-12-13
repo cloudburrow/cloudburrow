@@ -432,7 +432,8 @@ counts" ([Redis Cluster](https://docs.cloud.google.com/memorystore/docs/cluster/
 "the primary network address that your application uses to connect to your cluster"
 ([networking](https://docs.cloud.google.com/memorystore/docs/cluster/networking)). Here it is a
 listener on the host (and `[::1]` on `127.0.0.1`) that passes each new connection to a node that
-serves at that moment: a primary, in turn, skipping one that does not answer, then the replicas.
+serves at that moment: the first shard's primary, or when it does not answer the next primary,
+then a replica.
 Any node answers `CLUSTER SLOTS`, `CLUSTER SHARDS` and `CLUSTER NODES` with the nodes as they are,
 so a client started before a node type change, a maintenance event or a failover finds the new nodes
 through the same seed. The PSC connection (and a CLUSTER mode Valkey instance's

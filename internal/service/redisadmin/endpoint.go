@@ -25,8 +25,9 @@ type endpoint struct {
 	ln6 net.Listener
 
 	// resolve, when set, gives the servers each new connection may go to,
-	// read at the time it comes in, in place of set's (a cluster's
-	// discovery endpoint, clusterdiscovery.go, #2746).
+	// read at the time it comes in, in place of set's, in the order it
+	// tries them, with no turns (a cluster's discovery endpoint,
+	// clusterdiscovery.go, #2746).
 	resolve func() []string
 
 	mu    sync.Mutex
@@ -95,17 +96,15 @@ func (e *endpoint) set(ups []string, drop bool) {
 }
 
 // pick is the servers a connection may go to, in the order it tries
-// them: the next one in turn first, then the others; none for none.
+// them: resolve's order, or set's next one in turn first, then the
+// others; none for none.
 func (e *endpoint) pick() []string {
-	var ups []string
 	if e.resolve != nil {
-		ups = e.resolve()
+		return e.resolve()
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.resolve == nil {
-		ups = e.ups
-	}
+	ups := e.ups
 	if len(ups) == 0 {
 		return nil
 	}

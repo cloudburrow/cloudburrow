@@ -50,21 +50,49 @@ func failoverKubeconfig(t *testing.T) string {
 
 // clusterAfterPrimaryLoss is the check of a one-shard, one-replica
 // cluster whose primary's pod is deleted: discovery reads the discovery
-// endpoint and the state from the admin API.
+// endpoint and the state from the admin API. The discovery endpoint is the
+// same address before and after the failover, as Google's "remains
+// unchanged throughout the lifecycle of the cluster instance" (#2746), and
+// the cluster client opened on it before the failover reads the key after
+// it. The nodes are reached at the addresses CLUSTER SHARDS gives through
+// the discovery endpoint, as a cluster client finds them.
 func clusterAfterPrimaryLoss(t *testing.T, ctx context.Context, kubeconfig, base string, discovery func() (string, bool)) {
 	addr, _ := discovery()
 	rc := redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{addr}})
+	defer rc.Close()
 	if err := rc.Set(ctx, "k", "before", 0).Err(); err != nil {
-		rc.Close()
 		t.Fatalf("SET: %v", err)
 	}
-	direct := redis.NewClient(&redis.Options{Addr: addr})
+	// master is the shard's primary that serves: its node ID and address,
+	// "" while CLUSTER SHARDS through the discovery endpoint names none.
+	master := func() (id, at string) {
+		c := redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{addr}})
+		defer c.Close()
+		shards, err := c.ClusterShards(ctx).Result()
+		if err != nil || len(shards) != 1 {
+			return "", ""
+		}
+		for _, n := range shards[0].Nodes {
+			if n.Role == "master" && n.Health == "online" {
+				host := n.IP
+				if host == "" {
+					host = n.Endpoint
+				}
+				return n.ID, net.JoinHostPort(host, strconv.FormatInt(n.Port, 10))
+			}
+		}
+		return "", ""
+	}
+	oldID, oldAt := master()
+	if oldID == "" {
+		t.Fatal("CLUSTER SHARDS through the discovery endpoint names no primary")
+	}
+	direct := redis.NewClient(&redis.Options{Addr: oldAt})
 	eventuallyTrue(t, "the replica has the key", func() bool {
 		n, err := direct.Do(ctx, "WAIT", 1, 1000).Int()
 		return err == nil && n >= 1
 	})
 	direct.Close()
-	rc.Close()
 
 	// Shard 0's primary is node 0.
 	deleteServerPod(ctx, t, kubeconfig, base+"-0")
@@ -72,21 +100,30 @@ func clusterAfterPrimaryLoss(t *testing.T, ctx context.Context, kubeconfig, base
 	var moved string
 	for end := time.Now().Add(2 * time.Minute); ; time.Sleep(500 * time.Millisecond) {
 		a, active := discovery()
-		if a != addr && active {
-			c := redis.NewClient(&redis.Options{Addr: a})
-			r := role(ctx, t, c)
-			c.Close()
-			if r == "master" {
-				moved = a
-				break
+		if a != addr {
+			t.Fatalf("the discovery endpoint moved from %s to %s; Google's stays the same through a failover", addr, a)
+		}
+		if active {
+			if id, at := master(); id != "" && id != oldID {
+				c := redis.NewClient(&redis.Options{Addr: at})
+				r := role(ctx, t, c)
+				c.Close()
+				if r == "master" {
+					moved = at
+					break
+				}
 			}
 		}
 		if time.Now().After(end) {
-			t.Fatalf("the discovery endpoint did not move to a promoted replica within 2 minutes of deleting the primary's pod (still %s)", a)
+			t.Fatalf("no replica was promoted, through the discovery endpoint %s, within 2 minutes of deleting the primary's pod", addr)
 		}
 	}
 	t.Logf("failed over %v after the pod was deleted", time.Since(deleted).Round(time.Second))
-	rc2 := redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{moved}})
+	eventuallyTrue(t, "the client opened before the failover reads the key", func() bool {
+		v, err := rc.Get(ctx, "k").Result()
+		return err == nil && v == "before"
+	})
+	rc2 := redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{addr}})
 	defer rc2.Close()
 	if v, err := rc2.Get(ctx, "k").Result(); err != nil || v != "before" {
 		t.Errorf("GET k after the failover = %q, %v; want before", v, err)
@@ -123,8 +160,8 @@ func clusterAfterPrimaryLoss(t *testing.T, ctx context.Context, kubeconfig, base
 // replica, whose primary's pod is deleted (kubectl, this instance's own
 // pod). Valkey's own cluster failover never promotes a replica of a
 // one-shard cluster (it needs a majority of the primaries' votes), so this
-// is CloudBurrow's: the replica is promoted, discovery_endpoints moves to
-// it, the cluster stays ACTIVE and serves the key written before; the
+// is CloudBurrow's: the replica is promoted, discovery_endpoints stays the
+// same address and reaches it (#2746), the cluster stays ACTIVE and serves the key written before; the
 // deleted node comes back with a new identity and rejoins as a replica,
 // so the shard keeps its replica (Google: automatic failover, the node
 // replaced, https://docs.cloud.google.com/memorystore/docs/cluster/ha-and-replicas).
@@ -167,7 +204,8 @@ func TestRedisClusterAutomaticFailover(t *testing.T) {
 // TestValkeyClusterModeAutomaticFailover (#1910) is
 // TestRedisClusterAutomaticFailover for a Memorystore for Valkey instance
 // in CLUSTER mode, with cloud.google.com/go/memorystore/apiv1: its
-// DISCOVERY endpoint moves to the promoted replica, the instance stays
+// DISCOVERY endpoint stays the same address and reaches the promoted
+// replica (#2746), the instance stays
 // ACTIVE, and the deleted node rejoins as a replica.
 func TestValkeyClusterModeAutomaticFailover(t *testing.T) {
 	h := New(t)

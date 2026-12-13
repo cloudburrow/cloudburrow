@@ -30,8 +30,8 @@ import (
 // it lost the cluster once no node it knew answered. Now it is a listener
 // of its own on the nodes' host, which carries each connection to a node
 // that serves at that moment, read from the cluster's nodes as the
-// connection comes in: a primary, the next in turn, passing over one that
-// does not answer, then the replicas. Any node answers CLUSTER SLOTS,
+// connection comes in: the first shard's primary, as before, passing over
+// one that does not answer for the other primaries, then the replicas. Any node answers CLUSTER SLOTS,
 // CLUSTER SHARDS and CLUSTER NODES with the nodes as they are, so a client
 // bootstraps from it, and finds the cluster again through it, as it does
 // on Google. Its port is kept with the cluster (DiscoveryPort) and bound
