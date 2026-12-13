@@ -38,8 +38,8 @@ import (
 //   - an admission webhook served on the pod's 8443 fails ("failed
 //     calling webhook") until a rule allows tcp 8443 from the /28;
 //   - a deny of the /28 above them (priority 900) makes kubectl exec,
-//     kubectl logs (once the API server's open kubelet connection, which
-//     a stateful firewall keeps, has closed) and the webhook fail, and
+//     kubectl logs and the webhook (once the API server's open
+//     connections, which a stateful firewall keeps, have closed) fail, and
 //     deleting it restores all three.
 func TestGKEControlPlaneToNodesUnderTheFirewall2563(t *testing.T) {
 	h := New(t)
@@ -208,7 +208,9 @@ spec:
 		return err == nil && strings.Contains(out, "cpwebhook listening"), out
 	}
 	n := 0
+	var lastWebhook time.Time
 	webhookOK := func() (bool, string) {
+		defer func() { lastWebhook = time.Now() }()
 		n++
 		name := fmt.Sprintf("cm2563-%d", n)
 		out, err := kubectlRun(kc, fmt.Sprintf("apiVersion: v1\nkind: ConfigMap\nmetadata: {name: %s, labels: {cp2563: \"on\"}}\n", name),
@@ -269,17 +271,21 @@ webhooks:
 	addRule(&computepb.Firewall{Name: proto.String(deny), Priority: proto.Int32(900),
 		Denied: []*computepb.Denied{{IPProtocol: proto.String("tcp")}}})
 	eventually("kubectl exec under the deny", execOK, false, "")
-	eventually("the webhook under the deny", webhookOK, false, "failed calling webhook")
 	// The firewall is stateful: a rule applies to new connections only
 	// (firewall/docs/firewalls, read 2026-12-13), and the API server
-	// keeps its last logs connection to the kubelet open while it is used
-	// (idle 90 s, Kubernetes' transport default), so logs are checked
-	// once it has closed.
-	if idle := 100*time.Second - time.Since(lastLogs); idle > 0 {
-		t.Logf("waiting %s for the API server's idle kubelet connection to close", idle.Round(time.Second))
+	// keeps its connections to the kubelet (logs) and to the webhook open
+	// while they are used (idle 90 s, Kubernetes' transport default), so
+	// both are checked once those have closed.
+	last := lastLogs
+	if lastWebhook.After(last) {
+		last = lastWebhook
+	}
+	if idle := 100*time.Second - time.Since(last); idle > 0 {
+		t.Logf("waiting %s for the API server's idle connections to close", idle.Round(time.Second))
 		time.Sleep(idle)
 	}
 	eventually("kubectl logs under the deny", logsOK, false, "")
+	eventually("the webhook under the deny", webhookOK, false, "failed calling webhook")
 
 	// The deny deleted: all three again.
 	wait("deleting " + deny)(fws.Delete(ctx, &computepb.DeleteFirewallRequest{Project: p, Firewall: deny}))
