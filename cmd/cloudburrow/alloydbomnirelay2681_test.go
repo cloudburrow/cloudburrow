@@ -28,6 +28,9 @@ type fakeOmniKube struct {
 	mu      sync.Mutex
 	calls   []string
 	applied []string
+	// policies are the server's own egress NetworkPolicies (#2573),
+	// applied before it and kept apart from the servers' manifests.
+	policies []string
 }
 
 func (k *fakeOmniKube) Run(_ context.Context, stdin string, args ...string) (string, error) {
@@ -35,6 +38,10 @@ func (k *fakeOmniKube) Run(_ context.Context, stdin string, args ...string) (str
 	defer k.mu.Unlock()
 	k.calls = append(k.calls, strings.Join(args, " "))
 	if strings.Contains(strings.Join(args, " "), "apply") {
+		if strings.Contains(stdin, "kind: NetworkPolicy") {
+			k.policies = append(k.policies, stdin)
+			return "", nil
+		}
 		k.applied = append(k.applied, stdin)
 		return "", nil
 	}
@@ -71,6 +78,9 @@ func newOmniRelayFixture(t *testing.T, serve bool) *omniRelayFixture {
 	f := &omniRelayFixture{kube: &fakeOmniKube{}, host: &clusterHost{cfg: cfg, serviceIPs: map[string]string{}}, api: api}
 	e := newAlloyDBEngine(cfg, nil)
 	e.inst.Kube = f.kube
+	// The server's egress policy (#2573) reads the kind network: a fake,
+	// never this machine's Docker (#2397).
+	e.inspectKindNetwork = func(context.Context) (string, error) { return "172.18.0.0/16 172.18.0.1 ", nil }
 	f.svc = &alloyDBService{cfg: cfg, api: api, engine: e, host: func() *clusterHost { return f.host }}
 	if serve {
 		if err := f.svc.serveOmniRelay(api); err != nil {
@@ -128,6 +138,12 @@ func TestAlloyDBOmniStartWaitsForTheRelay2681(t *testing.T) {
 	_, applied := f.kube.snapshot()
 	if len(applied) != 1 {
 		t.Fatalf("%d manifests applied", len(applied))
+	}
+	f.kube.mu.Lock()
+	policies := len(f.kube.policies)
+	f.kube.mu.Unlock()
+	if policies != 1 {
+		t.Errorf("%d egress policies applied before the server, want 1 (no outbound public IP, #2573)", policies)
 	}
 	m := applied[0]
 	for _, want := range []string{components.AlloyDBOmni16Image, `- ip: "10.96.0.81"`, `"aiplatform.googleapis.com"`,
