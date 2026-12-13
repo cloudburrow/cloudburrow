@@ -540,6 +540,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- GKE: pods of a cluster with Cloud DNS (cluster or VPC scope) resolve names again. The metadata
+  server's hold on each node, which Kubernetes Engine nodes gained with the Google API relay (#2689),
+  refused every new connection to 169.254.169.254 but the metadata server's port 80, so the node's
+  DNS server at that address, the pods' resolver, never answered (lookups timed out or were
+  refused). DNS to the address (port 53, UDP and TCP) now passes, as Google's metadata server
+  answers DNS there; the address stays on the node, so such a query never leaves it.
 - CI's 15-minute job check (`scripts/ci-job-durations.sh`, in `ci-green` and the other workflows'
   durations jobs) no longer fails a green run on GitHub's rate limit: it waits until the limit
   resets, within 240 s (360 in `ci-green`), asking only the refused page again, and when that

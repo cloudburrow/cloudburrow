@@ -250,6 +250,21 @@ func TestMetadataHoldIsInstalledBeforeThePods(t *testing.T) {
 			t.Errorf("the hold lacks %q", want)
 		}
 	}
+	// DNS to the address (a Cloud DNS node's resolver, #2350) passes,
+	// before any refusal, and only after the address is the node's own,
+	// so it never leaves the node (main run 49135698956).
+	addr := strings.Index(metadataHoldScript, "ip addr add 169.254.169.254/32 dev lo")
+	firstReject := strings.Index(metadataHoldScript, "-j REJECT")
+	for _, proto := range []string{"udp", "tcp"} {
+		rule := "-A CLOUDBURROW-METADATA-HOLD -d 169.254.169.254/32 -p " + proto + " --dport 53 -j RETURN\n"
+		at := strings.Index(metadataHoldScript, rule)
+		if at < 0 || at > firstReject || at < addr {
+			t.Errorf("the hold must pass %s DNS to the address after holding it and before refusing (rule at %d, address at %d, first REJECT at %d)", proto, at, addr, firstReject)
+		}
+	}
+	if strings.Contains(metadataHoldScript, "-j ACCEPT") {
+		t.Error("the hold accepts outright; it may only RETURN DNS to the address")
+	}
 	for _, want := range []string{"DefaultDependencies=no\n", "Before=containerd.service kubelet.service\n",
 		"Type=oneshot\n", "ExecStart=/bin/sh " + metadataHoldPath + "\n", "RequiredBy=containerd.service kubelet.service\n"} {
 		if !strings.Contains(metadataHoldUnitFile, want) {
