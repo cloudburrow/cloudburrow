@@ -3376,3 +3376,6 @@ run	c	TestMetadataRedirectAcrossRestart2687	30
 sql	c	TestCloudSQLPITRFromStoreLegacy2550	120
 # #2538 (2026-12-12, a local instance with gke): TestGKEServedRepairDelayThroughTheBrowser2538 took 6 s on a Mac
 # (its dialog's WCAG audit included, no cluster); 20 allows for CI's runners.
+# #2737 (2026-12-12): TestCloudSQLMySQLReplicaRestart2737 took 135 s locally (its
+# MYSQL_8_0 and MYSQL_8_4 subtests in parallel, three restarts each); planned at 160.
+sqlreplicas	c	TestCloudSQLMySQLReplicaRestart2737	160

@@ -559,6 +559,11 @@ by the engine's own replication. `databaseVersion` and `tier` default to the pri
   `mysqldump --set-gtid-purged=ON` and replicates with `SOURCE_AUTO_POSITION`, with
   `super_read_only` on, so a write is refused by the server. Its `rootPassword` is the
   primary's, and so is its `cloudsqladmin` password (#1993), made on the replica itself.
+  It keeps replicating across `instances.restart` of itself or of its primary (#2737): every
+  MySQL server of a created instance runs with a fixed relay log name (`--relay-log=relay-bin`;
+  MySQL's default is the host's, a pod's, which a restart changes) and
+  `--relay-log-recovery=ON`, so a restarted replica fetches what it had not applied again from
+  its primary. `TestCloudSQLMySQLReplicaRestart2737`.
 
 The replica answers `instanceType: READ_REPLICA_INSTANCE`, `masterInstanceName`
 (`{project}:{primary}`), `replicaConfiguration` and `settings.databaseReplicationEnabled`; the

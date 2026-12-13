@@ -1127,11 +1127,27 @@ type SQLInstanceFlag struct{ Name, Value string }
 // 5.7 and 5.6 lack: the binary log (off by default before 8.0, and needing
 // a server ID), in row format (5.6's default is STATEMENT), logging what
 // a replica applies, and GTIDs, which every Cloud SQL for MySQL instance
-// has and MySQL 5.6 can turn on only at startup. The relay log's name is
-// fixed: its default is the host's, a pod's, which changes at each
-// restart. A replica's options follow, and its server ID wins.
+// has and MySQL 5.6 can turn on only at startup. A replica's options
+// follow, and its server ID wins.
 var legacyMySQLArgs = []string{"--server-id=1", "--log-bin=mysql-bin", "--binlog-format=ROW", "--log-slave-updates=ON",
-	"--gtid-mode=ON", "--enforce-gtid-consistency=ON", "--relay-log=relay-bin"}
+	"--gtid-mode=ON", "--enforce-gtid-consistency=ON"}
+
+// mysqlRelayLogArgs are the relay log options of every MySQL server of a
+// created instance (#2737), of every version: any of them replicates, or
+// may come to (a read replica, a high-availability standby, a primary a
+// switchover or demoteMaster makes a replica). The relay log's name is
+// fixed: its default is the host's, a pod's, which changes at each
+// restart, and a restarted replica whose applier metadata names a relay
+// log its new index lacks starts with its replication threads stopped
+// and no error in SHOW REPLICA STATUS ("Could not find target log file
+// mentioned in applier metadata in the index file", MY-011059, in the
+// error log only), where a Cloud SQL replica keeps replicating across a
+// restart of itself or of its primary. relay_log_recovery makes the
+// restart crash-safe, as MySQL's replication guide has it for a replica
+// (its relay logs are discarded and fetched again from where the applier
+// stopped), and recovers a replica made before #2737, whose metadata
+// still names its old pod's relay log.
+var mysqlRelayLogArgs = []string{"--relay-log=relay-bin", "--relay-log-recovery=ON"}
 
 // CloudSQLInstanceBackend is a Cloud SQL instance created through the Admin
 // API's instances.insert (#1330): the same image and the same settings as
@@ -1154,6 +1170,7 @@ func CloudSQLInstanceBackend(name, version string, persistent bool, rootPassword
 		if version == "MYSQL_5_7" || version == "MYSQL_5_6" {
 			b.Args = append(b.Args, legacyMySQLArgs...)
 		}
+		b.Args = append(b.Args, mysqlRelayLogArgs...)
 		if version == "MYSQL_8_0" {
 			// "Cloud SQL for MySQL 8.0 uses mysql_native_password as the
 			// default authentication plugin for new users instead of
