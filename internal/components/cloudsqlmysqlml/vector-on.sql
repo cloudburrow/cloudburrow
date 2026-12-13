@@ -10,16 +10,20 @@ CREATE FUNCTION IF NOT EXISTS cloudsql_vector_note RETURNS INTEGER SONAME 'cloud
 CREATE FUNCTION IF NOT EXISTS cloudsql_vector_first RETURNS INTEGER SONAME 'cloudsql_vector.so';
 CREATE TABLE IF NOT EXISTS mysql.cloudsql_vector_indexes (db VARCHAR(64) NOT NULL, tbl VARCHAR(64) NOT NULL, index_name VARCHAR(64) NOT NULL, column_name VARCHAR(64) NOT NULL, dimension INT NOT NULL, dist_measure VARCHAR(16) NOT NULL, num_leaves BIGINT NOT NULL, PRIMARY KEY (db, tbl)) ENGINE=InnoDB;
 CREATE TABLE IF NOT EXISTS mysql.cloudsql_vector_index_configs (db VARCHAR(64) NOT NULL, tbl VARCHAR(64) NOT NULL, config JSON NOT NULL, PRIMARY KEY (db, tbl)) ENGINE=InnoDB;
-CREATE OR REPLACE DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW mysql.cloudsql_vector_index_list AS SELECT v.index_name AS INDEX_NAME, CONCAT(v.db, '.', v.tbl) AS TABLE_NAME, 'TREE_SQ' AS INDEX_TYPE, v.dimension AS DIMENSION, v.dist_measure AS DIST_MEASURE, 'Ready' AS STATUS, 'INDEX_READY_TO_USE' AS STATE, v.num_leaves AS NUM_LEAVES, v.num_leaves AS NUM_LEAVES_TO_SEARCH, cloudsql_vector_counter('q', CONCAT(v.db, '.', v.tbl), 0) AS QUERIES, cloudsql_vector_counter('m', CONCAT(v.db, '.', v.tbl), 0) AS MUTATIONS, v.num_leaves * v.dimension * 8 AS TREE_MEMORY FROM mysql.cloudsql_vector_indexes v WHERE EXISTS (SELECT 1 FROM information_schema.STATISTICS s WHERE s.TABLE_SCHEMA = v.db AND s.TABLE_NAME = v.tbl AND s.INDEX_NAME = v.index_name);
+CREATE OR REPLACE DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW mysql.cloudsql_vector_index_list AS SELECT v.index_name AS INDEX_NAME, CONCAT(v.db, '.', v.tbl) AS TABLE_NAME, COALESCE(JSON_UNQUOTE(JSON_EXTRACT(c.config, '$.INDEX_TYPE.value')), 'TREE_SQ') AS INDEX_TYPE, v.dimension AS DIMENSION, v.dist_measure AS DIST_MEASURE, 'Ready' AS STATUS, 'INDEX_READY_TO_USE' AS STATE, v.num_leaves AS NUM_LEAVES, v.num_leaves AS NUM_LEAVES_TO_SEARCH, cloudsql_vector_counter('q', CONCAT(v.db, '.', v.tbl), 0) AS QUERIES, cloudsql_vector_counter('m', CONCAT(v.db, '.', v.tbl), 0) AS MUTATIONS, COALESCE(CAST(JSON_EXTRACT(c.config, '$.cloudsql_preview.index_memory') AS UNSIGNED), v.num_leaves * v.dimension * 8) AS TREE_MEMORY FROM mysql.cloudsql_vector_indexes v LEFT JOIN mysql.cloudsql_vector_index_configs c ON c.db = v.db AND c.tbl = v.tbl WHERE EXISTS (SELECT 1 FROM information_schema.STATISTICS s WHERE s.TABLE_SCHEMA = v.db AND s.TABLE_NAME = v.tbl AND s.INDEX_NAME = v.index_name);
 CREATE OR REPLACE DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW mysql.cloudsql_innodb_vector_indexes AS SELECT * FROM mysql.cloudsql_vector_index_list WHERE cloudsql_vector_counter('l', TABLE_NAME, 0) = 1;
 DO cloudsql_vector_counter('x', '', @@CLOUDSQL_VECTOR_MAX_MEM_SIZE@@);
-CREATE OR REPLACE DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW mysql.cloudsql_innodb_all_vector_indexes AS SELECT ii.INDEX_ID AS id, it.TABLE_ID AS table_id, CAST(0 AS UNSIGNED) AS sub_table_id, 'INDEX_READY_TO_USE' AS state, 0 AS corrupted, COALESCE(c.config, JSON_OBJECT('INDEX_TYPE', JSON_OBJECT('value', 'TREE_SQ', 'source', 'D'), 'QUANTIZER', JSON_OBJECT('value', 'SQ8', 'source', 'D'), 'DISTANCE_MEASURE', JSON_OBJECT('value', v.dist_measure, 'source', 'C'), 'NUM_LEAVES', JSON_OBJECT('value', v.num_leaves, 'source', 'G'), 'NUM_LEAVES_TO_SEARCH', JSON_OBJECT('value', v.num_leaves, 'source', 'G'), 'DIMENSION', JSON_OBJECT('value', v.dimension, 'source', 'G'))) AS config FROM mysql.cloudsql_vector_indexes v JOIN information_schema.INNODB_TABLES it ON it.NAME = CONCAT(v.db, '/', v.tbl) JOIN information_schema.INNODB_INDEXES ii ON ii.TABLE_ID = it.TABLE_ID AND ii.NAME = v.index_name LEFT JOIN mysql.cloudsql_vector_index_configs c ON c.db = v.db AND c.tbl = v.tbl;
+CREATE OR REPLACE DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW mysql.cloudsql_innodb_all_vector_indexes AS SELECT ii.INDEX_ID AS id, it.TABLE_ID AS table_id, CAST(0 AS UNSIGNED) AS sub_table_id, 'INDEX_READY_TO_USE' AS state, 0 AS corrupted, COALESCE(JSON_REMOVE(c.config, '$.cloudsql_preview'), JSON_OBJECT('INDEX_TYPE', JSON_OBJECT('value', 'TREE_SQ', 'source', 'D'), 'QUANTIZER', JSON_OBJECT('value', 'SQ8', 'source', 'D'), 'DISTANCE_MEASURE', JSON_OBJECT('value', v.dist_measure, 'source', 'C'), 'NUM_LEAVES', JSON_OBJECT('value', v.num_leaves, 'source', 'G'), 'NUM_LEAVES_TO_SEARCH', JSON_OBJECT('value', v.num_leaves, 'source', 'G'), 'DIMENSION', JSON_OBJECT('value', v.dimension, 'source', 'G'))) AS config FROM mysql.cloudsql_vector_indexes v JOIN information_schema.INNODB_TABLES it ON it.NAME = CONCAT(v.db, '/', v.tbl) JOIN information_schema.INNODB_INDEXES ii ON ii.TABLE_ID = it.TABLE_ID AND ii.NAME = v.index_name LEFT JOIN mysql.cloudsql_vector_index_configs c ON c.db = v.db AND c.tbl = v.tbl;
 CREATE OR REPLACE DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW mysql.cloudsql_innodb_vector_indexes_memory AS SELECT 'ENABLED' AS STATE, CAST(@@CLOUDSQL_VECTOR_MAX_MEM_SIZE@@ AS UNSIGNED) AS TOTAL_MEMORY, CAST(COALESCE(SUM(TREE_MEMORY), 0) AS UNSIGNED) AS INDEX_MEMORY, CAST(0 AS UNSIGNED) AS TRAINING_MEMORY, COUNT(*) AS LOADED_INDEX FROM mysql.cloudsql_innodb_vector_indexes;
-DROP PROCEDURE IF EXISTS mysql.cloudsql_vector_create_index;
+CREATE OR REPLACE DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW mysql.vector_indexes AS SELECT CONCAT(v.db, '.', v.index_name) AS index_name, CONCAT(v.db, '.', v.tbl) AS table_name, v.column_name AS column_name, COALESCE(JSON_UNQUOTE(JSON_EXTRACT(c.config, '$.cloudsql_preview.options')), CONCAT('distance_measure=', v.dist_measure)) AS index_options, 'ACTIVE' AS status, CAST(JSON_UNQUOTE(JSON_EXTRACT(c.config, '$.cloudsql_preview.create_time')) AS DATETIME) AS create_time, CAST(JSON_UNQUOTE(JSON_EXTRACT(c.config, '$.cloudsql_preview.update_time')) AS DATETIME) AS update_time FROM mysql.cloudsql_vector_indexes v LEFT JOIN mysql.cloudsql_vector_index_configs c ON c.db = v.db AND c.tbl = v.tbl WHERE EXISTS (SELECT 1 FROM information_schema.STATISTICS s WHERE s.TABLE_SCHEMA = v.db AND s.TABLE_NAME = v.tbl AND s.INDEX_NAME = v.index_name);
+DROP PROCEDURE IF EXISTS mysql.create_vector_index;
+DROP PROCEDURE IF EXISTS mysql.alter_vector_index;
+DROP PROCEDURE IF EXISTS mysql.drop_vector_index;
+DROP PROCEDURE IF EXISTS mysql.cloudsql_vector_preview_options;
+DROP PROCEDURE IF EXISTS mysql.cloudsql_vector_index_table;
 DELIMITER $$
-CREATE DEFINER=`root`@`localhost` PROCEDURE mysql.cloudsql_vector_create_index(IN cur_db VARCHAR(64), IN in_db VARCHAR(64), IN in_table VARCHAR(64), IN in_column VARCHAR(64), IN in_index VARCHAR(64), IN in_measure VARCHAR(16), IN in_leaves BIGINT) SQL SECURITY DEFINER
+CREATE DEFINER=`root`@`localhost` PROCEDURE mysql.cloudsql_vector_index_table(IN v_db VARCHAR(64), IN in_table VARCHAR(64), IN in_column VARCHAR(64), OUT o_len BIGINT, OUT o_n BIGINT) SQL SECURITY DEFINER
 BEGIN
-	DECLARE v_db VARCHAR(64) DEFAULT COALESCE(in_db, cur_db);
 	DECLARE v_engine VARCHAR(64);
 	DECLARE v_options VARCHAR(2048);
 	DECLARE v_type VARCHAR(64);
@@ -27,11 +31,6 @@ BEGIN
 	DECLARE v_extra VARCHAR(256);
 	DECLARE v_n BIGINT;
 	DECLARE v_msg VARCHAR(512);
-	DECLARE v_q TEXT;
-	DECLARE v_leaves_src CHAR(1) DEFAULT IF(in_leaves IS NULL, 'G', 'C');
-	IF v_db IS NULL THEN
-		SIGNAL SQLSTATE '3D000' SET MYSQL_ERRNO = 1046, MESSAGE_TEXT = 'No database selected';
-	END IF;
 	SET v_engine = (SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA = v_db AND TABLE_NAME = in_table AND TABLE_TYPE = 'BASE TABLE');
 	SET v_options = (SELECT CREATE_OPTIONS FROM information_schema.TABLES WHERE TABLE_SCHEMA = v_db AND TABLE_NAME = in_table AND TABLE_TYPE = 'BASE TABLE');
 	IF v_engine IS NULL THEN
@@ -71,6 +70,21 @@ BEGIN
 	DEALLOCATE PREPARE cloudsql_vector_stmt;
 	SET v_n = @cloudsql_vector_rows;
 	SET @cloudsql_vector_rows = NULL;
+	SET o_len = v_len, o_n = v_n;
+END$$
+DROP PROCEDURE IF EXISTS mysql.cloudsql_vector_create_index$$
+CREATE DEFINER=`root`@`localhost` PROCEDURE mysql.cloudsql_vector_create_index(IN cur_db VARCHAR(64), IN in_db VARCHAR(64), IN in_table VARCHAR(64), IN in_column VARCHAR(64), IN in_index VARCHAR(64), IN in_measure VARCHAR(16), IN in_leaves BIGINT) SQL SECURITY DEFINER
+BEGIN
+	DECLARE v_db VARCHAR(64) DEFAULT COALESCE(in_db, cur_db);
+	DECLARE v_len BIGINT;
+	DECLARE v_n BIGINT;
+	DECLARE v_msg VARCHAR(512);
+	DECLARE v_q TEXT;
+	DECLARE v_leaves_src CHAR(1) DEFAULT IF(in_leaves IS NULL, 'G', 'C');
+	IF v_db IS NULL THEN
+		SIGNAL SQLSTATE '3D000' SET MYSQL_ERRNO = 1046, MESSAGE_TEXT = 'No database selected';
+	END IF;
+	CALL mysql.cloudsql_vector_index_table(v_db, in_table, in_column, v_len, v_n);
 	IF v_n < 1000 THEN
 		SET v_msg = CONCAT('Vector index creation needs at least 1000 rows with non-NULL embeddings; the table has ', v_n);
 		SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO = 1105, MESSAGE_TEXT = v_msg;
@@ -335,5 +349,233 @@ BEGIN
 	SET @cloudsql_vector_q = NULL;
 	EXECUTE cloudsql_vector_stmt;
 	DEALLOCATE PREPARE cloudsql_vector_stmt;
+END$$
+DROP PROCEDURE IF EXISTS mysql.cloudsql_vector_preview_options$$
+CREATE DEFINER=`root`@`localhost` PROCEDURE mysql.cloudsql_vector_preview_options(IN in_params TEXT, IN in_n BIGINT, IN in_dim BIGINT, OUT o_type VARCHAR(16), OUT o_measure VARCHAR(16), OUT o_parts BIGINT, OUT o_norm VARCHAR(1024), OUT o_config JSON) SQL SECURITY DEFINER
+BEGIN
+	DECLARE v_rest TEXT DEFAULT TRIM(COALESCE(in_params, ''));
+	DECLARE v_item TEXT;
+	DECLARE v_key VARCHAR(256);
+	DECLARE v_val VARCHAR(256);
+	DECLARE v_msg VARCHAR(512);
+	DECLARE v_seen VARCHAR(256) DEFAULT ',';
+	DECLARE v_neighbors BIGINT DEFAULT 10;
+	DECLARE v_mem BIGINT;
+	DECLARE v_type_src CHAR(1) DEFAULT 'G';
+	DECLARE v_measure_src CHAR(1) DEFAULT 'D';
+	DECLARE v_neighbors_src CHAR(1) DEFAULT 'D';
+	DECLARE v_parts_src CHAR(1) DEFAULT 'G';
+	SET o_type = NULL, o_measure = 'L2_SQUARED', o_parts = NULL, o_norm = '';
+	WHILE v_rest <> '' DO
+		SET v_item = TRIM(SUBSTRING_INDEX(v_rest, ',', 1));
+		SET v_rest = IF(LOCATE(',', v_rest) > 0, TRIM(SUBSTRING(v_rest, LOCATE(',', v_rest) + 1)), '');
+		IF LOCATE('=', v_item) = 0 THEN
+			SET v_msg = LEFT(CONCAT('Invalid vector index parameter ''', v_item, ''': parameters are comma-separated key=value pairs'), 512);
+			SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO = 1105, MESSAGE_TEXT = v_msg;
+		END IF;
+		SET v_key = LOWER(TRIM(SUBSTRING_INDEX(v_item, '=', 1)));
+		SET v_val = TRIM(SUBSTRING(v_item, LOCATE('=', v_item) + 1));
+		IF v_key = 'num_parititions' THEN
+			SET v_key = 'num_partitions';
+		END IF;
+		IF LOCATE(CONCAT(',', v_key, ','), v_seen) > 0 THEN
+			SET v_msg = LEFT(CONCAT('Vector index parameter ''', v_key, ''' is specified more than once'), 512);
+			SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO = 1105, MESSAGE_TEXT = v_msg;
+		END IF;
+		SET v_seen = LEFT(CONCAT(v_seen, v_key, ','), 256);
+		CASE v_key
+		WHEN 'distance_measure' THEN
+			IF UPPER(v_val) NOT IN ('L2_SQUARED', 'COSINE', 'DOT_PRODUCT') THEN
+				SET v_msg = LEFT(CONCAT('Variable ''distance_measure'' can''t be set to the value of ''', v_val, ''''), 512);
+				SIGNAL SQLSTATE '42000' SET MYSQL_ERRNO = 1231, MESSAGE_TEXT = v_msg;
+			END IF;
+			SET o_measure = UPPER(v_val), v_measure_src = 'C', v_val = UPPER(v_val);
+		WHEN 'index_type' THEN
+			IF UPPER(v_val) NOT IN ('BRUTE_FORCE', 'TREE_SQ', 'TREE_AH') THEN
+				SET v_msg = LEFT(CONCAT('Variable ''index_type'' can''t be set to the value of ''', v_val, ''''), 512);
+				SIGNAL SQLSTATE '42000' SET MYSQL_ERRNO = 1231, MESSAGE_TEXT = v_msg;
+			END IF;
+			SET o_type = UPPER(v_val), v_type_src = 'C', v_val = UPPER(v_val);
+		WHEN 'num_neighbors' THEN
+			IF NOT v_val REGEXP '^[0-9]{1,9}$' OR CAST(v_val AS UNSIGNED) < 1 THEN
+				SET v_msg = LEFT(CONCAT('Variable ''num_neighbors'' can''t be set to the value of ''', v_val, ''''), 512);
+				SIGNAL SQLSTATE '42000' SET MYSQL_ERRNO = 1231, MESSAGE_TEXT = v_msg;
+			END IF;
+			SET v_neighbors = CAST(v_val AS UNSIGNED), v_neighbors_src = 'C', v_val = CAST(v_neighbors AS CHAR);
+		WHEN 'num_partitions' THEN
+			IF NOT v_val REGEXP '^[0-9]{1,9}$' OR CAST(v_val AS UNSIGNED) < 1 THEN
+				SET v_msg = LEFT(CONCAT('Variable ''num_partitions'' can''t be set to the value of ''', v_val, ''''), 512);
+				SIGNAL SQLSTATE '42000' SET MYSQL_ERRNO = 1231, MESSAGE_TEXT = v_msg;
+			END IF;
+			SET o_parts = CAST(v_val AS UNSIGNED), v_parts_src = 'C', v_val = CAST(o_parts AS CHAR);
+		ELSE
+			SET v_msg = LEFT(CONCAT('Unknown vector index parameter ''', v_key, ''': distance_measure, num_neighbors, index_type and num_partitions are supported'), 512);
+			SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO = 1105, MESSAGE_TEXT = v_msg;
+		END CASE;
+		SET o_norm = LEFT(CONCAT(o_norm, IF(o_norm = '', '', ', '), v_key, '=', v_val), 1024);
+	END WHILE;
+	IF o_parts IS NOT NULL AND o_type IS NULL THEN
+		SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO = 1105, MESSAGE_TEXT = 'num_partitions is only allowed when index_type is specified';
+	END IF;
+	IF o_type IS NULL THEN
+		SET o_type = IF(in_n < 10000, 'BRUTE_FORCE', 'TREE_SQ');
+	END IF;
+	IF o_type = 'BRUTE_FORCE' AND o_parts IS NOT NULL THEN
+		SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO = 1105, MESSAGE_TEXT = 'num_partitions isn''t applicable to a BRUTE_FORCE index';
+	END IF;
+	IF o_type <> 'BRUTE_FORCE' AND in_n < 1000 THEN
+		SET v_msg = CONCAT('A ', o_type, ' index needs at least 1000 rows with non-NULL embeddings; the table has ', in_n);
+		SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO = 1105, MESSAGE_TEXT = v_msg;
+	END IF;
+	IF o_parts IS NOT NULL AND in_n < o_parts * 100 THEN
+		SET v_msg = CONCAT('num_partitions ', o_parts, ' needs at least ', o_parts * 100, ' rows with non-NULL embeddings; the table has ', in_n);
+		SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO = 1105, MESSAGE_TEXT = v_msg;
+	END IF;
+	IF o_type = 'BRUTE_FORCE' THEN
+		SET o_parts = 0;
+	ELSEIF o_parts IS NULL THEN
+		SET o_parts = GREATEST(1, LEAST(ROUND(SQRT(in_n)), in_n DIV 100));
+	END IF;
+	SET v_mem = in_n * 4 * in_dim;
+	SET v_mem = GREATEST(1, CASE o_type WHEN 'TREE_SQ' THEN CEIL(v_mem / 3) WHEN 'TREE_AH' THEN CEIL(v_mem * 7 / 6) ELSE v_mem END);
+	SET o_config = JSON_OBJECT('INDEX_TYPE', JSON_OBJECT('value', o_type, 'source', v_type_src), 'DISTANCE_MEASURE', JSON_OBJECT('value', o_measure, 'source', v_measure_src), 'NUM_NEIGHBORS', JSON_OBJECT('value', v_neighbors, 'source', v_neighbors_src), 'NUM_PARTITIONS', JSON_OBJECT('value', o_parts, 'source', IF(o_type = 'BRUTE_FORCE', 'D', v_parts_src)), 'DIMENSION', JSON_OBJECT('value', in_dim, 'source', 'G'), 'cloudsql_preview', JSON_OBJECT('options', o_norm, 'index_memory', v_mem, 'initial_size', in_n));
+END$$
+DROP PROCEDURE IF EXISTS mysql.cloudsql_vector_preview_name$$
+CREATE DEFINER=`root`@`localhost` PROCEDURE mysql.cloudsql_vector_preview_name(IN in_name VARCHAR(256), IN in_what VARCHAR(16), OUT o_db VARCHAR(64), OUT o_name VARCHAR(64)) SQL SECURITY DEFINER
+BEGIN
+	DECLARE v_msg VARCHAR(512);
+	IF in_name IS NULL OR LOCATE('.', in_name) = 0 THEN
+		SET v_msg = LEFT(CONCAT('Incorrect vector ', in_what, ' name ''', COALESCE(in_name, 'NULL'), ''': give it as DB_NAME.', UPPER(in_what), '_NAME'), 512);
+		SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO = 1105, MESSAGE_TEXT = v_msg;
+	END IF;
+	SET o_db = TRIM(BOTH '`' FROM TRIM(SUBSTRING_INDEX(in_name, '.', 1)));
+	SET o_name = TRIM(BOTH '`' FROM TRIM(SUBSTRING(in_name, LOCATE('.', in_name) + 1)));
+	IF o_db = '' OR o_name = '' THEN
+		SET v_msg = LEFT(CONCAT('Incorrect vector ', in_what, ' name ''', in_name, ''': give it as DB_NAME.', UPPER(in_what), '_NAME'), 512);
+		SIGNAL SQLSTATE 'HY000' SET MYSQL_ERRNO = 1105, MESSAGE_TEXT = v_msg;
+	END IF;
+END$$
+DROP PROCEDURE IF EXISTS mysql.cloudsql_vector_preview_build$$
+CREATE DEFINER=`root`@`localhost` PROCEDURE mysql.cloudsql_vector_preview_build(IN v_db VARCHAR(64), IN v_tbl VARCHAR(64), IN v_index VARCHAR(64), IN v_col VARCHAR(64), IN v_len BIGINT, IN in_drop BOOL, IN v_measure VARCHAR(16), IN v_parts BIGINT, IN v_config JSON) SQL SECURITY DEFINER
+BEGIN
+	SET @cloudsql_vector_q = CONCAT('ALTER TABLE `', REPLACE(v_db, '`', '``'), '`.`', REPLACE(v_tbl, '`', '``'), '` ', IF(in_drop, CONCAT('DROP INDEX `', REPLACE(v_index, '`', '``'), '`, '), ''), 'ADD INDEX `', REPLACE(v_index, '`', '``'), '` (`', REPLACE(v_col, '`', '``'), '`(4)) COMMENT ''cloudsql_vector SCANN ', v_measure, ''', LOCK=SHARED');
+	PREPARE cloudsql_vector_stmt FROM @cloudsql_vector_q;
+	EXECUTE cloudsql_vector_stmt;
+	DEALLOCATE PREPARE cloudsql_vector_stmt;
+	SET @cloudsql_vector_q = NULL;
+	REPLACE INTO mysql.cloudsql_vector_indexes VALUES (v_db, v_tbl, v_index, v_col, v_len DIV 4, v_measure, v_parts);
+	REPLACE INTO mysql.cloudsql_vector_index_configs VALUES (v_db, v_tbl, v_config);
+	BEGIN
+		DECLARE CONTINUE HANDLER FOR 1146 BEGIN END;
+		DELETE FROM mysql.cloudsql_vector_index_ids WHERE db = v_db AND tbl = v_tbl;
+	END;
+	DO cloudsql_vector_counter('r', CONCAT(v_db, '.', v_tbl), 0);
+	DO cloudsql_vector_counter('l', CONCAT(v_db, '.', v_tbl), CAST(JSON_EXTRACT(v_config, '$.cloudsql_preview.index_memory') AS UNSIGNED));
+	SET @cloudsql_vector_q = CONCAT('SELECT COUNT(*) INTO @cloudsql_vector_rows FROM `', REPLACE(v_db, '`', '``'), '`.`', REPLACE(v_tbl, '`', '``'), '`');
+	PREPARE cloudsql_vector_stmt FROM @cloudsql_vector_q;
+	EXECUTE cloudsql_vector_stmt;
+	DEALLOCATE PREPARE cloudsql_vector_stmt;
+	SET @cloudsql_vector_q = NULL;
+	UPDATE mysql.innodb_table_stats SET n_rows = @cloudsql_vector_rows, last_update = NOW() WHERE database_name = v_db AND table_name = v_tbl;
+	SET @cloudsql_vector_rows = NULL;
+END$$
+DROP PROCEDURE IF EXISTS mysql.create_vector_index$$
+CREATE DEFINER=`root`@`localhost` PROCEDURE mysql.create_vector_index(IN index_name VARCHAR(64), IN table_name VARCHAR(256), IN column_name VARCHAR(64), IN parameters TEXT) SQL SECURITY DEFINER COMMENT 'Cloud SQL for MySQL vector search (Preview): CALL mysql.create_vector_index(INDEX_NAME, DB_NAME.TABLE_NAME, COLUMN_NAME, PARAMETERS)'
+BEGIN
+	DECLARE v_db VARCHAR(64);
+	DECLARE v_tbl VARCHAR(64);
+	DECLARE v_index VARCHAR(64) DEFAULT TRIM(BOTH '`' FROM TRIM(COALESCE(index_name, '')));
+	DECLARE v_col VARCHAR(64) DEFAULT TRIM(BOTH '`' FROM TRIM(COALESCE(column_name, '')));
+	DECLARE v_len BIGINT;
+	DECLARE v_n BIGINT;
+	DECLARE v_type VARCHAR(16);
+	DECLARE v_measure VARCHAR(16);
+	DECLARE v_parts BIGINT;
+	DECLARE v_norm VARCHAR(1024);
+	DECLARE v_config JSON;
+	DECLARE v_now VARCHAR(19) DEFAULT DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s');
+	DECLARE v_msg VARCHAR(512);
+	IF v_index = '' THEN
+		SET v_msg = LEFT(CONCAT('Incorrect index name ''', COALESCE(index_name, 'NULL'), ''''), 512);
+		SIGNAL SQLSTATE '42000' SET MYSQL_ERRNO = 1280, MESSAGE_TEXT = v_msg;
+	END IF;
+	CALL mysql.cloudsql_vector_preview_name(table_name, 'table', v_db, v_tbl);
+	IF EXISTS (SELECT 1 FROM mysql.cloudsql_vector_indexes v WHERE v.db = v_db AND v.index_name = v_index AND EXISTS (SELECT 1 FROM information_schema.STATISTICS s WHERE s.TABLE_SCHEMA = v.db AND s.TABLE_NAME = v.tbl AND s.INDEX_NAME = v.index_name)) THEN
+		SET v_msg = LEFT(CONCAT('Vector index ''', v_db, '.', v_index, ''' already exists: an index name must be unique within the database'), 512);
+		SIGNAL SQLSTATE '42000' SET MYSQL_ERRNO = 1061, MESSAGE_TEXT = v_msg;
+	END IF;
+	CALL mysql.cloudsql_vector_index_table(v_db, v_tbl, v_col, v_len, v_n);
+	CALL mysql.cloudsql_vector_preview_options(parameters, v_n, v_len DIV 4, v_type, v_measure, v_parts, v_norm, v_config);
+	SET v_config = JSON_SET(v_config, '$.cloudsql_preview.create_time', v_now, '$.cloudsql_preview.update_time', v_now);
+	CALL mysql.cloudsql_vector_preview_build(v_db, v_tbl, v_index, v_col, v_len, FALSE, v_measure, v_parts, v_config);
+END$$
+DROP PROCEDURE IF EXISTS mysql.cloudsql_vector_preview_find$$
+CREATE DEFINER=`root`@`localhost` PROCEDURE mysql.cloudsql_vector_preview_find(IN in_name VARCHAR(256), OUT o_db VARCHAR(64), OUT o_index VARCHAR(64), OUT o_tbl VARCHAR(64), OUT o_col VARCHAR(64), OUT o_dim BIGINT, OUT o_measure VARCHAR(16), OUT o_config JSON) SQL SECURITY DEFINER
+BEGIN
+	DECLARE v_msg VARCHAR(512);
+	CALL mysql.cloudsql_vector_preview_name(in_name, 'index', o_db, o_index);
+	SET o_tbl = NULL;
+	SELECT v.tbl, v.column_name, v.dimension, v.dist_measure, c.config INTO o_tbl, o_col, o_dim, o_measure, o_config FROM mysql.cloudsql_vector_indexes v LEFT JOIN mysql.cloudsql_vector_index_configs c ON c.db = v.db AND c.tbl = v.tbl WHERE v.db = o_db AND v.index_name = o_index AND EXISTS (SELECT 1 FROM information_schema.STATISTICS s WHERE s.TABLE_SCHEMA = v.db AND s.TABLE_NAME = v.tbl AND s.INDEX_NAME = v.index_name) LIMIT 1;
+	IF o_tbl IS NULL THEN
+		SET v_msg = LEFT(CONCAT('Vector index ''', o_db, '.', o_index, ''' doesn''t exist'), 512);
+		SIGNAL SQLSTATE '42000' SET MYSQL_ERRNO = 1091, MESSAGE_TEXT = v_msg;
+	END IF;
+END$$
+DROP PROCEDURE IF EXISTS mysql.alter_vector_index$$
+CREATE DEFINER=`root`@`localhost` PROCEDURE mysql.alter_vector_index(IN index_name VARCHAR(256), IN parameters TEXT) SQL SECURITY DEFINER COMMENT 'Cloud SQL for MySQL vector search (Preview): CALL mysql.alter_vector_index(DB_NAME.INDEX_NAME, PARAMETERS)'
+BEGIN
+	DECLARE v_db VARCHAR(64);
+	DECLARE v_index VARCHAR(64);
+	DECLARE v_tbl VARCHAR(64);
+	DECLARE v_col VARCHAR(64);
+	DECLARE v_dim BIGINT;
+	DECLARE v_old_measure VARCHAR(16);
+	DECLARE v_old JSON;
+	DECLARE v_params TEXT DEFAULT parameters;
+	DECLARE v_n BIGINT;
+	DECLARE v_type VARCHAR(16);
+	DECLARE v_measure VARCHAR(16);
+	DECLARE v_parts BIGINT;
+	DECLARE v_norm VARCHAR(1024);
+	DECLARE v_config JSON;
+	CALL mysql.cloudsql_vector_preview_find(index_name, v_db, v_index, v_tbl, v_col, v_dim, v_old_measure, v_old);
+	IF v_params IS NULL OR TRIM(v_params) = '' THEN
+		SET v_params = COALESCE(JSON_UNQUOTE(JSON_EXTRACT(v_old, '$.cloudsql_preview.options')), CONCAT('distance_measure=', v_old_measure));
+	END IF;
+	SET @cloudsql_vector_rows = NULL;
+	SET @cloudsql_vector_q = CONCAT('SELECT COUNT(*) INTO @cloudsql_vector_rows FROM `', REPLACE(v_db, '`', '``'), '`.`', REPLACE(v_tbl, '`', '``'), '` WHERE `', REPLACE(v_col, '`', '``'), '` IS NOT NULL');
+	PREPARE cloudsql_vector_stmt FROM @cloudsql_vector_q;
+	EXECUTE cloudsql_vector_stmt;
+	DEALLOCATE PREPARE cloudsql_vector_stmt;
+	SET @cloudsql_vector_q = NULL;
+	SET v_n = @cloudsql_vector_rows;
+	SET @cloudsql_vector_rows = NULL;
+	CALL mysql.cloudsql_vector_preview_options(v_params, v_n, v_dim, v_type, v_measure, v_parts, v_norm, v_config);
+	SET v_config = JSON_SET(v_config, '$.cloudsql_preview.create_time', COALESCE(JSON_UNQUOTE(JSON_EXTRACT(v_old, '$.cloudsql_preview.create_time')), DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s')), '$.cloudsql_preview.update_time', DATE_FORMAT(NOW(), '%Y-%m-%d %H:%i:%s'));
+	CALL mysql.cloudsql_vector_preview_build(v_db, v_tbl, v_index, v_col, v_dim * 4, TRUE, v_measure, v_parts, v_config);
+END$$
+DROP PROCEDURE IF EXISTS mysql.drop_vector_index$$
+CREATE DEFINER=`root`@`localhost` PROCEDURE mysql.drop_vector_index(IN index_name VARCHAR(256)) SQL SECURITY DEFINER COMMENT 'Cloud SQL for MySQL vector search (Preview): CALL mysql.drop_vector_index(DB_NAME.INDEX_NAME)'
+BEGIN
+	DECLARE v_db VARCHAR(64);
+	DECLARE v_index VARCHAR(64);
+	DECLARE v_tbl VARCHAR(64);
+	DECLARE v_col VARCHAR(64);
+	DECLARE v_dim BIGINT;
+	DECLARE v_measure VARCHAR(16);
+	DECLARE v_config JSON;
+	CALL mysql.cloudsql_vector_preview_find(index_name, v_db, v_index, v_tbl, v_col, v_dim, v_measure, v_config);
+	SET @cloudsql_vector_q = CONCAT('ALTER TABLE `', REPLACE(v_db, '`', '``'), '`.`', REPLACE(v_tbl, '`', '``'), '` DROP INDEX `', REPLACE(v_index, '`', '``'), '`, LOCK=SHARED');
+	PREPARE cloudsql_vector_stmt FROM @cloudsql_vector_q;
+	EXECUTE cloudsql_vector_stmt;
+	DEALLOCATE PREPARE cloudsql_vector_stmt;
+	SET @cloudsql_vector_q = NULL;
+	DELETE FROM mysql.cloudsql_vector_indexes WHERE db = v_db AND tbl = v_tbl;
+	DELETE FROM mysql.cloudsql_vector_index_configs WHERE db = v_db AND tbl = v_tbl;
+	BEGIN
+		DECLARE CONTINUE HANDLER FOR 1146 BEGIN END;
+		DELETE FROM mysql.cloudsql_vector_index_ids WHERE db = v_db AND tbl = v_tbl;
+	END;
+	DO cloudsql_vector_counter('r', CONCAT(v_db, '.', v_tbl), 0);
 END$$
 DELIMITER ;
