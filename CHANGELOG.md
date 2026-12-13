@@ -637,6 +637,16 @@ section and add its link at the bottom.
 
 ### Fixed
 
+- Cloud SQL for MySQL: a MySQL 8.0 or 8.4 read replica keeps replicating after `instances.restart`
+  of the replica or of its primary, as Cloud SQL's does (#2737). A restarted replica had its
+  replication threads stopped, with no error in `SHOW REPLICA STATUS`, and no new write reached
+  it: MySQL names the relay log after the host, which is the pod and changes at each restart, so
+  the restarted server could not find the relay log its metadata named ("Could not find target log
+  file mentioned in applier metadata", in the error log only). Every MySQL server of a created
+  instance now runs with a fixed relay log name (`relay-bin`, as 5.7 and 5.6 servers already did)
+  and `relay_log_recovery`, so a replica, a high-availability standby or a former primary
+  resumes after a restart. A replica already stuck this way resumes at its first start on this
+  version.
 - Console: the list filter's property menu is a listbox again, as Google Cloud console's is. Its
   options are reached with the arrow keys while it is open and are never Tab stops, and the menu
   closes as soon as focus leaves the filter box. Tab from the box had moved into the menu, which

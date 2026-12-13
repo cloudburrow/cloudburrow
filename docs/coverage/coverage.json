@@ -17770,6 +17770,7 @@
           "test/compat/cloudsqlreadpools2345b_test.go:398 TestCloudSQLServerReadPool",
           "test/compat/cloudsqlregionalreplica1524_test.go:133 TestCloudSQLSwitchoverRegionalPrimary1524",
           "test/compat/cloudsqlregionalreplica1524_test.go:27 TestCloudSQLRegionalReadReplicaFailover1524",
+          "test/compat/cloudsqlreplicarestart2737_test.go:26 TestCloudSQLMySQLReplicaRestart2737",
           "test/compat/cloudsqlreplicas_test.go:28 TestCloudSQLReadReplicas",
           "test/compat/cloudsqlreplicaupgrade_test.go:25 TestCloudSQLMySQLReplicaUpgradedOnItsOwn",
           "test/compat/cloudsqlservercerts_test.go:81 TestCloudSQLServerCertificates",
@@ -17818,6 +17819,7 @@
           "test/compat/cloudsqlreadpools2345b_test.go:398 TestCloudSQLServerReadPool",
           "test/compat/cloudsqlregionalreplica1524_test.go:133 TestCloudSQLSwitchoverRegionalPrimary1524",
           "test/compat/cloudsqlregionalreplica1524_test.go:27 TestCloudSQLRegionalReadReplicaFailover1524",
+          "test/compat/cloudsqlreplicarestart2737_test.go:26 TestCloudSQLMySQLReplicaRestart2737",
           "test/compat/cloudsqlreplicas_test.go:28 TestCloudSQLReadReplicas",
           "test/compat/cloudsqlreplicaupgrade_test.go:25 TestCloudSQLMySQLReplicaUpgradedOnItsOwn",
           "test/compat/cloudsqlservercerts_test.go:81 TestCloudSQLServerCertificates",
@@ -18391,6 +18393,7 @@
           "test/compat/cloudsqlregionalreplica1524_test.go:27 TestCloudSQLRegionalReadReplicaFailover1524",
           "test/compat/cloudsqlregionalreplica1524_test.go:270 TestGcloudSQLRegionalReplica1524",
           "test/compat/cloudsqlregionalreplica1524_test.go:309 TestTerraformSQLRegionalReplica1524",
+          "test/compat/cloudsqlreplicarestart2737_test.go:26 TestCloudSQLMySQLReplicaRestart2737",
           "test/compat/cloudsqlreplicas_test.go:204 TestCloudSQLReplicaOfUpsServer",
           "test/compat/cloudsqlreplicas_test.go:270 TestGcloudSQLReadReplica",
           "test/compat/cloudsqlreplicas_test.go:28 TestCloudSQLReadReplicas",
@@ -18594,6 +18597,7 @@
           "test/compat/cloudsqlmysqlvectordml2474_test.go:32 TestCloudSQLMySQLVectorDataChangesAndTriggers2474",
           "test/compat/cloudsqlreadpools1524_test.go:115 TestCloudSQLReadPools",
           "test/compat/cloudsqlreencrypt_test.go:25 TestCloudSQLReencrypt",
+          "test/compat/cloudsqlreplicarestart2737_test.go:26 TestCloudSQLMySQLReplicaRestart2737",
           "test/compat/cloudsqlstopstart_test.go:30 TestCloudSQLStopAndStart"
         ]
       },

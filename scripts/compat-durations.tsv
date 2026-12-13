@@ -3357,3 +3357,6 @@ run	c	TestMetadataRedirectAcrossRestart2687	30
 # #2550 (2026-12-12): TestCloudSQLPITRFromStoreLegacy2550 took 102 s locally (5.7 55 s,
 # 5.6 47 s, through Rosetta); planned at 120.
 sql	c	TestCloudSQLPITRFromStoreLegacy2550	120
+# #2737 (2026-12-12): TestCloudSQLMySQLReplicaRestart2737 took 135 s locally (its
+# MYSQL_8_0 and MYSQL_8_4 subtests in parallel, three restarts each); planned at 160.
+sqlreplicas	c	TestCloudSQLMySQLReplicaRestart2737	160
