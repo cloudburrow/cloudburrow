@@ -34,7 +34,8 @@ import (
 //     EXECUTE on a user-defined function and on a model; SELECT on a change
 //     stream and EXECUTE on its read function; SELECT (GET_INTERNAL_SEQUENCE_
 //     STATE) or UPDATE or SELECT (GET_NEXT_SEQUENCE_VALUE, nextval) on a
-//     sequence; USAGE on a named schema an object is in.
+//     sequence; USAGE on a named schema an object is in; a graph query, what
+//     its element tables give (fgacgaps2694.go, #2694).
 //   - Read, StreamingRead and PartitionRead: SELECT on each column read.
 //   - Commit's and BatchWrite's mutations: INSERT on an insert's columns,
 //     UPDATE on an update's columns but its key, both for insert_or_update,
@@ -375,12 +376,17 @@ func (s *Instances) authorizeSQL(ctx context.Context, session, sql string, param
 	if err != nil {
 		return err
 	}
-	return s.checkAccesses(ctx, session, p, acc, 0)
+	return s.checkAccesses(ctx, session, p, sql, acc, 0)
 }
 
 // checkAccesses checks each access against the role's privileges; depth
 // counts the invoker's rights views being expanded.
-func (s *Instances) checkAccesses(ctx context.Context, session string, p *rolePrivileges, acc []sqlAccess, depth int) error {
+func (s *Instances) checkAccesses(ctx context.Context, session string, p *rolePrivileges, sql string, acc []sqlAccess, depth int) error {
+	// a graph query reads its element tables (fgacgaps2694.go, #2694)
+	acc, err := s.authorizeGraph(ctx, session, sql, acc)
+	if err != nil {
+		return err
+	}
 	var cat *fgacCatalog
 	catalog := func() (*fgacCatalog, error) {
 		if cat != nil {
@@ -459,10 +465,6 @@ func (s *Instances) checkAccesses(ctx context.Context, session string, p *rolePr
 			if !p.has("SELECT", "CHANGE STREAM", cs, "") {
 				return p.denied("change stream", cs)
 			}
-		case "GRAPH":
-			// UNVERIFIED (re-read 2026-12-02): Google's fine-grained access control
-			// pages do not say what a graph query needs.
-			return status.Errorf(codes.Unimplemented, "fine-grained access control of a graph query (%s) is not built yet in CloudBurrow (#2343): run it without a database role", a.object)
 		}
 	}
 	return nil
@@ -514,7 +516,7 @@ func (s *Instances) checkInvokerView(ctx context.Context, session string, p *rol
 	if err != nil {
 		return err
 	}
-	return s.checkAccesses(ctx, session, p, acc, depth+1)
+	return s.checkAccesses(ctx, session, p, v.body, acc, depth+1)
 }
 
 // normalName drops PostgreSQL's default schema.

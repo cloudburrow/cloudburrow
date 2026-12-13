@@ -44,7 +44,7 @@ func TestFGACPrivileges(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		return s.checkAccesses(context.Background(), "", p, acc, 0)
+		return s.checkAccesses(context.Background(), "", p, "", acc, 0)
 	}
 	for _, c := range []struct {
 		name string
@@ -68,7 +68,6 @@ func TestFGACPrivileges(t *testing.T) {
 		{"spanner_sys", "pii", []sqlAccess{{"TABLE", "SPANNER_SYS.QUERY_STATS_TOP_MINUTE", "TEXT", "SELECT"}}, codes.OK},
 		{"spanner_sys denied", "hr_rep", []sqlAccess{{"TABLE", "SPANNER_SYS.QUERY_STATS_TOP_MINUTE", "TEXT", "SELECT"}}, codes.PermissionDenied},
 		{"information_schema", "hr_rep", []sqlAccess{{"TABLE", "INFORMATION_SCHEMA.TABLES", "TABLE_NAME", "SELECT"}}, codes.OK},
-		{"graph", "pii", []sqlAccess{{"GRAPH", "g", "", "SELECT"}}, codes.Unimplemented},
 		{"insert mode alone", "hr_manager", []sqlAccess{{"TABLE", "employees", "", "INSERT_MODE:OR_UPDATE"}}, codes.OK},
 	} {
 		if got := status.Code(check(c.role, c.acc)); got != c.want {
@@ -147,7 +146,7 @@ func TestFGACInformationSchemaViews(t *testing.T) {
 	}, false)
 	names := func(role, view, col string) []string {
 		var out []string
-		for _, r := range s.fgacInfoRows(fgacDB, role, view, false) {
+		for _, r := range s.fgacInfoRows(fgacDB, role, view, false, nil) {
 			out = append(out, r[col].(string))
 		}
 		return out

@@ -109,6 +109,8 @@ func (d cacheData) executeMeasured(ctx context.Context, req *spannerpb.ExecuteSq
 	// the optimizer hints, options and views (optimizer2369.go)
 	orig := req.GetSql()
 	mode := req.GetQueryMode()
+	// INFORMATION_SCHEMA's rows a database role may see (fgacgaps2694.go)
+	req = d.s.filterInfoSchema(ctx, req)
 	req, eff, err := d.s.prepareQuery(ctx, req)
 	if err != nil {
 		return nil, err
@@ -247,6 +249,8 @@ func (d cacheData) executeStreamingMeasured(ctx context.Context, req *spannerpb.
 	// the optimizer hints, options and views (optimizer2369.go)
 	orig := req.GetSql()
 	mode := req.GetQueryMode()
+	// INFORMATION_SCHEMA's rows a database role may see (fgacgaps2694.go)
+	req = d.s.filterInfoSchema(ctx, req)
 	req, eff, err := d.s.prepareQuery(ctx, req)
 	if err != nil {
 		return err
