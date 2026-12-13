@@ -164,6 +164,36 @@ func TestUpgradeWorkflowDownloadsTheReleaseTheTestNames(t *testing.T) {
 	if string(out) != want[1] {
 		t.Errorf("the workflow reads RELEASES=%q from test/upgrade; the test names %s", out, want[1])
 	}
+
+	// And one job per part of the test for each, the parts read from the
+	// test's CIParts the same way (#2624).
+	for _, w := range []string{
+		"parts: ${{ steps.releases.outputs.parts }}",
+		"part: ${{ fromJSON(needs.build.outputs.parts) }}",
+		`echo "CLOUDBURROW_UPGRADE_PART=$PART" >> "$GITHUB_ENV"`,
+	} {
+		if !strings.Contains(all, w) {
+			t.Errorf("%s does not contain %q", upgradeWorkflow, w)
+		}
+	}
+	pline := regexp.MustCompile(`(?m)^\s*(PARTS=\$\(sed .+\))$`).FindStringSubmatch(all)
+	wantParts := regexp.MustCompile(`(?m)^const CIParts = "([a-z ]+)"$`).FindStringSubmatch(string(src))
+	if pline == nil || wantParts == nil {
+		t.Fatalf("%s reads no PARTS, or test/upgrade declares no CIParts", upgradeWorkflow)
+	}
+	for _, p := range strings.Fields(wantParts[1]) {
+		if !strings.Contains(string(src), "\t\""+p+"\": ") {
+			t.Errorf("CIParts names %s, which parts does not define", p)
+		}
+	}
+	cmd = exec.Command("bash", "-c", pline[1]+`; printf %s "$PARTS"`)
+	cmd.Dir = filepath.Join("..", "..")
+	if out, err = cmd.Output(); err != nil {
+		t.Fatalf("%s: %v", pline[1], err)
+	}
+	if string(out) != wantParts[1] {
+		t.Errorf("the workflow reads PARTS=%q from test/upgrade; the test names %s", out, wantParts[1])
+	}
 }
 
 // It runs the one end-to-end test, and a skip (the test skips without its

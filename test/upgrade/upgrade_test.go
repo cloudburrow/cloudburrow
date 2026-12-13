@@ -21,15 +21,46 @@ import (
 // forward with each release (docs/install.md, "Upgrading"), adding it to
 // olderReleases and CIReleases. CLOUDBURROW_UPGRADE_OLDER picks another of
 // olderReleases.
-const OlderRelease = "v0.15.0"
+const OlderRelease = "v0.16.0"
 
 // CIReleases are the releases the Upgrade test workflow upgrades from, one
-// job each (#2624): the two latest, which the upgrade promise covers. The
-// workflow reads this line.
-const CIReleases = "v0.15.0 v0.14.0"
+// job a part each (#2624): the latest, and the two before it, which the
+// upgrade promise covers. The workflow reads this line.
+const CIReleases = "v0.16.0 v0.15.0 v0.14.0"
 
-// services is every service both releases serve.
-const services = "storage,pubsub,tasks,run,secretmanager,firestore,datastore,bigtable,spanner,cloudsql,bigquery,memorystore,cloudsql-mysql,scheduler,logging,kms"
+// CIParts are the parts of the test the workflow runs, one job each per
+// release, so that no job runs over 12 minutes (docs/ci.md). The workflow
+// reads this line.
+const CIParts = "core infra"
+
+// parts are the services each part of the test brings up, all of which
+// every release of olderReleases serves, and, for a part that leaves some
+// of the others out, the services it seeds (projects are always served).
+// core is the data services and AlloyDB; infra is the default services
+// with Kubernetes Engine and Compute Engine, whose clusters and VMs are
+// kind clusters and containers of their own. CLOUDBURROW_UPGRADE_PART
+// picks one (default core).
+var parts = map[string]struct {
+	services string
+	seeds    map[string]bool
+}{
+	"core": {services: "storage,pubsub,tasks,run,secretmanager,firestore,datastore,bigtable,spanner,cloudsql,bigquery,memorystore,cloudsql-mysql,scheduler,logging,kms,alloydb"},
+	"infra": {services: "storage,pubsub,tasks,run,secretmanager,gke,compute", seeds: map[string]bool{
+		"storage": true, "pubsub": true, "tasks": true, "secretmanager": true, "projects": true, "gke": true, "compute": true}},
+}
+
+// part is the part under test.
+func part(t *testing.T) string {
+	t.Helper()
+	p := os.Getenv("CLOUDBURROW_UPGRADE_PART")
+	if p == "" {
+		p = "core"
+	}
+	if _, ok := parts[p]; !ok {
+		t.Fatalf("CLOUDBURROW_UPGRADE_PART=%s: no such part", p)
+	}
+	return p
+}
 
 // olderRelease is what one earlier release keeps, for the test to expect.
 type olderRelease struct {
@@ -49,16 +80,20 @@ type olderRelease struct {
 
 // sinceV02 is what v0.2.0 and every release since keep and capture: the
 // restart probes of docs/install.md's "What survives a restart" still say
-// the same of v0.14.0 and v0.15.0, whose `state save` registers the same
-// services as v0.2.0's (cmd/cloudburrow/adminapi.go). Pub/Sub, Spanner,
-// BigQuery, Bigtable and Logging's entries are held in memory, so a stop
-// loses them in the older release itself; Pub/Sub's resources come back
-// from the archive.
+// the same of v0.14.0, v0.15.0 and v0.16.0, whose `state save` registers
+// the same services as v0.2.0's (cmd/cloudburrow/adminapi.go). Pub/Sub,
+// Spanner, BigQuery, Bigtable and Logging's entries are held in memory, so
+// a stop loses them in the older release itself; Pub/Sub's resources come
+// back from the archive. AlloyDB's clusters and their data, Kubernetes
+// Engine's clusters and their workloads, and Compute Engine's VMs and
+// their disks are kept (#2624); the releases before v0.14.0 are never
+// asked about them, since the infra part and AlloyDB run only in CI.
 func sinceV02() olderRelease {
 	return olderRelease{
 		kept: map[string]bool{
 			"storage": true, "tasks": true, "secretmanager": true, "kms": true, "scheduler": true, "projects": true,
 			"datastore": true, "firestore": true, "cloudsql": true, "cloudsql-mysql": true, "memorystore": true,
+			"alloydb": true, "gke": true, "compute": true,
 		},
 		inArchive: map[string]bool{
 			"storage": true, "tasks": true, "secretmanager": true, "projects": true, "cloudsql": true,
@@ -71,6 +106,7 @@ func sinceV02() olderRelease {
 var olderReleases = map[string]olderRelease{
 	// The last releases before the state directory recorded its format
 	// (#2624): this release migrates their directories from it.
+	"v0.16.0": sinceV02(),
 	"v0.15.0": sinceV02(),
 	"v0.14.0": sinceV02(),
 	// The restart probes of docs/install.md's "What survives a restart":
@@ -125,7 +161,10 @@ func ports(base int) []string {
 		"bigquery", "bigquery-storage", "memorystore", "cloudsql-mysql", "kms"} {
 		out = append(out, "--port-"+p, fmt.Sprint(base+i))
 	}
-	return out
+	// The connectors' listeners too: their defaults (3307, 5433) are any
+	// other instance's on this machine, such as one a developer keeps.
+	return append(out, "--cloudsql-connector", fmt.Sprintf("127.0.0.1:%d", base+50),
+		"--alloydb-connector", fmt.Sprintf("127.0.0.1:%d", base+51))
 }
 
 // TestUpgradeFromOlderRelease builds OlderRelease, seeds a persistent
@@ -172,7 +211,8 @@ func TestUpgradeFromOlderRelease(t *testing.T) {
 	if v := os.Getenv("CLOUDBURROW_UPGRADE_NAME"); v != "" {
 		name = v
 	}
-	common := append([]string{"--name", name, "--state-dir", stateDir, "--services", services}, ports(base)...)
+	pt := part(t)
+	common := append([]string{"--name", name, "--state-dir", stateDir, "--services", parts[pt].services}, ports(base)...)
 	t.Cleanup(func() {
 		// CLOUDBURROW_UPGRADE_LOGS keeps the instance's up.log, which names
 		// the images up built, for removing them afterwards, and on a failure
@@ -200,6 +240,7 @@ func TestUpgradeFromOlderRelease(t *testing.T) {
 	}
 	up(t, oldBin, append([]string{"--mode", "persistent"}, olderFlags...))
 	old := connect(t, oldBin, name, stateDir, olderFlags)
+	old.served = parts[pt].seeds
 	seeded := seed(ctx, t, old)
 	archive := filepath.Join(tmp, "older.tar.gz")
 	cli(t, oldBin, append([]string{"state", "save", archive}, olderFlags...)...)

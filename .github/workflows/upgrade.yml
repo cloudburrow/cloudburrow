@@ -7,10 +7,13 @@ name: Upgrade test
 # commit's CLI and reads everything back, checks the directory was migrated
 # to this release's state format, loads the archive into it and reads that
 # back, and wants a directory marked as a newer release's refused. It
-# upgrades from each release test/upgrade's CIReleases names (the two
-# latest, v0.15.0 and v0.14.0), one job each, side by side. Two instances of
-# sixteen services per job, one after the other: the test took 3.6 to 5.5
-# minutes from v0.2.0, and a job about 6 (run 47662214898). The emulator,
+# upgrades from each release test/upgrade's CIReleases names (the latest
+# three, v0.16.0, v0.15.0 and v0.14.0), and runs each of the test's
+# CIParts (core: the data services and AlloyDB; infra: the default
+# services with a GKE cluster's workload and a Compute Engine VM's disk),
+# one job a release and part, side by side, so that no job runs over 12
+# minutes. Two instances per job, one after the other: the core part took
+# 3.6 to 5.5 minutes from v0.2.0, and a job about 6 (run 47662214898). The emulator,
 # the CLI and the tests are separate jobs, so none runs over 12 minutes
 # (docs/ci.md). That is three runners per run, and runners are what
 # landings wait on, so it runs nightly and by hand only: never on a pull
@@ -107,6 +110,7 @@ jobs:
       BQENGINE_FLAGS: -prebuilt
     outputs:
       releases: ${{ steps.releases.outputs.releases }}
+      parts: ${{ steps.releases.outputs.parts }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The releases to upgrade from, the upgrade job's matrix: test/upgrade's
@@ -130,6 +134,10 @@ jobs:
           done
           JSON=$(printf '%s\n' $RELEASES | jq -R . | jq -cs .)
           echo "releases=$JSON" | tee -a "$GITHUB_OUTPUT"
+          PARTS=$(sed -n 's/^const CIParts = "\([a-z][a-z ]*\)"$/\1/p' test/upgrade/upgrade_test.go)
+          [ -n "$PARTS" ] || { echo "test/upgrade names no CIParts"; exit 1; }
+          JSON=$(printf '%s\n' $PARTS | jq -R . | jq -cs .)
+          echo "parts=$JSON" | tee -a "$GITHUB_OUTPUT"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: "1.27"
@@ -169,7 +177,7 @@ jobs:
           overwrite: true
 
   upgrade:
-    name: upgrade from ${{ matrix.older }}
+    name: upgrade from ${{ matrix.older }} (${{ matrix.part }})
     runs-on: ubuntu-latest
     # 12: the test took 3.6 to 5.5 minutes, and go test's -timeout 10m
     # fires first, so a hung test ends with its stack, not a cancelled job.
@@ -182,6 +190,7 @@ jobs:
       fail-fast: false
       matrix:
         older: ${{ fromJSON(needs.build.outputs.releases) }}
+        part: ${{ fromJSON(needs.build.outputs.parts) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -225,10 +234,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           OLDER: ${{ matrix.older }}
+          PART: ${{ matrix.part }}
         run: |
           set -euo pipefail
           [[ "$OLDER" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "the matrix names $OLDER, not a release tag"; exit 1; }
+          [[ "$PART" =~ ^[a-z]+$ ]] || { echo "the matrix names part $PART"; exit 1; }
           echo "CLOUDBURROW_UPGRADE_OLDER=$OLDER" >> "$GITHUB_ENV"
+          echo "CLOUDBURROW_UPGRADE_PART=$PART" >> "$GITHUB_ENV"
           ARCHIVE="cloudburrow_${OLDER}_linux_amd64.tar.gz"
           mkdir -p "$RUNNER_TEMP/older"
           cd "$RUNNER_TEMP/older"
@@ -277,7 +289,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: upgrade-diagnostics-${{ matrix.older }}
+          name: upgrade-diagnostics-${{ matrix.older }}-${{ matrix.part }}
           path: diagnostics
           retention-days: 7
           if-no-files-found: ignore
