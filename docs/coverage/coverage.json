@@ -30352,14 +30352,16 @@
         "method": "google.cloud.dataform.v1beta1.Dataform/CreateWorkflowConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger"
+          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger",
+          "test/compat/dataformlineage2772_test.go:40 TestDataformV1beta1LineageEmissionMode2772"
         ]
       },
       {
         "method": "google.cloud.dataform.v1beta1.Dataform/CreateWorkflowInvocation",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger"
+          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger",
+          "test/compat/dataformlineage2772_test.go:40 TestDataformV1beta1LineageEmissionMode2772"
         ]
       },
       {
@@ -30562,14 +30564,16 @@
         "method": "google.cloud.dataform.v1beta1.Dataform/GetWorkflowConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger"
+          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger",
+          "test/compat/dataformlineage2772_test.go:40 TestDataformV1beta1LineageEmissionMode2772"
         ]
       },
       {
         "method": "google.cloud.dataform.v1beta1.Dataform/GetWorkflowInvocation",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger"
+          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger",
+          "test/compat/dataformlineage2772_test.go:40 TestDataformV1beta1LineageEmissionMode2772"
         ]
       },
       {
@@ -30611,14 +30615,16 @@
         "method": "google.cloud.dataform.v1beta1.Dataform/ListWorkflowConfigs",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger"
+          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger",
+          "test/compat/dataformlineage2772_test.go:40 TestDataformV1beta1LineageEmissionMode2772"
         ]
       },
       {
         "method": "google.cloud.dataform.v1beta1.Dataform/ListWorkflowInvocations",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger"
+          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger",
+          "test/compat/dataformlineage2772_test.go:40 TestDataformV1beta1LineageEmissionMode2772"
         ]
       },
       {
@@ -30835,7 +30841,8 @@
         "method": "google.cloud.dataform.v1beta1.Dataform/UpdateWorkflowConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger"
+          "test/compat/dataform_beta_test.go:570 TestDataformV1beta1CompileInvokeAndTrigger",
+          "test/compat/dataformlineage2772_test.go:40 TestDataformV1beta1LineageEmissionMode2772"
         ]
       },
       {

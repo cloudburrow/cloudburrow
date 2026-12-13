@@ -14,14 +14,17 @@ package dataform
 // schedule or a trigger, takes the config's), and an invocation's effective
 // mode is the override, else ENABLED when the compiled project's
 // workflow_settings.yaml has lineage.enabled true (Dataform core's
-// ProjectConfig.lineage_enabled), else DISABLED. Neither Google's reference
-// nor the proto says what a project without lineage.enabled resolves to:
-// DISABLED is UNVERIFIED (proto re-read 2026-12-13,
-// google/cloud/dataform/v1beta1/dataform.proto). A workflow config has no
-// effective mode: it names no compilation until it is invoked.
+// ProjectConfig.lineage_enabled), else DISABLED: Dataform's lineage guide
+// (dataform-co/dataform docs/lineage.md, re-read 2026-12-13) lists "Unset |
+// Unset | ... | Disabled (default)", and the reference's UNSPECIFIED is
+// "Default. Yaml value from workflow_settings.yaml is used". A workflow
+// config has no effective mode: it names no compilation until it is
+// invoked. Verified by TestDataformV1beta1LineageEmissionMode2772 (#2772).
 //
-// CloudBurrow serves no Data Lineage API, so no OpenLineage event is sent
-// anywhere: the mode is recorded and resolved as Google reports it.
+// Google's runner sends each BigQuery-job action's OpenLineage RunEvents
+// (START, then COMPLETE, FAIL or ABORT) to the Data Lineage API. CloudBurrow
+// serves no Data Lineage API (#2783), so no event is sent anywhere: the mode
+// is recorded and resolved as Google reports it.
 
 import (
 	dfpb "cloud.google.com/go/dataform/apiv1/dataformpb"

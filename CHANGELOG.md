@@ -221,6 +221,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Data and analytics
 
+- Dataform v1beta1: `lineage_emission_mode` and `effective_lineage_emission_mode` are now Verified with
+  the official client on a workflow invocation and a workflow config (#2772): every combination of the
+  override and `workflow_settings.yaml`'s `lineage.enabled`, a workflow config's override carried to
+  its invocations, and an unknown value refused. With neither set the effective mode is DISABLED, as
+  Dataform's lineage guide documents. No OpenLineage event is sent yet: CloudBurrow serves no Data
+  Lineage API (#2783).
 - Managed Kafka Connect: connectors can no longer reach Google hosts that the instance does not
   serve (#2680). The workers' Google API relay now also serves the BigQuery Storage API (the
   BigQuery sink's `useStorageWriteApi`), every region's locational and regional Pub/Sub
