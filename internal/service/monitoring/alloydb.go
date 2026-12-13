@@ -239,8 +239,9 @@ type AlloyDBBuiltin struct {
 	combine map[string]int
 	lastAt  time.Time
 	// started is when the builtin began, with the process: the model
-	// gateway's counts (#2285, #2286) start from zero then, so the first
-	// sample's ML deltas span from it (#2697).
+	// gateway's (#2285, #2286) and the pgAudit collector's (#2278) counts
+	// start from zero then, so the first sample's deltas of them span
+	// from it (#2697).
 	started time.Time
 	prev    map[string]AlloyDBInstance
 	series  map[string]*monitoringpb.TimeSeries
@@ -451,6 +452,17 @@ func (b *AlloyDBBuiltin) sampleOneLocked(in AlloyDBInstance, key string, primari
 	res := alloyDBInstanceRes(in)
 	prev, had := b.prev[key]
 	withPrev := had && !start.IsZero() && elapsed > 0
+	// The counts that start at zero with this process, as the builtin
+	// does (the model gateway's, #2285, #2286, and the pgAudit collector's,
+	// #2278): the first sample's are what they counted since then, over
+	// the span from the builtin's start, not a baseline later samples
+	// count from, which lost everything counted before it (#2697). The
+	// pods' and servers' counters may predate the process and stay the
+	// first sample's baseline.
+	ownSpan, ownCounting := span, !start.IsZero() && elapsed > 0
+	if end := at.GetEndTime().AsTime(); start.IsZero() && end.After(b.started) {
+		ownSpan, ownCounting = &monitoringpb.TimeInterval{StartTime: timestamppb.New(b.started), EndTime: at.GetEndTime()}, true
+	}
 	b.mirror = nil
 	if in.NodeID != "" {
 		b.mirror = &alloyDBMirror{project: in.Project, location: in.Location, cluster: in.Cluster, instance: in.Instance, node: in.NodeID}
@@ -468,15 +480,9 @@ func (b *AlloyDBBuiltin) sampleOneLocked(in AlloyDBInstance, key string, primari
 			b.add(AlloyDBNodeReplayLag, nil, clone(nr), at, int64Value(in.ReplayLagMs))
 		}
 		if in.HasML {
-			// AlloyDB AI's model calls (#2285). The gateway's counts start
-			// at zero with this process, as the builtin does: the first
-			// sample's are the calls since then, not a baseline to count
-			// from, which lost every call made before it (#2697).
-			mlSpan, counting := span, !start.IsZero() && elapsed > 0
-			if end := at.GetEndTime().AsTime(); start.IsZero() && end.After(b.started) {
-				mlSpan, counting = &monitoringpb.TimeInterval{StartTime: timestamppb.New(b.started), EndTime: at.GetEndTime()}, true
-			}
-			b.mlLocked(in, prev, had, nr, at, mlSpan, counting)
+			// AlloyDB AI's model calls (#2285), counted from the gateway's
+			// start (ownSpan).
+			b.mlLocked(in, prev, had, nr, at, ownSpan, ownCounting)
 		}
 		if !start.IsZero() && elapsed > 0 {
 			// Transparent query forwarding (#2354).
@@ -487,14 +493,15 @@ func (b *AlloyDBBuiltin) sampleOneLocked(in AlloyDBInstance, key string, primari
 			b.add(AlloyDBAuditBacklog, nil, clone(nr), at, int64Value(in.AuditBacklog))
 			// The collector's counts start at zero (with the server's
 			// telemetry, or the flag turned on): with no earlier reading of
-			// them, the interval's are all of them.
+			// them, the interval's are all of them, the first sample's
+			// since the builtin's start (ownSpan).
 			var pb, pe int64
 			if had && prev.HasAudit && prev.NodeID == in.NodeID {
 				pb, pe = prev.AuditBytes, prev.AuditEntries
 			}
-			if !start.IsZero() && elapsed > 0 && in.AuditBytes >= pb && in.AuditEntries >= pe {
-				b.add(AlloyDBAuditBytes, nil, clone(nr), span, int64Value(in.AuditBytes-pb))
-				b.add(AlloyDBAuditEntries, nil, clone(nr), span, int64Value(in.AuditEntries-pe))
+			if ownCounting && in.AuditBytes >= pb && in.AuditEntries >= pe {
+				b.add(AlloyDBAuditBytes, nil, clone(nr), ownSpan, int64Value(in.AuditBytes-pb))
+				b.add(AlloyDBAuditEntries, nil, clone(nr), ownSpan, int64Value(in.AuditEntries-pe))
 			}
 		}
 	}

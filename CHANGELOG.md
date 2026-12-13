@@ -568,8 +568,9 @@ section and add its link at the bottom.
   proxy model rows and token savings, redirections to the LLM) now include the calls made before
   Cloud Monitoring's first AlloyDB sample, a minute after the instance starts. That sample had
   taken the model gateway's counts as a baseline, so on an instance whose primary started quickly
-  the first `ai.initialize_embeddings` and `ai.refresh_embeddings` calls were never counted
-  (#2697).
+  the first `ai.initialize_embeddings` and `ai.refresh_embeddings` calls were never counted.
+  pgAudit's `node/database/logging/audit/processed_bytes_count` and `processed_entries_count`
+  likewise now include the records processed before that first sample (#2697).
 - Console: the list filter's property menu is a listbox again, as Google Cloud console's is. Its
   options are reached with the arrow keys while it is open and are never Tab stops, and the menu
   closes as soon as focus leaves the filter box. Tab from the box had moved into the menu, which
