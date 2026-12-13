@@ -27,6 +27,7 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 ## [Unreleased]
 
 ### Kubernetes Engine
+- CI: the "fetch the local AI generation model" job checks out `.github/scripts/fetch-url.sh`, which `scripts/localai-models.sh` calls on a cache miss. The whisper pin changed the cache key, so main run 49145958734 missed the cache and the fetch stopped on the missing script.
 
 - A private cluster's control plane reached over VPC Network Peering opens its connections to its nodes
   from its control plane /28 over the network (#2563), so VPC firewall rules and firewall policies decide
@@ -57,6 +58,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 - Compute Engine: an operation's outcome is written to the state file before the operation is
   reported done, so `zoneOperations.wait` (or `cloudburrow stop`) no longer returns while the state
   file is still being written (#2843).
+- GKE: a control-plane upgrade no longer fails at kubeadm's preflight with
+  `[ERROR CoreDNSUnsupportedPlugins]` on a cluster whose CoreDNS answers googleapis.com names with the
+  shared relay (#2689): kubeadm's Corefile migration does not know the `template` plugin those
+  answers use. While kubeadm's preflight and addon phase read the Corefile, those lines are held as
+  `rewrite` rules and a `hosts` block it can migrate, which answer the same (the relay's names, the
+  metadata server's address for metadata.google.internal, NXDOMAIN for other Google names, never
+  upstream), and they come back afterwards on the migrated Corefile, so CoreDNS moves to the new version as on GKE.
 - Network Connectivity Center: gateway spokes (`Spoke.gateway`) and their advertised routes are served
   (#2771): `CreateGatewayAdvertisedRoute`, `GetGatewayAdvertisedRoute`, `ListGatewayAdvertisedRoutes`,
   `UpdateGatewayAdvertisedRoute` and `DeleteGatewayAdvertisedRoute`, which the networkconnectivity
@@ -258,6 +266,29 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   `auto_explain` keeps PostgreSQL's behaviour. Removing a server now logs any step that takes 10 s
   or more.
 
+- AlloyDB: the server log collector's own parsing is about 13 times faster (#2810). It no longer
+  runs a regular expression over each plan's whole query text, parses csvlog records with two
+  allocations instead of a `csv.Reader` each, reads the log in PostgreSQL's binary result format
+  instead of hex, hands its lines to Cloud Logging as it reads them, and writes them in batches
+  rather than one `WriteLogEntries` a line. The entries, their order and the 256 KiB entry limit
+  are unchanged. On a 2 GiB synthetic burst it parses 617 MB/s of plans (45 MB/s before) and
+  248 MB/s of short lines (108 MB/s before). A pass that is behind logs its read rate in
+  CloudBurrow's own log.
+
+- AlloyDB: the server log collector keeps up with far larger bursts (#2810). It now reads the log
+  where the server writes it: from the kind node, through the server container's root, gzipped
+  on the node (`pigz`) and read with `docker exec`, in 128 MB chunks, with the next chunks read
+  while the last is parsed. Before, `pg_read_binary_file` went through the server's port-forward
+  at about 9 MB/s. Listing, the disk bound and any read that fails still go over SQL; after a
+  failed read, the collector uses SQL for a minute and logs it once. The burst's other cost was
+  the console: every Cloud Logging entry was redacted whole, twice, before the console kept its
+  first 2 KiB, at about 5 MB/s. Redaction now runs a pattern only on text holding one of its words,
+  and the console's own copy is redacted only as far as it keeps (plus a 32 KiB margin). Logs
+  Explorer reads and tails still redact the whole entry. On Docker Desktop for Mac, a burst of
+  your own `auto_explain` (8.7 GB in a minute) is now read at about 150 MB/s with no lines passed
+  over. A faster one, about 220 MB/s, still reaches the 1 GiB bound, and its WARNING line appears.
+  The pass's rate line now splits its time into reads, parsing and shipping.
+
 - Cloud SQL (#2445): a `PHYSICAL` backup restored into a high-availability (`REGIONAL`) PostgreSQL
   or MySQL instance swaps its primary's data directory too, and makes its standby again from the
   restored primary, with synchronous replication on, before the restore ends. A restore into a
@@ -448,6 +479,17 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   the linked Secure Source Manager repository: its pull requests and comments are the ones the link
   opens and changes. A linked repository's console page has Open, Modify and Comment on pull request
   through link.
+- Offline Dataflow YAML templates and GPU nodes: `prefetch --dataflow-templates=python` (and
+  `=yaml`) now also stages every Beam expansion service a YAML pipeline's Java transforms may need
+  (ReadFromBigQuery, ReadFromKafka, ...), which a launch fetched from Maven Central for its own
+  pipeline; under `up --offline` a launch whose jar or launcher package is not staged is refused at
+  once, naming the prefetch flag, instead of failing on the download, and Yaml_Template's launcher
+  loads its Java and Python SDK containers from the offline cache before Docker would pull them.
+  The nodes' image mirror now also answers for nvcr.io and gke.gcr.io, so NVIDIA's device plugin
+  (`prefetch --on-demand=gpu`), which `up` applies before its on-demand importer starts, comes
+  from the cache, and a new test fails when any node image of the offline plan is from a registry
+  the mirror does not cover. A GPU node without NVIDIA's container toolkit refuses under `up
+  --offline`, saying why, rather than wait on NVIDIA's apt repository (#2696).
 - Offline runs of each on-demand group, listed: docs/install.md has a table that names, for
   every `prefetch --on-demand` group, the compat tests that passed under `up --offline` behind
   the kind egress block, from a cache `prefetch` wrote. XtraBackup 8.0 and 2.4 now run offline
@@ -551,6 +593,17 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- DNS: names that never leave a VPC on Google no longer leave the kind nodes (#2839). The
+  `c.PROJECT.internal.`, `google.internal.` and RFC 1918 reverse-zone blocks of the instance's
+  CoreDNS and each Kubernetes Engine cluster's now ask Cloud DNS alone. When Cloud DNS was
+  unreachable across an instance restart, a Compute Engine guest's search-walk lookup of
+  `cloudburrow-host...ZONE.c.PROJECT.internal` used to go to public DNS, and the guest dialled the
+  answer (main run 49123174743, computevms 1/12). Cloud DNS now answers names under `.local` and
+  under an all-numeric top-level domain NXDOMAIN, as public DNS does. A Cloud DNS for GKE node used
+  to send CoreDNS's loop-check name and its `svc.cluster.local` search-walk forms to the node's
+  resolver (gke 19, 23, 30, 32, 33 and served 22). The egress sink no longer asks the cluster's DNS
+  about a name already under `cluster.local`, which multiplied those lines. The kind egress check
+  fails a run on any such lookup (`LOCALNAME`).
 - CI: every packet the kind nodes' egress block refuses now says what sent it (#2756). A packet from
   the node's own address names the process holding its source port (`process kubelet[812]`, or
   `process outside the node` for Docker's resolver), an ICMP error names the packet it answers and the
@@ -584,6 +637,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   discards it. TestMemorystoreValkeyInstance starts a new cluster client from the discovery endpoint
   after a node type change, which replaces every node (#2750), and checks that endpoint stays the
   same, as #2803 did for TestMemorystoreRedisCluster.
+- GKE: pods of a cluster with Cloud DNS (cluster or VPC scope) resolve names again. The metadata
+  server's hold on each node, which Kubernetes Engine nodes gained with the Google API relay (#2689),
+  refused every new connection to 169.254.169.254 but the metadata server's port 80, so the node's
+  DNS server at that address, the pods' resolver, never answered (lookups timed out or were
+  refused). DNS to the address (port 53, UDP and TCP) now passes, as Google's metadata server
+  answers DNS there; the address stays on the node, so such a query never leaves it.
 - CI's 15-minute job check (`scripts/ci-job-durations.sh`, in `ci-green` and the other workflows'
   durations jobs) no longer fails a green run on GitHub's rate limit: it waits until the limit
   resets, within 240 s (360 in `ci-green`), asking only the refused page again, and when that

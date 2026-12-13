@@ -29,8 +29,8 @@ func TestAlloyDBLogWriterTruncates2659(t *testing.T) {
 	small := base
 	small.At, small.Text = at.Add(time.Millisecond), "2026-12-07 10:00:00.001 UTC [43]: [1-1] db=shop,user=app LOG:  after"
 	small.Fields = map[string]string{"process_id": "43", "session_id": "6750a1b2.2b", "session_line_num": "1"}
-	write(big)
-	write(small)
+	write([]alloydb.LogLine{big})
+	write([]alloydb.LogLine{small})
 	resp, err := srv.ListLogEntries(context.Background(), &loggingpb.ListLogEntriesRequest{ResourceNames: []string{"projects/proj-1"},
 		Filter: `logName="projects/proj-1/logs/alloydb.googleapis.com%2Fpostgres.log"`, OrderBy: "timestamp asc"})
 	if err != nil {

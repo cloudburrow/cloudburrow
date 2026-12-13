@@ -4,6 +4,8 @@ package compat
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -135,6 +137,80 @@ type probeErr struct{ body string }
 
 func (e *probeErr) Error() string { return "unexpected probe answer: " + e.body }
 
+// gkeResolveThroughout has the probe's pods resolve metadata.google.internal
+// and storage.googleapis.com, absolute, when metadata is set (the
+// cluster's CoreDNS answers them itself, #2689), through the API server's service
+// proxy, every 300 ms until the returned function is called; that
+// function fails t for any answer that is not the name's address (the
+// metadata server's, any for storage), and logs how many answers came,
+// how many while the cluster's Corefile was held for kubeadm
+// (cloudburrow-held in it), and how many polls met the API server
+// restarting (no answer, not counted).
+func gkeResolveThroughout(t *testing.T, kubeconfig string, metadata bool) func() {
+	t.Helper()
+	if !metadata {
+		t.Log("the cluster's CoreDNS has no relay lines (#2689): its Google names are not checked")
+		return func() {}
+	}
+	names := map[string]string{"storage.googleapis.com.": "", "metadata.google.internal.": "169.254.169.254"}
+	run := func(args ...string) (string, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		out, err := exec.CommandContext(ctx, "kubectl", append([]string{"--kubeconfig", kubeconfig, "--request-timeout=8s"}, args...)...).Output()
+		return string(out), err
+	}
+	var mu sync.Mutex
+	var bad []string
+	answers, held, apiDown := 0, 0, 0
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(300 * time.Millisecond):
+			}
+			cm, cmErr := run("-n", "kube-system", "get", "configmap", "coredns", "-o", "jsonpath={.data.Corefile}")
+			for n, want := range names {
+				out, err := run("get", "--raw", "/api/v1/namespaces/upgrade/services/probe:80/proxy/lookup?name="+n)
+				var r struct {
+					Addrs []string `json:"addrs"`
+					Error string   `json:"error"`
+				}
+				if err != nil || json.Unmarshal([]byte(out), &r) != nil {
+					mu.Lock()
+					apiDown++
+					mu.Unlock()
+					continue
+				}
+				mu.Lock()
+				answers++
+				if cmErr == nil && strings.Contains(cm, "cloudburrow-held") {
+					held++
+				}
+				if r.Error != "" || len(r.Addrs) == 0 || (want != "" && strings.Join(r.Addrs, ",") != want) {
+					bad = append(bad, fmt.Sprintf("%s at %s: %v %q", n, time.Now().Format("15:04:05.000"), r.Addrs, r.Error))
+				}
+				mu.Unlock()
+			}
+		}
+	}()
+	return func() {
+		close(stop)
+		<-done
+		mu.Lock()
+		defer mu.Unlock()
+		t.Logf("names resolved from a pod through the control plane's upgrade: %d answers, %d of them while the Corefile was held for kubeadm, %d polls without the API server", answers, held, apiDown)
+		if len(bad) > 0 {
+			t.Errorf("%d of %d answers were wrong during the control plane's upgrade, e.g. %q", len(bad), answers, bad[:min(len(bad), 5)])
+		}
+		if answers == 0 {
+			t.Error("no name was resolved during the control plane's upgrade")
+		}
+	}
+}
+
 // gkeKubeletVersions is each node's kubelet version, by node.
 func gkeKubeletVersions(t *testing.T, kubeconfig, selector string) map[string]string {
 	t.Helper()
@@ -230,6 +306,16 @@ func TestGKEUpgradeMasterThenNodePool(t *testing.T) {
 		t.Fatalf("the probe does not serve: %v", err)
 	}
 	podsBefore := gkeKubectl(t, kc, "", "-n", "upgrade", "get", "pods", "-l", "app=probe", "-o", "jsonpath={.items[*].metadata.uid}")
+	// The cluster's DNS: CoreDNS's image and its Corefile's googleapis.com
+	// lines (#2689), which kubeadm's Corefile migration cannot read (main
+	// run 49135698956, "[ERROR CoreDNSUnsupportedPlugins]").
+	coreDNSImage := func() string {
+		return gkeKubectl(t, kc, "", "-n", "kube-system", "get", "deployment", "coredns", "-o", "jsonpath={.spec.template.spec.containers[0].image}")
+	}
+	corefile := func() string {
+		return gkeKubectl(t, kc, "", "-n", "kube-system", "get", "configmap", "coredns", "-o", "jsonpath={.data.Corefile}")
+	}
+	dnsBefore, corefileBefore := coreDNSImage(), corefile()
 
 	// Nodes are never newer than the control plane.
 	_, err = g.UpdateNodePool(ctx, &containerpb.UpdateNodePoolRequest{Name: name + "/nodePools/default-pool", NodeVersion: newer, ImageType: "COS_CONTAINERD"})
@@ -246,7 +332,12 @@ func TestGKEUpgradeMasterThenNodePool(t *testing.T) {
 		ResourceVersion: c.GetMaintenancePolicy().GetResourceVersion()}})
 	wantPrivateCACode(t, "a stale resource version", err, codes.FailedPrecondition)
 
-	// The control plane, to N+1.
+	// The control plane, to N+1, while a probe pod resolves the Google
+	// names its cluster's CoreDNS answers itself, through the whole
+	// operation: the metadata server's name always its address, a Google
+	// API's always an address, never NXDOMAIN, also while kubeadm reads
+	// the Corefile with the lines held (cloudburrow-held in it).
+	stopDNS := gkeResolveThroughout(t, kc, strings.Contains(corefileBefore, "template IN A google.internal"))
 	op, err = g.UpdateMaster(ctx, &containerpb.UpdateMasterRequest{Name: name, MasterVersion: newer})
 	if err != nil {
 		t.Fatalf("UpdateMaster: %v", err)
@@ -260,6 +351,7 @@ func TestGKEUpgradeMasterThenNodePool(t *testing.T) {
 	_, err = g.UpdateNodePool(ctx, &containerpb.UpdateNodePoolRequest{Name: name + "/nodePools/default-pool", NodeVersion: older, ImageType: "UBUNTU_CONTAINERD"})
 	wantPrivateCACode(t, "a second operation", err, codes.FailedPrecondition)
 	gkeWait(t, g, project, zone, op)
+	stopDNS()
 	c, _ = g.GetCluster(ctx, &containerpb.GetClusterRequest{Name: name})
 	if c.GetCurrentMasterVersion() != newer || c.GetCurrentNodeVersion() != older || c.GetStatus() != containerpb.Cluster_RUNNING {
 		t.Errorf("after UpdateMaster: master %s, nodes %s, %s", c.GetCurrentMasterVersion(), c.GetCurrentNodeVersion(), c.GetStatus())
@@ -273,6 +365,18 @@ func TestGKEUpgradeMasterThenNodePool(t *testing.T) {
 	if err := gkeProbeServes(kc); err != nil {
 		t.Errorf("the probe does not serve after UpdateMaster: %v", err)
 	}
+	// GKE's control-plane upgrade moves the cluster's DNS to the new
+	// version, and keeps how it answers Google's API names.
+	if img := coreDNSImage(); img == dnsBefore {
+		t.Errorf("CoreDNS still runs %s after UpdateMaster", img)
+	}
+	t.Logf("CoreDNS %s, then %s; the Corefile's template lines %d, then %d", dnsBefore, coreDNSImage(),
+		strings.Count(corefileBefore, "template "), strings.Count(corefile(), "template "))
+	if after := corefile(); strings.Contains(corefileBefore, "googleapis.com") &&
+		(strings.Count(after, "template ") != strings.Count(corefileBefore, "template ") || strings.Contains(after, "cloudburrow-held")) {
+		t.Errorf("CoreDNS's Corefile after UpdateMaster:\n%s\nbefore:\n%s", after, corefileBefore)
+	}
+	gkeKubectl(t, kc, "", "-n", "kube-system", "rollout", "status", "deployment", "coredns", "--timeout=3m")
 
 	// The node pool, to N+1, surge, while the probe is asked every second.
 	var asked, failed atomic.Int32

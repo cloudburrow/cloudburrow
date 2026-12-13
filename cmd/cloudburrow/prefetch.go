@@ -299,6 +299,11 @@ func runPrefetch(ctx context.Context, args []string, stdout, stderr io.Writer) e
 			if err := p.BuildModule(ctx, m); err != nil {
 				return fmt.Errorf("--dataflow-templates: %w", err)
 			}
+			// Every Beam expansion service a YAML template's pipeline
+			// may need, which a launch would otherwise fetch (#2696).
+			if err := p.StageModuleJars(ctx, m); err != nil {
+				return fmt.Errorf("--dataflow-templates: %s: %w", m, err)
+			}
 			fmt.Fprintf(stdout, "Google-provided templates of DataflowTemplates %s are built in %s\n", m, p.Dir(m))
 		}
 	}

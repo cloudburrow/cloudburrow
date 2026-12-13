@@ -36,7 +36,18 @@ func (s *loggingService) logViewReader(faults *admin.Faults) console.LogViewRead
 }
 
 // consoleEntry is a Logging entry as the Explorer shows it.
-func consoleEntry(e *loggingpb.LogEntry) console.Entry {
+func consoleEntry(e *loggingpb.LogEntry) console.Entry { return consoleEntryWith(e, console.Redact) }
+
+// consoleRecorded is a Logging entry as the console's Recorder keeps it:
+// its message's head alone redacted, all the Recorder keeps of it (#2810:
+// a 256 KiB entry, an AlloyDB server's auto_explain plan, was redacted
+// whole to keep its first 2 KiB, about 50 ms each).
+func consoleRecorded(e *loggingpb.LogEntry) console.Entry {
+	return consoleEntryWith(e, console.RedactHead)
+}
+
+// consoleEntryWith is consoleEntry with its message redacted by redact.
+func consoleEntryWith(e *loggingpb.LogEntry, redact func(string) string) console.Entry {
 	// A folder's, organization's or billing account's entry (#1395) has
 	// no project; its Resource is its log name, which names the parent.
 	project := ""
@@ -49,7 +60,7 @@ func consoleEntry(e *loggingpb.LogEntry) console.Entry {
 		Source:    console.LoggingSourcePrefix + e.GetLogName()[strings.LastIndex(e.GetLogName(), "/")+1:],
 		Project:   project,
 		Resource:  e.GetLogName(),
-		Message:   console.Redact(entryMessage(e)),
+		Message:   redact(entryMessage(e)),
 		// The monitored resource, for resource.type and resource.labels
 		// queries (#1849).
 		ResourceType:   e.GetResource().GetType(),

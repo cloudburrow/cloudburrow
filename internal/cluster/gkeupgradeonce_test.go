@@ -24,6 +24,8 @@ func upgradeRun(t *testing.T, ctx context.Context, answer func(cmd string) (stri
 			return out, err
 		}
 		switch {
+		case strings.Contains(cmd, " get configmap coredns -o json"):
+			return kindCorefileJSON, nil
 		case strings.HasPrefix(cmd, "docker exec "+helper+" sh -c"):
 			return "amd64 fd90b142b93effa63ddd214f93c33a01447d052b364623ef29e4ef0974d83fa4\n", nil
 		case strings.Contains(cmd, " get --raw /version"):

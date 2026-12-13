@@ -794,6 +794,16 @@ func clusterKnows(name string) bool {
 	if clusterFrom == "" || !strings.Contains(name, ".") || len(name) > 200 {
 		return false
 	}
+	// A name already under the cluster's domain is not asked again with
+	// the domain appended (#2839): on a node whose cluster DNS sent what
+	// it did not answer to the node's resolver, each such question came
+	// back here and was asked again, a suffix longer each time, a
+	// thousand lines a second (main run 49123174743, gke 19: CoreDNS's
+	// loop check name walked through svc.cluster.local and cluster.local
+	// ten times over). It is logged as asked.
+	if name == "cluster.local" || strings.HasSuffix(name, ".cluster.local") {
+		return false
+	}
 	for _, l := range strings.Split(name, ".") {
 		if l == "" || len(l) > 63 {
 			return false
