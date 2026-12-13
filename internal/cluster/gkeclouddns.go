@@ -128,7 +128,7 @@ const nodeUpstreamResolv = "/etc/cloudburrow/upstream-resolv.conf"
 // which follows the cluster's domains in every ClusterFirst pod's search
 // line on GKE (kubernetes-engine/docs/concepts/kube-dns and
 // troubleshooting/kube-dns, re-read 2026-12-13; Cloud DNS for GKE has
-// the same pod search path, #2851). UNVERIFIED (2026-12-13): Google
+// the same pod search path, #2851). UNVERIFIED (re-read 2026-12-13): Google
 // documents no kubelet resolvConf, and its pod examples carry no zonal
 // ZONE.c.PROJECT.internal domain although the node's own search path
 // (nodeHostResolv) has one; the kubelet's file is modelled to give the
