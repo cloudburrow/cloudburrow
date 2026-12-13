@@ -560,8 +560,15 @@ func (d *sqlDumper) mysqlCopyTo(ctx context.Context, src, dst sqladmin.DumpTarge
 		return nil // nothing committed between the base and the target
 	}
 	serverID := 2 + crc32.ChecksumIEEE([]byte(dst.Instance))%1000000
-	if src.LogStore != "" && dst.Version != "MYSQL_5_6" {
+	if src.LogStore != "" {
 		if span, ok := relaySpan(logs, store, baseFile, stopFile); ok {
+			span, stopPos, err = relayStop(src.LogStore, span, stopPos)
+			if err != nil {
+				return err
+			}
+			if len(span) == 1 && stopPos <= basePos {
+				return nil // the stop was the first transaction after the base
+			}
 			return d.relayReplay(ctx, src, dst, span, basePos, stopPos, serverID)
 		}
 	}

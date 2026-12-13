@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net/http"
 	"os"
 	"reflect"
 	"strings"
@@ -93,6 +94,37 @@ func TestCloudSQLPITRFromStore(t *testing.T) {
 	}
 }
 
+// TestCloudSQLPITRFromStoreLegacy2550 (#2550) is TestCloudSQLPITRFromStore
+// on MySQL 5.7 and 5.6, which configure-pitr's switch does not leave out
+// (it refuses only SQL Server, a replica, an instance without the log and
+// one already switched or switching; read 2026-12-12). MySQL 5.7's clone
+// applies the store's copies on a replication channel of its own, with
+// its repositories in tables; MySQL 5.6 has no channels, so its clone's
+// default channel takes them as its relay log. Through the official Go
+// client and connector, where the cluster's node runs the linux/amd64-only
+// mysql:5.7 and mysql:5.6 images; on a node that cannot, the insert is 501
+// and the version skips.
+// covers: sql.instances.insert, sql.instances.patch, sql.instances.clone, sql.backupRuns.insert, sql.instances.get, sql.operations.get
+func TestCloudSQLPITRFromStoreLegacy2550(t *testing.T) {
+	h := New(t)
+	if os.Getenv(EnvMySQL) == "" {
+		t.Skip("needs --services cloudsql-mysql")
+	}
+	svc := sqlAdminService(t, h)
+	project := h.Project()
+	var base sqlBackupCase
+	for _, lc := range logStorageCases("pitrlg") {
+		if lc.name == "mysql" {
+			base = lc
+		}
+	}
+	for _, version := range []string{"MYSQL_5_7", "MYSQL_5_6"} {
+		c := base
+		c.version, c.instance = version, base.instance+"-"+strings.ReplaceAll(strings.ToLower(strings.TrimPrefix(version, "MYSQL_")), "_", "")
+		t.Run(version, func(t *testing.T) { pitrFromStore(t, h.For(t), svc, project, c) })
+	}
+}
+
 func pitrFromStore(t *testing.T, h *Harness, svc *sqladmin.Service, project string, c sqlBackupCase) {
 	// An Enterprise edition instance, as db-custom tiers are: MySQL 8.4's
 	// default edition is Enterprise Plus, and "All Cloud SQL Enterprise
@@ -102,6 +134,13 @@ func pitrFromStore(t *testing.T, h *Harness, svc *sqladmin.Service, project stri
 	op, err := svc.Instances.Insert(project, &sqladmin.DatabaseInstance{Name: c.instance, DatabaseVersion: c.version,
 		RootPassword: "Root-pass1", Settings: &sqladmin.Settings{Tier: "db-custom-1-3840", Edition: "ENTERPRISE",
 			BackupConfiguration: &sqladmin.BackupConfiguration{Enabled: true, StartTime: "03:00", BinaryLogEnabled: true, TransactionLogRetentionDays: 2}}}).Do()
+	if err != nil && (c.version == "MYSQL_5_7" || c.version == "MYSQL_5_6") {
+		wantHTTP(t, "insert "+c.version, err, http.StatusNotImplemented)
+		if !strings.Contains(err.Error(), "linux/amd64 only") {
+			t.Errorf("the 501 does not say why: %v", err)
+		}
+		t.Skipf("this cluster's node does not run linux/amd64 images: %v", err)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,6 +165,12 @@ func pitrFromStore(t *testing.T, h *Harness, svc *sqladmin.Service, project stri
 	}
 	sqlBackupRows(t, h, c, conn, "INSERT INTO "+c.table+" VALUES (2, 'b')")
 	at := sqlServerTime(t, h, c, conn)
+	if c.version == "MYSQL_5_7" || c.version == "MYSQL_5_6" {
+		// Their binary log events carry the commit time in whole seconds
+		// (8.0.1 added microseconds), so a transaction in at's second is
+		// before at: the later writes go in a later second.
+		time.Sleep(1500 * time.Millisecond)
+	}
 	sqlBackupRows(t, h, c, conn, "UPDATE "+c.table+" SET name = 'z' WHERE id = 1", "INSERT INTO "+c.table+" VALUES (3, 'c')", "FLUSH BINARY LOGS")
 
 	// A backup run's base ships every closed binary log into the store.

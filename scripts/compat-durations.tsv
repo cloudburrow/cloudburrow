@@ -3354,3 +3354,6 @@ sql	b	TestCloudSQLMySQLVectorStudioThroughThePage2545	53
 sql	b	TestCloudSQLMySQLVectorRunSQLAndTerminalThroughThePage2545	35
 run	c	TestMetadataRedirectRestartSetup2687	60
 run	c	TestMetadataRedirectAcrossRestart2687	30
+# #2550 (2026-12-12): TestCloudSQLPITRFromStoreLegacy2550 took 102 s locally (5.7 55 s,
+# 5.6 47 s, through Rosetta); planned at 120.
+sql	c	TestCloudSQLPITRFromStoreLegacy2550	120
