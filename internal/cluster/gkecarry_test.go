@@ -115,6 +115,8 @@ func TestUpgradeControlPlaneVerifiesTheArchive(t *testing.T) {
 		r := &funcRunner{fn: func(cmd string) (string, error) {
 			calls = append(calls, cmd)
 			switch {
+			case strings.Contains(cmd, " get configmap coredns -o json"):
+				return kindCorefileJSON, nil
 			case strings.HasPrefix(cmd, "docker exec "+helper+" sh -c"):
 				return exportOut, nil
 			case strings.HasPrefix(cmd, "docker exec "+cp+" sh -c") && !strings.Contains(cmd, "images import"):
@@ -183,6 +185,8 @@ func TestUpgradeControlPlaneAgainCopiesNoImages(t *testing.T) {
 		r := &funcRunner{fn: func(cmd string) (string, error) {
 			calls = append(calls, cmd)
 			switch {
+			case strings.Contains(cmd, " get configmap coredns -o json"):
+				return kindCorefileJSON, nil
 			case cmd == "docker exec "+helper+" ctr -n k8s.io images ls":
 				return helperImages, nil
 			case cmd == "docker exec "+cp+" ctr -n k8s.io images ls":

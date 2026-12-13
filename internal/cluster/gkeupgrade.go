@@ -438,8 +438,16 @@ ctr -n k8s.io images import --local --platform "linux/$3" "$1"`
 	// on a kernel built without CONFIG_IKCONFIG (GitHub's 7.0 azure runners)
 	// it fails reading the kernel config, so it is skipped here, as kind
 	// skips the whole preflight phase at init and join.
-	if _, err := r.Run(ctx, "docker", "exec", cp, "kubeadm", "upgrade", "apply", "phase", "preflight", version, "--yes",
-		"--ignore-preflight-errors=SystemVerification"); err != nil {
+	//
+	// Its CoreDNS check reads the cluster's Corefile, whose googleapis.com
+	// lines are held meanwhile (withGoogleAPIsHeld): kubeadm cannot
+	// migrate their template plugin, and GKE's upgrade never fails on the
+	// cluster's DNS.
+	if err := g.withGoogleAPIsHeld(ctx, kind, func() error {
+		_, err := r.Run(ctx, "docker", "exec", cp, "kubeadm", "upgrade", "apply", "phase", "preflight", version, "--yes",
+			"--ignore-preflight-errors=SystemVerification")
+		return err
+	}); err != nil {
 		return fmt.Errorf("kubeadm upgrade apply %s (preflight): %w", version, err)
 	}
 	kubeadmPhase := func(phase ...string) error {
@@ -522,17 +530,29 @@ ctr -n k8s.io images import --local --platform "linux/$3" "$1"`
 	}
 	// kubeadm's phases after the control plane's, on the new API server.
 	// Each is kubeadm's own and can be run again, so one that meets the
-	// API server still settling is retried.
+	// API server still settling is retried. The addon phase migrates the
+	// cluster's Corefile to the new CoreDNS, and moves CoreDNS to it, with
+	// the googleapis.com lines held (withGoogleAPIsHeld), which come back
+	// on the migrated Corefile.
 	for _, phase := range [][]string{{"bootstrap-token"}, {"addon", "all"}, {"post-upgrade"}} {
+		run := func() error {
+			var err error
+			for i := 0; i < 5; i++ {
+				if err = kubeadmPhase(phase...); err == nil || ctx.Err() != nil {
+					break
+				}
+				select {
+				case <-ctx.Done():
+				case <-time.After(2 * time.Second):
+				}
+			}
+			return err
+		}
 		var err error
-		for i := 0; i < 5; i++ {
-			if err = kubeadmPhase(phase...); err == nil || ctx.Err() != nil {
-				break
-			}
-			select {
-			case <-ctx.Done():
-			case <-time.After(2 * time.Second):
-			}
+		if phase[0] == "addon" {
+			err = g.withGoogleAPIsHeld(ctx, kind, run)
+		} else {
+			err = run()
 		}
 		if err != nil {
 			return err

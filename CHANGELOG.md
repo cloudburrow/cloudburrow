@@ -57,6 +57,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 - Compute Engine: an operation's outcome is written to the state file before the operation is
   reported done, so `zoneOperations.wait` (or `cloudburrow stop`) no longer returns while the state
   file is still being written (#2843).
+- GKE: a control-plane upgrade no longer fails at kubeadm's preflight with
+  `[ERROR CoreDNSUnsupportedPlugins]` on a cluster whose CoreDNS answers googleapis.com names with the
+  shared relay (#2689): kubeadm's Corefile migration does not know the `template` plugin those
+  answers use. While kubeadm's preflight and addon phase read the Corefile, those lines are held as
+  `rewrite` rules it can migrate (Google names still go to the relay or get NXDOMAIN, never upstream),
+  and they come back afterwards on the migrated Corefile, so CoreDNS moves to the new version as on GKE.
 - Network Connectivity Center: gateway spokes (`Spoke.gateway`) and their advertised routes are served
   (#2771): `CreateGatewayAdvertisedRoute`, `GetGatewayAdvertisedRoute`, `ListGatewayAdvertisedRoutes`,
   `UpdateGatewayAdvertisedRoute` and `DeleteGatewayAdvertisedRoute`, which the networkconnectivity

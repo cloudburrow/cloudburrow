@@ -570,22 +570,7 @@ func withGKEGoogleAPIs(corefile, ip string) string {
 	if ip == "" {
 		ip = gkeGoogleAPIsIP(corefile)
 	}
-	var b strings.Builder
-	done := false
-	for _, l := range strings.SplitAfter(corefile, "\n") {
-		trim := strings.TrimRight(l, "\n")
-		if strings.HasSuffix(trim, googleAPIsTag) {
-			continue
-		}
-		b.WriteString(l)
-		if !done && mainBlock.MatchString(trim) {
-			for _, t := range gkeGoogleAPIs(ip) {
-				b.WriteString("    " + t + " " + googleAPIsTag + "\n")
-			}
-			done = true
-		}
-	}
-	return b.String()
+	return withGoogleAPIs(corefile, gkeGoogleAPIs(ip))
 }
 
 // CorefileWithGKEGoogleAPIs is a Kubernetes Engine cluster's corefile
