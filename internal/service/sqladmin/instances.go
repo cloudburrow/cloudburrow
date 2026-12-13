@@ -138,6 +138,11 @@ type Spec struct {
 	// MaintenanceVersion is the instance's maintenance version (#2416,
 	// maintenanceversions.go): the release whose image its servers run.
 	MaintenanceVersion string `json:"maintenanceVersion,omitempty"`
+	// DBCenterEnabled and DBCenterState are databaseCenterIntegrationEnabled
+	// and databaseCenterIntegration (#2566, dbcenter.go), as set: nil and
+	// "" when never given.
+	DBCenterEnabled *bool  `json:"databaseCenterIntegrationEnabled,omitempty"`
+	DBCenterState   string `json:"databaseCenterIntegration,omitempty"`
 	// MSSQLEULA is who accepted Microsoft's SQL Server licence for a SQL
 	// Server instance, when and how (#1916, sqlserver.go): its server is
 	// given ACCEPT_EULA=Y only when it is set. SAPassword is its sa login's,
@@ -632,6 +637,7 @@ func (b instanceBody) unsupported() error {
 // semantics, where an absent setting is reset.
 func (b instanceBody) apply(spec *Spec, replace bool) {
 	st := b.Settings
+	applyDBCenter(spec, b.whole)
 	if replace {
 		spec.Labels, spec.Flags, spec.DeletionProtection, spec.Settings = nil, nil, false, nil
 	}
@@ -1677,6 +1683,7 @@ func (s *Server) createdJSON(ctx context.Context, base string, c *created) (map[
 		in["upgradableDatabaseVersions"] = up
 	}
 	maintenanceVersionJSON(in, spec)
+	dbCenterJSON(in, spec)
 	if spec.MySQL() {
 		in["instanceType"] = "CLOUD_SQL_INSTANCE"
 	}

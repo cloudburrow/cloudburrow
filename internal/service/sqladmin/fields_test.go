@@ -178,8 +178,8 @@ var instanceSamples = map[string][2]string{
 	"replicaConfiguration":                  {"", "elsewhere"},
 	"onPremisesConfiguration":               {"", "elsewhere"},
 
-	"databaseCenterIntegrationEnabled":           {`true`, "refuse"},
-	"databaseCenterIntegration":                  {`"ENABLED"`, "refuse"},
+	"databaseCenterIntegrationEnabled":           {`true`, "echo"}, // dbcenter_test.go (#2566)
+	"databaseCenterIntegration":                  {`"ENABLED"`, "echo"},
 	"maintenanceVersion":                         {"", "elsewhere"}, // maintenanceversions_test.go (#2416)
 	"nodeCount":                                  {`2`, "refuse"},
 	"replicationCluster":                         {"", "elsewhere"},

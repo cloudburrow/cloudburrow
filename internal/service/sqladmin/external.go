@@ -55,6 +55,9 @@ type SourceRep struct {
 	Region          string     `json:"region,omitempty"`
 	CreateTime      string     `json:"createTime"`
 	OnPremises      OnPremises `json:"onPremisesConfiguration"`
+	// Its Database Center settings (#2566, dbcenter.go), as set.
+	DBCenterEnabled *bool  `json:"databaseCenterIntegrationEnabled,omitempty"`
+	DBCenterState   string `json:"databaseCenterIntegration,omitempty"`
 }
 
 // ExternalSource is the outside server an external replica replicates
@@ -248,6 +251,9 @@ func (s *Server) insertSource(base, project string, b instanceBody) (any, error)
 	}
 	rep := &SourceRep{Name: b.Name, Project: project, DatabaseVersion: b.DatabaseVersion, OnPremises: op,
 		CreateTime: time.Now().UTC().Format(time.RFC3339Nano)}
+	var dc Spec
+	applyDBCenter(&dc, b.whole)
+	rep.DBCenterEnabled, rep.DBCenterState = dc.DBCenterEnabled, dc.DBCenterState
 	if b.Region != "" {
 		if !regionRE.MatchString(b.Region) {
 			return nil, Errorf(http.StatusBadRequest, "Invalid request: Invalid value for region: %s.", b.Region)
@@ -318,6 +324,7 @@ func (s *Server) sourceJSON(base string, r *SourceRep) map[string]any {
 		"createTime": r.CreateTime, "selfLink": base + "projects/" + r.Project + "/instances/" + r.Name,
 		"onPremisesConfiguration": op,
 	}
+	dbCenterJSON(in, Spec{DBCenterEnabled: r.DBCenterEnabled, DBCenterState: r.DBCenterState})
 	s.emu.RLock()
 	rs := s.replicaNamesLocked(r.Project, r.Name)
 	s.emu.RUnlock()
