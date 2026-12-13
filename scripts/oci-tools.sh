@@ -50,8 +50,9 @@ fetch() {
   sum=$(pin "$tool" "$asset")
   if [ ! -f "$dest" ] || [ "$(sha256 "$dest")" != "$sum" ]; then
     echo "oci-tools: fetching $url" >&2
-    curl --retry 5 --retry-all-errors -fsSLo "$dest.part" "$url"
-    mv "$dest.part" "$dest"
+    # Bounded, with an ::error naming the asset if it stalls or runs out of
+    # time (docs/ci.md, "Bounded network calls").
+    "$root/.github/scripts/fetch-url.sh" -m 180 -t 3 "$asset" "$url" "$dest"
   fi
   if [ "$(sha256 "$dest")" != "$sum" ]; then
     echo "oci-tools: $asset does not match its pin (sha256 $sum)" >&2
@@ -84,7 +85,7 @@ digest=$(jq -er '.components.realTools.dockerDind.digest' "$deps")
 image="docker@$digest"
 if ! docker image inspect "$image" >/dev/null 2>&1; then
   echo "oci-tools: pulling $(jq -r '.components.realTools.dockerDind.image' "$deps") by digest" >&2
-  docker pull -q "$image" >&2
+  "$root/.github/scripts/bounded.sh" -m 240 -t 3 "docker pull of $image" -- docker pull -q "$image" >&2
 fi
 
 echo "CB_OCI_TOOLS=$dir/bin"

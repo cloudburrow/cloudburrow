@@ -47,6 +47,14 @@ type Server struct {
 	cloudSQL CloudSQL
 	// vpc checks VPC access (#2140); nil records it unchecked.
 	vpc VPC
+	// traceRelay is where Cloud Storage FUSE mounters reach Cloud Trace at
+	// Google's name (#2620); nil when Cloud Trace is not served.
+	traceRelay TraceRelay
+	// nodeUnmount clears a replaced mounter's dead mount from the node
+	// (gcsfusereplace.go); nil leaves it.
+	nodeUnmount NodeUnmount
+	// gcsMu orders the reads and replacements of mounters' pods.
+	gcsMu sync.Mutex
 	// aliases are the metadata server's names for each workload account
 	// (#1388).
 	aliases metadataAliases

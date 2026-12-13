@@ -85,16 +85,22 @@ type clusterHost struct {
 // port its brokers advertise, its mTLS listener at 9192 (#2358 round 3),
 // and the Google API relay at HTTPS's (#2358).
 // AlloyDB's Omni model relay is at HTTPS's too (#2290), on a Service of
-// its own (dedicatedHostServices).
+// its own (dedicatedHostServices), and so is Cloud Trace's relay for
+// Google's name (#2620).
 var clusterServicePort = map[string]int{"cloudsql-connector": sqladmin.ConnectorPort,
 	managedKafkaBrokerService: components.KafkaAdvertisedPort, managedKafkaMTLSService: components.KafkaAdvertisedMTLSPort,
-	managedKafkaRelayService: 443, alloyDBOmniRelayService: 443}
+	managedKafkaRelayService: 443, alloyDBOmniRelayService: 443, traceRelayService: 443}
 
 // dedicatedHostServices are published services with a Service, and so a
 // cluster IP, of their own, cloudburrow-host-<name>: a pod's /etc/hosts
 // sends Google's names to that IP at port 443, which the cloudburrow-host
 // Service gives Managed Kafka Connect's relay (#2290).
-var dedicatedHostServices = map[string]bool{alloyDBOmniRelayService: true}
+var dedicatedHostServices = map[string]bool{alloyDBOmniRelayService: true, traceRelayService: true}
+
+// traceRelayService is Cloud Trace's relay for Google's name (#2620,
+// trace.GoogleRelay), which Cloud Run's Cloud Storage FUSE mounters reach
+// cloudtrace.googleapis.com at.
+const traceRelayService = "trace-googleapis"
 
 // dedicatedServiceName is a dedicated service's Service.
 func dedicatedServiceName(name string) string { return ClusterHostService + "-" + name }

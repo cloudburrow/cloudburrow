@@ -13,6 +13,8 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+
+	"github.com/cloudburrow/cloudburrow/internal/dockergc"
 )
 
 // NodePython is the Python a cluster image version ships (#2490), which
@@ -59,7 +61,10 @@ func (d *Docker) nodeImage(ctx context.Context, sparkImage string, py *NodePytho
 		return "", fmt.Errorf("Python %s for the cluster's nodes: %v", py.Version, err)
 	}
 	tag := nodeTag(sparkImage, path)
-	if err := exec.CommandContext(ctx, "docker", "image", "inspect", tag).Run(); err == nil {
+	// The image is shared by every instance on the machine (its tag is
+	// its content's): the instance references it, so another instance's
+	// stop keeps it while this one uses it (#2597).
+	if err := dockergc.Reference(ctx, hostDocker, d.Instance, tag); err == nil {
 		return tag, nil
 	}
 	f, err := os.Open(path)
@@ -107,5 +112,8 @@ func (d *Docker) nodeImage(ctx context.Context, sparkImage string, py *NodePytho
 		return "", fmt.Errorf("docker build: %v: %s", err, strings.Join(lines, "\n"))
 	}
 	d.logf("spark: built the node image %s (Python %s) on %s", tag, py.Version, sparkImage)
+	if err := dockergc.Reference(ctx, hostDocker, d.Instance, tag); err != nil {
+		return "", err
+	}
 	return tag, nil
 }
