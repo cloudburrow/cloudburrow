@@ -593,6 +593,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- CI: the `run` compat shard runs in 29 parts, not 22, each planning at most 360 s of tests
+  rather than 469. Its setup (Cloud SQL's ML images, the vulnerability scanner) and its instance's
+  start (Knative) take about twice another shard's, so a part's tests at their planned times did
+  not fit in what was left of its 13 minutes on a slow runner: parts 4 and 10 timed out in main
+  runs 49123174743 and 49135698956. Every shard's parts are now held to a budget in
+  `scripts/compat-shards.sh` (`compat_part_budget`: 480 s, `run` 360 s) by test/repo's
+  `TestCompatPartsFitTheirShardsTime`, rather than by hand at each landing (part of #2620).
 - DNS: names that never leave a VPC on Google no longer leave the kind nodes (#2839). The
   `c.PROJECT.internal.`, `google.internal.` and RFC 1918 reverse-zone blocks of the instance's
   CoreDNS and each Kubernetes Engine cluster's now ask Cloud DNS alone. When Cloud DNS was

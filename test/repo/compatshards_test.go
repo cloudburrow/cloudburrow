@@ -402,6 +402,116 @@ func browserTestNames(t *testing.T) map[string]bool {
 	return names
 }
 
+// Every part of a ci.yml compat shard plans (compat_part_seconds, over
+// scripts/compat-durations.tsv) at most its shard's compat_part_budget,
+// unless a single timed test makes up its plan, which no split can
+// shorten. The part's tests must fit in what setup and `up` leave of its
+// 13 minutes: the run shard, whose setup and `up` take about twice
+// another's, planned 469 s at 22 parts, and run 4/22 and 10/22 timed out
+// in main runs 49123174743 and 49135698956 (#2620). The landings had
+// checked the 480 s by hand.
+func TestCompatPartsFitTheirShardsTime(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is not on PATH")
+	}
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "compat-shards.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	lists := map[string]map[string]bool{"compat.list": compatTestNames(t), "browser.list": browserTestNames(t)}
+	for name, tests := range lists {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(strings.Join(sortedKeys(tests), "\n")+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prog := `set -eu; . "$1"
+for s in $COMPAT_SHARDS; do
+  n=$(compat_parts "$s")
+  for p in $(seq 1 "$n"); do
+    echo "== $s $p $n $(compat_part_budget "$s")"
+    compat_part_items "$s" "$p" "$n" "$2/compat.list" "$2/browser.list" > "$2/items"
+    echo "seconds $(compat_part_seconds "$s" "$2/items")"
+    cat "$2/items"
+  done
+done`
+	out, err := exec.Command(bash, "-c", prog, "bash", script, dir).CombinedOutput()
+	if err != nil {
+		t.Fatalf("compat_part_items: %v\n%s", err, out)
+	}
+	tsv, err := os.ReadFile(filepath.Join("..", "..", "scripts", "compat-durations.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	durations := map[string]int{}
+	for _, line := range strings.Split(string(tsv), "\n") {
+		f := strings.Split(line, "\t")
+		if strings.HasPrefix(line, "#") || len(f) != 4 {
+			continue
+		}
+		n, err := strconv.Atoi(f[3])
+		if err != nil {
+			t.Fatalf("compat-durations.tsv: %q: %v", line, err)
+		}
+		durations[f[0]+"\t"+f[1]+"\t"+f[2]] = n
+	}
+	type part struct {
+		shard               string
+		part, parts, budget int
+		seconds, sum        int
+		timed               []string
+	}
+	var parts []*part
+	var cur *part
+	for _, line := range strings.Split(strings.TrimRight(string(out), "\n"), "\n") {
+		if f := strings.Fields(line); len(f) == 5 && f[0] == "==" {
+			cur = &part{shard: f[1]}
+			cur.part, _ = strconv.Atoi(f[2])
+			cur.parts, _ = strconv.Atoi(f[3])
+			if cur.budget, err = strconv.Atoi(f[4]); err != nil || cur.budget <= 0 {
+				t.Fatalf("%s: compat_part_budget %q", f[1], f[4])
+			}
+			parts = append(parts, cur)
+			continue
+		}
+		if cur == nil {
+			t.Fatalf("output before the first part: %q", line)
+		}
+		if v, ok := strings.CutPrefix(line, "seconds "); ok {
+			cur.seconds, _ = strconv.Atoi(v)
+			continue
+		}
+		k, name, _ := strings.Cut(line, "\t")
+		if d := durations[cur.shard+"\t"+k+"\t"+name]; d > 0 {
+			cur.sum += d
+			cur.timed = append(cur.timed, name)
+		}
+	}
+	if len(parts) == 0 {
+		t.Fatalf("no parts:\n%s", out)
+	}
+	for _, p := range parts {
+		// compat_part_seconds is what ci.yml holds a part to: the same
+		// rows read here.
+		if p.seconds != p.sum {
+			t.Errorf("%s %d/%d: compat_part_seconds %d s, the rows %d s", p.shard, p.part, p.parts, p.seconds, p.sum)
+		}
+		if p.sum > p.budget && len(p.timed) > 1 {
+			t.Errorf("%s %d/%d plans %d s of tests, over the shard's %d s (compat_part_budget): give %s more parts in COMPAT_SHARD_PARTS", p.shard, p.part, p.parts, p.sum, p.budget, p.shard)
+		}
+	}
+	// The run shard's setup and `up` are the slowest: its parts plan less
+	// than the others'.
+	budgets := map[string]int{}
+	for _, p := range parts {
+		budgets[p.shard] = p.budget
+	}
+	if budgets["run"] == 0 || budgets["run"] >= budgets["storage"] {
+		t.Errorf("compat_part_budget: run %d s, storage %d s: run's parts must plan less", budgets["run"], budgets["storage"])
+	}
+}
+
 // No shard is named as another ci.yml job is, by its id or the first word
 // of its name: the compat shard once called cross shared its name with the
 // cross-compile job (cross (linux/amd64), ...), and is crossservice now.
