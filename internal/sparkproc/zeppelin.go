@@ -57,6 +57,11 @@ exec "$ld" --library-path "$lib" "$home/bin/python3" "$@"
 // Spark image mounted read-only (a Docker image mount), whose Java runs
 // the interpreter (its JAVA_HOME interpreter property: Zeppelin passes
 // upper-case properties to the interpreter's process as its environment).
+// ZeppelinPlatform is the one platform Zeppelin 0.10.1's image (image
+// versions 2.1 to 2.3) is published for: an arm64 machine runs it under
+// emulation, and the offline cache keeps it as linux/amd64's (#2759).
+const ZeppelinPlatform = "linux/amd64"
+
 func (c *Cluster) startZeppelin(ctx context.Context, image string, spark4 bool) error {
 	home := filepath.Join(c.dir, "zeppelin-spark")
 	sparkHome := "/cb-spark"
@@ -72,7 +77,7 @@ func (c *Cluster) startZeppelin(ctx context.Context, image string, spark4 bool) 
 		if out, err := c.d.docker(ctx, "cp", c.master+":/opt/spark", home); err != nil {
 			return &Unavailable{Msg: "copy the cluster's Spark for Zeppelin: " + out}
 		}
-		mounts = []string{"--platform", "linux/amd64", "-v", home + ":/cb-spark:ro"}
+		mounts = []string{"--platform", ZeppelinPlatform, "-v", home + ":/cb-spark:ro"}
 	}
 	master := c.nodeAlias(-1)
 	base := strings.TrimSuffix(c.spec.GatewayBase, "/") + "/zeppelin"
