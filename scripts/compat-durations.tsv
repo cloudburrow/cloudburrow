@@ -333,6 +333,7 @@
 # #2540 (2026-12-05): TestCloudSQLMySQLVectorLookupCost2540 (sql) twice its measured time on a Mac with the MySQL image built, 44 (22.1 s; 64.1 s on the run that built the image); until a CI run gives its own.
 # #2464 (2026-12-05): TestCloudSQLMySQLVectorIndexDDL2464 (sql) twice its measured time on a Mac with the MySQL image built, 33 (16.2 s); until a CI run gives its own.
 # #2460/#2463 (2026-12-12): TestCloudSQLMySQLVectorOn84_2460 (sql) twice its measured time on a Mac with the MySQL 8.4 image built, 55 (27.3 s, an instance restart included); until a CI run gives its own.
+# #2716 (2026-12-13): TestCloudSQLMySQLVectorModifyAndSnapshot2716 (sql) twice its measured time on a Mac with the MySQL 8.4 image built, 44 (22.0 s); until a CI run gives its own.
 # #2545 (2026-12-07): each twice its measured time on a Mac with the MySQL image built, until a CI run gives its own: TestCloudSQLMySQLVectorPrivateIPFromAVM2545 (sqlreplicas, c) 104 (51.7 s, the VM included), TestCloudSQLMySQLVectorMySQLClient2545 (sql, c) 133 (66.3 s), TestCloudSQLMySQLVectorStudioThroughThePage2545 (sql, b) 53 (26.3 s), TestCloudSQLMySQLVectorRunSQLAndTerminalThroughThePage2545 (sql, b) 35 (17.4 s).
 # #2513 (2026-12-05): TestValkeyPscIPVersion2505 lost its IPV6 refusals (33 s on a Mac, carried as 66) to TestValkeyPscIPv6_2513 (memorystore, c, 64 s, carried as 128).
 # #2543 (2026-12-07): TestValkeyPscEndpointsFromAVM2543 (memorystore, c, 82 s on a Mac, one run) carries twice its time, until a CI run gives its own.
@@ -2572,6 +2573,7 @@ sql	c	TestCloudSQLMySQLVectorOuterRefs2520	95
 sql	c	TestCloudSQLMySQLVectorLookupCost2540	98
 sql	c	TestCloudSQLMySQLVectorIndexDDL2464	106
 sql	c	TestCloudSQLMySQLVectorOn84_2460	55
+sql	c	TestCloudSQLMySQLVectorModifyAndSnapshot2716	44
 sql	c	TestCloudSQLInstanceWrites	78
 sql	c	TestCloudSQLLogsToStorage	100
 sql	c	TestCloudSQLMySQL56	260
