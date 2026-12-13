@@ -275,9 +275,10 @@ not fit is split:
     name (`TestRaceShardsSplitTheRepoTestsOnce`). It was a package of `rest-1` until it took 708 s
     there on macOS (main run 47374693358), and the job ran out its 15 minutes.
 
-  `build` runs `make build`, and `builtin-storage` runs the builtin Cloud Storage suite. On macOS,
-  `build-macos` builds the CLI around the Linux build's storage server and logging agent (Linux
-  binaries either way). `build-embedded-macos` builds those two on macOS beside it, so every step
+  `build` runs `make build`, and `builtin-storage` runs the builtin Cloud Storage suite. The
+  storage server and logging agent the CLI embeds are built once a run, by the `embedded` job, one
+  job an architecture; `build`, `build-onnx` and `build-macos` take them (see "The embedded
+  binaries, once a run" below). `build-embedded-macos` builds those two on macOS, so every step
   of `make build` still runs there. Every package is in exactly one part
   (`TestRaceShardsRunEveryPackageOnce`). Each `go test` has `-timeout 12m`.
 - **Each compat shard, in parts.** `COMPAT_SHARD_PARTS` in `scripts/compat-shards.sh` gives each
@@ -525,14 +526,29 @@ is in exactly one group, and that the workflow's part count matches the script's
 
 On macos-latest `race-binaries` still ran 5.2 to 15.6 minutes in the main runs of 2026-12-06
 (cancelled at 15 in run 47643502032), its `go test -c` up to 771 s, as fast and slow runners
-came (#2621). So it is split once more there. `race-warm-mod`, on pushes only, merges
-`race-warm`'s caches, compiles this module's packages that the binary needs
-(`scripts/race-warm.sh mod-pkgs`, about 80 of the 240 CPU seconds left on an M-series Mac), and
-uploads only the files its build added to the cache. `race-binaries`' macOS row merges those too,
-so it compiles `cmd/cloudburrow` alone and links. And every row links without DWARF
+came (#2621), and 299 to 742 s with the same inputs after a `race-warm-mod` job had compiled this
+module's packages for it (#2730). So macOS's rows of `race-warm` and `race-binaries` run on
+ubuntu-latest, cross-compiling for darwin/arm64 (`GOOS`, `GOARCH` and `CGO_ENABLED` from the
+row), where the whole of `go test -c` took 159 to 226 s from `race-warm`'s caches. On macOS
+`-race` needs no cgo (Go 1.20), so that build is `CGO_ENABLED=0`, as release.yml builds the
+darwin CLI. `unit-cli`'s macOS rows still run the binary on macos-latest.
+`TestMacOSRaceBinaryIsCrossBuiltOnLinux` keeps it so. And every row links without DWARF
 (`-ldflags=-w`): the link was 46 of those seconds with it and 11 without. The race detector's
 reports, panics and `runtime.Caller` read the pclntab and the symbol table, which stay.
-`TestRaceWarmModCompilesThisModulesPackages` keeps the list to the binary's packages.
+
+**The embedded binaries, once a run.** `make build` and `make build-onnx` each built the storage server and logging agent the CLI
+embeds, for amd64 and arm64: 290 of the `build` job's 415 to 677 s of `make`, and of
+`build-onnx`'s 677 (main run 47766943133), the same binaries in three jobs (#2730). The
+`embedded` job builds them once a run, one job an architecture (`make storage-binaries
+logging-agent-binaries EMBEDDED_ARCHES=<arch>`). `build` and `build-onnx` do not wait for it in
+`needs:`: they start beside it, compile every other package the CLI needs into Go's build cache
+(`make cli-deps` and `make onnx-deps`: `scripts/cli-deps.sh` lists all but
+`internal/storageimage`, `internal/logagentimage` and their importers), then wait for its
+artifacts (`.github/scripts/wait-artifact.sh`, until 7 minutes into the job), so what is left is
+those few packages, `cmd/cloudburrow` and the link. If the artifacts are not there by then (the
+job queued, or failed), the job builds them itself, which still ends inside its 15 minutes.
+`build-macos` needs the `embedded` job and takes them as it took the Linux build's.
+`TestBuildJobsCompileBesideTheEmbeddedJob` checks the list and the wiring.
 
 `build-macos`'s `make build` is warmed the same way. It compiled in 2.7 minutes when setup-go
 restored a build cache that held its dependencies (run 46636109120), 8 to 12 minutes when that
