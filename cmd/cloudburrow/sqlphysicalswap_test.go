@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cloudburrow/cloudburrow/internal/components"
 	"sigs.k8s.io/yaml"
 )
 
@@ -19,12 +20,14 @@ func TestPhysicalSwapScriptsParse(t *testing.T) {
 		script string
 		want   []string
 	}{
-		"postgres stage": {pgSwapStage, []string{"postgresql.auto.conf", "pg_hba.conf", "PG_VERSION", "chmod 700"}},
-		"mysql stage":    {mysqlSwapStage, []string{"auto.cnf", "mysqld-auto.cnf", "*.pem"}},
-		"swap":           {physicalSwapScript, []string{"rm -rf \"./$1\"", "mv " + physicalSwapDir}},
-		"postgres ready": {pgSwapReady, nil},
-		"mysql ready":    {mysqlSwapReady, []string{"SELECT 1"}},
-		"reset":          {pgPITRPrelude + `rm -rf "$R"`, nil},
+		"postgres stage":    {pgSwapStage, []string{"postgresql.auto.conf", "pg_hba.conf", "PG_VERSION", "chmod 700"}},
+		"mysql stage":       {mysqlSwapStage, []string{"auto.cnf", "mysqld-auto.cnf", "*.pem"}},
+		"swap":              {physicalSwapScript, []string{"rm -rf \"./$1\"", "mv " + physicalSwapDir}},
+		"postgres ready":    {pgSwapReady, nil},
+		"mysql ready":       {mysqlSwapReady, []string{"SELECT 1"}},
+		"reset":             {pgPITRPrelude + `rm -rf "$R"`, nil},
+		"postgres sync off": {pgSyncOff, []string{"RESET synchronous_standby_names", "pg_reload_conf"}},
+		"mysql sync off":    {mysqlSyncOff, []string{"rpl_semi_sync_source_enabled = OFF"}},
 	} {
 		if out, err := exec.Command("sh", "-n", "-c", c.script).CombinedOutput(); err != nil {
 			t.Errorf("%s: sh -n: %v %s", name, err, out)
@@ -112,4 +115,24 @@ func TestPhysicalSwapJob(t *testing.T) {
 		len(s.Containers[0].VolumeMounts) != 1 || s.Containers[0].VolumeMounts[0].MountPath != "/volume" {
 		t.Errorf("volume: %+v %+v", s.Volumes, s.Containers[0].VolumeMounts)
 	}
+}
+
+// TestPhysicalSwapStandbyOf2445: a high-availability instance's standby is
+// its other server, whichever of the two is the primary after failovers.
+func TestPhysicalSwapStandbyOf2445(t *testing.T) {
+	for primary, want := range map[string]string{
+		components.SQLInstancePrefix + "db": components.SQLStandbyPrefix + "db",
+		components.SQLStandbyPrefix + "db":  components.SQLInstancePrefix + "db",
+	} {
+		if got := standbyOf(primary); got != want || got != nodeName("db", 1-nodeIndex(primary)) {
+			t.Errorf("standbyOf(%s) = %s, want %s", primary, got, want)
+		}
+	}
+}
+
+func nodeIndex(deployment string) int {
+	if strings.HasPrefix(deployment, components.SQLStandbyPrefix) {
+		return 1
+	}
+	return 0
 }

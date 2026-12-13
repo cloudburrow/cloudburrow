@@ -104,6 +104,11 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Databases
 
+- Cloud SQL (#2445): a `PHYSICAL` backup restored into a high-availability (`REGIONAL`) PostgreSQL
+  or MySQL instance swaps its primary's data directory too, and makes its standby again from the
+  restored primary, with synchronous replication on, before the restore ends. A restore into a
+  primary with read replicas, or into a read replica, is now 400 on PostgreSQL and MySQL as on SQL
+  Server: Cloud SQL requires the replicas to be deleted first.
 - Cloud SQL for PostgreSQL: google_ml_integration (1.4.2 and 1.4.3, 1.4.3 by default) is
   available on every PostgreSQL 12 and later server, as Google's extensions page lists it, with
   or without `settings.enableGoogleMlIntegration` (#2556). Before, a server without the setting

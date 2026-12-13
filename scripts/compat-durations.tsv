@@ -399,6 +399,7 @@
 # Cloud VPN round 3 (#2383), measured locally 2026-12-02 against one instance (images built):
 # TestInterconnectToAnOnPremSiteThroughTheGoClient2383 159 s (given 320, doubled for CI's runners),
 # TestGcloudInterconnectToAnOnPremSite2383 29 s (given 60), TestTerraformInterconnectToAnOnPremSite2383
+# #2445 (2026-12-12): TestCloudSQLPhysicalRestoreHighAvailability2445 and TestCloudSQLPhysicalRestoreReplica2445 (sqlreplicas) carry twice their time on a Mac (152 and 88 s, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # 28 s (given 60), TestInterconnectSiteThroughTheBrowser2383 9 s (given 60: it waits for a site to start).
 # #2412 and #2423, measured locally 2026-12-03 against one instance (images built):
 # TestInterconnectAttachmentMTUsThroughTheGoClient2423 96 s (given 200, doubled for CI's runners),
@@ -2675,6 +2676,8 @@ sqlreplicas	c	TestCloudSQLPasswordAuthentication	326
 sqlreplicas	c	TestCloudSQLPSCAutoConnectionStatuses2348	60
 sqlreplicas	c	TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348	330
 sqlreplicas	c	TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348	330
+sqlreplicas	c	TestCloudSQLPhysicalRestoreHighAvailability2445	305
+sqlreplicas	c	TestCloudSQLPhysicalRestoreReplica2445	176
 sqlreplicas	c	TestCloudSQLPrivateIPAndPSCReachableFromAVM	200
 sqlreplicas	c	TestCloudSQLReadPoolAutoscaling	130
 sqlreplicas	c	TestCloudSQLReadPoolConnectorPSCMySQL	143
