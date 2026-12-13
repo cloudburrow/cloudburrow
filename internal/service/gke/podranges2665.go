@@ -54,7 +54,8 @@ import (
 //     come from one allocator for the range, whichever cluster's node asks
 //     (internal/cluster's assignNodePodRanges).
 //
-// UNVERIFIED (Google documents the rules, not their errors): the
+// UNVERIFIED (re-read 2026-12-13, kubernetes-engine/docs/how-to/multi-pod-cidr:
+// Google documents the rules, not their errors): the
 // refusals' codes and texts, except the node pool range's minimum, "Pod
 // secondary range 'NAME' must have a CIDR block of at least /24"
 // (how-to/flexible-pod-cidr); the name GKE gives a pool's range it makes
