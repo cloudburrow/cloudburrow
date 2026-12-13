@@ -4,6 +4,7 @@
 # parallel ranges (docs/ci.md, "Artifacts in parallel ranges").
 #
 #   fetch-artifact.sh <dir> <name or glob>...
+#   fetch-artifact.sh --each <dir> <name or glob>...
 #   fetch-artifact.sh --from-main <dir> <name>...
 #   fetch-artifact.sh --from-main --lookup <name>
 #
@@ -22,6 +23,14 @@
 # name, and must exist. The script fails unless every match was fetched. Each artifact's zip is checked against the digest the
 # API gives (download-artifact's digest-mismatch: error), extracted, and
 # deleted, and its size, time and rate are printed.
+#
+# With --each every artifact is extracted into its own directory,
+# <dir>/<artifact name>, as download-artifact does with a pattern and no
+# merge-multiple, so that files of the same name in two artifacts (each
+# compat part's compat.log) are not merged; and, as there, a glob that
+# matches nothing is no failure: the caller looks for each directory it
+# needs (ci.yml's compat-coverage names each part whose log is missing).
+# Every match must still be fetched whole.
 #
 # Why: at 60 concurrent jobs the artifact store gave each single-stream
 # download 3 to 16 MB/s (PR #2456's run 47197909045: a 2 GB
@@ -53,10 +62,14 @@
 # download prints its bytes so far every 30 s.
 set -euo pipefail
 
-usage="usage: fetch-artifact.sh [--from-main] <dir> <name or glob>... | --from-main --lookup <name>"
+usage="usage: fetch-artifact.sh [--from-main | --each] <dir> <name or glob>... | --from-main --lookup <name>"
 from_main=0
 lookup=0
-if [ "${1:-}" = --from-main ]; then
+each=0
+if [ "${1:-}" = --each ]; then
+  each=1
+  shift
+elif [ "${1:-}" = --from-main ]; then
   from_main=1
   shift
   if [ "${1:-}" = --lookup ]; then
@@ -342,9 +355,9 @@ worker() {
   return 1
 }
 
-# fetch <id> <name> <size> <digest>
+# fetch <id> <name> <size> <digest> [<into>]: into <into>, else <dir>.
 fetch() {
-  local id=$1 name=$2 size=$3 digest=$4 start url work chunk n w pids=() p ok=1 got ticker i root
+  local id=$1 name=$2 size=$3 digest=$4 into=${5:-$dest} start url work chunk n w pids=() p ok=1 got ticker i root
   start=$(date +%s)
   # The API answers with a redirect to the blob's short-lived signed URL.
   url=$(call "the download URL of $name" -o /dev/null -w '%{redirect_url}' "$api/actions/artifacts/$id/zip") || return 1
@@ -400,8 +413,8 @@ fetch() {
     got=sha256:$(sha256sum "$work/a.zip" | cut -d' ' -f1)
     [ "$got" = "$digest" ] || { echo "fetch-artifact.sh: $name: digest $got, the API's $digest" >&2; clean "$work"; return 1; }
   fi
-  mkdir -p "$dest" || { clean "$work"; return 1; }
-  unzip -q -o "$work/a.zip" -d "$dest" || { echo "fetch-artifact.sh: $name: unzip failed" >&2; clean "$work"; return 1; }
+  mkdir -p "$into" || { clean "$work"; return 1; }
+  unzip -q -o "$work/a.zip" -d "$into" || { echo "fetch-artifact.sh: $name: unzip failed" >&2; clean "$work"; return 1; }
   clean "$work"
   local secs=$(( $(date +%s) - start ))
   [ "$secs" -gt 0 ] || secs=1
@@ -451,17 +464,48 @@ for want in "$@"; do
     ;;
   esac
   wanted=$(grep -c . <<<"$matches" || true)
+  if [ "$wanted" -eq 0 ] && [ "$each" = 1 ] && [[ $want == *[*?]* ]]; then
+    echo "fetch-artifact.sh: $want: no artifact of run $GITHUB_RUN_ID matches"
+    continue
+  fi
   if [ "$wanted" -eq 0 ]; then
     echo "fetch-artifact.sh: run $GITHUB_RUN_ID has no artifact $want" >&2
     exit 1
   fi
   fetched=0
-  while IFS=$'\t' read -r id name size digest; do
-    [ -n "$id" ] || continue
-    # Its stdin is not the list: nothing it runs may read the rows away.
-    fetch "$id" "$name" "$size" "$digest" </dev/null || exit 1
-    fetched=$((fetched + 1))
-  done <<<"$matches"
+  if [ "$each" = 1 ]; then
+    # Each artifact into its own directory, FETCH_EACH_JOBS (8) at a time:
+    # compat-coverage's 337 small logs one after another would take a
+    # second each at least (fetch waits for its ranges a second at a time).
+    jobs=${FETCH_EACH_JOBS:-8}
+    [ "$jobs" -ge 1 ] 2>/dev/null || jobs=8
+    running=()
+    failed=0
+    while IFS=$'\t' read -r id name size digest; do
+      [ -n "$id" ] || continue
+      # The name is the API's, but it becomes a path: never one that
+      # leaves <dir>.
+      case $name in "" | . | .. | */*) echo "fetch-artifact.sh: --each will not extract an artifact named '$name'" >&2; failed=1; break ;; esac
+      if [ "${#running[@]}" -ge "$jobs" ]; then
+        if wait "${running[0]}"; then fetched=$((fetched + 1)); else failed=1; fi
+        running=("${running[@]:1}")
+        [ "$failed" = 0 ] || break
+      fi
+      fetch "$id" "$name" "$size" "$digest" "$dest/$name" </dev/null &
+      running+=($!)
+    done <<<"$matches"
+    for p in "${running[@]}"; do
+      if wait "$p"; then fetched=$((fetched + 1)); else failed=1; fi
+    done
+    [ "$failed" = 0 ] || exit 1
+  else
+    while IFS=$'\t' read -r id name size digest; do
+      [ -n "$id" ] || continue
+      # Its stdin is not the list: nothing it runs may read the rows away.
+      fetch "$id" "$name" "$size" "$digest" </dev/null || exit 1
+      fetched=$((fetched + 1))
+    done <<<"$matches"
+  fi
   if [ "$fetched" -ne "$wanted" ]; then
     echo "fetch-artifact.sh: $want matched $wanted artifacts and $fetched were fetched" >&2
     exit 1
