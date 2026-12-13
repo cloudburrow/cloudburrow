@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -91,6 +92,16 @@ func NodeLocalCorefile(d NodeDNS, upstream string, local ...string) (string, err
 	if strings.ContainsAny(upstream, " \t\n{}#\"") {
 		return "", fmt.Errorf("%q cannot be a Corefile token", upstream)
 	}
+	// googleapis.com names are answered as the node DNS server and the
+	// cluster's CoreDNS answer them (gkeGoogleAPIs, #2689): the relay's
+	// Service or NXDOMAIN, never Cloud DNS, which would ask public DNS.
+	if d.GoogleAPIs != "" && net.ParseIP(d.GoogleAPIs) == nil {
+		return "", fmt.Errorf("%q is not an address", d.GoogleAPIs)
+	}
+	var apis strings.Builder
+	for _, l := range gkeGoogleAPIs(d.GoogleAPIs) {
+		apis.WriteString("    " + l + "\n")
+	}
 	bind := strings.Join(binds, " ")
 	const cache = `    cache {
         success 9984 30
@@ -112,14 +123,14 @@ func NodeLocalCorefile(d NodeDNS, upstream string, local ...string) (string, err
 	fmt.Fprintf(&b, `.:53 {
     bind %s
     errors
-%s    rewrite continue edns0 local set %s %s
+%s%s    rewrite continue edns0 local set %s %s
     rewrite edns0 subnet set 32 128
 %s    }
     health %s:8080
     prometheus :9253
     reload 2s 1s
 }
-`, bind, cache, dnsViewOption, d.View, forwardViewTo("    ", d.Target, "/host/etc/resolv.conf", ""), NodeLocalAddr)
+`, bind, apis.String(), cache, dnsViewOption, d.View, forwardViewTo("    ", d.Target, "/host/etc/resolv.conf", ""), NodeLocalAddr)
 	return b.String(), nil
 }
 

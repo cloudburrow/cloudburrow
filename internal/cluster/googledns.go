@@ -703,6 +703,10 @@ func (g *GKE) SetGoogleAPIs(ctx context.Context, kind, address string, port int)
 		if err := g.applyNodeDNSServer(ctx, kind, d); err != nil {
 			return "", err
 		}
+		// NodeLocal DNSCache answers them too (#2862).
+		if err := g.applyNodeLocalDNS(ctx, kind, d); err != nil {
+			return "", err
+		}
 	}
 	return ip, nil
 }

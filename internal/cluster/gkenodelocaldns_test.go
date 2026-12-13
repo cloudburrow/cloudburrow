@@ -47,6 +47,30 @@ func TestNodeLocalCorefile2862(t *testing.T) {
 	if _, err := NodeLocalCorefile(NodeDNS{View: "a b", Target: "x"}, ""); err == nil {
 		t.Error("a view with a space: no error")
 	}
+	// googleapis.com names: the relay's Service or NXDOMAIN as the node
+	// DNS server answers them (#2689), never Cloud DNS.
+	cloud.GoogleAPIs = "10.96.44.7"
+	cf, err = NodeLocalCorefile(cloud, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := NodeDNSCorefile(cloud)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range gkeGoogleAPIs(cloud.GoogleAPIs) {
+		if !strings.Contains(cf, "    "+l+"\n") || !strings.Contains(node, "    "+l+"\n") {
+			t.Errorf("googleapis line %q not in both Corefiles:\n%s", l, cf)
+		}
+	}
+	if !strings.Contains(cf, "IN A 10.96.44.7") || strings.Index(cf, "googleapis.com") > strings.Index(cf, "forward . 172.18.0.1:20053") {
+		t.Errorf("the relay's answer is not before Cloud DNS:\n%s", cf)
+	}
+	cloud.GoogleAPIs = "x y"
+	if _, err := NodeLocalCorefile(cloud, ""); err == nil {
+		t.Error("a relay address that is no address: no error")
+	}
+	cloud.GoogleAPIs = ""
 	m := nodeLocalManifest("x", "img", "d")
 	for _, l := range []string{`"name":"node-local-dns"`, `"nodeSelector":{"addon.gke.io/node-local-dns-ds-ready":"true"}`, `"hostNetwork":true`,
 		`"path":"` + nodeUpstreamResolv + `"`} {
