@@ -783,7 +783,7 @@ parts then fetched the model from Hugging Face inside their deadline and timed o
 A compat part downloads its artifacts (the CLI, the test binaries, the VM images, the shard's
 instance images, the generation model, the stand-in binaries, and kindblock's on-demand
 `node-images-<group>`) with `.github/scripts/fetch-artifact.sh`, not `actions/download-artifact`.
-The script asks the API for each artifact's signed blob URL and fetches it in 16 HTTP ranges at
+The script asks the API for each artifact's signed blob URL and fetches it in HTTP ranges, 16 at
 once, then checks the zip against the API's digest and extracts it. The artifact store's rate is
 per stream: with 60 jobs at once (PR #2456's run 47197909045), `download-artifact`'s one stream ran
 at 3 to 16 MB/s, and a 2 GB `instance-images-storage` took 146 to 619 s. In the same jobs,
@@ -802,6 +802,38 @@ back over the boundary is missed. Main's run 47749768980 lost `vm-image-debian-1
 9/27). The script now keeps only a pass over the pages whose `total_count` held still, that saw that
 many distinct artifacts, and that saw the same artifacts as the pass before it (it pages again, up
 to 8 times, otherwise), and fails unless every match was fetched (`test/repo/fetchartifact_test.go`).
+
+Since main run 49089741994 the ranges are chunks of `FETCH_CHUNK_MB` (32) MB that `FETCH_STREAMS`
+(16) streams take in turn, each the next chunk no stream has taken. In that run 104 of the 106
+compat parts that had finished set up in 49 to 188 s (median 101 s), but memorystore 13/17 and
+sqlreplicas 1/21 took 671 and 705 s and did not start their tests: `instance-images-memorystore`
+had 1482 of its 1836 MB at 96 s and the last 350 MB took 327 s more, and sqlreplicas' two Cloud
+SQL image loads of 122 and 239 MB took 150 and 99 s. That points at the runner's disk as much as
+at the network, so:
+
+- A stream that finds no chunk left requests again the chunk that has been on its way longest, once
+  it is past `FETCH_HEDGE_SECONDS` (20), as one try; the first whole copy wins and the other
+  request is stopped. A crawling connection holds back one chunk, never the artifact
+  (`TestFetchArtifactRerequestsACrawlingRange`). The stall bound, the invocation's bound and the
+  zip's digest check are unchanged.
+- The chunks and the zip they are joined into go to `/dev/shm` when it and the memory have room for
+  twice the artifact and 1 GiB more (else `FETCH_WORK_DIR` or `RUNNER_TEMP`), so the disk takes the
+  unzipped files only, not three copies of each artifact.
+- The API calls wait out GitHub's rate limit: a 403 or 429 with `Retry-After`,
+  `X-RateLimit-Remaining: 0` or "rate limit" in its answer is tried up to 10 times, after the wait
+  it asks for (else 15, 30, then 60 s) plus up to 5 s of jitter, within the invocation's bound. In
+  the same run about 340 parts listing the artifacts at once met the secondary limit, and 12 parts
+  (gke, gkeupgrade, computevms, vpcvms, run) failed setup on four 403s in 12 to 15 s. The compat
+  parts, the nightly's and instance-images now fetch the VM images by name, three calls, rather
+  than with the glob `vm-image-*`, which paged through the run's 500 artifacts at least twice.
+- A part of a shard that serves Compute Engine only for its networks (`COMPAT_VM_SIDE_SHARDS`:
+  memorystore, sql, sqlreplicas, alloydb, alloydbmetrics) downloads the three `vm-image-*`
+  artifacts (about 940 MB) only when one of its tests boots a VM (`COMPAT_VM_IMAGE_TESTS`,
+  `compat_part_vm`): 29 of those shards' 100 parts, against every part with an instance before.
+  `TestEveryPartThatBootsAVMLoadsTheVMImages` holds the list to the tests' code: a compat test
+  that names an image project or creates a Compute Engine instance or template, itself or through
+  a helper it calls, and reaches Compute Engine through the shard's `MEMORYSTORE_COMPUTE` or
+  `SQL_COMPUTE`, or a browser test that does either.
 
 Each download's seconds go to `$FETCH_ARTIFACT_LOG`. Before the suite starts, "Check the time setup
 left" compares the part's remaining time with the seconds `scripts/compat-durations.tsv` plans for

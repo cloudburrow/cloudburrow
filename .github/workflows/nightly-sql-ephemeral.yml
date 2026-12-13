@@ -1018,7 +1018,9 @@ jobs:
         if: steps.part.outputs.vm == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/vm-images" 'vm-image-*'
+        # By name: the glob pages through the run's whole artifact list
+        # (ci.yml's compat parts met GitHub's rate limit that way).
+        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/vm-images" vm-image-debian-12 vm-image-ubuntu-2404-lts vm-image-rocky-linux-9
       - name: Point the instance at Compute Engine's VM images
         if: steps.part.outputs.vm == 'true'
         run: |
