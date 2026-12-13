@@ -89,9 +89,15 @@ func forwardTo(indent, target, tag string, view bool) string {
 // 198.18.0.1"). Google's resolver answers a bound zone's names from the
 // zone throughout. Needs CoreDNS 1.12.0's next (every served Kubernetes
 // Engine version's CoreDNS has it, components.GKENodeImages).
+//
+// The node's resolver is asked with max_fails 0 too (#2765): it is the
+// forward's one upstream, which forward asks even when it is marked down,
+// so its health check (a ". IN NS" query every half second after any
+// failed exchange, until one is answered) decides nothing, and each such
+// query leaves the machine (noUpstreamHealthCheck).
 func forwardViewTo(indent, target, resolvConf, t string) string {
-	return fmt.Sprintf("%sforward . %s {%s\n%s    force_tcp%s\n%s    max_fails 0%s\n%s    next REFUSED%s\n%s}%s\n%sforward . %s {%s\n",
-		indent, target, t, indent, t, indent, t, indent, t, indent, t, indent, resolvConf, t)
+	return fmt.Sprintf("%sforward . %s {%s\n%s    force_tcp%s\n%s    max_fails 0%s\n%s    next REFUSED%s\n%s}%s\n%sforward . %s {%s\n%s    max_fails 0%s\n",
+		indent, target, t, indent, t, indent, t, indent, t, indent, t, indent, resolvConf, t, indent, t)
 }
 
 func rewriteLine(indent string, f DNSForward, tag string) string {
@@ -166,6 +172,7 @@ func CorefileWithDNS(corefile string, f DNSForward) (string, error) {
 		return "", fmt.Errorf("target %q cannot be a Corefile token", f.Target)
 	}
 	out = withRoot(out, f)
+	out = noUpstreamHealthCheck(out)
 	// The main block answers the local names (CorefileWithGoogle) only
 	// without Root, and only where the google rewrite put its lines: a
 	// Kubernetes Engine cluster's Corefile has none.

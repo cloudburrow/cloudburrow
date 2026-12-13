@@ -1023,6 +1023,16 @@ type Config struct {
 	// FAILED_PRECONDITION. A discovered ./cloudburrow.json cannot set it.
 	AllowUnconfinedContainers bool `json:"allowUnconfinedContainers,omitempty"`
 
+	// LocalImagePulls makes the instance's image mirror (#2754) the only
+	// registry its kind nodes pull from: a pull of an image the offline
+	// cache lacks fails at once, and the instance logs it UNPREFETCHED,
+	// rather than going on to Docker Hub, registry.k8s.io, ghcr.io and
+	// the others. `up --offline` implies it; a harness that blocks the
+	// nodes' egress (scripts/kind-egress-block.sh) sets it, so no node asks
+	// a registry outside the machine. Without it the mirror is tried first
+	// and a miss goes on to the registry.
+	LocalImagePulls bool `json:"localImagePulls,omitempty"`
+
 	// ArtifactRegistryCleanupInterval is how often Artifact Registry's
 	// cleanup policies run (#1897); zero is Google's, about once a day.
 	ArtifactRegistryCleanupInterval Duration `json:"artifactRegistryCleanupInterval,omitempty"`

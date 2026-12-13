@@ -25,6 +25,7 @@ var http501Tests = map[string]string{
 	"compute":          "internal/service/compute/methods_test.go TestEveryUnservedMethodIsNotImplemented",
 	"dns":              "internal/service/dns/methods_test.go TestEveryUnservedMethodIs501",
 	"gkehub":           "internal/service/gkehub/methods_test.go TestUnimplementedMethodsAnswer501",
+	"observability":    "internal/service/logging/observability_test.go TestObservabilityReportsAreUnimplemented",
 	"runv1":            "internal/adapter/run/v1methods_test.go TestV1EveryUnservedMethodIsNotImplemented",
 	"sqladmin":         "internal/service/sqladmin/server_test.go TestEveryUnservedMethodIsNotImplemented",
 	"storage":          "internal/service/storage/server_test.go TestStorageEveryUnbuiltMethodIsNotImplemented",

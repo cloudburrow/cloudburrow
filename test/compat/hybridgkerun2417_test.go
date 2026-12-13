@@ -25,6 +25,10 @@ import (
 // network has learned the LAN.
 func hybridSite(ctx context.Context, t *testing.T, h *Harness, prefix, cidr, lan, public, inside string, n int) (*onPremLab, siteStatus) {
 	t.Helper()
+	// The site's host is the test's own destination for the kind block,
+	// for the whole test (#2787); registered first, so it is written
+	// after every later cleanup has run.
+	expectSiteHost(t, strings.TrimSuffix(lan, ".0/24")+".10")
 	l := newOnPremLab(ctx, t, h, prefix, cidr, uint32(64500+n), []string{public})
 	l.wait(l.fws.Insert(ctx, &computepb.InsertFirewallRequest{Project: l.p, FirewallResource: &computepb.Firewall{
 		Name: proto.String(l.network + "-allow"), Network: proto.String(l.netRel()), SourceRanges: []string{lan},

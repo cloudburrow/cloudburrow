@@ -116,7 +116,7 @@ func (o *onDemandImports) beforeApply(ctx context.Context, kubeconfig, manifest 
 		o.mu.Unlock()
 		one.mu.Lock()
 		if !one.done {
-			l := &images.Loader{ClusterName: o.cluster, Runner: o.runner}
+			l := &images.Loader{ClusterName: o.cluster, Runner: o.runner, Platform: a.Platform}
 			if err := l.ImportArchive(ctx, o.cache.Path(a), a.Ref); err != nil {
 				one.mu.Unlock()
 				return fmt.Errorf("import %s from the offline cache: %w", a.Ref, err)
@@ -292,7 +292,10 @@ func (o *onDemandImports) importGKE(ctx context.Context, node string) {
 // importInto imports a cached image into a node, and names it by its tag
 // too when it pins one: a node asks for kubeadm's images by tag.
 func (o *onDemandImports) importInto(ctx context.Context, l *images.Loader, node string, a prefetch.Artifact) error {
-	if err := l.ImportArchiveInto(ctx, node, o.cache.Path(a), a.Ref); err != nil {
+	// For the one platform an image is published for (#2768).
+	pl := *l
+	pl.Platform = a.Platform
+	if err := pl.ImportArchiveInto(ctx, node, o.cache.Path(a), a.Ref); err != nil {
 		return err
 	}
 	if t := tagName(a.Ref); t != "" {

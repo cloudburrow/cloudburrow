@@ -89,7 +89,8 @@ type Artifact struct {
 	// Platform, when set, is the one platform the image is published
 	// for, which the cache stores and checks it for instead of its own:
 	// Google's buildpacks builder and what it runs are linux/amd64 only,
-	// and run under emulation on an arm64 Docker (#2696).
+	// and run under emulation on an arm64 Docker (#2696), as MySQL 5.6's
+	// and 5.7's servers and XtraBackup 2.4 do on an arm64 node (#2768).
 	Platform string
 }
 
@@ -481,6 +482,9 @@ type Plan struct {
 	// on-demand host image is published for, when it is not the node's
 	// (#2696): Artifact.Platform.
 	OnDemandHostPlatform map[string]string
+	// OnDemandNodePlatform is the same for the on-demand node images
+	// (#2768): components.NodeImagePlatforms.
+	OnDemandNodePlatform map[string]string
 }
 
 // ReleaseWhat is how a Memorystore version's or previous maintenance
@@ -515,6 +519,8 @@ func OnDemandArtifacts(p Plan) []Artifact {
 					What: "on-demand image of the " + g + " group (optional; imported when a resource asks for it)"}
 				if set.kind == HostImage {
 					a.Platform = p.OnDemandHostPlatform[ref]
+				} else {
+					a.Platform = p.OnDemandNodePlatform[ref]
 				}
 				out = append(out, a)
 			}
@@ -855,71 +861,87 @@ func (p *Prefetcher) StoreNodeImages(ctx context.Context, arts []Artifact) error
 	}
 	defer stop()
 	for _, a := range missing {
-		// ctr takes only a fully qualified name.
-		name := CanonicalName(a.Ref)
-		p.logf("  pulling %s\n", a.Ref)
-		if _, err := p.Runner.Run(ctx, "docker", "exec", node, "ctr", "--namespace=k8s.io", "images", "pull",
-			"--platform", p.Platform, name); err != nil {
-			if ctx.Err() != nil {
-				return fmt.Errorf("pull %s: %w", a.Ref, err)
+		if err := p.storeNodeImage(ctx, node, a); err != nil {
+			if !a.Optional || ctx.Err() != nil {
+				return err
 			}
-			// The node pulls anonymously; Docker may be signed in to
-			// the registry (Docker Hub's anonymous rate limit, #2696):
-			// Docker pulls it by its digest and its archive is stored,
-			// which a node imports as it does an export.
-			herr := p.storeNodeFromDocker(ctx, a)
-			if herr == nil {
-				continue
-			}
-			if a.Optional {
-				p.logf("  not storing the on-demand %s: %v; with Docker: %v\n", a.Ref, err, herr)
-				continue
-			}
-			return fmt.Errorf("pull %s: %w (with Docker: %v)", a.Ref, err, herr)
-		}
-		// The pull leaves the platform's layers out of the content store:
-		// kind's containerd discards a layer once unpacked
-		// (discard_unpacked_layers), and a pull that finds the image's
-		// snapshots in place (the node image's own kube-proxy) fetches no
-		// layer at all, so export failed on a missing blob (PR #2456's run
-		// 47223988165: "content digest sha256:443d6222...: not found").
-		// content fetch gets every blob of the platform's image the store
-		// lacks, and only those.
-		if _, err := p.Runner.Run(ctx, "docker", "exec", node, "ctr", "--namespace=k8s.io", "content", "fetch",
-			"--platform", p.Platform, name); err != nil {
-			return fmt.Errorf("fetch %s's content: %w", a.Ref, err)
-		}
-		// An archive that comes out incomplete is exported and copied
-		// again; the pull is not repeated.
-		var err error
-		for try := 1; try <= exportTries; try++ {
-			if err = p.exportFromNode(ctx, node, a, name); err == nil || ctx.Err() != nil {
-				break
-			}
-			if try < exportTries {
-				p.logf("  %v; exporting it again (%d of %d)\n", err, try+1, exportTries)
-			}
-		}
-		if err != nil {
-			return err
+			// An on-demand image is optional (#2696, #2768): one that
+			// cannot be stored is said, in one line, and left out; the
+			// rest of the plan is stored, and a later prefetch tries it
+			// again.
+			p.logf("  not storing the on-demand %s: %v\n", a.Ref, err)
 		}
 	}
 	return nil
 }
 
-// storeNodeFromDocker stores a node image Docker pulls, for the nodes'
-// platform, as `docker save` archives it.
-func (p *Prefetcher) storeNodeFromDocker(ctx context.Context, a Artifact) error {
+// storeNodeImage pulls one node image in node and exports it into the
+// cache, for its own platform when it is published for one only
+// (Artifact.Platform), else for the nodes'.
+func (p *Prefetcher) storeNodeImage(ctx context.Context, node string, a Artifact) error {
+	platform := p.Platform
+	if a.Platform != "" {
+		platform = a.Platform
+	}
+	// ctr takes only a fully qualified name.
+	name := CanonicalName(a.Ref)
+	p.logf("  pulling %s\n", a.Ref)
+	if _, err := p.Runner.Run(ctx, "docker", "exec", node, "ctr", "--namespace=k8s.io", "images", "pull",
+		"--platform", platform, name); err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("pull %s: %w", a.Ref, err)
+		}
+		// The node pulls anonymously; Docker may be signed in to
+		// the registry (Docker Hub's anonymous rate limit, #2696):
+		// Docker pulls it by its digest and its archive is stored,
+		// which a node imports as it does an export.
+		herr := p.storeNodeFromDocker(ctx, a, platform)
+		if herr == nil {
+			return nil
+		}
+		return fmt.Errorf("pull %s: %w (with Docker: %v)", a.Ref, err, herr)
+	}
+	// The pull leaves the platform's layers out of the content store:
+	// kind's containerd discards a layer once unpacked
+	// (discard_unpacked_layers), and a pull that finds the image's
+	// snapshots in place (the node image's own kube-proxy) fetches no
+	// layer at all, so export failed on a missing blob (PR #2456's run
+	// 47223988165: "content digest sha256:443d6222...: not found").
+	// content fetch gets every blob of the platform's image the store
+	// lacks, and only those.
+	if _, err := p.Runner.Run(ctx, "docker", "exec", node, "ctr", "--namespace=k8s.io", "content", "fetch",
+		"--platform", platform, name); err != nil {
+		return fmt.Errorf("fetch %s's content: %w", a.Ref, err)
+	}
+	// An archive that comes out incomplete is exported and copied
+	// again; the pull is not repeated. One of another platform than
+	// the cache wants is that platform's every time.
+	var err error
+	var wrong *WrongPlatformError
+	for try := 1; try <= exportTries; try++ {
+		if err = p.exportFromNode(ctx, node, a, name, platform); err == nil || ctx.Err() != nil || errors.As(err, &wrong) {
+			break
+		}
+		if try < exportTries {
+			p.logf("  %v; exporting it again (%d of %d)\n", err, try+1, exportTries)
+		}
+	}
+	return err
+}
+
+// storeNodeFromDocker stores a node image Docker pulls, for platform, as
+// `docker save` archives it.
+func (p *Prefetcher) storeNodeFromDocker(ctx context.Context, a Artifact, platform string) error {
 	if !strings.Contains(a.Ref, "@sha256:") {
 		return fmt.Errorf("%s is not pinned by digest", a.Ref)
 	}
 	if _, err := p.Runner.Run(ctx, "docker", "image", "inspect", a.Ref); err != nil {
 		p.logf("  pulling %s with Docker\n", a.Ref)
-		if _, err := p.Runner.Run(ctx, "docker", "pull", "--quiet", "--platform", p.Platform, a.Ref); err != nil {
+		if _, err := p.Runner.Run(ctx, "docker", "pull", "--quiet", "--platform", platform, a.Ref); err != nil {
 			return err
 		}
 	}
-	return p.save(ctx, a, "docker", "save", "--platform", p.Platform, a.Ref)
+	return p.save(ctx, a, "docker", "save", "--platform", platform, a.Ref)
 }
 
 // exportTries is how many times StoreNodeImages exports and copies an
@@ -936,7 +958,7 @@ const exportTries = 3
 // exportFromNode exports one image from the node to nodeExport and copies
 // it into the cache, checked: docker cp must deliver every byte of the
 // node's file, and the archive must be whole (Name, complete).
-func (p *Prefetcher) exportFromNode(ctx context.Context, node string, a Artifact, name string) error {
+func (p *Prefetcher) exportFromNode(ctx context.Context, node string, a Artifact, name, platform string) error {
 	// Exported to a file in the node and copied out with docker cp, not
 	// streamed through docker exec's stdout, which lost its tail more
 	// often; docker cp reads the file through the daemon's archive API.
@@ -944,7 +966,7 @@ func (p *Prefetcher) exportFromNode(ctx context.Context, node string, a Artifact
 	// a time.
 	defer func() { _, _ = p.Runner.Run(ctx, "docker", "exec", node, "rm", "-f", nodeExport) }()
 	if _, err := p.Runner.Run(ctx, "docker", "exec", node, "ctr", "--namespace=k8s.io", "images", "export",
-		"--platform", p.Platform, nodeExport, name); err != nil {
+		"--platform", platform, nodeExport, name); err != nil {
 		return fmt.Errorf("export %s: %w", a.Ref, err)
 	}
 	out, err := p.Runner.Run(ctx, "docker", "exec", node, "stat", "-c", "%s", nodeExport)

@@ -618,6 +618,17 @@ all of it in the state directory, and `up --offline` then needs none of those ho
 
 Without `--offline`, `up` still prefers what is cached and downloads only what is not.
 
+The nodes pull through a mirror the instance runs on the machine (#2754). Each kind node's
+containerd, the instance's cluster's and every Kubernetes Engine cluster's, sends its pulls from
+Docker Hub, registry.k8s.io, ghcr.io, gcr.io, quay.io and mcr.microsoft.com there
+(`/etc/containerd/certs.d/<registry>/hosts.toml`), and the mirror answers from the cache's image
+archives, read in place. So an image a resource asks for later, such as a Cloud SQL version's
+server stored with `prefetch --on-demand`, comes from the cache, and one prefetched while the
+instance runs is found on its first pull. With `--offline`, or `--local-image-pulls` (which an
+egress-blocked test harness sets), the mirror is the nodes' only registry: a pull of an image the
+cache lacks fails at once, and the instance's log names it `UNPREFETCHED` with the `prefetch` to
+run. Without either, a miss goes on to the registry.
+
 The cache's images are kept per architecture, under `cache/images/linux-<arch>/`, for the
 architecture of the Docker that `prefetch` ran against (#2641). One state directory can hold the
 images for both amd64 and arm64. `up` uses only those for its own Docker's architecture, and
@@ -685,19 +696,21 @@ What `prefetch` stores in `<state dir>/cache`, and how:
   | Group | Stored by default | With | What |
   |---|---|---|---|
   | `postgres` | yes | `cloudsql`, `alloydb` or `datamigration` | every PostgreSQL databaseVersion and maintenance release but the default's, and the managed connection pooler (PgBouncer); about 2 GB |
-  | `mysql` | yes | `cloudsql-mysql` or `datamigration` | every MySQL databaseVersion but the default's, and XtraBackup 2.4 and 8.0 for the physical sync; about 1.5 GB |
+  | `mysql` | yes | `cloudsql-mysql` or `datamigration` | every MySQL databaseVersion but the default's, and XtraBackup 2.4 and 8.0 for the physical sync; about 1.5 GB. MySQL 5.7's and 5.6's servers and XtraBackup 2.4 are published for linux/amd64 only: the cache keeps them under `images/linux-amd64/` on any host, and an arm64 node runs them through Docker Desktop's x86-64 emulation (Rosetta or QEMU), as it does when it pulls them |
   | `gke` | yes | `gke` | the previous Kubernetes version's kind node image (loaded into Docker when a cluster, a pool or a node is made at that version) and kubeadm's kube-proxy, CoreDNS and pause of both versions; under 1 GB |
   | `dataflow` | yes | `dataflow` | Docker's: Beam's Flink job server and its Python, Java (11, 17, 21) and Go SDK harnesses, loaded when a job first runs one; about 5 GB |
   | `dataform` | yes | `dataform` | Docker's: the Node.js image Dataform core compiles a repository in, loaded on the first compilation |
   | `compute` | yes | `compute` | Docker's: each public image's VM container (Debian 12, Ubuntu 24.04, Rocky Linux 9), which prefetch builds from the pinned base with packages from the distribution's mirrors, as `up` otherwise does on the first VM; loaded when a VM first boots from it |
-  | `buildpacks` | no | `run` | Docker's: Google's buildpacks builders (general and PHP functions), their run images and the lifecycle, all pinned by digest, and the registry a source build publishes to; loaded when a source build first runs, so it pulls no image. It also stores the language runtimes Google's builder installs during a build, at the version it picks when the source names none: Node.js 22, Python 3.13, PHP 8.4, Ruby 3.4, Java 21 (Canonical's OpenJDK), the .NET 8 SDK and ASP.NET Core runtime, and Go 1.27, which prefetch builds into a runtime image from Docker's official golang image, pinned (about 2.5 GB in all). These are linux/amd64 images, as the builder is, and the cache keeps them under `images/linux-amd64/` on any host. Offline, a build installs its runtime from its own registry (the builder's `GOOGLE_TPC_HOSTNAME` setting) and resolves no outside name. A source that pins another runtime version, or whose build downloads dependencies (npm, PyPI, Maven, Go modules, NuGet), still needs the network: vendor them |
+  | `buildpacks` | no | `run` | Docker's: Google's buildpacks builders (general and PHP functions), their run images and the lifecycle, all pinned by digest, and the registry a source build publishes to; loaded when a source build first runs, so it pulls no image. It also stores the language runtimes Google's builder installs during a build, at the version it picks when the source names none: Node.js 22, Python 3.13, PHP 8.4, Ruby 3.4, Java 21 (Canonical's OpenJDK), the .NET 8 SDK and the ASP.NET Core 8 runtime (8.0.0, which a `net8.0` project's build installs exactly, and the newest 8.0), nginx and Google's pid1 (which a PHP app's build installs to serve it), and Go 1.27, which prefetch builds into a runtime image from Docker's official golang image, pinned (about 2.5 GB in all). It also builds a download mirror image (`cloudburrow-buildpacks-mirror`, nginx pinned by digest, about 30 MB) holding the files Ruby and PHP builds fetch from fixed URLs, each pinned by sha256: RubyGems 3.3.15, Bundler 2.6.9 and Rack 3.2.8 from rubygems.org, Composer 2.2.24 and its installer, and the PHP Functions Framework's 7 locked packages; offline, a Ruby or PHP build runs it beside the build, resolves those hosts to it and trusts a CA made for that build alone. These are linux/amd64 images, as the builder is, and the cache keeps them under `images/linux-amd64/` on any host. Offline, a build installs its runtime from its own registry (the builder's `GOOGLE_TPC_HOSTNAME` setting) and resolves no outside name. A source that pins another runtime version, or whose build downloads dependencies (npm, PyPI, Maven, Go modules, NuGet), still needs the network: vendor them |
   | `dataproc` | no | `dataproc` | Docker's: every runtime's and image version's Spark image, the optional components' (Hive, Trino, Flink, ZooKeeper, Solr, Zeppelin, the DOCKER component's daemon) and Ranger's MySQL; the images Dataproc builds (each image version's node and Jupyter images, each runtime's kernel image, the Ranger Admin image), built; and its downloads, into the state directory (the BigQuery and Cloud Storage connectors, Spark Connect servers, the image versions' Python builds, Apache Pig, IPython, every table format's jars); over 10 GB |
   | `modelgarden` | no | always | Model Garden's engines for the nodes' architecture: Text Embeddings Inference, llama.cpp's server, vLLM's CPU build, and the Python image the PyTorch runtimes start from; several GB (the model weights are not stored: a deployment still downloads them) |
   | `gpu` | no | always | for a node with NVIDIA GPUs (bring your own cloud): NVIDIA's device plugin and the engines' CUDA builds (Text Embeddings Inference's on amd64 only); tens of GB |
 
   `--on-demand=all` stores every group, `--on-demand=default,modelgarden` adds one to the
   default, and `--on-demand=none` stores none. Prefetch says which groups of the enabled services
-  it left out.
+  it left out. An on-demand image it cannot store (a registry's rate limit, or no build for the
+  platform) is left out, named on one line (`not storing the on-demand <image>: <why>`), and the
+  rest of the plan is still stored; a later prefetch tries it again.
 
   Google-provided Dataflow templates are built with Maven from DataflowTemplates' sources (GitHub)
   and libraries (Maven Central) on a template's first launch. `prefetch
@@ -850,6 +863,10 @@ the promise to the latest tags.
 
 Before 1.0 the promise covers two releases back: upgrading across more goes through each, or
 through `state save` and `state load`.
+
+Every release's notes state this policy under "Upgrading": the releases it upgrades from (test/upgrade's
+`CIReleases`), the state format it writes, and that a newer format is refused. `scripts/upgrade-policy.sh`
+renders that section from the tag's own tree, so it cannot drift from what the release does.
 
 ### The state format, and downgrading
 

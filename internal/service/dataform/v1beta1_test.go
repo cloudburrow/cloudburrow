@@ -35,6 +35,12 @@ var betaOnlyFields = map[string]bool{
 	"WorkflowConfig.workflow_trigger_config":         true,
 	"CreateFolderRequest.folder_id":                  true,
 	"CreateTeamFolderRequest.team_folder_id":         true,
+	// Served by lineage.go (TestBetaLineageEmissionMode).
+	"InvocationConfig.lineage_emission_mode":           true,
+	"InvocationConfig.effective_lineage_emission_mode": true,
+	// Never set: a compiled property graph is a compilation error
+	// (TestCompiledGraphLineageAndPropertyGraphs).
+	"CompilationResultAction.property_graph": true,
 }
 
 func walkMessages(md protoreflect.MessageDescriptors, f func(protoreflect.MessageDescriptor)) {

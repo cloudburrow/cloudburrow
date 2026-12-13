@@ -25,13 +25,17 @@ import (
 // bigtable.proto). The Go client (cloud.google.com/go/bigtable, since
 // v1.50) builds a session client whenever it dials an endpoint itself (not
 // through BIGTABLE_EMULATOR_HOST, which hands it a dialled connection),
-// polls GetClientConfiguration, and sends the share of its ReadRow and
-// Apply calls the configuration's session_load names through sessions
-// instead of ReadRows and MutateRow.
+// polls GetClientConfiguration, and sends the share of its point calls the
+// configuration names through sessions instead of the classic calls: up to
+// v1.58 its ReadRow and Apply by session_load; from v1.59.0 its ReadRow,
+// Apply (MutateRow), conditional Apply (CheckAndMutateRow) and
+// ApplyReadModifyWrite (ReadModifyWriteRow) by session_diversion_configuration,
+// session_load being deprecated and ignored (internal/transport/diverter.go,
+// re-read 2026-12-13). The front sets both to the same share.
 //
 // The front answers the session_load Google's client ships as its own
 // default (internal/transport/default_client_config.go, SessionLoad 0 in
-// v1.58.0 and on main, re-read 2026-11-18): every call stays on the
+// v1.58.0 and v1.59.0, re-read 2026-11-18 and 2026-12-13): every call stays on the
 // classic data plane, as it does against Google until Google's control
 // plane raises it. Google does not document the share it serves today.
 // The client's one opt-in is CBT_FORCE_SESSION=true, which sets
@@ -43,10 +47,12 @@ import (
 // cold-pool lost wake-up, fixed upstream after v1.58.0). It serves the
 // sessions: the OpenSession handshake, the session parameters (the
 // heartbeat interval), heartbeats while a vRPC runs, and each vRPC (V1:
-// one at a time per session, ReadRow and MutateRow) as the classic call it
-// is, run by the front as a call of its own: so an authorized view's
-// subset and a table's change log apply as they do to ReadRows and
-// MutateRow. A materialized view's sessions open, but their ReadRow is
+// one at a time per session; ReadRow, MutateRow, CheckAndMutateRow and
+// ReadModifyWriteRow) as the classic call it is, run by the front as a call
+// of its own: so an authorized view's subset and a table's change log apply
+// as they do to the classic calls. CheckAndMutateRow and ReadModifyWriteRow
+// read the row they change and answer it, so they need a session opened
+// READ_WRITE, as the client opens one. A materialized view's sessions open, but their ReadRow is
 // refused UNIMPLEMENTED as ReadRows naming a materialized view is: Google
 // documents a continuous materialized view as read with ReadRows, but not
 // the column family its aggregates are stored in, nor its row key's
@@ -80,7 +86,11 @@ var (
 func clientConfiguration(load float32) *btpb.ClientConfiguration {
 	return &btpb.ClientConfiguration{
 		SessionConfiguration: &btpb.SessionClientConfiguration{
+			// session_load is deprecated, and v1.59.0 reads only the
+			// diversion configuration; both say the same share.
 			SessionLoad: load,
+			SessionDiversionConfiguration: &btpb.SessionDiversionConfiguration{DiversionStrategy: &btpb.SessionDiversionConfiguration_GlobalDiversion{
+				GlobalDiversion: &btpb.SessionScopeDiversionConfiguration{SessionLoad: load}}},
 			ChannelConfiguration: &btpb.SessionClientConfiguration_ChannelPoolConfiguration{
 				MinServerCount: 1, MaxServerCount: 1, PerServerSessionCount: 10,
 				Mode: &btpb.SessionClientConfiguration_ChannelPoolConfiguration_CloudPathOnly_{
@@ -312,19 +322,21 @@ func (f *Front) serveVRPC(ctx context.Context, sess *session, v *btpb.VirtualRpc
 func (f *Front) runVRPC(ctx context.Context, sess *session, payload []byte) ([]byte, error) {
 	var read *btpb.SessionReadRowRequest
 	var mutate *btpb.SessionMutateRowRequest
+	var check *btpb.SessionCheckAndMutateRowRequest
+	var rmw *btpb.SessionReadModifyWriteRowRequest
 	switch sess.scope {
 	case tableScope:
 		var req btpb.TableRequest
 		if err := proto.Unmarshal(payload, &req); err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "cannot decode the TableRequest: %v", err)
 		}
-		read, mutate = req.GetReadRow(), req.GetMutateRow()
+		read, mutate, check, rmw = req.GetReadRow(), req.GetMutateRow(), req.GetCheckAndMutateRow(), req.GetReadModifyWriteRow()
 	case authViewScope:
 		var req btpb.AuthorizedViewRequest
 		if err := proto.Unmarshal(payload, &req); err != nil {
 			return nil, status.Errorf(codes.InvalidArgument, "cannot decode the AuthorizedViewRequest: %v", err)
 		}
-		read, mutate = req.GetReadRow(), req.GetMutateRow()
+		read, mutate, check, rmw = req.GetReadRow(), req.GetMutateRow(), req.GetCheckAndMutateRow(), req.GetReadModifyWriteRow()
 	default:
 		var req btpb.MaterializedViewRequest
 		if err := proto.Unmarshal(payload, &req); err != nil {
@@ -362,6 +374,37 @@ func (f *Front) runVRPC(ctx context.Context, sess *session, payload []byte) ([]b
 			out = &btpb.TableResponse{Payload: &btpb.TableResponse_MutateRow{MutateRow: mr}}
 		} else {
 			out = &btpb.AuthorizedViewResponse{Payload: &btpb.AuthorizedViewResponse_MutateRow{MutateRow: mr}}
+		}
+	case check != nil, rmw != nil:
+		// Both read the row they change (the predicate, the cells the
+		// rules apply to) and answer what they read, so they need a
+		// session opened to read and write, as the client opens for them
+		// (PERMISSION_READ_WRITE).
+		if !sess.read || !sess.write {
+			return nil, status.Errorf(codes.PermissionDenied, "the session on %s was not opened to read and write", sess.name)
+		}
+		if check != nil {
+			matched, err := f.checkAndMutateRow(ctx, sess, check)
+			if err != nil {
+				return nil, err
+			}
+			cr := &btpb.SessionCheckAndMutateRowResponse{PredicateMatched: matched}
+			if sess.scope == tableScope {
+				out = &btpb.TableResponse{Payload: &btpb.TableResponse_CheckAndMutateRow{CheckAndMutateRow: cr}}
+			} else {
+				out = &btpb.AuthorizedViewResponse{Payload: &btpb.AuthorizedViewResponse_CheckAndMutateRow{CheckAndMutateRow: cr}}
+			}
+			break
+		}
+		row, err := f.readModifyWriteRow(ctx, sess, rmw)
+		if err != nil {
+			return nil, err
+		}
+		wr := &btpb.SessionReadModifyWriteRowResponse{Row: row}
+		if sess.scope == tableScope {
+			out = &btpb.TableResponse{Payload: &btpb.TableResponse_ReadModifyWriteRow{ReadModifyWriteRow: wr}}
+		} else {
+			out = &btpb.AuthorizedViewResponse{Payload: &btpb.AuthorizedViewResponse_ReadModifyWriteRow{ReadModifyWriteRow: wr}}
 		}
 	default:
 		return nil, status.Error(codes.InvalidArgument, "the vRPC names no operation")
@@ -422,6 +465,57 @@ func (f *Front) mutateRow(ctx context.Context, sess *session, r *btpb.SessionMut
 	}
 	_, err = f.innerCall(ctx, data+"MutateRow", in)
 	return err
+}
+
+// checkAndMutateRow is CheckAndMutateRow, run through the front.
+func (f *Front) checkAndMutateRow(ctx context.Context, sess *session, r *btpb.SessionCheckAndMutateRowRequest) (bool, error) {
+	req := &btpb.CheckAndMutateRowRequest{AppProfileId: sess.appProfile, RowKey: r.GetKey(), PredicateFilter: r.GetPredicateFilter(),
+		TrueMutations: r.GetTrueMutations(), FalseMutations: r.GetFalseMutations()}
+	if sess.scope == authViewScope {
+		req.AuthorizedViewName = sess.name
+	} else {
+		req.TableName = sess.name
+	}
+	in, err := proto.Marshal(req)
+	if err != nil {
+		return false, status.Errorf(codes.Internal, "encoding CheckAndMutateRow: %v", err)
+	}
+	frames, err := f.innerCall(ctx, data+"CheckAndMutateRow", in)
+	if err != nil {
+		return false, err
+	}
+	var resp btpb.CheckAndMutateRowResponse
+	if len(frames) > 0 {
+		if err := proto.Unmarshal(frames[0], &resp); err != nil {
+			return false, status.Errorf(codes.Internal, "decoding CheckAndMutateRow: %v", err)
+		}
+	}
+	return resp.GetPredicateMatched(), nil
+}
+
+// readModifyWriteRow is ReadModifyWriteRow, run through the front.
+func (f *Front) readModifyWriteRow(ctx context.Context, sess *session, r *btpb.SessionReadModifyWriteRowRequest) (*btpb.Row, error) {
+	req := &btpb.ReadModifyWriteRowRequest{AppProfileId: sess.appProfile, RowKey: r.GetKey(), Rules: r.GetRules()}
+	if sess.scope == authViewScope {
+		req.AuthorizedViewName = sess.name
+	} else {
+		req.TableName = sess.name
+	}
+	in, err := proto.Marshal(req)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "encoding ReadModifyWriteRow: %v", err)
+	}
+	frames, err := f.innerCall(ctx, data+"ReadModifyWriteRow", in)
+	if err != nil {
+		return nil, err
+	}
+	var resp btpb.ReadModifyWriteRowResponse
+	if len(frames) > 0 {
+		if err := proto.Unmarshal(frames[0], &resp); err != nil {
+			return nil, status.Errorf(codes.Internal, "decoding ReadModifyWriteRow: %v", err)
+		}
+	}
+	return resp.GetRow(), nil
 }
 
 // innerCall runs one call of the data API through the front's own handler, as

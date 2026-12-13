@@ -124,6 +124,10 @@ type Request struct {
 	// (#1449): pack gets each as --env NAME and reads its value from its
 	// own environment, so no value is on its command line.
 	SecretEnv map[string]string
+	// Volumes are host directories mounted into the build's containers,
+	// as pack's --volume HOST:TARGET[:MODE]: an offline build's mirror CA
+	// (#2775, #2776).
+	Volumes []string
 }
 
 // SupportedHere reports whether buildpacks can run on this machine, and why
@@ -208,6 +212,9 @@ func Args(req Request) ([]string, error) {
 	}
 	if req.RunImage != "" {
 		args = append(args, "--run-image", req.RunImage)
+	}
+	for _, v := range req.Volumes {
+		args = append(args, "--volume", v)
 	}
 	if req.Network != "" {
 		args = append(args, "--network", req.Network)

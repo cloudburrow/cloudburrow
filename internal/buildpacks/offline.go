@@ -71,6 +71,19 @@ var RuntimeImages = []RuntimeImage{
 		Image: "us-docker.pkg.dev/gae-runtimes/runtimes-ubuntu2204/dotnetsdk@sha256:1e0cc6995c9c4e70eabc0337d34c6986ff0f89323116030422472bf4e32f6fa6"},
 	{Runtime: "aspnetcore", Version: "8.0.34", Languages: []string{"dotnet"},
 		Image: "us-docker.pkg.dev/gae-runtimes/runtimes-ubuntu2204/aspnetcore@sha256:12b7364e941c37cb1689465f5df627fa828f14ce2665df4219c230a09f483e84"},
+	// The ASP.NET Core runtime a net8.0 project's runtimeconfig names,
+	// 8.0.0, which the builder installs at exactly that version (#2759:
+	// "Using exact version 8.0.0", read from an offline build's log).
+	{Runtime: "aspnetcore", Version: "8.0.0", Languages: []string{"dotnet"},
+		Image: "us-docker.pkg.dev/gae-runtimes/runtimes-ubuntu2204/aspnetcore@sha256:0dc8f96aaf974e5564e19d1cab22cdb42246a55caefeda5f2683e090259145d5"},
+	// nginx, which a PHP app's build installs to serve it with php-fpm
+	// (google.utils.nginx, "^1.21.6"): the newest release (#2759).
+	{Runtime: "nginx", Version: "1.31.10", Languages: []string{"php"},
+		Image: "us-docker.pkg.dev/gae-runtimes/runtimes-ubuntu2204/nginx@sha256:0d3afb77a35452bfb68de25135b35cd8592b9a9e12fb2d180daa4c55eb8d2bef"},
+	// pid1, which the same buildpack installs to start nginx and
+	// php-fpm ("^1.0.0"): the newest release (#2759).
+	{Runtime: "pid1", Version: "1.0.9", Languages: []string{"php"},
+		Image: "us-docker.pkg.dev/gae-runtimes/runtimes-ubuntu2204/pid1@sha256:84b989706c3e43885e174a2a4ccb91506b52a65b7fb06c624e0b8a84d7906a5a"},
 	{Runtime: "golang", Version: GoVersion, Languages: []string{"go"}, Image: GoRuntimeImage()},
 }
 

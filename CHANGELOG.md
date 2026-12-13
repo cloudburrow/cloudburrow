@@ -113,6 +113,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   `net-kourier-controller.knative-serving`). Cloud DNS's private zones, response policies, public
   zones and server policies still answer first. The test harness's egress check now counts every
   name under Google's `.goog` domain as a Google name.
+- The cluster DNS of the instance and of each Kubernetes Engine cluster no longer sends root
+  `NS` queries off the machine (#2765). These were CoreDNS's health checks of the node's
+  resolver. After any failed exchange, CoreDNS sent one every half second until an answer came
+  back. Each forward to the node's resolver now sets `max_fails 0`, which turns the check off.
+  That resolver is the forward's only upstream, so the check never changed which server was
+  asked. A failed lookup still fails over within its deadline and is still logged.
 
 ### Databases
 
@@ -221,6 +227,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Data and analytics
 
+- Dataform v1beta1: `lineage_emission_mode` and `effective_lineage_emission_mode` are now Verified with
+  the official client on a workflow invocation and a workflow config (#2772): every combination of the
+  override and `workflow_settings.yaml`'s `lineage.enabled`, a workflow config's override carried to
+  its invocations, and an unknown value refused. With neither set the effective mode is DISABLED, as
+  Dataform's lineage guide documents. No OpenLineage event is sent yet: CloudBurrow serves no Data
+  Lineage API (#2783).
 - Managed Kafka Connect: connectors can no longer reach Google hosts that the instance does not
   serve (#2680). The workers' Google API relay now also serves the BigQuery Storage API (the
   BigQuery sink's `useStorageWriteApi`), every region's locational and regional Pub/Sub
@@ -258,6 +270,20 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Developer tools
 
+- **The kind nodes pull through a local image mirror (#2754).** Each node's containerd, the
+  instance's cluster's and every Kubernetes Engine cluster's (pool nodes added later included),
+  sends its pulls from Docker Hub, registry.k8s.io, ghcr.io, gcr.io (and its regional hosts),
+  quay.io and mcr.microsoft.com, and from Artifact Registry's `*-docker.pkg.dev` while the
+  instance serves no Artifact Registry, to a registry the instance runs on the machine
+  (`/etc/containerd/certs.d/<registry>/hosts.toml`). It answers from the offline cache
+  `cloudburrow prefetch` filled, reading each image's archive in place for the Docker's
+  architecture (#2641), and finds an on-demand group prefetched while the instance runs. With
+  `up --offline`, or the new `--local-image-pulls` (`CLOUDBURROW_LOCAL_IMAGE_PULLS`), it is the
+  nodes' only registry: a pull of an image the cache lacks fails at once, and the instance logs
+  it `UNPREFETCHED`, naming the image and `cloudburrow prefetch`. Otherwise a miss goes on to the
+  registry as before. CI sets it behind its egress block, so no node asks a
+  registry outside the machine; the block's sink also answers `example.invalid`, the console tests'
+  deliberately unpullable registry, NXDOMAIN, as public DNS does.
 - Source builds offline: `up --offline` builds with Google's buildpacks (Cloud Run source
   deploys, `SubmitBuild`'s `buildpack_build`, Cloud Run functions) instead of refusing them.
   Google's builder installs the language runtime during the build, from dl.google.com; offline it
@@ -268,6 +294,24 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   from Docker's official golang image, pinned), about 2.5 GB. A source that asks for another version, or downloads
   dependencies (npm, PyPI, Maven, Go modules, NuGet), still needs the network; vendor them to
   build offline (#2696).
+- Offline source builds of PHP and .NET apps: `prefetch --on-demand=buildpacks` also stores what
+  their builds install besides the language runtime, so they build under `up --offline`: nginx
+  1.31.10 and Google's pid1 1.0.9, which a PHP app's build installs to serve it, and ASP.NET Core
+  8.0.0, the exact version a `net8.0` project's build installs. Proven offline behind the egress
+  block with no other cache: Java 21 (an executable JAR), Ruby 3.4 (no Gemfile), PHP 8.4 and .NET 8
+  builds, a VM from each public image (debian-12, ubuntu-2404-lts, rocky-linux-9) and the
+  Word_Count template, with no request to Google and no image pulled. Still online-only: a Ruby
+  app with a Gemfile.lock (the builder fetches RubyGems, #2776) and a PHP function (the functions
+  builder fetches Composer, #2775) (#2759).
+- Offline source builds of Ruby apps with a Gemfile.lock and of PHP functions (#2775, #2776).
+  Google's Ruby buildpacks download RubyGems 3.3.15 from rubygems.org and then the lockfile's gems
+  (and its Bundler); the PHP functions builder downloads Composer from getcomposer.org and the
+  Functions Framework's packages from GitHub. Those URLs are fixed in the builder, so `prefetch
+  --on-demand=buildpacks` now builds a download mirror image (nginx, pinned) holding those files,
+  each pinned by sha256: RubyGems 3.3.15, Bundler 2.6.9, Rack 3.2.8, Composer 2.2.24 and its
+  installer, and the 7 packages of the Functions Framework's lockfile. Under `up --offline` a Ruby
+  or PHP build runs the mirror beside it: the build resolves those hosts to it, and trusts a CA
+  made for that one build (`SSL_CERT_FILE`). Other gems still need the network or `vendor/cache`.
 - CI: the build jobs under 12 minutes (#2730). The storage server and logging agent the CLI embeds
   are built once a run, by a new `embedded` job (one job an architecture), instead of in `build`'s
   two rows and `build-onnx` (290 s of each job's 12 minutes). Those jobs compile the rest of the CLI
@@ -318,8 +362,27 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   release wrote (`downgrading is not supported`) or one too old to migrate, before it creates or
   changes anything. State from v0.14.0 and v0.15.0 is checked to come up intact every night, one
   job per release; see [Upgrading](docs/install.md#upgrading).
+- Every release's notes now state its upgrade policy under "Upgrading" (#2624): the releases whose
+  state upgrades in place (test/upgrade's `CIReleases`, the ones the nightly upgrade test checks),
+  the state format the release writes, and that a directory in a newer format is refused
+  (`downgrading is not supported`). `scripts/upgrade-policy.sh` renders it from the tag's own tree,
+  and the release's verify job fails on a tree it cannot read. docs/architecture.md no longer says
+  only the latest release's state loads.
+- The upgrade test fails when an older release covered by the promise cannot seed a service its part
+  serves (#2624). Before, a failed seed only left that service out of what was read back, so a run
+  could pass without upgrading AlloyDB, a GKE cluster or a VM at all. The core part no longer tries
+  to seed Kubernetes Engine and Compute Engine, which it does not serve. Local runs from the
+  published v0.15.0 (core and infra parts, every seed and read-back ok) pass.
 
 ### Fixed
+
+- Cloud Run: a Direct VPC egress or connector gateway under `ALL_TRAFFIC` now names each prefix its
+  network's routes carry (an on-premises site's public-looking LAN learned over a VPN tunnel among
+  them) in the nodes' routing table, beside its default route. The CI kind egress block lets a pod
+  reach such a prefix through its gateway pod (never the default route, a Google range or the
+  metadata server), and a test lists its own site host (`to ADDR FROM UNTIL` in the block's
+  expected file), so the #2443 hybrid tests' probes of 11.0.73.10 and 11.0.74.10 show as EXPECTED,
+  not BLOCKED (#2787).
 
 - Cloud SQL: an instance on an older maintenance version (`POSTGRES_17_10.R20260707.00_00`,
   `POSTGRES_16_14.R20260708.00_00`, `POSTGRES_18_4.R20260707.00_00`, MySQL 8.4's earlier build) runs
@@ -349,6 +412,14 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   signature, touches the token's Secret while it is missing, and after 90 s fails with the
   controller manager's last log lines. The browser tests' `gkeIdle` now stops on a cluster in
   ERROR and names its failed operation, instead of waiting out its time (part of #2620).
+- `cloudburrow prefetch` no longer fails on an arm64 Docker (Apple silicon) when Cloud SQL for
+  MySQL is enabled (#2768). The default `mysql` on-demand group's MySQL 5.6 and 5.7 servers and
+  XtraBackup 2.4 are published for linux/amd64 only, and prefetch refused their archives as the
+  wrong platform and stopped. It now stores them for linux/amd64 under `images/linux-amd64/`, and
+  `up` imports them into the node for that platform, which runs them through Docker Desktop's
+  x86-64 emulation as it does when it pulls them, so an offline MySQL 5.6 or 5.7 instance works on
+  arm64. An on-demand node image prefetch still cannot store is left out with a one-line message
+  naming it, and the rest of the plan is stored.
 - Dataflow's Google-provided templates no longer fail to build when Maven Central answers the
   Artifact Registry wagon as missing (#2254, #2276). The release's `.mvn/extensions.xml` loads
   only that wagon, which only publishing to Artifact Registry uses, so the build now removes it
@@ -393,6 +464,19 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   permissive licence (`go run ./tools/clilicences -check`). The README's coverage total now
   matches the coverage pages (3,708 of 4,009 methods Verified across 80 API surfaces; it had
   kept v0.6.0's numbers), and a test keeps it so.
+- Dependencies (#2762): the Google Go SDK group Dependabot had open (#2711, 36 modules, among
+  them `cloud.google.com/go/bigtable` 1.59.0, `storage` 1.71.0, `firestore` 1.29.2, `pubsub/v2`
+  2.9.0, `dataform` 1.10.0 and `google.golang.org/api` 0.317.0), and `firebase` 13.4.0 in the Node
+  compatibility suite (#2166). What the new clients changed is served: Bigtable 1.59.0 reads only
+  `session_diversion_configuration` and sends `CheckAndMutateRow` and `ReadModifyWriteRow` through
+  sessions too, which the front now answers and serves; Secure Source Manager webhooks'
+  `serviceAccountAuth` can be turned off again by an update (1.14.0 made it a field of its own);
+  Cloud Storage ignores the new output-only `zonalAvailabilityInfo` in a request body instead of
+  refusing it; Dataform v1beta1 keeps `lineage_emission_mode` and reports
+  `effective_lineage_emission_mode`, serves `CreateWorkspaceLongRunning`, and refuses a property
+  graph at compilation rather than dropping it. The APIs' new Developer Connect pull request and
+  commit methods, Network Connectivity gateway advertised routes and Observability reports answer
+  501 (the reports had answered 404).
 - CI: the CLI integration run's `TestStopKeepsSharedImageAnotherInstanceUses` (#2597) no longer
   hangs its shard (#2727). Its first on-premises site builds the routers' image from Compute
   Engine's debian-12 VM image. A fresh runner had to build that image from nothing, which
@@ -605,6 +689,17 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   Before, the running nodes were given the new `maxmemory` and the operation finished at once. A
   change to `REDIS_SHARED_CORE_NANO` is now refused, as Google refuses scaling a cluster down to
   that node type (#2713).
+- Memorystore for Valkey: changing an instance's node type without its shard or replica count
+  (`UpdateInstance` with `node_type`, or `gcloud memorystore instances update --node-type`) now
+  replaces the nodes, in `CLUSTER` and `CLUSTER_DISABLED` mode, as a Redis cluster's does: shard by
+  shard, replicas first, each new node of the new size started before an old one is removed, the
+  keys readable and the discovery (or primary and reader) endpoint unchanged throughout. Until
+  every node runs the new size the instance is `UPDATING`, with
+  `state_info.update_info.target_node_type`. Before, the running nodes were given the new
+  `maxmemory` and the operation finished at once. Google's documented refusals are now enforced: a
+  change to `SHARED_CORE_NANO`, a smaller node type that cannot hold the data (naming a recommended
+  node type), and a `maxclients` engine config above the node type's max client connections (also
+  at create) (#2750).
 - Memorystore for Redis Cluster and Memorystore for Valkey (`CLUSTER` mode): the discovery endpoint
   now keeps its address and port for the cluster's whole life, as Google's does ("remains unchanged
   throughout the lifecycle of the cluster instance, even during maintenance"). It used to be the
