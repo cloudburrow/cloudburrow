@@ -90,7 +90,10 @@
 // directory's expected file and is printed as EXPECTED, as is a test's
 // own attempt at a public-looking host of its own (expectation's "to",
 // #2787: an on-premises site's host), never a Google one, and CoreDNS's own
-// loop check (an HINFO query for a random name) as LOOPCHECK.
+// loop check (an HINFO query for a random name) as LOOPCHECK. A lookup of a
+// name that never leaves a VPC on Google (under .internal or .local, or a
+// top-level domain of digits only) is printed as LOCALNAME and fails the
+// run (#2839): the instance's or the cluster's DNS answers those.
 //
 // Image pulls: the block covers containerd too, so a node pulls nothing from
 // a registry outside the machine. What the instance runs is loaded into its
@@ -2326,6 +2329,40 @@ func googleName(n string) bool {
 	return false
 }
 
+// localName reports whether a sink line is a DNS lookup of a name that
+// never leaves a VPC on Google (#2839), which fails the run: one under
+// .internal (Compute Engine's internal DNS, the metadata server's
+// google.internal, a private zone's), which the metadata server answers
+// (compute/docs/internal-dns), or under .local (Kubernetes' cluster.local
+// and multicast DNS's) or a top-level domain of digits only, which the
+// root never delegates. Here the instance's CoreDNS, a cluster's CoreDNS
+// and Cloud DNS answer them (internal/service/dns, LocalNXDomain and
+// Undelegated); one that reached the sink is a regression: a Compute
+// Engine guest's search walk sent to public DNS, whose answer it dialled
+// (main run 49123174743, computevms 1/12), or a search walk through the
+// node's resolver (gke 19). CoreDNS's loop check (loopCheck) is matched
+// first.
+func localName(line string) bool {
+	f := strings.Fields(line)
+	if len(f) < 3 || f[0] != "EGRESS" || f[1] != "dns" {
+		return false
+	}
+	n := strings.ToLower(strings.TrimSuffix(f[2], "."))
+	tld := n[strings.LastIndex(n, ".")+1:]
+	if tld == "internal" || tld == "local" {
+		return true
+	}
+	if tld == "" {
+		return false
+	}
+	for _, c := range tld {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // loopCheck reports whether a sink line is CoreDNS's loop plugin checking
 // its upstream: an HINFO query for "<random>.<random>.", which CoreDNS
 // makes when it starts and which names nothing a client asked for.
@@ -2489,7 +2526,7 @@ kill -0 "$(cat "$1/pid" 2>/dev/null)" 2>/dev/null || echo "the sink"`, nodeDir)
 	out, _ := os.ReadFile(filepath.Join(dir, "egress.log"))
 	ex := expectations(dir)
 	counts := map[string]int{}
-	var google []string
+	var google, localNames []string
 	for _, l := range strings.Split(string(out), "\n") {
 		l = strings.TrimSpace(l)
 		if l == "" {
@@ -2510,6 +2547,10 @@ kill -0 "$(cat "$1/pid" 2>/dev/null)" 2>/dev/null || echo "the sink"`, nodeDir)
 			counts["GOOGLE"]++
 			google = append(google, l)
 			fmt.Fprintln(w, "GOOGLE", l)
+		case localName(f[2]):
+			counts["LOCALNAME"]++
+			localNames = append(localNames, l)
+			fmt.Fprintln(w, "LOCALNAME", l)
 		default:
 			counts["BLOCKED"]++
 			fmt.Fprintln(w, "BLOCKED", l)
@@ -2556,6 +2597,10 @@ kill -0 "$(cat "$1/pid" 2>/dev/null)" 2>/dev/null || echo "the sink"`, nodeDir)
 	if len(google) > 0 {
 		problems = append(problems, fmt.Sprintf("%d attempts to reach a Google host from the kind nodes (blocked at the network layer):\n  %s",
 			len(google), strings.Join(google, "\n  ")))
+	}
+	if len(localNames) > 0 {
+		problems = append(problems, fmt.Sprintf("%d lookups of names that never leave a VPC on Google left the kind nodes (#2839: the instance's or the cluster's DNS must answer them):\n  %s",
+			len(localNames), strings.Join(localNames, "\n  ")))
 	}
 	if len(problems) > 0 {
 		return errors.New(strings.Join(problems, "\n"))

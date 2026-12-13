@@ -446,6 +446,17 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- DNS: names that never leave a VPC on Google no longer leave the kind nodes (#2839). The
+  `c.PROJECT.internal.`, `google.internal.` and RFC 1918 reverse-zone blocks of the instance's
+  CoreDNS and each Kubernetes Engine cluster's now ask Cloud DNS alone. When Cloud DNS was
+  unreachable across an instance restart, a Compute Engine guest's search-walk lookup of
+  `cloudburrow-host...ZONE.c.PROJECT.internal` used to go to public DNS, and the guest dialled the
+  answer (main run 49123174743, computevms 1/12). Cloud DNS now answers names under `.local` and
+  under an all-numeric top-level domain NXDOMAIN, as public DNS does. A Cloud DNS for GKE node used
+  to send CoreDNS's loop-check name and its `svc.cluster.local` search-walk forms to the node's
+  resolver (gke 19, 23, 30, 32, 33 and served 22). The egress sink no longer asks the cluster's DNS
+  about a name already under `cluster.local`, which multiplied those lines. The kind egress check
+  fails a run on any such lookup (`LOCALNAME`).
 - CI: every packet the kind nodes' egress block refuses now says what sent it (#2756). A packet from
   the node's own address names the process holding its source port (`process kubelet[812]`, or
   `process outside the node` for Docker's resolver), an ICMP error names the packet it answers and the

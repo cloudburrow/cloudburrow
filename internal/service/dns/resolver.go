@@ -561,6 +561,11 @@ func (r *Resolver) resolve(ctx context.Context, sn *snapshot, id identity, name 
 	if LocalNXDomain(lname) {
 		return resolution{handled: true, rcode: mdns.RcodeNameError}
 	}
+	// Names under a top-level domain the root never delegates, which
+	// public DNS answers NXDOMAIN (Undelegated, #2839).
+	if Undelegated(lname) {
+		return resolution{handled: true, rcode: mdns.RcodeNameError}
+	}
 	return resolution{}
 }
 

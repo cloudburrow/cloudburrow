@@ -234,6 +234,16 @@ addresses map to their egress network.
 When nothing in Cloud DNS answers a query, Cloud DNS closes the TCP connection without a reply,
 and CoreDNS asks its next upstream, the machine's own resolver, as a VM would resolve the name on
 Google through public DNS.
+Names that never leave a VPC on Google, or that public DNS answers NXDOMAIN, are answered
+NXDOMAIN by Cloud DNS when nothing else answers them: `.internal`, RFC 1918's reverse zones and
+the other local names (#2755), and, since #2839, names under `.local` (a search walk past
+`cluster.local`) and under an all-numeric top-level domain (CoreDNS's loop check). The blocks of
+`c.PROJECT.internal.`, `google.internal.`, the RFC 1918 reverse zones and any private zone under
+`.internal` ask Cloud DNS alone (#2839). They never fall back to the machine's resolver. When
+Cloud DNS can't be reached, for example while an instance restarts, the answer is SERVFAIL, and
+a guest's search walk goes on to the next domain. Before this, a Compute Engine guest's lookup of
+`cloudburrow-host.cloudburrow.svc.cluster.local.ZONE.c.PROJECT.internal` went to public DNS
+across a restart.
 The blocks are rewritten within seconds of a zone being made, bound, rebound or deleted, and of a
 cluster starting. CoreDNS's reload interval is set to 2 seconds.
 

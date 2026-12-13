@@ -525,7 +525,7 @@ func (c *cloudDNS) reconcile(ctx context.Context) {
 	// so a private zone of the same name answers first, as on Google.
 	internal := c.internalZones()
 	names = mergeZones(names, internal)
-	jobs := []job{{key: c.cfg.KubeconfigPath(), fwd: cluster.DNSForward{Zones: names, Target: target, Root: root},
+	jobs := []job{{key: c.cfg.KubeconfigPath(), fwd: cluster.DNSForward{Zones: names, Target: target, Root: root, Sealed: sealedZones(names)},
 		set: func(ctx context.Context, f cluster.DNSForward) error {
 			return cluster.SetDNSForwards(ctx, nil, c.cfg.KubeconfigPath(), f)
 		}}}
@@ -560,7 +560,7 @@ func (c *cloudDNS) reconcile(ctx context.Context) {
 					return c.gkeClusters.SetNodeDNSTarget(ctx, kind, f.Target)
 				}})
 		}
-		jobs = append(jobs, job{key: "gke/" + kind, fwd: cluster.DNSForward{Zones: names, Target: target, View: dns.GKEView + kind, Root: true},
+		jobs = append(jobs, job{key: "gke/" + kind, fwd: cluster.DNSForward{Zones: names, Target: target, View: dns.GKEView + kind, Root: true, Sealed: sealedZones(names)},
 			set: func(ctx context.Context, f cluster.DNSForward) error {
 				return c.gkeClusters.SetDNSForwards(ctx, kind, f)
 			}})
@@ -609,6 +609,19 @@ func (c *cloudDNS) internalZones() []string {
 			}
 		}
 		out = append(out, z)
+	}
+	return out
+}
+
+// sealedZones are the zones of zones whose names never leave the VPC on
+// Google (dns.LocalNXDomain): a cluster's CoreDNS asks Cloud DNS alone for
+// them, never its node's resolver (#2839, cluster.DNSForward.Sealed).
+func sealedZones(zones []string) []string {
+	var out []string
+	for _, z := range zones {
+		if dns.LocalNXDomain(z) {
+			out = append(out, z)
+		}
 	}
 	return out
 }
