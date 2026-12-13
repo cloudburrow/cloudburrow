@@ -637,6 +637,15 @@ section and add its link at the bottom.
 
 ### Fixed
 
+- CI: the CLI integration run's `TestStopKeepsSharedImageAnotherInstanceUses` (#2597) no longer
+  hangs its shard (#2727). Its first on-premises site builds the routers' image from Compute
+  Engine's debian-12 VM image. A fresh runner had to build that image from nothing, which
+  `ci.yml` allows 12.5 minutes for, inside a shard whose four tests had 12 minutes in all. Main
+  run 49052439730 timed out with the build still running. The test now runs alone in a third
+  shard. That shard loads the debian-12 image (`CLOUDBURROW_VM_IMAGES`) from a new `vm-image`
+  job, which restores the tar `ci.yml`'s `vm-images` job saves on main. A site that never runs
+  now fails before the binary's timeout, with its last status and the tail of the instance's
+  `up.log`.
 - Console: the list filter's property menu is a listbox again, as Google Cloud console's is. Its
   options are reached with the arrow keys while it is open and are never Tab stops, and the menu
   closes as soon as focus leaves the filter box. Tab from the box had moved into the menu, which
