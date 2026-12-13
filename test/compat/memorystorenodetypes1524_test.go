@@ -25,9 +25,10 @@ import (
 // apiv1: the node types beyond the first four, as Google's node
 // specification lists them. A CLUSTER_DISABLED instance of custom-mini
 // (3.75 GB) runs a primary whose maxmemory is 3.75 GB and serves SET/GET;
-// UpdateInstance to standard-large sets 26 GB on the running node, the key
-// kept. custom-pico in CLUSTER mode is 400, as Google takes the custom
-// types for Cluster Mode Disabled instances only.
+// UpdateInstance to standard-large gives the primary 26 GB, the key
+// kept (the node replaced by one of 26 GB since #2750, through the same
+// primary endpoint). custom-pico in CLUSTER mode is 400, as Google takes
+// the custom types for Cluster Mode Disabled instances only.
 func TestMemorystoreValkeyNodeTypes1524(t *testing.T) {
 	ops, cancelOps := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancelOps()

@@ -577,6 +577,17 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   Before, the running nodes were given the new `maxmemory` and the operation finished at once. A
   change to `REDIS_SHARED_CORE_NANO` is now refused, as Google refuses scaling a cluster down to
   that node type (#2713).
+- Memorystore for Valkey: changing an instance's node type without its shard or replica count
+  (`UpdateInstance` with `node_type`, or `gcloud memorystore instances update --node-type`) now
+  replaces the nodes, in `CLUSTER` and `CLUSTER_DISABLED` mode, as a Redis cluster's does: shard by
+  shard, replicas first, each new node of the new size started before an old one is removed, the
+  keys readable and the discovery (or primary and reader) endpoint unchanged throughout. Until
+  every node runs the new size the instance is `UPDATING`, with
+  `state_info.update_info.target_node_type`. Before, the running nodes were given the new
+  `maxmemory` and the operation finished at once. Google's documented refusals are now enforced: a
+  change to `SHARED_CORE_NANO`, a smaller node type that cannot hold the data (naming a recommended
+  node type), and a `maxclients` engine config above the node type's max client connections (also
+  at create) (#2750).
 - Memorystore for Redis Cluster and Memorystore for Valkey (`CLUSTER` mode): the discovery endpoint
   now keeps its address and port for the cluster's whole life, as Google's does ("remains unchanged
   throughout the lifecycle of the cluster instance, even during maintenance"). It used to be the
