@@ -215,6 +215,7 @@ func main() {
 	udpListen := flag.String("udp-listen", ":9998", "where redirected UDP datagrams arrive")
 	flag.BoolVar(&logFrom, "log-from", false, "end each line with the address the attempt came from")
 	dnsSelf := flag.String("dns-self", "", "name,name,...=IPv4: the host's own names, answered with its address, unlogged")
+	nflogGroup := flag.Int("nflog-group", 0, "an NFLOG group whose packets (the filter table's refusals) are logged as refused-<protocol> lines (refused.go)")
 	flag.Parse()
 	if *dnsSelf != "" {
 		var err error
@@ -312,6 +313,17 @@ func main() {
 		go catchUDPOrig(udp.(*net.UDPConn))
 	} else {
 		go catchUDP(udp)
+	}
+
+	if *nflogGroup != 0 {
+		if err := listenNFLOG(*nflogGroup); err != nil {
+			// The refusals stand; only their lines are lost. The watch
+			// reports what its counters saw that no line named.
+			fmt.Fprintln(os.Stderr, err)
+			egress("refused-lost all packets: %v", err)
+		} else {
+			go flushRefusedEvery(time.Second)
+		}
 	}
 
 	if *ready != "" {
@@ -474,6 +486,7 @@ func serveDNS(pc net.PacketConn) {
 		case server != "":
 			go func() {
 				if a := relayDNS("udp", server, q); a != nil {
+					noteRelayed(a)
 					_, _ = pc.WriteTo(a, from)
 				}
 			}()
@@ -517,6 +530,7 @@ func serveDNSTCP(ln net.Listener) {
 				queried = queried || resp != nil || server != ""
 				if server != "" {
 					resp = relayDNS("tcp", server, q)
+					noteRelayed(resp)
 				}
 				if resp == nil {
 					return
