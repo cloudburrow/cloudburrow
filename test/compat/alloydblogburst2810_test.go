@@ -53,9 +53,10 @@ func alloyDBLogBurstQuery(mark string, cols int) string {
 // TestAlloyDBLogBurst2810 (#2810): with envAlloyDBLogBurst set, a PG17
 // primary with the user's auto_explain on every execution (text,
 // VERBOSE) writes plans at the set rate for the set time, paced from the
-// size of one plan line as Cloud Logging received it. The collector must
-// keep up: the last mark, written after the burst, reaches postgres.log,
-// and no WARNING line says a range of the server log was passed over.
+// bytes each execution adds to the server's csvlog files (pg_ls_logdir,
+// over 200 executions). The collector must keep up: the last mark,
+// written after the burst, reaches postgres.log, and no WARNING line
+// says a range of the server log was passed over.
 // covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateCluster, google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance, google.logging.v2.LoggingServiceV2/ListLogEntries
 func TestAlloyDBLogBurst2810(t *testing.T) {
 	spec := os.Getenv(envAlloyDBLogBurst)
@@ -124,13 +125,35 @@ func TestAlloyDBLogBurst2810(t *testing.T) {
 	pg := alloyDBConn(ctx, t, d, primary.GetName(), "postgres", "burrow-pw")
 	defer func() { _ = pg.Close(ctx) }()
 	calib := fmt.Sprintf("burst2810-calibrate-%d", time.Now().UnixNano())
-	alloyDBExec(ctx, t, pg, alloyDBLogBurstQuery(calib, cols))
-	per := len(waitPlan(calib, 3*time.Minute))
-	if per < 10_000 {
-		t.Fatalf("the calibration plan line is %d bytes, want tens of KB", per)
+	calibQuery := alloyDBLogBurstQuery(calib, cols)
+	alloyDBExec(ctx, t, pg, calibQuery)
+	msg := len(waitPlan(calib, 3*time.Minute))
+	if msg < 10_000 {
+		t.Fatalf("the calibration plan line is %d bytes, want tens of KB", msg)
+	}
+	// The bytes each execution adds to the server's csvlog files: its
+	// plan line, the statement again in the line's query column, and
+	// Query insights' own plan line, which Cloud Logging never receives.
+	logBytes := func() int64 {
+		t.Helper()
+		var n int64
+		if err := pg.QueryRow(ctx, "SELECT coalesce(sum(size), 0)::bigint FROM pg_ls_logdir()").Scan(&n); err != nil {
+			t.Fatalf("pg_ls_logdir: %v", err)
+		}
+		return n
+	}
+	const calibN = 200
+	before := logBytes()
+	for i := 0; i < calibN; i++ {
+		alloyDBExec(ctx, t, pg, calibQuery)
+	}
+	time.Sleep(time.Second)
+	per := int((logBytes() - before) / calibN)
+	if per < msg {
+		t.Fatalf("each execution added %d bytes to the server log, less than its %d-byte plan line", per, msg)
 	}
 	want := int64(total) / int64(per)
-	t.Logf("one plan line is %d bytes: %d executions for %.1f GB at %.0f MB/s over %.0f s", per, want, total/1e9, mbps, seconds)
+	t.Logf("each execution writes %d bytes of server log (a %d-byte plan line): %d executions for %.1f GB at %.0f MB/s over %.0f s", per, msg, want, total/1e9, mbps, seconds)
 
 	const workers = 8
 	conns := make([]*pgx.Conn, workers)
