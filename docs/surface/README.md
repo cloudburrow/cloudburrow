@@ -22,7 +22,7 @@ fails when these pages or README.md's support matrix are stale, when a method is
 [`tools/surface/baseline.tsv`](../../tools/surface/baseline.tsv) does not list, and when the baseline
 lists a method that is no longer missing or gained one: the baseline only shrinks.
 
-**4032 methods: 3708 tested, 322 501, 2 licence-gated, 0 missing.**
+**4032 methods: 3713 tested, 317 501, 2 licence-gated, 0 missing.**
 
 | Service | Methods | Tested | 501 | Licence-gated | Missing |
 |---|---|---|---|---|---|
@@ -69,7 +69,7 @@ lists a method that is no longer missing or gained one: the baseline only shrink
 | [API Keys API (v2)](apikeys.md) | 9 | 9 | 0 | 0 | 0 |
 | [Firebase Rules API (v1)](firebaserules.md) | 11 | 11 | 0 | 0 | 0 |
 | [Compute Engine API (v1): VPC networking](compute.md) | 708 | 638 | 70 | 0 | 0 |
-| [Network Connectivity API (v1)](networkconnectivity.md) | 67 | 50 | 17 | 0 | 0 |
+| [Network Connectivity API (v1)](networkconnectivity.md) | 67 | 55 | 12 | 0 | 0 |
 | [Cloud Storage companion APIs (Batch Operations, Insights, Transfer v1)](storagejobs.md) | 50 | 50 | 0 | 0 | 0 |
 | [Backup and DR Service API (v1)](backupdr.md) | 61 | 55 | 6 | 0 | 0 |
 | [Cloud Identity API (v1)](cloudidentity.md) | 70 | 70 | 0 | 0 | 0 |
