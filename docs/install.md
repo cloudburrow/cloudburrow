@@ -652,6 +652,18 @@ What `prefetch` stores in `<state dir>/cache`, and how:
   `TestTheTerminalImageIsPrefetchedAndOptional`, `TestOfflinePlanIncludesTheTerminalImage` and
   `TestTerminalWaitsForTheBackgroundImport`.
 
+- **Images a resource runs** (#2695). With `managedkafka`, Apache Kafka's image (the pinned
+  `apache/kafka`) that every cluster's brokers run: `up` imports it into the node before anything
+  starts, as a backend's, and the first Managed Kafka Connect cluster, whose workers' image is
+  built on the host from it and from the connector plugins prefetch also stores, loads it into
+  Docker from the cache when Docker lacks it. With `memorystore`, the server image of every Redis
+  and Valkey version and of each line's previous maintenance release: optional, imported in the
+  background once the instance is ready, or first by the server that runs one. Not stored yet
+  (#2696): Cloud SQL's non-default database versions, Model Garden's engines, Kubernetes Engine's
+  other version's kubeadm images, and the images Dataproc, Dataflow, Dataform, buildpacks and
+  Compute Engine VMs pull. `TestEveryOnDemandImageIsPrefetched2695` and
+  `TestEveryRuntimeImagePinIsPrefetchedOrListed2695` keep the list.
+
 - **Vulnerability scanning** (#1912), only with `--vulnerability-scanning` (which needs `run`):
   Google's OSV-Scanner v2.7.1 for this machine (about 56 MB, from its GitHub release) and the OSV
   database snapshot it scans against (`osv-scanner/`), each checked against the SHA-256 in

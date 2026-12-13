@@ -512,6 +512,15 @@ section and add its link at the bottom.
 
 ### Fixed
 
+- `cloudburrow prefetch` now stores Managed Service for Apache Kafka's broker image (the pinned
+  `apache/kafka`), so `up --offline --services managedkafka`, or an instance whose nodes cannot
+  reach a registry, starts a cluster's brokers. Before, every cluster's nodes pulled the image
+  from Docker Hub and the cluster never became ready offline. The first Managed Kafka Connect
+  cluster's image build loads the same image into Docker from the cache instead of pulling it.
+  Prefetch also stores every Memorystore Redis and Valkey version's server image (before, only the
+  previous maintenance releases'). New tests fail when a runtime image is in neither the offline
+  plan nor an exemption list, which names its follow-up (#2696) (#2695).
+
 - AlloyDB: the server log lines an instance wrote just before an update restarted it (such as a
   database flag change) or it was stopped now reach `postgres.log`, its pgAudit entries and Query
   insights. Once the instance served again, the collector read its server as a new one,
