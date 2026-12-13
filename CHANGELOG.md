@@ -135,6 +135,17 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   `auto_explain` keeps PostgreSQL's behaviour. Removing a server now logs any step that takes 10 s
   or more.
 
+- AlloyDB: the server log collector's own parsing is about 13 times faster (#2810). It no longer
+  runs a regular expression over each plan's whole query text, parses csvlog records with two
+  allocations instead of a `csv.Reader` each, reads the log in PostgreSQL's binary result format
+  instead of hex, hands its lines to Cloud Logging as it reads them, and writes them in batches
+  rather than one `WriteLogEntries` a line. The entries, their order and the 256 KiB entry limit
+  are unchanged. On a 2 GiB synthetic burst it parses 617 MB/s of plans (45 MB/s before) and
+  248 MB/s of short lines (108 MB/s before). A pass that is behind logs its read rate in
+  CloudBurrow's own log. Still open: reads through the server's tunnel run at about 9 MB/s, so a
+  burst of your own `auto_explain` logging every statement (2 to 4 GB a minute) still reaches the
+  1 GiB disk bound, and the WARNING gap lines still appear.
+
 - Cloud SQL (#2445): a `PHYSICAL` backup restored into a high-availability (`REGIONAL`) PostgreSQL
   or MySQL instance swaps its primary's data directory too, and makes its standby again from the
   restored primary, with synchronous replication on, before the restore ends. A restore into a
