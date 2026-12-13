@@ -1312,15 +1312,16 @@ func (s *Server) boundLogDisk(ctx context.Context, src logSource, st *telemetryS
 				st.mu.Unlock()
 				continue
 			}
-			if overUnread && lf.offset < f.size {
+			if to := max(f.size-2, 0); overUnread && lf.offset < to {
 				// Every byte read is freed and the unread ones alone are
 				// over the bound: pass over this file's, to its end (the
 				// server may be inside a record there: read on from the
 				// first whole one, its start found from the last one's
-				// end, two bytes before).
-				st.logSkipped += f.size - lf.offset
-				gaps = append(gaps, st.logGapLine(f.name, lf.offset, f.size))
-				lf.restart(max(f.size-2, 0))
+				// end, two bytes before, which are kept, so a file the
+				// server no longer writes is not passed over again).
+				st.logSkipped += to - lf.offset
+				gaps = append(gaps, st.logGapLine(f.name, lf.offset, to))
+				lf.restart(to)
 			}
 			upTo := lf.offset &^ (logBlock - 1)
 			freed, read := lf.freed, lf.offset >= f.size

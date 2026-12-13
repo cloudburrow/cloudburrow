@@ -325,6 +325,18 @@ func TestTelemetryLogBurst2659(t *testing.T) {
 	if gaps != skipped {
 		t.Errorf("the gap lines announce %d bytes passed over, want every one of the %d", gaps, skipped)
 	}
+	// A file passed over to its end is not passed over again once the
+	// server has moved on (the instance's run: "2 bytes ... were not read"
+	// for the same file at every pass).
+	seen := map[string]bool{}
+	for _, l := range *shipped {
+		if m := regexp.MustCompile(`not read \((postgresql-[0-9]+\.csv, bytes [0-9]+ to [0-9]+)\)`).FindStringSubmatch(l.Text); m != nil {
+			if seen[m[1]] {
+				t.Errorf("the same gap announced twice: %s", m[1])
+			}
+			seen[m[1]] = true
+		}
+	}
 	for _, l := range *shipped {
 		e := &loggingpb.LogEntry{Payload: &loggingpb.LogEntry_TextPayload{TextPayload: l.Text}}
 		logging.FitEntry(e)
