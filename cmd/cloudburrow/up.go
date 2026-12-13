@@ -727,6 +727,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			monitoringSvc.computeCPU = computeSvc.API
 		}
 	}
+	// The Observability API's reports (#2771) render Cloud Monitoring's
+	// dashboards and are mailed to the local mail sink.
+	wireObservabilityReports(loggingSvc, monitoringSvc, mailSink)
 	monitoringSvc.register(coord)
 	// Kubernetes Engine's container logs and system metrics, shipped to
 	// this instance's Cloud Logging and Cloud Monitoring while both sides

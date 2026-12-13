@@ -356,6 +356,7 @@ const SHARING_TABS = ["/bigquery-sharing", "/bigquery-clean-rooms"];
 // BigQuery's Capacity management (#2193): its Slot reservations and Slot
 // commitments tabs.
 const CAPACITY_TABS = ["/bigquery-capacity", "/bigquery-commitments", "/bigquery-reservation-groups"];
+const DASHBOARDS_TABS = ["/monitoring/dashboards", "/monitoring/reports"];
 const LOGGING_SETTINGS = ["/logs/settings", "/logs/log-scopes", "/logs/trace-scopes", "/logs/observability-settings", "/logs/observability-buckets"];
 
 
@@ -1242,8 +1243,12 @@ const ROUTES = [
     kind: "Notification channel", section: "Operations", product: "monitoring", productTitle: "Monitoring" },
   { path: "/monitoring/uptime", service: "monitoring-uptime", icon: "monitoring", title: "Uptime checks",
     kind: "Uptime check", section: "Operations", product: "monitoring", productTitle: "Monitoring" },
-  { path: "/monitoring/dashboards", service: "monitoring-dashboards", icon: "monitoring", title: "Dashboards",
+  { path: "/monitoring/dashboards", service: "monitoring-dashboards", icon: "monitoring", title: "Dashboards", pageTabs: DASHBOARDS_TABS,
     kind: "Dashboard", section: "Operations", product: "monitoring", productTitle: "Monitoring" },
+  // The Observability API's reports (#2771): a dashboard's rendering,
+  // emailed; a tab beside the dashboards they render.
+  { path: "/monitoring/reports", service: "monitoring-reports", icon: "monitoring", title: "Dashboards", tabTitle: "Reports", pageTabs: DASHBOARDS_TABS,
+    navHidden: true, navAs: "/monitoring/dashboards", kind: "Report", section: "Operations", product: "monitoring", productTitle: "Monitoring" },
   { path: "/monitoring/groups", service: "monitoring-groups", icon: "monitoring", title: "Groups",
     kind: "Group", section: "Operations", product: "monitoring", productTitle: "Monitoring" },
   { path: "/monitoring/services", service: "monitoring-services", icon: "monitoring", title: "Services",
@@ -14655,6 +14660,10 @@ async function renderMail(view, selected) {
           el("dt", { text: "Received" }), el("dd", { text: mailTime(body.time) }),
           el("dt", { text: "Sent by" }), el("dd", { text: body.source })),
         el("pre", { class: "mail-text", id: "mail-message-text", tabindex: "0", "aria-label": "Message text", text: body.text || "" }),
+        // Attached files (#2771), such as an Observability report's rendering.
+        ...((body.attachments || []).length ? [el("ul", { id: "mail-message-attachments", "aria-label": "Attachments" },
+          ...body.attachments.map((a) => el("li", {}, el("a", { href: a.href, download: a.name, text: a.name }),
+            el("span", { class: "muted", text: ` ${a.contentType}, ${a.size} bytes` }))))] : []),
         el("details", {}, el("summary", { text: "Show original" }),
           el("pre", { class: "mail-text", id: "mail-message-raw", "aria-label": "Original message", text: body.raw || "" })),
         el("div", { class: "form-actions" }, del));

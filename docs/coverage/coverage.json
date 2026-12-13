@@ -2166,19 +2166,23 @@
     "Key": "developerconnect",
     "Title": "Developer Connect",
     "counts": {
-      "Unimplemented": 11,
-      "Verified": 25
+      "Unimplemented": 1,
+      "Verified": 35
     },
     "rows": [
       {
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/AddGitRepositoryLinkPullRequestComment",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/developerconnectscm2771_test.go:35 TestDeveloperConnectLinkSCM2771"
+        ]
       },
       {
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/AddGitRepositoryLinkPullRequestReviewComment",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/developerconnectscm2771_test.go:35 TestDeveloperConnectLinkSCM2771"
+        ]
       },
       {
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/CreateAccountConnector",
@@ -2245,8 +2249,10 @@
       },
       {
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/DiffGitRepositoryLinkCommit",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/developerconnectscm2771_test.go:35 TestDeveloperConnectLinkSCM2771"
+        ]
       },
       {
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/FetchAccessToken",
@@ -2270,28 +2276,38 @@
       },
       {
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/FetchGitRepositoryLinkCommit",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/developerconnectscm2771_test.go:35 TestDeveloperConnectLinkSCM2771"
+        ]
       },
       {
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/FetchGitRepositoryLinkCommitList",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/developerconnectscm2771_test.go:35 TestDeveloperConnectLinkSCM2771"
+        ]
       },
       {
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/FetchGitRepositoryLinkFileBlame",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/developerconnectscm2771_test.go:35 TestDeveloperConnectLinkSCM2771"
+        ]
       },
       {
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/FetchGitRepositoryLinkPullRequest",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/developerconnectscm2771_test.go:35 TestDeveloperConnectLinkSCM2771"
+        ]
       },
       {
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/FetchGitRepositoryLinkPullRequestList",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/developerconnectscm2771_test.go:35 TestDeveloperConnectLinkSCM2771"
+        ]
       },
       {
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/FetchLinkableGitRepositories",
@@ -2385,13 +2401,17 @@
       },
       {
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/ModifyGitRepositoryLinkPullRequest",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/developerconnectscm2771_test.go:35 TestDeveloperConnectLinkSCM2771"
+        ]
       },
       {
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/OpenGitRepositoryLinkPullRequest",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/developerconnectscm2771_test.go:35 TestDeveloperConnectLinkSCM2771"
+        ]
       },
       {
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/StartOAuth",
@@ -27378,8 +27398,7 @@
     "Key": "observability",
     "Title": "Observability API (v1)",
     "counts": {
-      "Unimplemented": 6,
-      "Verified": 45
+      "Verified": 51
     },
     "rows": [
       {
@@ -27677,33 +27696,45 @@
       },
       {
         "method": "observability.projects.locations.reports.create",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/observabilityreports2771_test.go:35 TestObservabilityReports2771"
+        ]
       },
       {
         "method": "observability.projects.locations.reports.delete",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/observabilityreports2771_test.go:35 TestObservabilityReports2771"
+        ]
       },
       {
         "method": "observability.projects.locations.reports.get",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/observabilityreports2771_test.go:35 TestObservabilityReports2771"
+        ]
       },
       {
         "method": "observability.projects.locations.reports.list",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/observabilityreports2771_test.go:35 TestObservabilityReports2771"
+        ]
       },
       {
         "method": "observability.projects.locations.reports.patch",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/observabilityreports2771_test.go:35 TestObservabilityReports2771"
+        ]
       },
       {
         "method": "observability.projects.locations.reports.send",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/observabilityreports2771_test.go:35 TestObservabilityReports2771"
+        ]
       },
       {
         "method": "observability.projects.locations.scopes.get",

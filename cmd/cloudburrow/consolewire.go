@@ -641,6 +641,11 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 			// The Observability API's settings and buckets (#2117), tabs
 			// of Settings too.
 			observabilitySettingsProvider{screen}, observabilityBucketsProvider{screen})
+		// The Observability API's reports (#2771), a tab of Monitoring's
+		// Dashboards: they render its dashboards.
+		if enabled[config.ServiceMonitoring] && d.monitoring != nil {
+			providers = append(providers, monitoringReportsProvider{screen})
+		}
 		// Log Analytics (#1863), over the buckets' linked datasets in the
 		// instance's BigQuery; without BigQuery the page says it is not
 		// available.

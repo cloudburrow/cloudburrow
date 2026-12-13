@@ -97,11 +97,12 @@ func (a *Admin) ServeObservability(w http.ResponseWriter, r *http.Request) bool 
 		}
 		return true
 	}
-	// Reports (google.golang.org/api v0.317.0's observability/v1: create,
-	// get, list, patch, delete and send, which emails a dashboard's
-	// rendering) are not built: refused UNIMPLEMENTED (#2762).
-	if len(parts) >= 4 && parts[3] == "reports" {
-		rest.WriteError(w, apierror.Unimplemented("%s is not implemented", obsReportsMethod(r.Method, parts)))
+	// Reports (#2771): create, get, list, patch, delete and send, which
+	// mails a dashboard's rendering to the local mail sink (obsreports.go).
+	if len(parts) >= 4 && parts[3] == "reports" && len(parts) <= 5 {
+		if err := a.serveReports(w, r, parts[0], parts[2], parts[4:]); err != nil {
+			rest.WriteError(w, err)
+		}
 		return true
 	}
 	if len(parts) != 5 || parts[3] != "scopes" {
@@ -270,25 +271,4 @@ func (a *Admin) forgetDefaultLogScope(project, id string) error {
 		return apierror.Internal(err, "writing the scope")
 	}
 	return nil
-}
-
-// obsReportsMethod is the discovery ID of the reports method a request
-// names, for its 501.
-func obsReportsMethod(httpMethod string, parts []string) string {
-	verb := "reports"
-	switch {
-	case len(parts) == 4 && httpMethod == http.MethodPost:
-		verb = "create"
-	case len(parts) == 4:
-		verb = "list"
-	case strings.HasSuffix(parts[len(parts)-1], ":send"):
-		verb = "send"
-	case httpMethod == http.MethodGet:
-		verb = "get"
-	case httpMethod == http.MethodPatch:
-		verb = "patch"
-	case httpMethod == http.MethodDelete:
-		verb = "delete"
-	}
-	return "observability.projects.locations.reports." + verb
 }

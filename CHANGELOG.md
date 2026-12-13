@@ -296,6 +296,21 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   registry as before. CI sets it behind its egress block, so no node asks a
   registry outside the machine; the block's sink also answers `example.invalid`, the console tests'
   deliberately unpullable registry, NXDOMAIN, as public DNS does.
+- Observability API reports (#2771): `projects.locations.reports` create, get, list, patch, delete
+  and send are served on the Logging port; they answered 501. A report snapshots a Cloud Monitoring
+  dashboard; send renders it as PDF, PNG or HTML and emails it, attached, to its recipients through
+  the local mail sink. The console's Mail page now lists and downloads attachments, and Monitoring's
+  Dashboards gains a Reports tab.
+- Developer Connect: a git repository link's pull request, commit and blame methods are served
+  (#2771), which the developerconnect 1.4.0 SDK added and which answered 501:
+  `OpenGitRepositoryLinkPullRequest`, `FetchGitRepositoryLinkPullRequest`,
+  `FetchGitRepositoryLinkPullRequestList`, `ModifyGitRepositoryLinkPullRequest`,
+  `AddGitRepositoryLinkPullRequestComment`, `AddGitRepositoryLinkPullRequestReviewComment`,
+  `FetchGitRepositoryLinkCommit`, `FetchGitRepositoryLinkCommitList`, `DiffGitRepositoryLinkCommit`
+  and `FetchGitRepositoryLinkFileBlame`, over gRPC and JSON, each with its IAM permission. They act on
+  the linked Secure Source Manager repository: its pull requests and comments are the ones the link
+  opens and changes. A linked repository's console page has Open, Modify and Comment on pull request
+  through link.
 - Source builds offline: `up --offline` builds with Google's buildpacks (Cloud Run source
   deploys, `SubmitBuild`'s `buildpack_build`, Cloud Run functions) instead of refusing them.
   Google's builder installs the language runtime during the build, from dl.google.com; offline it

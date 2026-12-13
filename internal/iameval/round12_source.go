@@ -139,7 +139,11 @@ var SSMTestRepoJSON = regexp.MustCompile(`^/v1/(projects/[^/]+/locations/[^/]+/r
 // developerconnect.gitRepositoryLinks.*, on parent for a list or a create
 // and on the resource otherwise; fetchLinkableGitRepositories on the
 // connection, fetchGitRefs, fetchReadToken and fetchReadWriteToken on the
-// link. Its operations are developerconnect.operations.get, .list, .cancel
+// link, and the link's pull request, commit and blame methods (#2771)
+// their own gitRepositoryLinks permissions on the link (openPullRequest,
+// fetchPullRequest, fetchPullRequestList, modifyPullRequest,
+// addPullRequestComment, addPullRequestReviewComment, fetchCommit,
+// fetchCommitList, diffCommit, fetchFileBlame: Google's permission index). Its operations are developerconnect.operations.get, .list, .cancel
 // and .delete (projects.locations.operations' pages), checked by the port's
 // Operations mixin (RunPortOperation) and DeveloperConnectOpsJSON. It keeps
 // no resource-level policies. Google's wording of a denial is UNVERIFIED
@@ -162,6 +166,17 @@ var DeveloperConnect = &Service{
 		"FetchGitRefs":                 {"developerconnect.gitRepositoryLinks.fetchGitRefs", "git_repository_link"},
 		"FetchReadToken":               {"developerconnect.gitRepositoryLinks.fetchReadToken", "git_repository_link"},
 		"FetchReadWriteToken":          {"developerconnect.gitRepositoryLinks.fetchReadWriteToken", "git_repository_link"},
+		// developerconnect v1.4.0's pull request, commit and blame methods (#2771).
+		"OpenGitRepositoryLinkPullRequest":             {"developerconnect.gitRepositoryLinks.openPullRequest", "name"},
+		"FetchGitRepositoryLinkPullRequest":            {"developerconnect.gitRepositoryLinks.fetchPullRequest", "name"},
+		"FetchGitRepositoryLinkPullRequestList":        {"developerconnect.gitRepositoryLinks.fetchPullRequestList", "name"},
+		"ModifyGitRepositoryLinkPullRequest":           {"developerconnect.gitRepositoryLinks.modifyPullRequest", "name"},
+		"AddGitRepositoryLinkPullRequestComment":       {"developerconnect.gitRepositoryLinks.addPullRequestComment", "name"},
+		"AddGitRepositoryLinkPullRequestReviewComment": {"developerconnect.gitRepositoryLinks.addPullRequestReviewComment", "name"},
+		"FetchGitRepositoryLinkCommit":                 {"developerconnect.gitRepositoryLinks.fetchCommit", "name"},
+		"FetchGitRepositoryLinkCommitList":             {"developerconnect.gitRepositoryLinks.fetchCommitList", "name"},
+		"DiffGitRepositoryLinkCommit":                  {"developerconnect.gitRepositoryLinks.diffCommit", "name"},
+		"FetchGitRepositoryLinkFileBlame":              {"developerconnect.gitRepositoryLinks.fetchFileBlame", "name"},
 	}, "/google.cloud.developerconnect.v1.DeveloperConnect/"),
 	Deny: newerDenyOf,
 }

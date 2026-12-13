@@ -65,7 +65,9 @@ type SecureSourceManagerServer struct {
 // the port's base URL, which repositories' git URLs name.
 func (s *Server) SecureSourceManager(gitBase func() string) *SecureSourceManagerServer {
 	ssmGitBase.Store(gitBase)
-	return &SecureSourceManagerServer{s: s, gitBase: gitBase}
+	m := &SecureSourceManagerServer{s: s, gitBase: gitBase}
+	ssmServerRef.Store(m) // Developer Connect's link methods act through it (#2771)
+	return m
 }
 
 // Register adds the service to a gRPC server or a JSON transcoder.

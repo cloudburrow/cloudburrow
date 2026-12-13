@@ -22,7 +22,7 @@ fails when these pages or README.md's support matrix are stale, when a method is
 [`tools/surface/baseline.tsv`](../../tools/surface/baseline.tsv) does not list, and when the baseline
 lists a method that is no longer missing or gained one: the baseline only shrinks.
 
-**4032 methods: 3713 tested, 317 501, 2 licence-gated, 0 missing.**
+**4032 methods: 3729 tested, 301 501, 2 licence-gated, 0 missing.**
 
 | Service | Methods | Tested | 501 | Licence-gated | Missing |
 |---|---|---|---|---|---|
@@ -33,7 +33,7 @@ lists a method that is no longer missing or gained one: the baseline only shrink
 | [Cloud Build](cloudbuild.md) | 19 | 19 | 0 | 0 | 0 |
 | [Cloud Build repositories (2nd gen)](cloudbuildv2.md) | 14 | 14 | 0 | 0 | 0 |
 | [Secure Source Manager](securesourcemanager.md) | 53 | 53 | 0 | 0 | 0 |
-| [Developer Connect](developerconnect.md) | 36 | 25 | 11 | 0 | 0 |
+| [Developer Connect](developerconnect.md) | 36 | 35 | 1 | 0 | 0 |
 | [Eventarc](eventarc.md) | 42 | 42 | 0 | 0 | 0 |
 | [Container Analysis](containeranalysis.md) | 18 | 18 | 0 | 0 | 0 |
 | [Cloud Functions v2](functions.md) | 8 | 8 | 0 | 0 | 0 |
@@ -77,7 +77,7 @@ lists a method that is no longer missing or gained one: the baseline only shrink
 | [Cloud Quotas API (v1)](cloudquotas.md) | 8 | 8 | 0 | 0 | 0 |
 | [Cloud Billing API and Budget API (v1)](billing.md) | 18 | 18 | 0 | 0 | 0 |
 | [Site Verification API (v1)](siteverification.md) | 7 | 7 | 0 | 0 | 0 |
-| [Observability API (v1)](observability.md) | 51 | 45 | 6 | 0 | 0 |
+| [Observability API (v1)](observability.md) | 51 | 51 | 0 | 0 | 0 |
 | [Cloud DNS API (v1)](dns.md) | 51 | 51 | 0 | 0 | 0 |
 | [GKE Hub API (v1)](gkehub.md) | 73 | 11 | 62 | 0 | 0 |
 | [Workload Identity Federation (IAM v1 pools, STS v1)](workloadidentity.md) | 88 | 63 | 25 | 0 | 0 |
