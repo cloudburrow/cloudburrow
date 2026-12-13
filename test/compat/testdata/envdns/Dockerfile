@@ -53,10 +53,11 @@ RUN case "$(uname -m)" in \
 # Apache Maven 3.9 (#2806): bookworm's Maven 3.8 cannot check what it
 # downloads against a committed list, and 3.9's resolver can. Its release
 # archive from Maven Central, checked against the SHA-512 Apache publishes
-# for it (dependencies.json's testOracles.apacheMaven).
+# and the SHA-256 every pinned download carries (testOracles.apacheMaven).
 RUN curl --retry 5 --retry-all-errors --connect-timeout 20 --speed-limit 1024 --speed-time 60 -fsSLo /tmp/maven.tar.gz \
       https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.9.16/apache-maven-3.9.16-bin.tar.gz \
  && echo "831a8591fe20c8243b1dbe7d71e3244f31d1665b0804b2e825e38cbbe5ce0cafb8338851f90780735568773e0a6cd07bbec107cda0b896b008b861075358b6f6  /tmp/maven.tar.gz" | sha512sum -c - \
+ && echo "80ffca22aed9e8b9713a232f3394fd81d7f20322df75efdb2b047dbd3e3a23bb  /tmp/maven.tar.gz" | sha256sum -c - \
  && tar -xzf /tmp/maven.tar.gz -C /opt && rm /tmp/maven.tar.gz \
  && ln -s /opt/apache-maven-3.9.16/bin/mvn /usr/local/bin/mvn
 COPY pom.xml Probe.java /java/
