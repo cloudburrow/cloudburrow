@@ -267,7 +267,7 @@ func (c *roleCatalog) schemaGrantObjects(all, schema string) (kind string, objs 
 	case strings.Contains(all, "TABLES"):
 		objs = inSchema(c.tables, schema)
 		if c.pg {
-			// UNVERIFIED (2026-12-13): PostgreSQL's ALL TABLES covers views
+			// UNVERIFIED (re-read 2026-12-13): PostgreSQL's ALL TABLES covers views
 			// too (PostgreSQL's GRANT); Spanner's PostgreSQL page does not
 			// say otherwise.
 			objs = append(objs, inSchema(c.views, schema)...)
@@ -278,7 +278,7 @@ func (c *roleCatalog) schemaGrantObjects(all, schema string) (kind string, objs 
 	case strings.Contains(all, "CHANGE STREAMS"):
 		return "CHANGE STREAM", inSchema(c.changeStreams, schema)
 	case strings.Contains(all, "FUNCTIONS"), strings.Contains(all, "ROUTINES"):
-		// UNVERIFIED (2026-12-13): the functions a role can be granted are
+		// UNVERIFIED (re-read 2026-12-13): the functions a role can be granted are
 		// the change streams' read functions, so ALL FUNCTIONS IN SCHEMA
 		// covers those of the schema's change streams.
 		for _, cs := range inSchema(c.changeStreams, schema) {
@@ -380,7 +380,7 @@ func expandSchemaGrants(c *roleCatalog, stmts []string, pg bool) ([]string, erro
 
 // checkTargets refuses a GRANT or REVOKE on a change stream, sequence,
 // read function, schema or model the database does not have (tables, views
-// and columns: checkRoleObjects). UNVERIFIED (2026-12-13): Google documents
+// and columns: checkRoleObjects). UNVERIFIED (re-read 2026-12-13): Google documents
 // that each must exist, not the code or message of the refusal, which
 // follow the emulator's "Table not found: T" (NOT_FOUND).
 func (c *roleCatalog) checkTargets(kind string, objs []string) error {
@@ -455,7 +455,7 @@ func init() {
 
 // gsqlQuote is a GoogleSQL name as GetDatabaseDdl prints it: in
 // backticks only when it is not a plain identifier or is reserved.
-// UNVERIFIED (2026-12-13): Google does not document GetDatabaseDdl's text
+// UNVERIFIED (re-read 2026-12-13): Google does not document GetDatabaseDdl's text
 // for roles; the documented GoogleSQL forms are used ("GRANT SELECT ON
 // TABLE employees TO ROLE hr_analyst", "GRANT ROLE r1 TO ROLE r2").
 func gsqlQuote(name string) string {
@@ -566,7 +566,7 @@ func (s *Instances) infoCondition(ctx context.Context, session string, p *rolePr
 		expr = "(" + strings.Join(parts, " || '\x1f' || ") + ")"
 	}
 	// Spanner's own objects (INFORMATION_SCHEMA's, SPANNER_SYS's) stay listed:
-	// UNVERIFIED (2026-12-13), the page filters by the privileges on the
+	// UNVERIFIED (re-read 2026-12-13), the page filters by the privileges on the
 	// user's objects and names none for Spanner's.
 	schemaCol := cols[0]
 	system := schemaCol + " IN ('INFORMATION_SCHEMA', 'SPANNER_SYS')"
@@ -690,7 +690,7 @@ func (s *Instances) visibleKeys(ctx context.Context, session string, p *rolePriv
 			lower := strings.ToLower(r[2])
 			read := strings.HasPrefix(lower, "read_")
 			// "Visible when the user has EXECUTE on the change stream read
-			// function"; UNVERIFIED (2026-12-13): a GoogleSQL user-defined
+			// function"; UNVERIFIED (re-read 2026-12-13): a GoogleSQL user-defined
 			// function, which no GRANT names, stays visible.
 			if !read || p.has("EXECUTE", "TABLE FUNCTION", fn, "") || p.has("EXECUTE", "FUNCTION", fn, "") || p.has("EXECUTE", "ROUTINE", fn, "") {
 				out = append(out, key(r[0], r[1]))
@@ -724,7 +724,7 @@ func (s *Instances) visibleKeys(ctx context.Context, session string, p *rolePriv
 		if !ok {
 			return nil, false
 		}
-		// UNVERIFIED (2026-12-13): "you can only view sequences that you have
+		// UNVERIFIED (re-read 2026-12-13): "you can only view sequences that you have
 		// privileges to view"; either of a sequence's privileges is taken.
 		for _, r := range rs {
 			sq := obj(r[0], r[1])
@@ -751,7 +751,7 @@ func (g *graphMeta) elements() []graphElement {
 // SQL query that reads the same rows (plangraph.go), whose accesses need
 // their privileges; when the front cannot write that query, SELECT on each
 // element table's keys and on each column a property is defined on, of
-// each graph the query reads. UNVERIFIED (2026-12-13): Google's pages show
+// each graph the query reads. UNVERIFIED (re-read 2026-12-13): Google's pages show
 // a graph read through its element tables' privileges (a definer's rights
 // view granted SELECT), not what a query of part of a graph needs.
 func (s *Instances) authorizeGraph(ctx context.Context, session, sql string, acc []sqlAccess) ([]sqlAccess, error) {
