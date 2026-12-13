@@ -91,6 +91,9 @@ func (g *GKE) SetClusterPodRanges(ctx context.Context, kind string, ranges []str
 		if _, err := r.Run(ctx, "kubectl", "--kubeconfig", kc, "-n", "kube-system", "rollout", "status", "daemonset", "kindnet", "--timeout=180s"); err != nil {
 			return fmt.Errorf("kindnet did not roll out: %w", err)
 		}
+		if err := g.orderKindnetMasq(ctx, kind, want); err != nil {
+			return err
+		}
 	}
 	conf, err := r.Run(ctx, "kubectl", "--kubeconfig", kc, "-n", "kube-system", "get", "configmap", "kube-proxy", "-o", `jsonpath={.data.config\.conf}`)
 	if err != nil {
@@ -111,6 +114,52 @@ func (g *GKE) SetClusterPodRanges(ctx context.Context, kind string, ranges []str
 		return fmt.Errorf("kube-proxy did not roll out: %w", err)
 	}
 	return nil
+}
+
+// kindnetMasqChain is kindnet's masquerade chain (kind's ip-masq-agent):
+// a RETURN for each of POD_SUBNET's ranges, then MASQUERADE.
+const kindnetMasqChain = "KIND-MASQ-AGENT"
+
+// orderKindnetMasq rewrites kindnet's masquerade chain on each node of
+// kind's cluster in kindnet's own order for podSubnet (a POD_SUBNET).
+// kindnet only appends the rules it misses, so on a node that ran it
+// before a range was added, the new range's RETURN lands after the
+// chain's MASQUERADE and a pod's traffic to that range leaves from the
+// node's address (found by TestGKEAdditionalPodRanges2665 on a live
+// cluster, 2026-12-13). The chain is replaced at once (iptables-restore
+// --noflush flushes only the chains it declares), with kindnet's rule
+// specs and comments, so kindnet's next sync finds every rule and adds
+// none.
+func (g *GKE) orderKindnetMasq(ctx context.Context, kind, podSubnet string) error {
+	r := g.runner()
+	out, err := r.Run(ctx, "kubectl", "--kubeconfig", g.kubeconfig(kind), "get", "nodes", "-o", "jsonpath={.items[*].metadata.name}")
+	if err != nil {
+		return fmt.Errorf("list the cluster's nodes: %w", err)
+	}
+	rules := kindnetMasqRules(podSubnet)
+	for _, node := range strings.Fields(out) {
+		if !strings.HasPrefix(node, kind+"-") {
+			continue
+		}
+		if _, err := r.Run(ctx, "docker", "exec", node, "sh", "-c", `printf '%s' "$1" | iptables-restore --noflush`, "sh", rules); err != nil {
+			return fmt.Errorf("order kindnet's masquerade on %s: %w", node, err)
+		}
+	}
+	return nil
+}
+
+// kindnetMasqRules is kindnet's IPv4 masquerade chain for podSubnet, as
+// iptables-restore input.
+func kindnetMasqRules(podSubnet string) string {
+	var b strings.Builder
+	b.WriteString("*nat\n:" + kindnetMasqChain + " - [0:0]\n")
+	for _, r := range strings.Split(podSubnet, ",") {
+		if r = strings.TrimSpace(r); r != "" && !strings.Contains(r, ":") {
+			fmt.Fprintf(&b, "-A %s -d %s -m comment --comment \"kind-masq-agent: local traffic is not subject to MASQUERADE\" -j RETURN\n", kindnetMasqChain, r)
+		}
+	}
+	fmt.Fprintf(&b, "-A %s -m comment --comment \"kind-masq-agent: outbound traffic is subject to MASQUERADE (must be last in chain)\" -j MASQUERADE\nCOMMIT\n", kindnetMasqChain)
+	return b.String()
 }
 
 // kindnetPodSubnets is kindnet's POD_SUBNET cur with every IPv4 range of

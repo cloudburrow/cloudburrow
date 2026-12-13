@@ -32,6 +32,8 @@ func (f *peerRunner) Run(ctx context.Context, name string, args ...string) (stri
 		return f.kindnet, nil
 	case strings.Contains(cmd, "get configmap kube-proxy"):
 		return f.proxyConf, nil
+	case strings.Contains(cmd, "get nodes -o jsonpath={.items[*].metadata.name}"):
+		return OwnerPrefix + "-gke-m-control-plane " + OwnerPrefix + "-gke-m-5044-1", nil
 	}
 	return f.maxPodsRunner.Run(ctx, name, args...)
 }
@@ -112,10 +114,20 @@ func TestSetClusterPodRanges2665(t *testing.T) {
 	all := strings.Join(r.calls, "\n")
 	for _, want := range []string{"set env daemonset/kindnet POD_SUBNET=10.61.0.0/20,10.70.0.0/22,fd00::/64",
 		`"config.conf":"apiVersion: kubeproxy.config.k8s.io/v1alpha1\nclusterCIDR: 10.61.0.0/20\ndetectLocalMode: NodeCIDR\nkind: KubeProxyConfiguration\n"`,
-		"rollout restart daemonset kube-proxy"} {
+		"rollout restart daemonset kube-proxy",
+		// kindnet's masquerade chain in order on every node: each range's
+		// RETURN before the MASQUERADE.
+		"docker exec " + k + "-control-plane sh -c",
+		"docker exec " + k + "-5044-1 sh -c"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("no %q in\n%s", want, all)
 		}
+	}
+	rules := kindnetMasqRules("10.61.0.0/20,10.70.0.0/22,fd00::/64")
+	if !strings.HasPrefix(rules, "*nat\n:KIND-MASQ-AGENT - [0:0]\n-A KIND-MASQ-AGENT -d 10.61.0.0/20 ") ||
+		strings.Index(rules, "-d 10.70.0.0/22") > strings.Index(rules, "-j MASQUERADE") || strings.Contains(rules, "fd00") ||
+		!strings.HasSuffix(rules, "(must be last in chain)\" -j MASQUERADE\nCOMMIT\n") || !strings.Contains(all, rules) {
+		t.Errorf("kindnet's masquerade chain:\n%s", rules)
 	}
 	if s, ch := nodeCIDRLocal("detectLocalMode: NodeCIDR\n"); ch || s != "detectLocalMode: NodeCIDR\n" {
 		t.Errorf("NodeCIDR again changed: %q", s)
