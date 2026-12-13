@@ -930,11 +930,10 @@ script and workflow step that calls the GitHub API waits it out, within a bound 
   release.yml) downloads the pinned archive through it (300 s a try, `SPANNER_FETCH_SECONDS`), and
   `scripts/osv-mirror.sh` makes each of its `gh` calls through it: reads and the `--clobber`
   upload 3 tries, a pull request, issue or comment one.
-- `compat-coverage` (ci.yml) and `nightly-coverage` (nightly-sql-ephemeral.yml) fetch the parts'
-  `compat-log-*` with `fetch-artifact.sh --each`, which extracts each artifact into
-  `<dir>/<artifact name>`, as `actions/download-artifact` does with a pattern and no
-  `merge-multiple`, 8 at a time (`FETCH_EACH_JOBS`); as there, a glob that matches nothing is no
-  failure, so the coverage step still names each part whose log is missing.
+- `compat-coverage` (ci.yml) and `nightly-coverage` (nightly-sql-ephemeral.yml) keep
+  `actions/download-artifact` for the parts' `compat-log-*`, with no permissions beyond the
+  workflow's: fetching them through `fetch-artifact.sh` would add about 340 API calls a run
+  against the same installation rate limit.
 - `tools/depcheck` (the Dependencies nightly) waits a refusal of `releases/latest` out the same
   way, within `-rate-wait` (5 minutes) for the whole run; past it the component is reported
   unreachable, saying it was the rate limit.
@@ -944,8 +943,8 @@ script and workflow step that calls the GitHub API waits it out, within a bound 
 The durations jobs' sparse checkouts take `.github/scripts/gh-api.sh` with
 `scripts/ci-job-durations.sh`. `test/repo/ghratelimitrest_test.go` fails on a `gh` call in CI's
 workflows and scripts outside `bounded.sh` (or `gh-api.sh`'s helpers), checks the sparse
-checkouts and the coverage jobs' fetch, and runs `osv-mirror.sh upload` against a `gh` refused
-once; `TestReportRedRunsJobsAreBoundedAndLeastPrivilege` allows its jobs that one checkout and no
+checkouts and that the coverage jobs keep `actions/download-artifact`, and runs
+`osv-mirror.sh upload` against a `gh` refused once; `TestReportRedRunsJobsAreBoundedAndLeastPrivilege` allows its jobs that one checkout and no
 other action, and `actions: read`, `contents: read` and `issues: write` alone. `test/repo/ghratelimit_test.go` runs `ci-job-durations.sh`,
 `bounded.sh` and `gh-api.sh` against a `gh` that refuses with the rate limit and a `rate_limit`
 whose reset is 2 s or an hour away, and `fetch-artifact.sh` against a server answering 403 with
