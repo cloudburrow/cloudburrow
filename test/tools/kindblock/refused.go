@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,7 +20,9 @@ import (
 // line to the host, it names the pod whose address SRC is, from the node's
 // containerd (podsScript): "pod NAMESPACE/NAME container C", or
 // "containers A,B" for a pod of several (they share its address), or "the
-// node" for the node's own address (its processes and hostNetwork pods).
+// node" for the node's own address, IPv4 or IPv6 (its processes and
+// hostNetwork pods; the sink has named the process, or the kernel for an
+// ICMP error, before it: "process kubelet[812] the node").
 // keep still counts the REJECT rules' packets, and reports the ones no
 // line named, so a lost NFLOG message is still a BLOCKED line.
 
@@ -128,7 +131,7 @@ func (p pod) describe() string {
 // or "pod ?" when no sandbox on the node holds the address (one deleted
 // meanwhile).
 func (n *node_) source(ctx context.Context, ip string) string {
-	if n.addr.IsValid() && ip == n.addr.Addr().String() {
+	if n.isNode(ip) {
 		return "the node"
 	}
 	n.pods.mu.Lock()
@@ -169,4 +172,36 @@ func attribute(line string, source func(ip string) string) (string, int) {
 		return head + " " + source(src) + " from " + src, packets
 	}
 	return line, packets
+}
+
+// isNode reports whether ip is one of the node's own addresses on the kind
+// network, IPv4 or IPv6 (a Kubernetes Engine node's kubelet dials its
+// control plane from its IPv6 address too: "pod ?" before, #2756).
+func (n *node_) isNode(ip string) bool {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return false
+	}
+	a = a.Unmap()
+	if n.addr.IsValid() && a == n.addr.Addr() {
+		return true
+	}
+	for _, p := range n.net6 {
+		if a == p.Addr() {
+			return true
+		}
+	}
+	return false
+}
+
+// globalPrefixes6 reads `ip -6 -o addr show scope global`'s addresses, one
+// ADDR/BITS a line.
+func globalPrefixes6(out string) []netip.Prefix {
+	var ps []netip.Prefix
+	for _, l := range strings.Fields(out) {
+		if p, err := netip.ParsePrefix(l); err == nil && p.Addr().Is6() && !p.Addr().Is4In6() && !p.Addr().IsLinkLocalUnicast() {
+			ps = append(ps, p)
+		}
+	}
+	return ps
 }

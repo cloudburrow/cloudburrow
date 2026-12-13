@@ -26,6 +26,14 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ## [Unreleased]
 
+### Kubernetes Engine
+
+- A private cluster's control plane reached over VPC Network Peering opens its connections to its nodes
+  from its control plane /28 over the network (#2563), so VPC firewall rules and firewall policies decide
+  them as on Google: GKE's `-master` rule lets `kubectl logs` and `exec` reach the kubelet on 10250, an
+  admission webhook on another pod port needs a rule allowing it from the /28, and a deny of the /28 stops
+  both.
+
 ### Compute and networking
 
 - Firewall policy rules' FQDN objects (`srcFqdns` in ingress, `destFqdns` in egress rules of
@@ -46,6 +54,9 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   IPv6 traffic is mirrored for a filter's IPv6 ranges, and Kubernetes Engine nodes (and their pods'
   traffic) are selected by tag, subnet or instance. Console: VPC network > Packet mirroring.
   Firewall policies' packet mirroring rules remain 501 (#2832); second interfaces are not mirrored (#2838).
+- Compute Engine: an operation's outcome is written to the state file before the operation is
+  reported done, so `zoneOperations.wait` (or `cloudburrow stop`) no longer returns while the state
+  file is still being written (#2843).
 - Network Connectivity Center: gateway spokes (`Spoke.gateway`) and their advertised routes are served
   (#2771): `CreateGatewayAdvertisedRoute`, `GetGatewayAdvertisedRoute`, `ListGatewayAdvertisedRoutes`,
   `UpdateGatewayAdvertisedRoute` and `DeleteGatewayAdvertisedRoute`, which the networkconnectivity
@@ -540,6 +551,39 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- CI: every packet the kind nodes' egress block refuses now says what sent it (#2756). A packet from
+  the node's own address names the process holding its source port (`process kubelet[812]`, or
+  `process outside the node` for Docker's resolver), an ICMP error names the packet it answers and the
+  kernel, and a Kubernetes Engine node's IPv6 address is `the node`, not `pod ?`. The ~1,024 refused
+  port unreachables to 127.0.0.11 every 4 s in some parts (main run 49123174743) were a DNS loop: the
+  sink relayed a single-label name to Docker's resolver, which forwarded it to the host's upstream
+  server, which the block sent back to the sink. The sink now relays only queries sent to the node's
+  resolver; one sent elsewhere is logged (`dns NAME type T to ADDR:53`, GOOGLE for Google's servers)
+  and answered NXDOMAIN. The node's IPv6 subnet of the kind network is let by, as its IPv4 subnet is.
+- CI (main run 49123174743): the localai, localaispeech and alloydbai parts no longer fetch
+  whisper.cpp's model from Hugging Face, whose 429 failed `TestSpeechV1Channels2131LongRunning` and
+  `TestBigQueryMLTranscribeLongMP3`: it is pinned in dependencies.json (`localai.whisperModel`, held
+  to internal/localai's pin by `TestWhisperPinMatchesDependencies`), fetched once with the
+  generation model by `scripts/localai-models.sh`, cached keyed by both pins, and copied into the
+  instance's models directory, where the instance verifies it and fetches nothing. A compat part
+  whose instance's start leaves its compat tests less than their planned time now fails before
+  them as "setup ran long", naming setup and `up`, instead of a timeout that blamed the test it
+  stopped (run 4/22's `TestWorkbenchJupyterLab`, 54 s into its planned 196, after a 291 s setup and
+  a 4m40s `up`). The BYOC walk-through keeps 60 s, not 90, for its checks and cleanup (they take
+  about 24 s): `TestByocWalkThroughMovesAcrossClouds`' move to the Azure VM, which ran normally,
+  finished 4 s past its deadline; its planned time is 440 s (416).
+- Kubernetes Engine: a new Standard cluster is RUNNING only once kube-dns (CoreDNS) and kind's
+  local-path provisioner have left its control plane node for its nodes. Since #2575 the control
+  plane node takes a pod range outside the cluster's, as GKE's control plane takes none, and its
+  old kube-dns pods kept serving, with an address of that range (10.111.255.2), while the new ones
+  started on the nodes; on GKE a RUNNING cluster's kube-dns pods all have addresses of its pod range
+  (TestGKEServicesAndPodRanges2546, main run 49123174743). The wait is bounded at three minutes, for
+  a cluster whose nodes cannot take them, whose kube-dns then stays Pending as on GKE.
+- Compat: TestAppHubMultiRegional reads a MULTI_REGIONAL scope back over REST too: since the App Hub
+  client bump to v1.5.0 (#2711), which names `Scope_MULTI_REGIONAL`, the REST client no longer
+  discards it. TestMemorystoreValkeyInstance starts a new cluster client from the discovery endpoint
+  after a node type change, which replaces every node (#2750), and checks that endpoint stays the
+  same, as #2803 did for TestMemorystoreRedisCluster.
 - CI's 15-minute job check (`scripts/ci-job-durations.sh`, in `ci-green` and the other workflows'
   durations jobs) no longer fails a green run on GitHub's rate limit: it waits until the limit
   resets, within 240 s (360 in `ci-green`), asking only the refused page again, and when that

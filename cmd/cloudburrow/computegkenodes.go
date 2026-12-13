@@ -52,7 +52,7 @@ sed -n '/^nft$/,$p' "$RUN/conf" | sed 1d > "$RUN/ruleset"
 nft -f "$RUN/ruleset.nft" || { echo "cannot apply the firewall rules" >&2; exit 1; }
 vni=$(val vni); mtu=$(val mtu); addr=$(val addr); mac=$(val mac)
 # A control plane without a private endpoint has only its table.
-if [ -z "$vni" ]; then ip link del vpc0 2>/dev/null; echo "table only"; exit 0; fi
+if [ -z "$vni" ]; then ip link del vpc0 2>/dev/null; while ip rule del lookup 2563 2>/dev/null; do :; done; echo "table only"; exit 0; fi
 if [ "$(cat "$RUN/vni" 2>/dev/null)" != "$vni" ] || ! ip link show vpc0 >/dev/null 2>&1; then
   ip link del vpc0 2>/dev/null
   ip link add vpc0 type vxlan id "$vni" dstport 4789 dev eth0 nolearning || { echo "cannot make vpc0" >&2; exit 1; }
@@ -89,6 +89,23 @@ done < "$RUN/routesvia"
 ip -4 route show dev vpc0 | while read -r cidr _; do
   grep -qx "$cidr" "$RUN/routes" || grep -q "^$cidr " "$RUN/routesvia" || ip route del "$cidr" dev vpc0
 done
+# A peering control plane's routes to its own nodes' pods (#2563), for
+# what it sends them (marked by its table's cp-route chain) only. Their
+# replies arrive on vpc0 from addresses the main table routes over eth0
+# (kindnet's), so vpc0's reverse-path check is loose.
+sed -n 's/^cproute //p' "$RUN/conf" > "$RUN/cproutes"
+while read -r cidr hop; do
+  ip route replace "$cidr" via "$hop" dev vpc0 onlink src "$addr" table 2563
+done < "$RUN/cproutes"
+ip -4 route show table 2563 | while read -r cidr _; do
+  grep -q "^$cidr " "$RUN/cproutes" || ip route del "$cidr" table 2563
+done
+if [ -s "$RUN/cproutes" ]; then
+  ip rule show | grep -q 'fwmark 0x25630000/0xffff0000 lookup 2563' || ip rule add fwmark 0x25630000/0xffff0000 lookup 2563 priority 2563
+  sysctl -w net.ipv4.conf.vpc0.rp_filter=2 >/dev/null
+else
+  while ip rule del lookup 2563 2>/dev/null; do :; done
+fi
 # The peers: a permanent neighbour and forwarding entry each.
 sed -n 's/^peer //p' "$RUN/conf" > "$RUN/peers"
 sed -n 's/^peer6 //p' "$RUN/conf" > "$RUN/peers6"
@@ -782,7 +799,7 @@ func (e *gkeVPCNodes) syncMasters(ctx context.Context, ms []compute.GKEMaster) [
 		if strings.HasPrefix(k, masterKey) && !seen[k] {
 			// A control plane no longer gated: its table goes.
 			_ = exec.CommandContext(ctx, "docker", "exec", strings.TrimPrefix(k, masterKey), "sh", "-c",
-				"nft delete table inet cloudburrow 2>/dev/null; nft delete table ip cloudburrow-mirror 2>/dev/null; nft delete table ip6 cloudburrow-mirror 2>/dev/null; ip link del vpc0 2>/dev/null; true").Run()
+				"nft delete table inet cloudburrow 2>/dev/null; nft delete table ip cloudburrow-mirror 2>/dev/null; nft delete table ip6 cloudburrow-mirror 2>/dev/null; ip link del vpc0 2>/dev/null; while ip rule del lookup 2563 2>/dev/null; do :; done; true").Run()
 			delete(e.last, k)
 			delete(e.at, k)
 		}

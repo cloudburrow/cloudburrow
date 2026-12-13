@@ -2112,7 +2112,7 @@ jobs:
       - name: Key the generation model's cache
         id: key
         run: |
-          echo "models=localai-models-$(jq -c '.components.localai | [.generationModel.repo, .generationModel.artifact, .generationModel.revision, .generationModel.sha256, .onnxRuntime.artifacts]' dependencies.json | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          echo "models=localai-models-$(jq -c '.components.localai | [.generationModel.repo, .generationModel.artifact, .generationModel.revision, .generationModel.sha256, .onnxRuntime.artifacts, .whisperModel.repo, .whisperModel.artifact, .whisperModel.revision, .whisperModel.sha256]' dependencies.json | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - name: Look the generation model up in the cache
         id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -2696,7 +2696,7 @@ jobs:
         id: localai-keys
         if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai')
         run: |
-          echo "models=localai-models-$(jq -c '.components.localai | [.generationModel.repo, .generationModel.artifact, .generationModel.revision, .generationModel.sha256, .onnxRuntime.artifacts]' dependencies.json | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          echo "models=localai-models-$(jq -c '.components.localai | [.generationModel.repo, .generationModel.artifact, .generationModel.revision, .generationModel.sha256, .onnxRuntime.artifacts, .whisperModel.repo, .whisperModel.artifact, .whisperModel.revision, .whisperModel.sha256]' dependencies.json | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - name: Restore the generation model
         id: localai-models
         if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai')
@@ -2722,6 +2722,23 @@ jobs:
           path: ${{ runner.temp }}/cb/models
           key: localai-instance-models-${{ hashFiles('internal/localai/*.go', '!internal/localai/*_test.go') }}
           restore-keys: localai-instance-models-
+      # whisper.cpp's model, from the generation model's cache (or the
+      # localai-models job's copy), keyed by its pin and checked against
+      # its SHA-256 by scripts/localai-models.sh above, where the instance
+      # looks for it (internal/localai's Cache.PinnedPath, held to this by
+      # TestWhisperPinMatchesDependencies): the instance verifies it and
+      # fetches nothing. The instance-models cache above is saved from
+      # localai 1/N, whose tests transcribe nothing, so it never had it,
+      # and every localaispeech part asked Hugging Face (main run
+      # 49123174743's 9/13 failed on its 429). The instance's fetch, with
+      # its retries and Retry-After, stays for a developer's machine.
+      - name: Seed the instance's whisper.cpp model
+        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai')
+        run: |
+          w=$(jq -er '.components.localai.whisperModel | "\(.repo | gsub("/"; "_"))/\(.revision)/\(.artifact)"' dependencies.json)
+          mkdir -p "$(dirname "$RUNNER_TEMP/cb/models/$w")"
+          cp "${CLOUDBURROW_LOCALAI_WHISPER:?scripts/localai-models.sh named no whisper.cpp model}" "$RUNNER_TEMP/cb/models/$w"
+          echo "== whisper.cpp's model at <state-dir>/models/$w"
 
       # The remotehosts shard's stand-in remote hosts (#2209, #2259):
       # scripts/remote-compute-shard.sh runs the stand-in tests of
@@ -3196,6 +3213,21 @@ jobs:
               if [ -n "$tools_build" ] && ! wait "$tools_build"; then
                 cat tools-build.log; echo "the tools image ($tools_image) neither loaded nor built"; exit 1
               fi
+              # "Check the time setup left" held the part's time to all its
+              # tests before the instance started; its compat tests must
+              # still fit once it has. Main run 49123174743's run 4/22: a
+              # slow runner's setup took 291 s and `up` 4m40s (2m04s in
+              # 49100986421), which left 175 s for 142 tests planned at
+              # far more, and go test's timeout then named the test it
+              # stopped in (TestWorkbenchJupyterLab, 54 s into its 196) as
+              # if it had hung. The part fails here instead, naming setup.
+              grep "^c$(printf '\t')" "$RUNNER_TEMP/part/items" > compat-items.tsv || true
+              planned_c=$(compat_part_seconds "$SHARD" compat-items.tsv)
+              left_c=$(( ${PART_DEADLINE:-$JOB_DEADLINE} - $(date +%s) ))
+              if [ "$left_c" -lt "$planned_c" ]; then
+                echo "::error title=setup ran long::setup took $(( $(date +%s) - JOB_START )) s with the instance's start ($(grep -o 'ready in [^:]*' "$RUNNER_TEMP/cb/ci/up.log" 2>/dev/null | head -1 || echo 'its time unknown'); see up.log in the diagnostics) and left this part's compat tests $left_c s, under the $planned_c s they are planned at. The tests were not started: re-run the part."
+                exit 1
+              fi
               echo "== $(date -u +%T) compat.test: $(wc -l < "$PART_DIR/c") tests, -timeout $(left)"
               test_bin "$COMPAT_TEST" test/compat -timeout "$(left)" -v -run "^($(paste -sd'|' "$PART_DIR/c"))\$" | tee compat.log
               rc=$?
@@ -3649,7 +3681,7 @@ jobs:
           # the phase fails on its egress check, whose log
           # (walkthrough-egress-<test>.log) is kept with the walk-through's.
           # The test's -timeout is taken once its instance is up, from the
-          # part's deadline (WALK_DEADLINE), less 90 s for the phase's
+          # part's deadline (WALK_DEADLINE), less 60 s for the phase's
           # checks and cleanup: taken here, before prefetch and up, it ran
           # the test past the step's deadline (main run 49089741994).
           : > walk.log

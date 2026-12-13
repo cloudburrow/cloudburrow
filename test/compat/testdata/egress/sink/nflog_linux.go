@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/binary"
 	"fmt"
+	"net/netip"
 	"os"
 	"syscall"
 )
@@ -119,7 +120,10 @@ func readNFLOG(fd int) {
 			return
 		}
 		for _, p := range nflogPayloads(buf[:n]) {
-			if r, ok := parseRefused(p); ok {
+			if r, sport, ok := parseRefused(p); ok {
+				if r.by == "" {
+					r.by = ownerOf(r.proto, netip.MustParseAddr(r.src), sport)
+				}
 				noteRefused(r)
 			}
 		}

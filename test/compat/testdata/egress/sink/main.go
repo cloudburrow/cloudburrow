@@ -467,20 +467,75 @@ func catchUDPOrig(c *net.UDPConn) {
 // udpOrigDst is the original destination, ADDR:PORT, of a datagram from
 // from that the nat table redirected to the socket at local, or "?".
 func udpOrigDst(local net.Addr, from netip.AddrPort) string {
-	l, ok := local.(*net.UDPAddr)
+	d, ok := udpOrigDstAddr(local, from)
 	if !ok {
 		return "?"
+	}
+	return d.String()
+}
+
+// udpOrigDstAddr is udpOrigDst's address, and false when conntrack has none.
+func udpOrigDstAddr(local net.Addr, from netip.AddrPort) (netip.AddrPort, bool) {
+	l, ok := local.(*net.UDPAddr)
+	if !ok {
+		return netip.AddrPort{}, false
 	}
 	la := l.AddrPort()
 	la = netip.AddrPortFrom(la.Addr().Unmap(), la.Port())
 	if !la.Addr().IsValid() || la.Addr().IsUnspecified() {
-		return "?" // the reply tuple's source is the sink's own address
+		return netip.AddrPort{}, false // the reply tuple's source is the sink's own address
 	}
 	d, err := origDstUDP(la, netip.AddrPortFrom(from.Addr().Unmap(), from.Port()))
 	if err != nil {
-		return "?"
+		return netip.AddrPort{}, false
 	}
-	return d.String()
+	return d, true
+}
+
+// sentElsewhere reports whether a query the sink would relay to the node's
+// resolver (-dns-upstream) was sent to another DNS server (to, its
+// original destination; invalid when unknown) than that resolver or the
+// sink itself (local). Docker's embedded resolver forwards a name it does
+// not know to the host's upstream server (168.63.129.16, Azure's, on a
+// GitHub runner) from inside the node's network namespace, where the nat
+// table sends it here; relayed back to Docker's resolver, the same name
+// was forwarded again, and again: a loop of up to 1,024 queries (Docker's
+// limit of concurrent forwards), each answered after its 4 s timeout to a
+// relay socket already closed, which the node refused as an ICMP port
+// unreachable to 127.0.0.11 (#2756: main run 49123174743, about 1,024
+// every 4 s from `up` to the end of the suite). Such a query is the name
+// leaving the machine: logged, and answered NXDOMAIN, as the internet's
+// DNS answers a name of one label.
+func sentElsewhere(to netip.AddrPort, local net.Addr) bool {
+	if !to.IsValid() || upServer == "" {
+		return false
+	}
+	a := to.Addr().Unmap()
+	if up, err := netip.ParseAddrPort(upServer); err == nil && a == up.Addr().Unmap() {
+		return false
+	}
+	switch l := local.(type) {
+	case *net.UDPAddr:
+		if la := l.AddrPort().Addr().Unmap(); la == a {
+			return false
+		}
+	case *net.TCPAddr:
+		if la := l.AddrPort().Addr().Unmap(); la == a {
+			return false
+		}
+	}
+	return true
+}
+
+// elsewhere is the answer to a query sentElsewhere: its line ("dns NAME
+// type T to ADDR:PORT from IP"), and NXDOMAIN.
+func elsewhere(q []byte, from net.Addr, to netip.AddrPort) []byte {
+	name, end, ok := questionName(q, 12)
+	if !ok || end+4 > len(q) {
+		return nil
+	}
+	egress("dns %s type %d to %s%s", name, binary.BigEndian.Uint16(q[end:]), to, fromSuffix(from))
+	return nxdomain(q, end)
 }
 
 // originalDst reads SO_ORIGINAL_DST, the address a redirected connection
@@ -530,6 +585,13 @@ func serveDNS(pc net.PacketConn) {
 		q := buf[:n]
 		go func() {
 			resp, server := answerDNS(q, from)
+			if server != "" && server == upServer {
+				if u, ok := from.(*net.UDPAddr); ok {
+					if to, ok := udpOrigDstAddr(pc.LocalAddr(), u.AddrPort()); ok && sentElsewhere(to, pc.LocalAddr()) {
+						resp, server = elsewhere(q, from, to), ""
+					}
+				}
+			}
 			switch {
 			case server != "":
 				if a := relayDNS("udp", server, q); a != nil {
@@ -578,6 +640,11 @@ func serveDNSTCP(ln net.Listener) {
 					return
 				}
 				resp, server := answerDNS(q, c.RemoteAddr())
+				if server != "" && server == upServer {
+					if to, err := netip.ParseAddrPort(originalDst(c)); err == nil && sentElsewhere(to, c.LocalAddr()) {
+						resp, server = elsewhere(q, c.RemoteAddr(), to), ""
+					}
+				}
 				queried = queried || resp != nil || server != ""
 				if server != "" {
 					resp = relayDNS("tcp", server, q)

@@ -584,6 +584,7 @@
 # TestRunPrivateRangesOnlyDropsUncoveredPrivateDestinations2443 100 s (200), TestRunAllTrafficAndAConnectorReachAPublicSitePrefix2443
 # 67 s (140), TestRunDirectVPCEgressOverVLANAttachments2443 41 s (90), TestGKEPodsMasqueradeToAPublicSitePrefix2443 183 s (370),
 # TestGKEPodsOverVLANAttachments2443 83 s (170).
+# #2563 (2026-12-13, a Mac, one instance): TestGKEControlPlaneToNodesUnderTheFirewall2563 172 s, of which about 100 s is a fixed wait for the API server's idle connections to close (the firewall is stateful); the rest given about 2.5 times for CI: 300.
 # #2458 (2026-12-13): TestRedisEveryLineMaintenanceRelease2458 ran 34 s on a
 # Mac with its nine images already in the kind node (Docker Hub refused the
 # node's own pulls); given 120, twice that plus the five lines' current and
@@ -1889,7 +1890,11 @@ remotehosts	c	TestRemoteComputeServesACloudRunGPUService2209	60
 remotehosts	c	TestRemoteComputeServesTheDefaultServices	9
 remotehosts	w	TestByocFirstRunWalkThrough	405
 remotehosts	w	TestByocWalkThroughCarriesAServiceAcrossClouds	400
-remotehosts	w	TestByocWalkThroughMovesAcrossClouds	416
+# TestByocWalkThroughMovesAcrossClouds 440 (416): main run 49123174743's
+# remotehosts 2/6 moved 2.3 GiB twice, to the AWS VM in 3m27s and on to the
+# Azure VM in 3m23s, done 7m9s into the test (its post-move checks about 5 s
+# more); its part plans it alone, within 480 s.
+remotehosts	w	TestByocWalkThroughMovesAcrossClouds	440
 remotehosts	w	TestByocWalkThroughOnTheAzureVM	378
 remotehosts	x	standin	386
 run	b	TestAgentPlatformMonitoringThroughThePages	23
@@ -3314,6 +3319,7 @@ run	c	TestServiceNetworkingPeeredDNSDomainFromMemorystore2507	15
 gke	c	TestGKEPodResolvesServiceNetworkingDNSZone2508	76
 gke	c	TestGKEPodsMasqueradeToAPublicSitePrefix2443	370
 gke	c	TestGKEPodsOverVLANAttachments2443	170
+gke	c	TestGKEControlPlaneToNodesUnderTheFirewall2563	300
 served	c	TestServiceNetworkingPeeredDNSDomainFromFilestore2514	30
 sql	c	TestCloudSQLLogsEnterprisePlus2550	110
 sql	c	TestCloudSQLLogsUpgradeSwitch2550	150

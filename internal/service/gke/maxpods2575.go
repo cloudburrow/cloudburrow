@@ -3,6 +3,7 @@ package gke
 import (
 	"context"
 	"net/netip"
+	"time"
 
 	"cloud.google.com/go/container/apiv1/containerpb"
 	"google.golang.org/grpc/codes"
@@ -73,6 +74,17 @@ type PodsPerNodeConfigurer interface {
 type ControlPlanePodRanger interface {
 	SetControlPlanePodRange(kind, cidr string)
 }
+
+// SystemPodsSettler is a Backend that, once a new Standard cluster's
+// nodes have joined, waits until kube-dns has left its control plane node
+// for them (#2575, #2546): on GKE a RUNNING cluster's kube-dns pods have
+// addresses of its pod range, which the control plane's range is not.
+type SystemPodsSettler interface {
+	SettleSystemPods(ctx context.Context, kind string, timeout time.Duration) error
+}
+
+// systemPodsSettle bounds SettleSystemPods in a cluster's creation.
+const systemPodsSettle = 3 * time.Minute
 
 // podRangeBits is M = 31 - ceil(log2(q)), a node's pod range size for q
 // pods.

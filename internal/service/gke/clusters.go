@@ -511,6 +511,13 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 				return status.Errorf(codes.Internal, "Adding node pool %q's nodes failed: %v", np.Name, err)
 			}
 		}
+		// kube-dns on the nodes, off the control plane, before the
+		// cluster is RUNNING.
+		if st, ok := s.backend.(SystemPodsSettler); ok && !autopilot {
+			if err := st.SettleSystemPods(ctx, kind, systemPodsSettle); err != nil {
+				return status.Errorf(codes.Internal, "Moving kube-dns to the cluster's nodes failed: %v", err)
+			}
+		}
 		if err := s.applyCreateSettings(ctx, kind, enforce, abac); err != nil {
 			return err
 		}
