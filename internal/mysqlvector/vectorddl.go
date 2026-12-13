@@ -226,3 +226,66 @@ func HasIndexNamed(ctx context.Context, db *sql.DB, schema, tbl string) (bool, e
 	}
 	return n > 0, nil
 }
+
+// A vector embedding column's COMMENT and CONSTRAINT (#2716): "You can't
+// modify or delete the comment or constraint" (vector-search, read
+// 2026-12-12). DROP CHECK, DROP CONSTRAINT and ALTER CHECK of the
+// constraint are refused by name (vectorConstraintChange). An ALTER TABLE
+// ... MODIFY or CHANGE restates a column's whole definition, so one of the
+// vector column can drop its COMMENT or change the type its CONSTRAINT
+// checks; the front cannot see which column of a table is its vector
+// column, so such a statement on a table whose name has one goes through
+// mysql.cloudsql_vector_alter too. The server's
+// mysql.cloudsql_vector_ddl_check runs it on the table's empty copy and
+// refuses it (1235, as the constraint's refusal) when a vector column the
+// copy still has changed its COMMENT or its type; a statement that keeps
+// both runs. Dropping the column is not modifying its annotation (Google
+// documents no rule for it; mysqld decides).
+// UNVERIFIED (re-read 2026-12-12, vector-search): the refusal's code and
+// wording, which Google does not give.
+
+// vectorColumnComment is the LIKE pattern of a vector column's COMMENT
+// (vectorComment).
+const vectorColumnComment = `cloudsql\_vector VECTOR(%`
+
+// changesColumn reports whether q, an ALTER TABLE, has a MODIFY or CHANGE
+// clause at its top level.
+func changesColumn(q string) bool {
+	toks := lexSQL(q)
+	if len(toks) < 2 || !toks[0].is("ALTER") || !toks[1].is("TABLE") {
+		return false
+	}
+	depth := 0
+	for _, t := range toks {
+		switch {
+		case t.punct('('):
+			depth++
+		case t.punct(')'):
+			depth--
+		case depth == 0 && (t.is("MODIFY") || t.is("CHANGE")):
+			return true
+		}
+	}
+	return false
+}
+
+// HasVectorColumnNamed reports whether a table named tbl, in schema
+// schema or, when schema is "", in any schema, has a vector embedding
+// column (its COMMENT is vectorComment's); db is a connection to the
+// server as its management account.
+func HasVectorColumnNamed(ctx context.Context, db *sql.DB, schema, tbl string) (bool, error) {
+	var n int
+	q := "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_NAME = ? AND COLUMN_COMMENT LIKE ?"
+	args := []any{tbl, vectorColumnComment}
+	if schema != "" {
+		q += " AND TABLE_SCHEMA = ?"
+		args = append(args, schema)
+	}
+	if err := db.QueryRowContext(ctx, q, args...).Scan(&n); err != nil {
+		if err == sql.ErrNoRows {
+			return false, nil
+		}
+		return false, err
+	}
+	return n > 0, nil
+}

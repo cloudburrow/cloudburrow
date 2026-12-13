@@ -43,13 +43,17 @@ import (
 // client on the host follows CLUSTER SLOTS and MOVED to the right node; a
 // runtime that is ClientAddrsByFamily gives in-cluster clients addresses of
 // their own (#1614).
-// discovery_endpoints is the first primary's address.
+// discovery_endpoints is an address of the cluster's own, fixed for its
+// life, which carries each connection to a node that serves
+// (clusterdiscovery.go, #2746).
 //
 // The slots are spread evenly over the primaries at create; a change of
 // shard_count adds or removes primaries and moves slots, keys and all, with
 // SETSLOT IMPORTING / MIGRATING and MIGRATE, as redis-cli --cluster reshard
 // does; a change of replica_count adds or forgets replicas. node_type sizes
-// each node's maxmemory, and redis_configs are set on every node. What has
+// each node's maxmemory: a change of it alone replaces every node with one
+// of the new size, as a maintenance event does (#2713). redis_configs are
+// set on every node. What has
 // no local counterpart is kept and returned (psc_configs, zone distribution,
 // persistence, maintenance), or refused.
 //
@@ -191,6 +195,9 @@ type clusterRecord struct {
 	Release            string `json:"release,omitempty"`
 	MaintenanceVersion string `json:"maintenanceVersion,omitempty"`
 	AllowFewerZones    bool   `json:"allowFewerZonesDeployment,omitempty"`
+	// DiscoveryPort is the discovery endpoint's port, kept for the
+	// cluster's life (clusterdiscovery.go, #2746); 0 until it opens.
+	DiscoveryPort int `json:"discoveryPort,omitempty"`
 	// AutoBackup is the automated_backup_config, protojson; LastAutoBackup
 	// the time of the last automated backup (backups.go).
 	AutoBackup     string    `json:"autoBackup,omitempty"`
@@ -256,6 +263,12 @@ type clusters struct {
 	// eps are the CLUSTER_DISABLED instances' endpoints, by name
 	// (valkeyfailover.go).
 	eps map[string]*roleEndpoints
+	// disc are the cluster-mode clusters' discovery endpoints, by name
+	// (clusterdiscovery.go).
+	disc map[string]*endpoint
+	// discFailed are the clusters whose discovery endpoint did not open,
+	// logged once.
+	discFailed map[string]bool
 	// autoSynced is what each Valkey instance last asked service
 	// connectivity automation for (pscauto.go, #2543), by name.
 	autoSynced map[string]string
@@ -662,10 +675,14 @@ func (c *clusters) render(r *clusterRecord) *clusterpb.Cluster {
 	}
 	m := clusterRE.FindStringSubmatch(r.Name)
 	var autoEndpoints []*clusterpb.ClusterEndpoint
+	disc := ""
+	if first := r.firstPrimary(); first != nil && first.addr != "" {
+		disc = c.discoveryAddr(r)
+	}
 	for i, net := range r.PscConfigs {
 		out.PscConfigs = append(out.PscConfigs, &clusterpb.PscConfig{Network: net})
-		if first := r.firstPrimary(); first != nil && first.addr != "" {
-			host, _ := splitAddr(first.addr, "", 0)
+		if disc != "" {
+			host, _ := splitAddr(disc, "", 0)
 			pc := &clusterpb.PscConnection{
 				PscConnectionId:     fmt.Sprintf("%s-psc-%d", r.UID[:8], i),
 				Address:             host,
@@ -679,8 +696,8 @@ func (c *clusters) render(r *clusterRecord) *clusterpb.Cluster {
 			autoEndpoints = append(autoEndpoints, clusterAutoEndpoint(pc, attachmentsOf(r)))
 		}
 	}
-	if first := r.firstPrimary(); first != nil && first.addr != "" && r.state != clusterpb.Cluster_CREATING {
-		host, port := splitAddr(first.addr, "", 0)
+	if disc != "" {
+		host, port := splitAddr(disc, "", 0)
 		ep := &clusterpb.DiscoveryEndpoint{Address: host, Port: port}
 		if len(r.PscConfigs) > 0 {
 			ep.PscConfig = &clusterpb.PscConfig{Network: r.PscConfigs[0]}
@@ -1066,6 +1083,7 @@ func (c *clusters) create(name, op string) {
 	if err != nil {
 		if op != "" {
 			delete(c.byName, name)
+			c.closeDiscovery(name)
 			if c.db != nil {
 				_ = c.db.Delete(c.prefix() + clusterKey(name))
 			}
@@ -1703,8 +1721,19 @@ func (s *ClusterServer) UpdateCluster(ctx context.Context, req *clusterpb.Update
 		if _, ok := nodeSizes[nt]; !ok {
 			return nil, apierror.InvalidArgument("node_type %s is not a Memorystore for Redis Cluster node type", nt)
 		}
+		if nt == clusterpb.NodeType_REDIS_SHARED_CORE_NANO && r.NodeType != nt.String() {
+			// "You can't scale your cluster down to the
+			// redis-shared-core-nano node type" (About scaling instance
+			// capacity). The wording is UNVERIFIED (re-read 2026-12-13:
+			// https://docs.cloud.google.com/memorystore/docs/cluster/about-scaling-instance-capacity).
+			return nil, apierror.InvalidArgument("node_type of cluster %s cannot be changed to REDIS_SHARED_CORE_NANO: a cluster cannot be scaled down to the redis-shared-core-nano node type", r.Name)
+		}
 		next.NodeType = nt.String()
 	}
+	// A node type change without a shape change replaces the nodes
+	// (moveNodeType, #2713); with one, the nodes are resized in place
+	// while shards or replicas are added or removed.
+	nodeTypeMove := next.NodeType != r.NodeType && next.ShardCount == r.ShardCount && next.ReplicaCount == r.ReplicaCount
 	if set["redis_configs"] {
 		if err := checkClusterConfigs(in.GetRedisConfigs()); err != nil {
 			return nil, err
@@ -1825,6 +1854,10 @@ func (s *ClusterServer) UpdateCluster(ctx context.Context, req *clusterpb.Update
 		}
 		for _, n := range r.Nodes {
 			for k, v := range settings {
+				if k == "maxmemory" && nodeTypeMove {
+					// The new nodes start with the new size.
+					continue
+				}
 				if err := c.do(ctx, r, n, "CONFIG", "SET", k, v); err != nil {
 					return nil, apierror.InvalidArgument("the server refused the change: %v", err)
 				}
@@ -1865,12 +1898,9 @@ func (s *ClusterServer) UpdateCluster(ctx context.Context, req *clusterpb.Update
 		// The policy's users on every node (aclpolicy.go), and the
 		// default user's password when IAM auth was turned on or off
 		// (iamauth.go), then done.
-		c.busy[r.Name] = op
 		snap, users := *r, c.aclUsers(r)
 		nodes := append([]*clusterNode(nil), r.Nodes...)
-		return s.api.launch(op, func() {
-			ctx, cancel := context.WithTimeout(c.bg, clusterWait)
-			defer cancel()
+		change := func(ctx context.Context) error {
 			var err error
 			if syncACL || authChange {
 				err = c.switchAuth(ctx, &snap, oldPassword, authChange, users, nodes)
@@ -1880,6 +1910,17 @@ func (s *ClusterServer) UpdateCluster(ctx context.Context, req *clusterpb.Update
 				snap.Nodes = nodes
 				err = c.rotateCerts(ctx, &snap)
 			}
+			return err
+		}
+		if nodeTypeMove {
+			// On the nodes there are, then the new nodes start with it.
+			return c.moveNodeType(r, op, change)
+		}
+		c.busy[r.Name] = op
+		return s.api.launch(op, func() {
+			ctx, cancel := context.WithTimeout(c.bg, clusterWait)
+			defer cancel()
+			err := change(ctx)
 			c.mu.Lock()
 			delete(c.busy, snap.Name)
 			out := c.render(r)
@@ -1889,6 +1930,9 @@ func (s *ClusterServer) UpdateCluster(ctx context.Context, req *clusterpb.Update
 	}
 	if releaseMove {
 		return c.moveRelease(r, op)
+	}
+	if nodeTypeMove {
+		return c.moveNodeType(r, op, nil)
 	}
 	if !reshape {
 		c.finish(op, c.render(r), nil)
@@ -2185,6 +2229,7 @@ func (s *ClusterServer) DeleteCluster(ctx context.Context, req *clusterpb.Delete
 		c.mu.Lock()
 		delete(c.busy, name)
 		delete(c.byName, name)
+		c.closeDiscovery(name)
 		c.api.dropAttachments(name)
 		var err error
 		if c.db != nil {

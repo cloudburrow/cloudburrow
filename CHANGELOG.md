@@ -101,6 +101,18 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   instance's project instead of looking for Google's server. gRPC's `_grpclb._tcp.*.googleapis.com`
   lookups, and `p.googleapis.com` names that no Private Service Connect zone serves, get
   NXDOMAIN from the cluster's DNS, as they do from public DNS, without being forwarded upstream.
+- The instance's cluster DNS and Cloud DNS now answer locally the names that GCP's resolver
+  answers inside the VPC, instead of sending them upstream (#2755). Reverse lookups of the
+  cluster's pod and Service addresses get the cluster's PTR records or NXDOMAIN, as the
+  `10.in-addr.arpa.` internal DNS zone answers them on GCP. When no zone holds them, these names
+  get NXDOMAIN: names under `.internal` (a VPC's or VM's name looked up from another network, a
+  search walk into `c.PROJECT.internal`), Cloud SQL's `sql.goog` and `sql-psc.goog` names,
+  RFC 6761's `.invalid`, `.test` and `.example`, names under `example.com`, `example.net` and
+  `example.org` other than the domain and its `www`, and a Service asked as
+  `SERVICE.NAMESPACE` at the end of a search walk (Knative's
+  `net-kourier-controller.knative-serving`). Cloud DNS's private zones, response policies, public
+  zones and server policies still answer first. The test harness's egress check now counts every
+  name under Google's `.goog` domain as a Google name.
 
 ### Databases
 
@@ -179,6 +191,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   `innodb_vector_indexes_memory` follows them; an invisible vector index and a table the optimizer
   estimates at no more rows than the `LIMIT` fall back to KNN with a warning; the vector tests now
   run on `MYSQL_8_4` too.
+- Cloud SQL for MySQL vector search (#2716): an `ALTER TABLE ... MODIFY` or `CHANGE` of a vector
+  column that drops its `COMMENT` or changes its type is refused (1235) and leaves the table as it
+  was, with or without a vector index, as Google's "You can't modify or delete the comment or
+  constraint" says; a restatement of the column as it is, and changes to other columns, still
+  run. A search in a transaction whose snapshot was taken before the vector index was built falls
+  back to KNN with the warning "the vector index is invisible to the current transaction" and
+  counts in `Cloudsql_vector_knn_fallback`.
 - Cloud SQL (#2445): a `PHYSICAL` backup restored into a created PostgreSQL or MySQL instance's lone
   server now swaps the server's data directory for the copy (stop, replace, start), instead of
   loading its databases from a scratch server; a restore into an existing instance now deletes its
@@ -229,9 +248,26 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   it, and the image's `com.cloudburrow.debian-source` label names it.
   `deploy/litert-lm/runtime-packages.tsv` lists the image's Debian packages and marks the GPL and
   LGPL ones; the image build and the release fail when the image holds any other package.
+- The litert-lm images already released on `debian:trixie-slim` (v0.2.0 to v0.16.0) get their
+  Debian source too (#2742). `deploy/litert-lm/released-images.tsv` records each by digest with
+  the manifest of its Debian packages (`deploy/litert-lm/released/`), and the hand-run workflow
+  `litert-lm-released-sources.yml` reads each image's own dpkg database, fails unless it matches
+  that manifest, and publishes `ghcr.io/cloudburrow/litert-lm:<tag>-source` the way releases do.
+  `debian-sources.sh` keeps a tag2upload source's `.git.tar.xz`, which snapshot.debian.org lists
+  beside the `.dsc` (debianutils 5.23.2), instead of failing on it.
 
 ### Developer tools
 
+- Source builds offline: `up --offline` builds with Google's buildpacks (Cloud Run source
+  deploys, `SubmitBuild`'s `buildpack_build`, Cloud Run functions) instead of refusing them.
+  Google's builder installs the language runtime during the build, from dl.google.com; offline it
+  installs it from the build's own registry, through the builder's own setting for another
+  registry (`GOOGLE_TPC_HOSTNAME`), and the build resolves no outside name. `prefetch
+  --on-demand=buildpacks` now also stores the runtime of each language at the version the builder
+  picks by default: Node.js 22, Python 3.13, PHP 8.4, Ruby 3.4, Java 21, .NET 8 and Go 1.27 (built
+  from Docker's official golang image, pinned), about 2.5 GB. A source that asks for another version, or downloads
+  dependencies (npm, PyPI, Maven, Go modules, NuGet), still needs the network; vendor them to
+  build offline (#2696).
 - CI: the build jobs under 12 minutes (#2730). The storage server and logging agent the CLI embeds
   are built once a run, by a new `embedded` job (one job an architecture), instead of in `build`'s
   two rows and `build-onnx` (290 s of each job's 12 minutes). Those jobs compile the rest of the CLI
@@ -240,6 +276,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   for `unit-cli` is cross-compiled on ubuntu-latest for darwin/arm64 (on macOS `-race` needs no
   cgo): on macos-latest its compile took 299 to 742 s with the same inputs, after a 3-minute
   `race-warm-mod` job, which is gone.
+- The nightly upgrade test upgrades only from releases this repository has published (#2624): the
+  newest published release and the test's `CIReleases` (`v0.16.0`, `v0.15.0`, `v0.14.0`), listed by
+  `.github/scripts/upgrade-releases.sh` from `gh release list` with drafts and prereleases left
+  out. A run asked for `v0.16.0`, tagged but never published, and failed in every job downloading
+  it; a `CIReleases` entry not yet published is now left out with a warning, and a newly published
+  release is upgraded from without a change to the workflow.
 - The compat tests `TestTerraformSpannerInstanceAndDatabase` and `TestGcloudAppHub` give their
   whole run three minutes rather than the harness's one-minute context: each holds one context
   across many Terraform or gcloud commands and reads back through it at the end, so a slow or
@@ -286,6 +328,50 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   `google_ml_integration`'s image (#2556, #2732), that image was always built from the version's
   newest release, and an instance put on an older one kept running the newest minor; the image is
   now built over the instance's own release (#2432, #2416).
+- Dataflow's Google-provided templates no longer fail to build when Maven Central answers the
+  Artifact Registry wagon as missing (#2254, #2276). The release's `.mvn/extensions.xml` loads
+  only that wagon, which only publishing to Artifact Registry uses, so the build now removes it
+  before Maven runs. A Maven attempt that follows a failed one now adds `-U`, so a miss Maven
+  recorded in its local repository is asked for again.
+- CI: the Cloud SQL ephemeral nightly's parts no longer run out of time behind the egress block
+  (#2254, #2276). A new `instance-images` job prefetches each shard's images once a run (as in
+  `ci.yml`), and every sql, spark and dataflow part restores its shard's copy. The tools image
+  now builds while the instance starts. The sql parts get the shard's `UP_FLAGS`, so
+  `TestAlloyDBCMEK`'s cluster restarts within the part. Every spark part prefetches before any
+  `up`, including one with only browser tests. A spark part keeps its instance running for the
+  browser step. The Spark 3.5 image reaches a Kubernetes Engine node through a new
+  `dataprocgke` on-demand image group, for the Dataproc on GKE tests. `TestBigQuerySparkProcedureContainerImage`
+  now pulls its base image through the local Docker, and `TestAlloyDBCMEK`'s mount check has its
+  own deadline. The spark shard now has 31 parts, timed by the branch nightly's durations.
+
+- CI: the egress check now names every packet the kind nodes' filter table refuses (#2756). It
+  printed only `EGRESS refused N packets (the filter table: no sink saw them)`, in 25 jobs of main
+  run 49052439799, with no destination or sender. An NFLOG rule before each refusal now copies
+  the packet's headers to the node's sink, which logs its protocol and destination; the watch adds
+  the pod, namespace and container that sent it, and the name the sink's DNS relay answered for
+  the address, if any: `BLOCKED ... EGRESS refused-tcp 44.208.254.194:443 packets 2 pod
+  default/p container c from 10.244.0.5`. A refusal of a Google address, or of a Google name's,
+  is a GOOGLE line and fails the job. The rules' counters still report any refusal no line named.
+- Pods no longer look up `metadata.google.internal` while `up` starts a new cluster (#2641). `up`
+  rewrites CoreDNS's Corefile so that name resolves to the instance's metadata server, then
+  restarts CoreDNS. It went on to install the components at once. CoreDNS's Deployment was still
+  Available, but its old pods were still answering, and they forward the name upstream. On main
+  run 49052439799, managedkafka 7/11, a component's first pod asked one of them, and the egress
+  block refused 2 lookups of Google's name. `up` now waits for the restart to roll out
+  (`kubectl rollout status`, at most 3 minutes) before it installs anything.
+- CI: a nightly spark part with only console tests now prefetches its instance's images (#2641).
+  The compat step prefetched only for parts with compat tests or steps; it now prefetches for
+  every part. The browser step starts the instance itself and prefetches nothing. On nightly run 49036253171, spark 28/30's node pulled
+  gcloud's image from gcr.io behind the egress block: 798 Google lookups, and Pub/Sub never became
+  ready. `test/repo` now runs every workflow's egress-check step with a check that fails, and
+  requires the step to fail too, so a `| tee` without `pipefail` cannot hide an attempt again.
+- Dependencies (#2625): `golang.org/x/sys` 0.51.0, `golang.org/x/image` 0.49.0,
+  `github.com/jackc/pgx/v5` 5.13.0 and `github.com/apache/arrow-go/v18` 18.9.0 (with their
+  indirect updates), and `actions/setup-go` 7.1.0 in every workflow and composite action, the
+  updates Dependabot had open. No module was added; the CLI's linked modules all still carry a
+  permissive licence (`go run ./tools/clilicences -check`). The README's coverage total now
+  matches the coverage pages (3,708 of 4,009 methods Verified across 80 API surfaces; it had
+  kept v0.6.0's numbers), and a test keeps it so.
 - CI: the CLI integration run's `TestStopKeepsSharedImageAnotherInstanceUses` (#2597) no longer
   hangs its shard (#2727). Its first on-premises site builds the routers' image from Compute
   Engine's debian-12 VM image. A fresh runner had to build that image from nothing, which
@@ -295,6 +381,16 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   job, which restores the tar `ci.yml`'s `vm-images` job saves on main. A site that never runs
   now fails before the binary's timeout, with its last status and the tail of the instance's
   `up.log`.
+- Cloud SQL for MySQL: a MySQL 8.0 or 8.4 read replica keeps replicating after `instances.restart`
+  of the replica or of its primary, as Cloud SQL's does (#2737). A restarted replica had its
+  replication threads stopped, with no error in `SHOW REPLICA STATUS`, and no new write reached
+  it: MySQL names the relay log after the host, which is the pod and changes at each restart, so
+  the restarted server could not find the relay log its metadata named ("Could not find target log
+  file mentioned in applier metadata", in the error log only). Every MySQL server of a created
+  instance now runs with a fixed relay log name (`relay-bin`, as 5.7 and 5.6 servers already did)
+  and `relay_log_recovery`, so a replica, a high-availability standby or a former primary
+  resumes after a restart. A replica already stuck this way resumes at its first start on this
+  version.
 - AlloyDB: a server logging far more than usual (`alloydb.enable_auto_explain` with
   `auto_explain.log_min_duration` 0 logs a 1 MB plan for each INSERT of `CREATE EXTENSION
   postgis_tiger_geocoder`, 13 GB a minute) no longer holds its later log lines back for hours or
@@ -397,9 +493,8 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   directory; offline, a launch of one not built is refused at once, naming the flag.
   The opt-in `buildpacks` group stores Google's builders, their run images and the buildpacks
   lifecycle, now pinned by digest (the run image is copied into the build's registry, whose
-  network namespace the build's containers share), and the build registry. Google's builder
-  still downloads language runtimes from dl.google.com during a build, so `up --offline`
-  refuses a buildpacks build at once with that reason instead of failing minutes in. The `dataproc` group also stores Dataproc's
+  network namespace the build's containers share), the build registry, and the language
+  runtimes the builder installs during a build (see the buildpacks entry under Developer tools). The `dataproc` group also stores Dataproc's
   downloads and the node, kernel, Jupyter and Ranger images it builds. An optional image that
   cannot be had is reported and left out instead of failing the prefetch. `up` imports none of them as it starts: a node
   image goes into the nodes just before the resource that runs it is applied (or, for any other
@@ -480,6 +575,26 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   (`net/http`, HTTP/2, `mime/multipart`, `encoding/json`), and CloudBurrow now uses
   `golang.org/x/net` v0.64.0 (GO-2026-7052, -7051) and `github.com/beevik/etree` v1.7.1, the SAML
   exchange's XML tree (GO-2026-6817). Builds with Go 1.26 should use 1.26.12 or later (#2620).
+- Memorystore for Redis Cluster: changing a cluster's node type without its shard or replica count
+  (`UpdateCluster` with `node_type`, or `gcloud redis clusters update --node-type`) now replaces
+  the nodes, as Google's "About scaling instance capacity" describes vertical scaling: like a
+  maintenance operation, with no loss of availability. The update's operation replaces every node
+  shard by shard, starting each new node of the new size before removing an old one. Until every
+  node runs the new size the cluster is `UPDATING`, with `stateInfo.updateInfo.targetNodeType`.
+  Before, the running nodes were given the new `maxmemory` and the operation finished at once. A
+  change to `REDIS_SHARED_CORE_NANO` is now refused, as Google refuses scaling a cluster down to
+  that node type (#2713).
+- Memorystore for Redis Cluster and Memorystore for Valkey (`CLUSTER` mode): the discovery endpoint
+  now keeps its address and port for the cluster's whole life, as Google's does ("remains unchanged
+  throughout the lifecycle of the cluster instance, even during maintenance"). It used to be the
+  first primary's own address, so it moved whenever the nodes were replaced (a maintenance event,
+  a node type or maintenance version change, a failover). A client started on the old address,
+  such as a one-shard cluster with no replica, lost the cluster. It is now a listener of the
+  cluster's own that passes each connection to a node serving at that moment. `CLUSTER SLOTS` and
+  `CLUSTER SHARDS` through it name the current nodes, so a cluster client opened before the
+  replacement still works after it. The PSC connection and the Valkey discovery connection share
+  the same address. The port is kept with the cluster and bound again after CloudBurrow restarts
+  (#2746).
 - AlloyDB: the server log lines an instance wrote just before an update restarted it (such as a
   database flag change) or it was stopped now reach `postgres.log`, its pgAudit entries and Query
   insights. Once the instance served again, the collector read its server as a new one,

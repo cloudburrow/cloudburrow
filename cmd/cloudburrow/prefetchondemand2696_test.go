@@ -2,10 +2,8 @@ package main
 
 import (
 	"context"
-	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -14,7 +12,6 @@ import (
 	"sync"
 	"testing"
 
-	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
 	"github.com/cloudburrow/cloudburrow/internal/beamrun"
 	"github.com/cloudburrow/cloudburrow/internal/buildpacks"
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
@@ -500,15 +497,66 @@ func TestOnDemandDataprocBuiltImages2696(t *testing.T) {
 	}
 }
 
-// Offline, a buildpacks build is refused at once, saying why (#2696).
-func TestBuildpacksRefusedOffline2696(t *testing.T) {
-	upOffline.Store(true)
-	defer upOffline.Store(false)
-	if _, err := exec.LookPath("pack"); err != nil {
-		t.Skip("pack is checked first")
+// Offline, a buildpacks build's runtimes come from the offline cache, not
+// dl.google.com (#2696): the buildpacks group stores every language's
+// runtime image, and a build missing one is refused naming the prefetch.
+func TestBuildpacksRuntimesOffline2696(t *testing.T) {
+	p := planFor2696(t, "arm64", "run")
+	got := p.OnDemandHost[onDemandBuildpacks]
+	for _, r := range buildpacks.RuntimeImages {
+		if !slices.Contains(got, r.Image) {
+			t.Errorf("buildpacks group lacks the %s runtime %s", r.Runtime, r.Image)
+		}
 	}
-	err := (&localImageBuilder{}).pack(context.Background(), runadapter.BuildSpec{}, t.TempDir())
-	if !errors.Is(err, errBuildpacksOffline) || !strings.Contains(err.Error(), "dl.google.com") {
-		t.Fatalf("pack offline = %v, want errBuildpacksOffline", err)
+	if ok, err := (&onDemandBuilder{}).build(context.Background(), "postgres:x"); ok || err != nil {
+		t.Errorf("build(postgres:x) = %v, %v; want pulled", ok, err)
+	}
+	prefetch.SetHostEnsure(func(context.Context, string) error { return nil })
+	defer prefetch.SetHostEnsure(nil)
+	src := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "go.mod"), []byte("module x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var asked []string
+	defer func(f func(context.Context, string) bool) { dockerHasImage = f }(dockerHasImage)
+	dockerHasImage = func(_ context.Context, ref string) bool { asked = append(asked, ref); return false }
+	_, err := offlineRuntimes(context.Background(), src, "127.0.0.1:1", nil)
+	if err == nil || !strings.Contains(err.Error(), "prefetch --on-demand=buildpacks") || !strings.Contains(err.Error(), "go") {
+		t.Fatalf("offlineRuntimes without the Go image = %v; want a refusal naming the prefetch", err)
+	}
+	if !slices.Equal(asked, []string{buildpacks.GoRuntimeImage()}) {
+		t.Errorf("a Go build asked Docker for %v; want the Go runtime image only", asked)
+	}
+}
+
+// The buildpacks group's images are linux/amd64's only, and on an arm64
+// Docker the cache keeps them, pulls them and checks them for that
+// platform, beside the node's (#2696): before, prefetch on arm64 stored
+// none of them ("is for linux/amd64, not linux/arm64").
+func TestBuildpacksGroupIsAMD64Only2696(t *testing.T) {
+	p := planFor2696(t, "arm64", "run")
+	c := prefetch.Cache{Dir: "/c", Arch: "arm64"}
+	n := 0
+	for _, a := range prefetch.OnDemandArtifacts(p) {
+		switch a.Group {
+		case onDemandBuildpacks:
+			if a.Ref == buildRegistryImage {
+				if a.Platform != "" {
+					t.Errorf("the build registry is kept for %s, not the host's", a.Platform)
+				}
+				continue
+			}
+			n++
+			if a.Platform != "linux/amd64" || !strings.Contains(c.Path(a), "/images/linux-amd64/") {
+				t.Errorf("%s: platform %q, kept at %s; want linux/amd64's", a.Ref, a.Platform, c.Path(a))
+			}
+		default:
+			if a.Platform != "" || strings.Contains(c.Path(a), "linux-amd64") {
+				t.Errorf("%s (%s): platform %q, kept at %s; want the node's", a.Ref, a.Group, a.Platform, c.Path(a))
+			}
+		}
+	}
+	if n != len(buildpacks.Images())+len(buildpacks.RuntimeImages) {
+		t.Errorf("%d buildpacks artifacts", n)
 	}
 }
