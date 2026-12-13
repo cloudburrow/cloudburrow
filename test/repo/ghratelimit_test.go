@@ -268,3 +268,62 @@ func TestFetchArtifactWaitsForTheRateLimitReset(t *testing.T) {
 		t.Errorf("took %s: the reset was not waited for\n%s", took, out)
 	}
 }
+
+// bounded.sh, which the workflows' gh calls go through (release view and
+// download, the main-broken and workflow-red issues): a gh refused by the
+// rate limit is no answer, with -q too. It is tried again once the reset
+// rate_limit gives has passed; one that would wait past
+// BOUNDED_RATE_SECONDS gives up at once with an ::error.
+func TestBoundedWaitsOutTheRateLimit(t *testing.T) {
+	requireTools(t, "bash", "jq")
+	bin, data := ghFake(t, map[string]string{"reset-in": "2", "refuse": "release view\n", "answer": "v0.16.0\n"})
+	err, out, took := runCIScript(t, "bounded.sh", []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"), "FAKE_GH=" + data},
+		"-q", "-m", "20", "the latest release", "--", "gh", "release", "view", "--json", "tagName")
+	if err != nil {
+		t.Fatalf("bounded.sh: %v\n%s", err, out)
+	}
+	for _, want := range []string{
+		"bounded.sh: the latest release: try 1 of 10 failed: exit status 1, GitHub's rate limit (Retry-After none, X-RateLimit-Remaining 0",
+		"waiting ", "v0.16.0",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if took < 2*time.Second {
+		t.Errorf("took %s: the reset 2 s away was not waited for\n%s", took, out)
+	}
+
+	bin, data = ghFake(t, map[string]string{"reset-in": "3600", "refuse": "always\n"})
+	err, out, took = runCIScript(t, "bounded.sh", []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"), "FAKE_GH=" + data, "BOUNDED_RATE_SECONDS=60"},
+		"-q", "-m", "20", "the latest release", "--", "gh", "release", "view")
+	if err == nil {
+		t.Fatalf("bounded.sh passed with every call refused:\n%s", out)
+	}
+	want := "::error title=network call failed::the latest release: exit status 1, GitHub's rate limit (Retry-After none, X-RateLimit-Remaining 0, X-RateLimit-Reset "
+	if !strings.Contains(out, want) || !strings.Contains(out, "then no time was left before its 60 s for GitHub's rate limit (BOUNDED_RATE_SECONDS) (the next try was due in 36") {
+		t.Errorf("output lacks the ::error naming the rate limit and the bound:\n%s", out)
+	}
+	if took > 10*time.Second {
+		t.Errorf("took %s: a wait past the bound was begun\n%s", took, out)
+	}
+}
+
+// gh-api.sh under sh alone (dash where there is one): the sh scripts
+// source it, so it must hold no bash.
+func TestGhAPIIsPOSIX(t *testing.T) {
+	requireTools(t, "jq")
+	shell := "sh"
+	if _, err := exec.LookPath("dash"); err == nil {
+		shell = "dash"
+	}
+	lib, err := filepath.Abs(filepath.Join("..", "..", ".github", "scripts", "gh-api.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin, data := ghFake(t, map[string]string{"reset-in": "1", "refuse": "issue list\n", "answer": "[]\n"})
+	code, out, _ := runWithGh(t, bin, data, nil, shell, "-c", `set -eu; . "$1"; gh_api_init t 30; gh_api_gh "the issues" issue list`, "t", lib)
+	if code != 0 || !strings.Contains(out, "t: the issues: try 1 of 10 failed") || !strings.HasSuffix(out, "[]\n") {
+		t.Errorf("%s: exit %d:\n%s", shell, code, out)
+	}
+}

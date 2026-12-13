@@ -71,6 +71,19 @@ pause="${CI_GREEN_PAUSE:-5}"
 tmp="$(mktemp -d)"
 trap 'rm -rf "${tmp}"' EXIT
 
+# Each gh api call goes through .github/scripts/gh-api.sh: a refusal that
+# is GitHub's rate limit is waited out (the reset `gh api rate_limit`
+# gives), and asked again, within CI_GREEN_API_SECONDS (600) of the start,
+# rather than spending this script's tries in seconds (#2816); any other
+# failure is one try, as before.
+# shellcheck source=/dev/null # checked on its own (ci.yml's check)
+. "$(dirname "$0")/../.github/scripts/gh-api.sh"
+gh_api_init require-ci-green.sh "${CI_GREEN_API_SECONDS:-600}"
+# shellcheck disable=SC2034 # gh-api.sh's settings
+GH_API_TRIES=1
+# shellcheck disable=SC2034
+GH_API_SECONDS=120
+
 # gh_list <out-file> <api path under repos/OWNER/REPO/> <jq>: the listing,
 # paginated, into out-file. Up to ${tries} tries, ${pause}s apart; each failed
 # try prints a warning with gh's error, on stderr so that a caller in $(...)
@@ -78,7 +91,7 @@ trap 'rm -rf "${tmp}"' EXIT
 gh_list() {
 	try=1
 	while :; do
-		if gh api --paginate "repos/${repo}/$2" --jq "$3" >"$1" 2>"${tmp}/err"; then
+		if gh_api_gh "listing ${2%%\?*}" api --paginate "repos/${repo}/$2" --jq "$3" >"$1" 2>"${tmp}/err"; then
 			return 0
 		fi
 		echo "::warning::could not list ${2%%\?*} (try ${try} of ${tries}): $(tr '\n' ' ' <"${tmp}/err")" >&2
@@ -104,13 +117,13 @@ main_push_runs() {
 run_jobs() {
 	round=1
 	while :; do
-		if gh api --paginate "repos/${repo}/actions/runs/$1/jobs?filter=latest&per_page=100" \
+		if gh_api_gh "listing the jobs of CI run $1" api --paginate "repos/${repo}/actions/runs/$1/jobs?filter=latest&per_page=100" \
 			--jq '.jobs[] | "\(.conclusion // "none")\t\(.name)"' >"${tmp}/jobs" 2>"${tmp}/err"; then
 			return 0
 		fi
 		echo "::warning::could not list the jobs of CI run $1 (try ${round} of ${tries}): $(tr '\n' ' ' <"${tmp}/err")"
 		if [ "$2" != none ]; then
-			if gh api --paginate "repos/${repo}/check-suites/$2/check-runs?filter=latest&per_page=100" \
+			if gh_api_gh "listing the check runs of check suite $2" api --paginate "repos/${repo}/check-suites/$2/check-runs?filter=latest&per_page=100" \
 				--jq '.check_runs[] | select(.app.slug == "github-actions") | "\(.conclusion // "none")\t\(.name)"' >"${tmp}/jobs" 2>"${tmp}/err"; then
 				echo "listed CI run $1's jobs from the latest check runs of its check suite $2"
 				return 0

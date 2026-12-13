@@ -422,6 +422,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- CI's 15-minute job check (`scripts/ci-job-durations.sh`, in `ci-green` and the other workflows'
+  durations jobs) no longer fails a green run on GitHub's rate limit: it waits until the limit
+  resets, within 240 s (360 in `ci-green`), asking only the refused page again, and when that
+  runs out fails with "15-minute check not run" rather than pass unchecked. The trend check, the
+  release scripts' API calls (`require-ci-green.sh`, `scheduled-release.sh`), `bounded.sh`'s `gh`
+  calls (release view and download, the main-broken and workflow-red issues) and
+  `fetch-artifact.sh` share the same handling, `.github/scripts/gh-api.sh` (#2816).
 - The CI kind egress block (`test/tools/kindblock`) now names a UDP datagram's original
   destination, from the node's conntrack table, as it does a TCP connection's, and fails the run on
   one to a Google address (QUIC to 142.250.0.0/15, or a datagram that is no query to 8.8.8.8:53),

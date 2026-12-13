@@ -19,7 +19,8 @@ import (
 // A curl needs --max-time (-m), or goes through .github/scripts/fetch-url.sh,
 // which sets it. A gh, docker pull, git fetch/clone/push/ls-remote or wget
 // goes through .github/scripts/bounded.sh, or `timeout <seconds>` in a job
-// with no checkout, where the script is not on disk.
+// with no checkout, where the script is not on disk, or gh-api.sh's
+// gh_api_bounded <seconds>.
 
 // networkBoundFiles are the files the check reads: CI's scripts, composite
 // actions and workflows, and the setup scripts the compat parts run.
@@ -72,7 +73,7 @@ var (
 	curlCall  = regexp.MustCompile(cmdStart + `curl\s`)
 	otherCall = regexp.MustCompile(`(?:^|[\s;&|(!]|\$\()(gh\s+(?:api|release|issue|label|pr|run|workflow|cache|attestation)\b|docker\s+pull\b|git\s+(?:fetch|clone|push|ls-remote)\b|wget\s)`)
 	curlBound = regexp.MustCompile(`(?:--max-time|\s-m)\s*[0-9"$]`)
-	wrapped   = regexp.MustCompile(`(?:bounded\.sh\b.*|\btimeout\s+(?:-[a-z]+\s+\S+\s+)*[0-9"$][^\s]*\s+)$`)
+	wrapped   = regexp.MustCompile(`(?:bounded\.sh\b.*|\btimeout\s+(?:-[a-z]+\s+\S+\s+)*[0-9"$][^\s]*\s+|\bgh_api_bounded\s+[0-9"$]\S*\s+)$`)
 )
 
 func TestNetworkCallsAreBounded(t *testing.T) {
@@ -127,6 +128,7 @@ func TestNetworkCallsAreBoundedCheck(t *testing.T) {
 		{`  tag=$(gh release view -R "$R" --json tagName -q .tagName)`, false},
 		{`  tag=$(.github/scripts/bounded.sh -m 60 -t 3 "the latest release" -- gh release view -R "$R")`, true},
 		{`  timeout 60 gh issue close "$n" --repo "$REPO" || { echo "::error::x"; exit 1; }`, true},
+		{`  r=$(gh_api_bounded 20 gh api rate_limit --jq .resources)`, true},
 		{`  docker pull -q "$image"`, false},
 		{`  git fetch -q --depth=1 origin "$BASE"`, false},
 	} {
