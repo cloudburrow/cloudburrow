@@ -22,6 +22,7 @@ func TestMirrorFiles2775(t *testing.T) {
 		"https://getcomposer.org/installer",
 		"https://getcomposer.org/download/2.2.24/composer.phar",
 		"https://getcomposer.org/download/2.2.24/composer.phar.sig",
+		"https://getcomposer.org/download/2.2.24/composer.phar.br",
 		"https://rubygems.org/rubygems/rubygems-3.3.15.tgz",
 		"https://rubygems.org/versions",
 		"https://rubygems.org/info/bundler",
@@ -121,7 +122,7 @@ func TestMirrorImage2775(t *testing.T) {
 		b, _ := io.ReadAll(tr)
 		files[h.Name] = string(b)
 	}
-	if files["Dockerfile"] != df || !strings.Contains(files["nginx.conf"], "listen 443 ssl") || files["srv/rubygems.org/versions"] == "" {
+	if files["Dockerfile"] != df || !strings.Contains(files["nginx.conf"], "listen 443 ssl") || !strings.Contains(files["nginx.conf"], "etag off;") || files["srv/rubygems.org/versions"] == "" {
 		t.Errorf("the build context holds %d files: %v", len(files), files["Dockerfile"] == df)
 	}
 	for _, l := range []string{"ruby", "php", ""} {

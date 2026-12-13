@@ -102,6 +102,10 @@ const composerInstallerSHA384 = "c8c37e2f8c0204c6b378c28a7894181507c6fd0d4b2d84e
 var mirrorDownloads = []MirrorFile{
 	{Host: "getcomposer.org", Path: "/download/2.2.24/composer.phar", URL: "https://getcomposer.org/download/2.2.24/composer.phar",
 		SHA256: "b0c383b1f430a80a74c006f20199d1e0226848a0a90afa5c0a7d01fb90ee9075"},
+	// The installer asks for the brotli copy first when its curl can
+	// decode it, then the plain one.
+	{Host: "getcomposer.org", Path: "/download/2.2.24/composer.phar.br", URL: "https://getcomposer.org/download/2.2.24/composer.phar.br",
+		SHA256: "ccc32e580542a00faf30fde8a840c8b99c0c3cd17dfc56c10eb3eae71f5d7889"},
 	{Host: "getcomposer.org", Path: "/download/2.2.24/composer.phar.sig", URL: "https://getcomposer.org/download/2.2.24/composer.phar.sig",
 		SHA256: "766a001c4838cabde91cf2d4d6ea6ea629af7644ac6a58f9724c8587e30034e6"},
 	{Host: "getcomposer.org", Path: "/installer", URL: "https://raw.githubusercontent.com/composer/getcomposer.org/" + composerInstallerCommit + "/web/installer",
@@ -199,7 +203,8 @@ func mirrorGenerated() map[string]string {
 }
 
 // mirrorNginxConf serves /srv/HOST for each host (index.rubygems.org from
-// rubygems.org's tree) over TLS, and logs each request with its status.
+// rubygems.org's tree) over TLS, with no ETag, and logs each request
+// with its status.
 const mirrorNginxConf = `worker_processes 1;
 error_log /dev/stderr warn;
 pid /tmp/nginx.pid;
@@ -208,6 +213,9 @@ http {
   default_type application/octet-stream;
   log_format mirror 'mirror: $status $request_method https://$host$request_uri';
   access_log /dev/stdout mirror;
+  # Bundler takes an ETag for the MD5 of the body (rubygems.org's), and
+  # refuses the compact index when it is not: nginx's is mtime and size.
+  etag off;
   map $host $mirror_root {
     index.rubygems.org rubygems.org;
     default $host;
