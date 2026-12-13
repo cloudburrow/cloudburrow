@@ -4105,11 +4105,11 @@
         "transitive": "Constrained decoding links upstream's own llguidance dependency (guidance-ai/llguidance, MIT), which LiteRT-LM's Bazel workspace fetches and builds; CloudBurrow adds no dependency of its own"
       },
       "litertLMBase": {
-        "$comment": "Both stages of deploy/litert-lm/Dockerfile build FROM this digest (#687). TestDockerfilesPinTheInventory fails when they disagree.",
+        "$comment": "deploy/litert-lm/Dockerfile's build and ldcache stages build FROM this digest (#687); the runtime stage is localai.litertLMRuntimeBase (#2718). TestDockerfilesPinTheInventory fails when they disagree.",
         "image": "debian:trixie-slim",
         "digest": "sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a",
         "license": "DFSG-free (per package; see /usr/share/doc/*/copyright)",
-        "redistribution": "the runtime stage is the base of the published ghcr.io/cloudburrow/litert-lm image",
+        "redistribution": "build-only since #2718: none of it is in the published ghcr.io/cloudburrow/litert-lm image, whose base is localai.litertLMRuntimeBase",
         "updateFeed": "docker-hub-tag-list",
         "verification": "image-digest",
         "platforms": [
@@ -4118,6 +4118,21 @@
         ],
         "notes": "Multi-arch OCI index, resolved 2026-09-27 (image created 2026-09-18); the same digest resolves on amd64 and arm64. Debian 13 for trixie's default clang 19; see litertLM.",
         "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest with `docker buildx imagetools inspect debian:trixie-slim`."
+      },
+      "litertLMRuntimeBase": {
+        "$comment": "deploy/litert-lm/Dockerfile's runtime stage builds FROM this digest (#2718). TestDockerfilesPinTheInventory fails when they disagree.",
+        "image": "gcr.io/distroless/cc-debian13",
+        "digest": "sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a",
+        "license": "Apache-2.0 (distroless); DFSG-free Debian packages (per package; see /usr/share/doc/*/copyright)",
+        "redistribution": "the base of the published ghcr.io/cloudburrow/litert-lm image; each release publishes the Debian source of every package in it as ghcr.io/cloudburrow/litert-lm:<tag>-source (release.yml runtime-image-source, NOTICE)",
+        "updateFeed": "gcr-tag-list",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "notes": "Google's distroless, multi-arch OCI index resolved 2026-12-12. 14 Debian 13 packages from 10 source packages (base-files, ca-certificates, gcc-14, glibc, libzstd, media-types, netbase, openssl, tzdata, zlib; 174 MB of source); no shell, dpkg or ldconfig, so the Dockerfile makes ld.so.cache in a debian:trixie-slim stage.",
+        "skipDiscovery": "gcr.io tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest with `docker buildx imagetools inspect gcr.io/distroless/cc-debian13`."
       },
       "bazelisk": {
         "$comment": "Fetched by deploy/litert-lm/Dockerfile's build stage, which checks it against these sums and fails the build on a mismatch (#687).",

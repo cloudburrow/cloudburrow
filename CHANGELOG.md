@@ -456,6 +456,12 @@ section and add its link at the bottom.
 
 ### Agent Platform
 
+- The local AI runtime image, `ghcr.io/cloudburrow/litert-lm`, is now built on Google's
+  distroless `gcr.io/distroless/cc-debian13` instead of `debian:trixie-slim` (#2718). It holds
+  14 Debian packages instead of 80, with no shell, coreutils or package manager. Each
+  release also publishes the Debian source of every package in the image, at the exact
+  versions, as `ghcr.io/cloudburrow/litert-lm:<release tag>-source`. NOTICE says how to extract
+  it, and the image's `com.cloudburrow.debian-source` label names it.
 - Agent Platform Pipelines run nested DAGs, `ParallelFor`, conditions, exit handlers, importers and
   caching (#2205), Google Cloud Pipeline Components and `template_uri` (#2210), with the run's
   runtime graph and Pipeline run analysis in the console.

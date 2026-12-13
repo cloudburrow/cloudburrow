@@ -291,9 +291,14 @@ Docker cache on an Apple M4 Max with 16 CPUs given to the daemon — 4m41s of it
 actions — and paid once. Fewer cores will take longer, so read it as a floor.
 Debian 13 (trixie) is the base — Abseil needs C++20 `<source_location>`, which Debian 12's
 default clang 14 lacks and trixie's default clang 19.1.7 has.
-Both stages build from `debian:trixie-slim` pinned by its multi-arch index digest, and the
-build stage checks the bazelisk download against a per-architecture SHA-256, failing on a
-mismatch; `dependencies.json` records both and a test fails when the Dockerfile disagrees (#687).
+The build stage builds from `debian:trixie-slim` pinned by its multi-arch index digest, and
+checks the bazelisk download against a per-architecture SHA-256, failing on a mismatch. The
+published image's base is Google's distroless `gcr.io/distroless/cc-debian13`, also pinned by
+digest: 14 Debian packages (glibc, the GCC runtime, OpenSSL, zlib, zstd, CA certificates, tzdata
+and a few data packages) and no shell, so far fewer GPL and LGPL binaries ship than on
+`debian:trixie-slim` (#2718). `dependencies.json` records all three pins and a test fails when
+the Dockerfile disagrees (#687). Each release publishes the Debian source of every package in
+the image beside it, as `ghcr.io/cloudburrow/litert-lm:<release tag>-source` (NOTICE).
 
 ### What would still change things
 
