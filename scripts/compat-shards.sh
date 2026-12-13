@@ -822,6 +822,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # #2543: TestValkeyPscEndpointsFromAVM2543 (164 s) keeps memorystore at
 # 16 parts, the fullest planning 479 s (470 before it; compat_part_items
 # and compat_part_seconds, each part checked, 2026-12-07).
+# #2458 (2026-12-13): TestRedisEveryLineMaintenanceRelease2458 (120 s) and
+# TestRedisClusterTargetNodeType2458 (62 s) keep memorystore at 16 parts,
+# each planning at most 480 s (470 before them; compat_part_items and
+# compat_part_seconds, each part checked).
 # Landing 183 (2026-12-05), by compat_part_items and compat_part_seconds
 # over the merged compat-durations.tsv and the landing's own test lists:
 # gke from 25 parts to 26 with #2518 and #2444 (489 s at 25, 475 at 26,

@@ -165,9 +165,11 @@ func TestNestedClusterDiscoveryFields2446(t *testing.T) {
 
 	cluster := map[string]any{"name": name, "shardCount": 1.0,
 		"discoveryEndpoints": []any{map[string]any{"address": "127.0.0.1", "port": 31000.0}},
-		"pscConnections":     []any{map[string]any{"pscConnectionId": "x"}},
+		"pscConnections":     []any{map[string]any{"pscConnectionId": "x", "connectionType": "CONNECTION_TYPE_DISCOVERY"}},
 		"clusterEndpoints": []any{map[string]any{"connections": []any{
-			map[string]any{"pscConnection": map[string]any{"pscConnectionId": "y"}}}}},
+			map[string]any{"pscConnection": map[string]any{"pscConnectionId": "y", "connectionType": "CONNECTION_TYPE_DISCOVERY"}},
+			// The internal service attachment's: no connection type, no port (#2458).
+			map[string]any{"pscConnection": map[string]any{"pscConnectionId": "z"}}}}},
 		"stateInfo": map[string]any{"updateInfo": map[string]any{"targetShardCount": 2.0}}}
 	if !api.injectDiscovery(context.Background(), cluster, "v1") {
 		t.Fatal("nothing injected into the cluster")
@@ -178,6 +180,10 @@ func TestNestedClusterDiscoveryFields2446(t *testing.T) {
 	ep := cluster["clusterEndpoints"].([]any)[0].(map[string]any)["connections"].([]any)[0].(map[string]any)["pscConnection"].(map[string]any)
 	if ep["port"] != 31000.0 {
 		t.Errorf("clusterEndpoints pscConnection port = %v", ep["port"])
+	}
+	internal := cluster["clusterEndpoints"].([]any)[0].(map[string]any)["connections"].([]any)[1].(map[string]any)["pscConnection"].(map[string]any)
+	if p, has := internal["port"]; has {
+		t.Errorf("the internal connection's port = %v, want none: Google sets it only for Primary/Reader or Discovery endpoint connections", p)
 	}
 	if got := cluster["stateInfo"].(map[string]any)["updateInfo"].(map[string]any)["targetNodeType"]; got != "REDIS_HIGHMEM_XLARGE" {
 		t.Errorf("targetNodeType = %v", got)
