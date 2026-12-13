@@ -89,6 +89,13 @@ func TestDeveloperConnectLinkSCM2771(t *testing.T) {
 		t.Fatal(err, lop.GetError())
 	}
 	link := parent + "/connections/c/gitRepositoryLinks/l"
+	// The package's state is shared: leave no pull request or comment for
+	// the Secure Source Manager tests that count them.
+	t.Cleanup(func() {
+		_, _ = d.DeleteGitRepositoryLink(ctx, &dcpb.DeleteGitRepositoryLinkRequest{Name: link})
+		_, _ = d.DeleteConnection(ctx, &dcpb.DeleteConnectionRequest{Name: parent + "/connections/c"})
+		_, _ = m.DeleteRepository(ctx, &ssmpb.DeleteRepositoryRequest{Name: repo.GetName()})
+	})
 
 	// Pull requests.
 	if _, err := d.OpenGitRepositoryLinkPullRequest(ctx, &dcpb.OpenGitRepositoryLinkPullRequestRequest{Name: link,
