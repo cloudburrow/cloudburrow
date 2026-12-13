@@ -1229,6 +1229,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// Docker before kind creates the node, and the backend and Knative
 	// images in the node before anything runs them.
 	coord.Register(control, runtime, metaSrv, offlineHostComponent{cached}, clusterComp, offlineNodesComponent{cached})
+	// The nodes' registry mirror (#2754), once the cluster is up and before
+	// anything it runs asks for an image: Docker Hub's, registry.k8s.io's,
+	// ghcr.io's and the others' images come from the offline cache.
+	mirrorComp := &imageMirror{cfg: cfg, cache: cached.cache, localOnly: offline || cfg.LocalImagePulls, out: stdout}
+	coord.Register(mirrorComp)
 	// The metadata server where a GKE pod finds it, at
 	// metadata.google.internal and 169.254.169.254 (#2641), before any
 	// pod runs.
@@ -2233,6 +2238,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// organization policies and, with enforcement on, its IAM checks.
 	// So is it whenever a pod asks the host's Resource Manager or, with
 	// enforcement on, its evaluator (clusterAsksHost, #2393).
+	// Kubernetes Engine nodes' pulls from Artifact Registry go to the
+	// instance's registry, once it listens (#2754).
+	mirrorComp.setArtifactRegistry(func() string { return hostComp.artifactRegistryAddr() })
 	if runEnabled || clusterAsksHost(cfg) || pubsubKMS || firestoreKMS(cfg) || spannerKMS(cfg) || memorystoreCMEK(cfg) || computeEnabled(cfg) || gkeLogs || alloyDBSvc != nil ||
 		managedKafkaSvc != nil || sqlML != nil {
 		// The Cloud SQL Admin API and its connector are published for Cloud

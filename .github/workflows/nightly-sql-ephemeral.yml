@@ -1072,6 +1072,9 @@ jobs:
         run: |
           scripts/kind-egress-block.sh start "$RUNNER_TEMP/kindblock" cloudburrow-ci
           echo "CLOUDBURROW_TEST_KIND_EGRESS=$RUNNER_TEMP/kindblock" >> "$GITHUB_ENV"
+          # Behind the block, every node pulls from the instance's image mirror
+          # alone, never a registry outside the machine (#2754).
+          echo "CLOUDBURROW_LOCAL_IMAGE_PULLS=true" >> "$GITHUB_ENV"
 
       - name: Start an ephemeral instance and run the part's Cloud SQL tests
         run: |
@@ -1421,6 +1424,9 @@ jobs:
         run: |
           scripts/kind-egress-block.sh start "$RUNNER_TEMP/kindblock" cloudburrow-ci
           echo "CLOUDBURROW_TEST_KIND_EGRESS=$RUNNER_TEMP/kindblock" >> "$GITHUB_ENV"
+          # Behind the block, every node pulls from the instance's image mirror
+          # alone, never a registry outside the machine (#2754).
+          echo "CLOUDBURROW_LOCAL_IMAGE_PULLS=true" >> "$GITHUB_ENV"
 
       - name: Start an instance and run the part's Spark tests
         env:
@@ -1785,6 +1791,9 @@ jobs:
         run: |
           scripts/kind-egress-block.sh start "$RUNNER_TEMP/kindblock" cloudburrow-ci
           echo "CLOUDBURROW_TEST_KIND_EGRESS=$RUNNER_TEMP/kindblock" >> "$GITHUB_ENV"
+          # Behind the block, every node pulls from the instance's image mirror
+          # alone, never a registry outside the machine (#2754).
+          echo "CLOUDBURROW_LOCAL_IMAGE_PULLS=true" >> "$GITHUB_ENV"
 
       - name: Start an instance and run the part's Dataflow tests
         env:

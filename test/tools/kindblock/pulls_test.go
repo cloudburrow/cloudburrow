@@ -241,3 +241,31 @@ func TestAttachedBridgeNetworksAreLocal(t *testing.T) {
 		t.Errorf("interfaceIn of an absent subnet = %q", dev)
 	}
 }
+
+// TestFailedPullsOfMirroredRegistries2754: a pull from a registry the
+// instance's image mirror answers is named UNPREFETCHED only once it
+// fails (the mirror may hold the image), from its failure line; a pull
+// from a .invalid registry is a test's deliberate failure.
+func TestFailedPullsOfMirroredRegistries2754(t *testing.T) {
+	for line, want := range map[string]string{
+		`level=error msg="PullImage \"docker.io/library/busybox:1.36\" failed" error="failed to pull and unpack image"`: "docker.io/library/busybox:1.36",
+		`time="x" level=error msg="PullImage \"redis:7\" failed" error="not found"`:                                     "redis:7",
+		`time="x" level=info msg="PullImage \"redis:7\""`:                                                               "",
+		`level=info msg="PullImage \"redis:7\" returns image reference \"sha256:abc\""`:                                 "",
+	} {
+		if got := failedRef(line); got != want {
+			t.Errorf("failedRef(%s) = %q, want %q", line, got, want)
+		}
+	}
+	for ref, want := range map[string]string{
+		"busybox:1.36": "docker.io", "valkey/valkey:9.1": "docker.io",
+		"registry.k8s.io/kube-proxy:v1.36.4": "registry.k8s.io", "ghcr.io/ggml-org/llama.cpp:server": "ghcr.io",
+	} {
+		if got := pullHost(ref); got != want {
+			t.Errorf("pullHost(%s) = %q, want %q", ref, got, want)
+		}
+	}
+	if !unpullable("example.invalid") || !unpullable("Example.INVALID:5000") || unpullable("docker.io") || unpullable("invalid.example") {
+		t.Error("unpullable: .invalid hosts alone")
+	}
+}

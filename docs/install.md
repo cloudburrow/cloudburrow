@@ -618,6 +618,17 @@ all of it in the state directory, and `up --offline` then needs none of those ho
 
 Without `--offline`, `up` still prefers what is cached and downloads only what is not.
 
+The nodes pull through a mirror the instance runs on the machine (#2754). Each kind node's
+containerd, the instance's cluster's and every Kubernetes Engine cluster's, sends its pulls from
+Docker Hub, registry.k8s.io, ghcr.io, gcr.io, quay.io and mcr.microsoft.com there
+(`/etc/containerd/certs.d/<registry>/hosts.toml`), and the mirror answers from the cache's image
+archives, read in place. So an image a resource asks for later, such as a Cloud SQL version's
+server stored with `prefetch --on-demand`, comes from the cache, and one prefetched while the
+instance runs is found on its first pull. With `--offline`, or `--local-image-pulls` (which an
+egress-blocked test harness sets), the mirror is the nodes' only registry: a pull of an image the
+cache lacks fails at once, and the instance's log names it `UNPREFETCHED` with the `prefetch` to
+run. Without either, a miss goes on to the registry.
+
 The cache's images are kept per architecture, under `cache/images/linux-<arch>/`, for the
 architecture of the Docker that `prefetch` ran against (#2641). One state directory can hold the
 images for both amd64 and arm64. `up` uses only those for its own Docker's architecture, and
