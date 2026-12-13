@@ -1111,6 +1111,10 @@ func (p gkeClustersProvider) CreateForm() (string, []console.Field) {
 			Help: "The name of an existing secondary range of the node subnet, which the Pods take whole."},
 		{Name: "svcRangeName", Label: "Service secondary address range", Type: "text", Section: "Networking", ShowWhen: "!autoRanges",
 			Help: "The name of an existing secondary range of the node subnet for the Services, /16 to /28, used by no other cluster; empty for GKE's managed range."},
+		// Google's Cluster Pod IPv4 ranges (additional) (kubernetes-engine/
+		// docs/how-to/multi-pod-cidr, read 2026-12-13, #2665).
+		{Name: "additionalRanges", Label: gkeAdditionalRangesLabel, Type: "text", Section: "Networking", Pattern: `^[a-z0-9\-,\s]*$`,
+			Help: "Comma-separated names of the node subnet's secondary ranges the cluster's pods may also take, beside its default range."},
 		// Google's private cluster settings (kubernetes-engine/docs/how-to/
 		// legacy/network-isolation, read 2026-12-02): the Private cluster
 		// radio, Access control plane using its external IP address, and
@@ -1158,6 +1162,8 @@ func (p gkeClustersProvider) CreateForm() (string, []console.Field) {
 				{Name: "image", Label: "Image type", Type: "select", Options: gkeImageTypes, Default: gkeImageTypes[0]},
 				{Name: "maxPods", Label: "Maximum pods per node", Type: "text", Pattern: `^[0-9]*$`,
 					Help: "8 to 512; empty for the cluster's default (default-pool's)."},
+				{Name: "podRange", Label: "Pod secondary CIDR range", Type: "text", Pattern: `^[a-z0-9\-]*$`,
+					Help: "The name of a secondary range of the node subnet the pool's nodes take their ranges of; empty for the cluster's."},
 			}},
 		{Name: "clientCert", Label: "Issue a client certificate", Type: "checkbox", Section: "Security",
 			Help: "The legacy admin client certificate, in the cluster's masterAuth: what kubectl authenticates with locally, since gke-gcloud-auth-plugin mints Google tokens."},

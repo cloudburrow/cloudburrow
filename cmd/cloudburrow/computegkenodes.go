@@ -138,14 +138,14 @@ done
 # chain's walk).
 # Rebuilt only when it changes: while it is rebuilt, kind's masquerade
 # would take a new connection.
-podrange=$(val podrange)
+podrange=$(sed -n 's/^podrange //p' "$RUN/conf" | tr '\n' ' ')
 mkey="$podrange $(sed -n 's/^nonmasq //p' "$RUN/conf" | tr '\n' ' ')"
 if [ "$mkey" != "$(cat "$RUN/masq.key" 2>/dev/null)" ] || ! iptables -t nat -C CLOUDBURROW-MASQ -j ACCEPT 2>/dev/null; then
   iptables -t nat -N CLOUDBURROW-MASQ 2>/dev/null
   iptables -t nat -F CLOUDBURROW-MASQ
   if [ -n "$podrange" ]; then
     sed -n 's/^nonmasq //p' "$RUN/conf" | while read -r c; do iptables -t nat -A CLOUDBURROW-MASQ -d "$c" -j ACCEPT; done
-    iptables -t nat -A CLOUDBURROW-MASQ -s "$podrange" -j MASQUERADE
+    for r in $podrange; do iptables -t nat -A CLOUDBURROW-MASQ -s "$r" -j MASQUERADE; done
   fi
   iptables -t nat -A CLOUDBURROW-MASQ -j ACCEPT
   echo "$mkey" > "$RUN/masq.key"
@@ -364,8 +364,13 @@ func (s *computeService) startGKENodes(ctx context.Context) {
 // gkeNodesOf are the compute API's nodes of the clusters' listed nodes:
 // those of a pool, with a pod range of the cluster's.
 func gkeNodesOf(nn gke.NodeNetwork, nodes []cluster.NodeNet) []compute.GKENode {
-	_, cr, err := net.ParseCIDR(nn.PodRange)
-	if err != nil {
+	var crs []*net.IPNet
+	for _, r := range append([]string{nn.PodRange}, nn.ExtraPodRanges...) {
+		if _, cr, err := net.ParseCIDR(r); err == nil {
+			crs = append(crs, cr)
+		}
+	}
+	if len(crs) == 0 {
 		return nil
 	}
 	var out []compute.GKENode
@@ -383,12 +388,19 @@ func gkeNodesOf(nn gke.NodeNetwork, nodes []cluster.NodeNet) []compute.GKENode {
 			continue
 		}
 		ip, _, err := net.ParseCIDR(n.PodCIDR)
-		if err != nil || !cr.Contains(ip) {
+		if err != nil {
+			continue
+		}
+		in := false
+		for _, cr := range crs {
+			in = in || cr.Contains(ip)
+		}
+		if !in {
 			continue
 		}
 		out = append(out, compute.GKENode{Name: n.Name, Project: nn.Project, Zone: n.Zone, Network: nn.Network, Subnetwork: nn.Subnetwork,
 			Cluster: nn.Cluster, Pool: n.Pool, MachineType: pool.MachineType, Tags: pool.Tags, ServiceAccount: pool.ServiceAccount,
-			SecureTags: pool.SecureTags, Underlay: n.IP, PodRange: n.PodCIDR, ClusterPodRange: nn.PodRange, PodRange6: n.PodCIDR6})
+			SecureTags: pool.SecureTags, Underlay: n.IP, PodRange: n.PodCIDR, ClusterPodRange: nn.PodRange, ExtraPodRanges: nn.ExtraPodRanges, PodRange6: n.PodCIDR6})
 	}
 	return out
 }
@@ -421,7 +433,7 @@ func (e *gkeVPCNodes) sync(ctx context.Context) error {
 			// process, so a rule deleted by hand comes back at a restart
 			// as Google says a changed GKE rule "might be reverted".
 			if _, err := api.SetGKEClusterFirewalls(compute.GKEClusterFirewalls{Network: nn.Network, Subnetwork: nn.Subnetwork,
-				Prefix: nn.FirewallPrefix, NodeTag: nn.NodeTag, PodRange: nn.PodRange, MasterRange: nn.MasterRange, IPv6Range: nn.IPv6Range}); err == nil {
+				Prefix: nn.FirewallPrefix, NodeTag: nn.NodeTag, PodRange: nn.PodRange, ExtraPodRanges: nn.ExtraPodRanges, MasterRange: nn.MasterRange, IPv6Range: nn.IPv6Range}); err == nil {
 				e.rulesMade[nn.Cluster] = true
 			}
 		}

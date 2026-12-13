@@ -1,6 +1,9 @@
 package compute
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // Kubernetes Engine's automatically created firewall rules (#2365). When
 // a cluster is made, GKE adds these ingress rules to the cluster's network
@@ -38,8 +41,12 @@ type GKEClusterFirewalls struct {
 	Network, Subnetwork string
 	// Prefix is gke-CLUSTER-HASH; NodeTag gke-CLUSTER-HASH-node.
 	Prefix, NodeTag string
-	// PodRange is the cluster's cluster_ipv4_cidr.
-	PodRange string
+	// PodRange is the cluster's cluster_ipv4_cidr; ExtraPodRanges its
+	// other pod ranges, its additional ranges and its node pools' own
+	// (#2665): the -all rule's sources "include all Pod IPv4 addresses"
+	// (kubernetes-engine/docs/how-to/multi-pod-cidr, read 2026-12-13).
+	PodRange       string
+	ExtraPodRanges []string
 	// MasterRange is the control plane's /28, for a private cluster
 	// reached over VPC Network Peering; "" for none.
 	MasterRange string
@@ -65,7 +72,11 @@ func gkeFirewalls(c GKEClusterFirewalls, nodeRange string) []obj {
 			obj{"IPProtocol": "icmp"}, obj{"IPProtocol": "tcp", "ports": []any{"1-65535"}}, obj{"IPProtocol": "udp", "ports": []any{"1-65535"}}}}))
 	}
 	if c.PodRange != "" {
-		out = append(out, rule("-all", 1000, obj{"sourceRanges": []any{c.PodRange}, "allowed": []any{
+		src := []any{c.PodRange}
+		for _, r := range c.ExtraPodRanges {
+			src = append(src, r)
+		}
+		out = append(out, rule("-all", 1000, obj{"sourceRanges": src, "allowed": []any{
 			obj{"IPProtocol": "tcp"}, obj{"IPProtocol": "udp"}, obj{"IPProtocol": "icmp"}, obj{"IPProtocol": "esp"},
 			obj{"IPProtocol": "ah"}, obj{"IPProtocol": "sctp"}}}))
 	}
@@ -115,7 +126,12 @@ func (s *Server) SetGKEClusterFirewalls(c GKEClusterFirewalls) ([]string, error)
 	for _, b := range gkeFirewalls(c, nodeRange) {
 		name := str(b, "name")
 		names = append(names, name)
-		if _, ok := s.res[firewallRel(project, name)]; ok {
+		if o, ok := s.res[firewallRel(project, name)]; ok {
+			// GKE updates its -all rule when the cluster's pod ranges
+			// change (#2665); any other rule it made stays as it is.
+			if strings.HasSuffix(name, "-all") && c.PodRange != "" && fmt.Sprint(o["sourceRanges"]) != fmt.Sprint(b["sourceRanges"]) {
+				o["sourceRanges"] = b["sourceRanges"]
+			}
 			continue
 		}
 		if _, err := s.createFirewallLocked(project, b); err != nil {

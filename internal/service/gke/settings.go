@@ -637,6 +637,19 @@ func (s *Server) ListUsableSubnetworks(_ context.Context, req *containerpb.ListU
 					use[sub+"#"+n] = containerpb.UsableSubnetworkSecondaryRange_IN_USE_MANAGED_POD
 				}
 			}
+			// Additional pod ranges and node pools' (#2665): made by the
+			// network admin, or by GKE (createPodRange).
+			for _, n := range ip.GetAdditionalPodRangesConfig().GetPodRangeNames() {
+				use[sub+"#"+n] = containerpb.UsableSubnetworkSecondaryRange_IN_USE_SHAREABLE_POD
+			}
+			for _, np := range c.GetNodePools() {
+				if nc := np.GetNetworkConfig(); nc.GetPodRange() != "" && nc.GetPodIpv4CidrBlock() != "" {
+					use[sub+"#"+nc.GetPodRange()] = containerpb.UsableSubnetworkSecondaryRange_IN_USE_SHAREABLE_POD
+					if nc.GetCreatePodRange() {
+						use[sub+"#"+nc.GetPodRange()] = containerpb.UsableSubnetworkSecondaryRange_IN_USE_MANAGED_POD
+					}
+				}
+			}
 		}
 	}
 	s.mu.Unlock()

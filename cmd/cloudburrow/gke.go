@@ -189,6 +189,16 @@ func (b gkeBackend) ConfigurePodsPerNode(ctx context.Context, kind, pool string,
 	return b.g.ConfigurePodsPerNode(ctx, kind, pool, maxPods, bits)
 }
 
+// ConfigurePoolPodRange is a pool's own pod range (#2665).
+func (b gkeBackend) ConfigurePoolPodRange(ctx context.Context, kind, pool, cidr string) error {
+	return b.g.ConfigurePoolPodRange(ctx, kind, pool, cidr)
+}
+
+// SetClusterPodRanges are every pod range of a cluster (#2665).
+func (b gkeBackend) SetClusterPodRanges(ctx context.Context, kind string, ranges []string) error {
+	return b.g.SetClusterPodRanges(ctx, kind, ranges)
+}
+
 // AssignsPodRanges is whether a cluster's nodes take pod ranges sized by
 // their pools' maximum pods per node (#2575).
 func (b gkeBackend) AssignsPodRanges(kind string) bool { return b.g.AssignsPodRanges(kind) }

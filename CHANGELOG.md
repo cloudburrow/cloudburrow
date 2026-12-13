@@ -41,6 +41,17 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   synced again every 3 s, so a forwarding rule deleted by hand came back at once; on GKE it comes
   back at the Service's next enqueue, as it now does here. Its NEGs and instance groups still follow
   the nodes (#2683).
+- Kubernetes Engine: additional pod ranges (discontiguous multi-Pod CIDR) and shared pod ranges are served
+  (#2665): `additionalPodRangesConfig` at creation and through `UpdateCluster` (gcloud's
+  `--additional-pod-ipv4-ranges` and `--remove-additional-pod-ipv4-ranges`), node pools on a named range
+  (`--pod-ipv4-range`) or one GKE makes (`--create-pod-ipv4-range`), whose nodes take their ranges of it,
+  utilization reporting, the `-all` firewall rule over every pod range, and a user-managed pod range
+  shared by several clusters (`IN_USE_SHAREABLE_POD`). Terraform's `ip_allocation_policy.additional_pod_ranges_config`
+  and `google_container_node_pool`'s `network_config.pod_range` / `create_pod_range` apply. On the console,
+  Create cluster's Networking takes Cluster Pod IPv4 ranges (additional) and each further pool a Pod
+  secondary CIDR range; Details show the additional ranges, with Edit additional Cluster Pod IPv4 ranges,
+  and the default range's utilization; Add node pool's Networking gives a pool an existing secondary range
+  or one GKE creates, and the Node pools tab shows each pool's Pod IPv4 address range and its utilization.
 - Cloud Run: under `PRIVATE_RANGES_ONLY`, a connector's or Direct VPC egress's traffic to any RFC 1918,
   RFC 6598, 199.36.153.4/30 or 199.36.153.8/30 destination now goes into the VPC network, as Google's
   does, and is dropped there when no route of the network covers it; it had left from the Cloud Run
