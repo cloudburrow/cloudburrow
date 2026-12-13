@@ -2165,6 +2165,7 @@ served	b	TestGKEServedBlueGreenThroughTheBrowser	123
 served	b	TestGKEServedCloudDNSThroughTheBrowser2350	120
 served	b	TestGKEServedClusterThroughTheBrowser	154
 served	b	TestGKEServedFeatureManagerThroughTheBrowser2357	17
+served	b	TestGKEServedRepairDelayThroughTheBrowser2538	20
 served	b	TestGKEServedRollbackThroughTheBrowser	175
 served	b	TestGKEServedSettingsThroughTheBrowser	128
 served	b	TestGKEServedUpgradeThroughTheBrowser	386
@@ -3367,3 +3368,5 @@ run	c	TestMetadataRedirectAcrossRestart2687	30
 # #2550 (2026-12-12): TestCloudSQLPITRFromStoreLegacy2550 took 102 s locally (5.7 55 s,
 # 5.6 47 s, through Rosetta); planned at 120.
 sql	c	TestCloudSQLPITRFromStoreLegacy2550	120
+# #2538 (2026-12-12, a local instance with gke): TestGKEServedRepairDelayThroughTheBrowser2538 took 6 s on a Mac
+# (its dialog's WCAG audit included, no cluster); 20 allows for CI's runners.
