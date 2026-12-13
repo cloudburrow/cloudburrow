@@ -229,10 +229,17 @@ func (s *Server) loadFrom(ctx context.Context, t DumpTarget, dir string) error {
 			// The target's data directory is replaced by the copy (#2445),
 			// and the restore ends once the restarted server answers
 			// through its tunnel again, as a restart's does.
-			if err := sw.PhysicalSwap(ctx, t, dir); err != nil {
-				return err
+			err := sw.PhysicalSwap(ctx, t, dir)
+			if err == nil {
+				err = s.servesAgain(ctx, t.Instance)
 			}
-			return s.servesAgain(ctx, t.Instance)
+			// A high-availability instance's standby, removed by the swap,
+			// is made again from the primary, restored or (after a failed
+			// swap, which starts it again on its own data) not.
+			if serr := s.restoreStandby(ctx, t.Instance); err == nil {
+				err = serr
+			}
+			return err
 		}
 		return p.PhysicalLoad(ctx, t, dir)
 	}

@@ -1174,8 +1174,8 @@ re-read 2026-12-03: the `SqlBackupKind`, `backupRuns` and backups pages):
   server did not have it. The clone plugin copies InnoDB data only, as
   MySQL documents. MySQL 5.6 and 5.7 have no clone plugin: `PHYSICAL` is
   501 there, and on SQL Server, whose backups are `BACKUP DATABASE` files.
-- **Restore into a created instance's lone server** (#2445: `restoreBackup`,
-  a restore to a new instance, a Backup and DR restore): the target's data
+- **Restore into a created primary instance** (#2445: `restoreBackup`,
+  a restore to a new instance): the target's data
   directory is swapped for the copy, as a physical restore does. The copy
   is unpacked beside the data directory on the server's volume, with the
   server's own configuration and identity (PostgreSQL's `postgresql.conf`,
@@ -1187,12 +1187,32 @@ re-read 2026-12-03: the `SqlBackupKind`, `backupRuns` and backups pages):
   passwords are then the instance's, as "Restoring from a backup ...
   overwrites all of the current data on the instance". The server is
   started again whether or not the swap went through.
-- **Restore into any other server** (a high-availability instance, whose
-  standby replicates the server's data directory; a primary with read
-  replicas; a replica; the servers `up` runs): the copy is started as a
-  scratch server, on a socket only, with the target's own binaries, and
-  its databases (and, on a created MySQL instance, its accounts) are loaded
-  into the target, which its standby and replicas then replicate.
+- **High availability** (#2445): on a `REGIONAL` instance the standby
+  replicates the primary's data directory, which the swap replaces. Before
+  the swap the primary's synchronous replication is turned off and the
+  standby's server and volume are removed; after it the standby is made
+  again from the restored primary, as when the instance was created
+  (`pg_basebackup`; MySQL's dump with its GTIDs), and synchronous
+  replication is turned on again. The restore ends once the standby
+  streams synchronously, so a commit right after it already waits for the
+  standby, and a failover reaches the restored data.
+- **Read replicas** (#2445): "If you are restoring to an instance with
+  read replicas, then you must delete all replicas and recreate them after
+  the restore operation completes" (backup-recovery/restore, MySQL and
+  PostgreSQL, re-read 2026-12-12) and "You cannot restore the primary
+  instance of a replica while the replica exists" (replication): a
+  restore, of either kind of backup and on every engine, into a primary
+  with read replicas is 400 naming them, and one into a read replica,
+  which is read-only, is 400 too (both messages' wording UNVERIFIED).
+- **Backup and DR**: the Backup and DR Service's backups of an instance
+  are `SNAPSHOT` (Google documents no way to choose their kind, and
+  `backupKind` is output only), so a Backup and DR restore loads a dump
+  and never meets a physical copy. Its restore into an instance is run by
+  `TestBackupDRCloudSQLRestore`, and is refused like any other into a
+  primary with read replicas.
+- **The servers `up` runs** are not created instances: the copy is started
+  as a scratch server, on a socket only, with the target's own binaries,
+  and its databases are loaded into the target.
 - Either way a physical backup restores only into an instance of the same
   `databaseVersion` (400 otherwise), as Cloud SQL's backups page says of
   every backup.
@@ -1207,7 +1227,13 @@ re-read 2026-12-03: the `SqlBackupKind`, `backupRuns` and backups pages):
 
 Tested by `TestCloudSQLPhysicalBackups2418` (official Go client and
 connector: the servers `up` runs, both engines, created PostgreSQL and
-MySQL instances restored in place by the swap, and to a new instance) and `TestGcloudSQLPhysicalBackups2418` (`gcloud sql backups
+MySQL instances restored in place by the swap, and to a new instance),
+`TestCloudSQLPhysicalRestoreHighAvailability2445` (a `REGIONAL` PostgreSQL 17
+and MySQL 8.4 instance restored by the swap: the backup's rows, a row
+committed after the restore, and both read back after `instances.failover`
+onto the rebuilt standby), `TestCloudSQLPhysicalRestoreReplica2445` (the
+400s into a primary with a replica and into the replica, then the restore
+once the replica is deleted) and `TestGcloudSQLPhysicalBackups2418` (`gcloud sql backups
 create`, `describe` showing `backupKind`, `restore`).
 
 ### Point-in-time recovery (#1330)

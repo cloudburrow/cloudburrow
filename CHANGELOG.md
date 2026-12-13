@@ -191,6 +191,11 @@ section and add its link at the bottom.
   loading its databases from a scratch server; a restore into an existing instance now deletes its
   archived transaction logs and starts point-in-time recovery again from the restore, as Cloud SQL
   documents.
+- Cloud SQL (#2445): a `PHYSICAL` backup restored into a high-availability (`REGIONAL`) PostgreSQL
+  or MySQL instance swaps its primary's data directory too, and makes its standby again from the
+  restored primary, with synchronous replication on, before the restore ends. A restore into a
+  primary with read replicas, or into a read replica, is now 400 on PostgreSQL and MySQL as on SQL
+  Server: Cloud SQL requires the replicas to be deleted first.
 
 - Cloud SQL point-in-time recovery logs (#2550): an Enterprise Plus instance (created, cloned or
   restored) stores its transaction log in Cloud Storage from the start

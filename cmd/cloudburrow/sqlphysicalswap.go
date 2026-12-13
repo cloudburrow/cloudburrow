@@ -37,6 +37,14 @@ import (
 //
 // The Deployment is scaled back up whether or not the swap went through,
 // so a failed restore leaves the server running on its own data.
+//
+// A high-availability instance's standby replicates its primary's data
+// directory, which the swap replaces: before step 1 the primary's
+// synchronous replication is turned off (so the configuration the copy
+// keeps does not make its commits wait on a standby that is gone), and the
+// standby's Deployment and volume are removed. sqladmin then makes the
+// standby again from the restored primary (Provisioner.Start, as when the
+// instance was created), which turns synchronous replication on again.
 
 const (
 	// physicalSwapDir is the copy, beside the data directory on the
@@ -90,6 +98,44 @@ mv ` + physicalSwapDir + ` "./$1"
 echo "swapped the physical copy in as the data directory"
 `
 
+// pgSyncOff and mysqlSyncOff turn a high-availability primary's
+// synchronous replication off before its standby is removed (sqlha.go's
+// standby and mysqlStandby turn it on again).
+const (
+	pgSyncOff    = `psql -v ON_ERROR_STOP=1 -X -qtA -U postgres -d postgres -c 'ALTER SYSTEM RESET synchronous_standby_names' -c 'SELECT pg_reload_conf()' >/dev/null`
+	mysqlSyncOff = mysqlRootEnv + `[ "$(mysql $MYSQL_LOCAL -N -e "SELECT COUNT(*) FROM information_schema.plugins WHERE plugin_name = 'rpl_semi_sync_source'")" = 0 ] || ` +
+		`mysql $MYSQL_LOCAL -e 'SET PERSIST rpl_semi_sync_source_enabled = OFF'`
+)
+
+// standbyOf is the Deployment of the other server of a high-availability
+// instance whose primary's Deployment is primary.
+func standbyOf(primary string) string {
+	if server, ok := strings.CutPrefix(primary, components.SQLStandbyPrefix); ok {
+		return components.SQLInstancePrefix + server
+	}
+	return components.SQLStandbyPrefix + strings.TrimPrefix(primary, components.SQLInstancePrefix)
+}
+
+// removeStandby turns the primary's synchronous replication off and
+// removes its standby's Deployment and volume (the standby's Service, a
+// stable name, stays).
+func (d *sqlDumper) removeStandby(ctx context.Context, inst *components.Installer, t sqladmin.DumpTarget, primary string) error {
+	off := pgSyncOff
+	if t.MySQL {
+		off = mysqlSyncOff
+	}
+	var out bytes.Buffer
+	if err := nodeExec(d.cfg, primary)(ctx, nil, &out, "sh", "-c", off); err != nil {
+		return fmt.Errorf("turn synchronous replication off on %s: %w %s", primary, err, strings.TrimSpace(out.String()))
+	}
+	sb := standbyOf(primary)
+	if _, err := inst.Kubectl(ctx, "-n", inst.Namespace, "delete", "deployment/"+sb, "persistentvolumeclaim/"+sb+"-data",
+		"--ignore-not-found", "--wait=true"); err != nil {
+		return fmt.Errorf("remove the standby %s: %w", sb, err)
+	}
+	return nil
+}
+
 // pgSwapReady and mysqlSwapReady exit 0 once the restarted server
 // accepts connections.
 const (
@@ -129,6 +175,11 @@ func (d *sqlDumper) PhysicalSwap(ctx context.Context, t sqladmin.DumpTarget, dir
 	}
 	defer pitrLock(deploy)()
 
+	if t.HA {
+		if err := d.removeStandby(ctx, inst, t, deploy); err != nil {
+			return err
+		}
+	}
 	f, err := os.Open(filepath.Join(dir, physicalTar))
 	if err != nil {
 		return fmt.Errorf("the physical copy: %w", err)

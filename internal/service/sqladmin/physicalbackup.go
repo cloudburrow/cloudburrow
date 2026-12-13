@@ -144,23 +144,40 @@ type PhysicalSwapper interface {
 }
 
 // swappable is whether t's server takes a physical copy by a swap of its
-// data directory: a created instance's lone server. A high-availability
-// instance's standby and a primary's read replicas replicate its server's
-// own data directory, which a swap would replace under them, and a
-// replica's data is its primary's; those, and the server `up` runs, load
-// the copy's databases instead (PhysicalLoad), which the standby and the
-// replicas then replicate.
+// data directory: a created primary instance's server, with or without a
+// high-availability standby. The standby replicates its primary's data
+// directory, so a swap removes it and makes it again from the restored
+// primary (PhysicalSwap, then restoreStandby). A restore into an instance
+// with read replicas, or into a replica, is refused before this
+// (restoreReplicaRefusal), as Cloud SQL refuses it. The servers `up` runs
+// and a read pool's nodes load the copy's databases instead (PhysicalLoad).
 func (s *Server) swappable(t DumpTarget) bool {
 	if !t.Created {
 		return false
 	}
 	spec, ok := s.specOfInstance(t.Instance)
-	if !ok || spec.Regional() || spec.MasterInstanceName != "" || spec.PoolServer != "" || IsSQLServer(spec.DatabaseVersion) {
+	if !ok || spec.MasterInstanceName != "" || spec.PoolServer != "" || IsSQLServer(spec.DatabaseVersion) {
 		return false
 	}
 	s.emu.RLock()
 	defer s.emu.RUnlock()
 	return len(s.replicaNamesLocked(spec.Project, t.Instance)) == 0
+}
+
+// restoreStandby makes a high-availability instance's standby again after
+// a swap removed it (#2445): the provisioner's Start applies the standby
+// afresh, which copies the restored primary and turns synchronous
+// replication on again, as when the instance was created. A no-op for an
+// instance without a standby.
+func (s *Server) restoreStandby(ctx context.Context, instance string) error {
+	spec, ok := s.specOfInstance(instance)
+	if !ok || !spec.Regional() || s.writes == nil {
+		return nil
+	}
+	if err := s.writes.prov.Start(ctx, spec); err != nil {
+		return fmt.Errorf("make the standby of %s again from the restored primary: %w", instance, err)
+	}
+	return nil
 }
 
 // servesAgain waits until instance's server answers through its tunnel,
