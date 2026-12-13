@@ -20,7 +20,9 @@ import (
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -107,7 +109,7 @@ while true; do cat /mnt/data/in.txt >/dev/null; ls /mnt/data >/dev/null; sleep 2
 	const metric = "custom.googleapis.com/gcsfuse/fs/ops_count"
 	series := func(p string) (int, []string) {
 		it := mc.ListTimeSeries(ctx, &monitoringpb.ListTimeSeriesRequest{Name: "projects/" + p,
-			Filter: `metric.type = "` + metric + `"`,
+			Filter:   `metric.type = "` + metric + `"`,
 			Interval: &monitoringpb.TimeInterval{StartTime: timestamppb.New(time.Unix(since-60, 0)), EndTime: timestamppb.Now()},
 			View:     monitoringpb.ListTimeSeriesRequest_FULL})
 		n := 0
@@ -115,6 +117,10 @@ while true; do cat /mnt/data/in.txt >/dev/null; ls /mnt/data >/dev/null; sleep 2
 		for {
 			ts, err := it.Next()
 			if errors.Is(err, iterator.Done) {
+				break
+			}
+			if status.Code(err) == codes.NotFound {
+				// No descriptor of the metric yet in p: nothing written.
 				break
 			}
 			if err != nil {
