@@ -42,6 +42,13 @@ section and add its link at the bottom.
 - The console's Cloud Run deploy page shows a new service as soon as it is ready. It polls the
   create operation every 0.5 s instead of with the client library's backoff, which waited up to a
   minute between polls (#2621).
+- Compute Engine: the debian-12 and rocky-linux-9 VM images fetch Google's guest agent
+  (1:20261204.00-g1) by its own package URL and check its SHA-256 against `dependencies.json`,
+  instead of asking Google's repository index for the pinned version, which the index stops
+  listing as soon as Google publishes the next one (main run 49052439799 failed building
+  debian-12 on 1:20261021.00-g1). Rocky Linux had installed whichever version the repository
+  listed. The daily Dependencies workflow's `tools/depcheck` now fails (status withdrawn) when a
+  pinned file is no longer served, and reports a candidate when the index lists a newer version.
 - Compute Engine: the Debian VM images install Google's guest agent 1:20261204.00-g1. Google's
   package repository lists only the agent's newest version, and the old pin (1:20261021.00-g1)
   was no longer found, so building a Debian VM image failed; a pin the repository no longer lists
