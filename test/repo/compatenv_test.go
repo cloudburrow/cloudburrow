@@ -29,6 +29,9 @@ var compatEnvExceptions = map[string]string{
 	// The image Vertex AI Pipelines' tasks run (#2173), which must already
 	// be on the host's Docker; no instance reports what the host holds.
 	"CLOUDBURROW_TEST_PIPELINE_IMAGE": "opt-in: an image on the host's Docker for pipeline tasks (default python:3-alpine)",
+	// The bounded log burst for the AlloyDB collector (#2810), a load run
+	// on purpose; no instance reports how much load to put on it.
+	"CLOUDBURROW_TEST_ALLOYDB_LOG_BURST": "opt-in load: <MB/s>,<seconds> of auto_explain plans for TestAlloyDBLogBurst2810",
 	// The instance under test is a `-tags onnx` build whose BigQuery
 	// imports ONNX models (#1711); no instance reports which build it is.
 	"CLOUDBURROW_TEST_ONNX": "opt-in switch: the instance is an onnx build run with ONNXRUNTIME_LIB",
