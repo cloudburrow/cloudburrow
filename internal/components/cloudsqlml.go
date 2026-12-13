@@ -255,7 +255,27 @@ func CloudSQLMLContext() ([]byte, error) {
 // image: its tag and build arguments; ok is false for a version with no
 // such image (MySQL, SQL Server, PostgreSQL before 12).
 func CloudSQLMLBuild(version string) (tag string, args []string, ok bool) {
-	base := CloudSQLVersionImages[version]
+	return CloudSQLMLBuildRelease(version, "")
+}
+
+// CloudSQLMLReleaseImage is the image a server of version on maintenance
+// version mv runs (#2416): mv's release's image, or the version's own
+// (its newest release's) for "" or a maintenance version it has not.
+func CloudSQLMLReleaseImage(version, mv string) string {
+	if img := CloudSQLMaintenanceImage(version, mv); img != "" {
+		return img
+	}
+	return CloudSQLVersionImages[version]
+}
+
+// CloudSQLMLBuildRelease is CloudSQLMLBuild over the image of version's
+// maintenance version mv (CloudSQLMLReleaseImage), so a server on an
+// older release keeps that release's minor version with the extension
+// (#2432): "the current software version on the instance" is its
+// maintenanceVersion's, and its databaseInstalledVersion that minor. The
+// newest release's tag is CloudSQLMLBuild's.
+func CloudSQLMLBuildRelease(version, mv string) (tag string, args []string, ok bool) {
+	base := CloudSQLMLReleaseImage(version, mv)
 	major := strings.TrimPrefix(version, "POSTGRES_")
 	if !strings.HasPrefix(version, "POSTGRES_") || base == "" || version == "POSTGRES_9_6" || major == "10" || major == "11" {
 		return "", nil, false
