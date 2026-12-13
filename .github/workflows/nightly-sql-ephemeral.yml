@@ -1471,8 +1471,10 @@ jobs:
           # (nightly run 47670177092, spark 3 and 28: 1672 attempts, pubsub never
           # ready, #2641). The services are the same, so is the cache. And
           # before the browser step's, which a part with only browser tests
-          # runs alone (nightly run 47539155241, spark 12: Pub/Sub's emulator
-          # image asked of gcr.io behind the block 832 times).
+          # runs alone and which prefetches nothing itself (nightly run
+          # 47539155241, spark 12: Pub/Sub's emulator image asked of gcr.io
+          # behind the block 832 times; nightly run 49036253171, spark 28: 798
+          # gcr.io lookups), so every part prefetches.
           ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }
           # The tools image while the instance starts, as in sql-ephemeral.
           tools_build=""

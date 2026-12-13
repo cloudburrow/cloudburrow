@@ -127,6 +127,14 @@ func CorefileWithGoogle(corefile string) (string, error) {
 // answer from the new one at once rather than at their reload plugin's
 // next check (up to 45 seconds): a pod that starts meanwhile, Pub/Sub's
 // gcloud emulator among them, asks for the metadata server as it starts.
+//
+// It returns once the restart has rolled out: the old pods, which forward
+// metadata.google.internal upstream, are out of the DNS Service until then,
+// and up installs the components only after it returns. Without the wait
+// a component's first pod asked an old one and looked Google's name up
+// (main run 49052439799, managedkafka 7/11: 2 metadata.google.internal
+// lookups during up, #2641); CoreDNS's Deployment was Available all along,
+// which is all WaitClusterDNS asks.
 func SetGoogleDNS(ctx context.Context, r Runner, kubeconfig string) (bool, error) {
 	if r == nil {
 		r = execRunner{}
@@ -160,8 +168,15 @@ func SetGoogleDNS(ctx context.Context, r Runner, kubeconfig string) (bool, error
 	if _, err := r.Run(ctx, "kubectl", append(kc, "rollout", "restart", "deployment", "coredns")...); err != nil {
 		return true, fmt.Errorf("restart CoreDNS: %w", err)
 	}
+	if out, err := r.Run(ctx, "kubectl", append(kc, "rollout", "status", "deployment", "coredns", "--timeout="+googleDNSRollout)...); err != nil {
+		return true, fmt.Errorf("CoreDNS's restart did not roll out within %s: %w %s", googleDNSRollout, err, strings.TrimSpace(out))
+	}
 	return true, nil
 }
+
+// googleDNSRollout bounds SetGoogleDNS's wait for CoreDNS's new pods: two
+// small pods on a node that already runs their image.
+const googleDNSRollout = "3m"
 
 // MetadataNodeScript is the shell script that makes a kind node of the
 // instance's cluster serve the metadata server at 169.254.169.254:80, as a
