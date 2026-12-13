@@ -273,9 +273,13 @@ jobs:
     steps:
       # bounded.sh and the rate-limit waits it takes from gh-api.sh
       # (docs/ci.md, "GitHub's rate limit"; #2816), and no token left in
-      # the checkout.
+      # the checkout. The tag's own copies, as every checkout here: a
+      # release never runs main's scripts. verify, which every job here
+      # follows, already runs the tag's bounded.sh, so a tag without it
+      # fails there, before anything is published.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.RELEASE_REF }}
           sparse-checkout: |
             .github/scripts/bounded.sh
             .github/scripts/gh-api.sh
@@ -1381,9 +1385,13 @@ jobs:
     steps:
       # bounded.sh and the rate-limit waits it takes from gh-api.sh
       # (docs/ci.md, "GitHub's rate limit"; #2816), and no token left in
-      # the checkout.
+      # the checkout. The tag's own copies, as every checkout here: a
+      # release never runs main's scripts. verify, which every job here
+      # follows, already runs the tag's bounded.sh, so a tag without it
+      # fails there, before anything is published.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.RELEASE_REF }}
           sparse-checkout: |
             .github/scripts/bounded.sh
             .github/scripts/gh-api.sh
@@ -1412,9 +1420,13 @@ jobs:
     steps:
       # bounded.sh and the rate-limit waits it takes from gh-api.sh
       # (docs/ci.md, "GitHub's rate limit"; #2816), and no token left in
-      # the checkout.
+      # the checkout. The tag's own copies, as every checkout here: a
+      # release never runs main's scripts. verify, which every job here
+      # follows, already runs the tag's bounded.sh, so a tag without it
+      # fails there, before anything is published.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.RELEASE_REF }}
           sparse-checkout: |
             .github/scripts/bounded.sh
             .github/scripts/gh-api.sh

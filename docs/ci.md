@@ -982,10 +982,16 @@ script and workflow step that calls the GitHub API waits it out, within a bound 
   out `bounded.sh` and `gh-api.sh` alone (`sparse-checkout`, pinned, `persist-credentials:
   false`): report-red-runs.yml's two jobs (from the default branch, never the watched run's
   commit; 180 s for the limit, `contents: read` their one added scope), action-selftest.yml's
-  `verify-cleanup` (its job listing and log reads), release.yml's `runtime-image-publish`
-  (`gh attestation verify`), `promote` (`gh release edit`) and `tap` (`gh release download`), and
-  scheduled-release.yml's `tag` (the tag's two `gh api` writes, tried once but for a refusal by
-  the limit, which created nothing). `scripts/spanner-emulator-fetch.sh` (ci.yml's build job,
+  `verify-cleanup` (its job listing and log reads), and release.yml's `runtime-image-publish`
+  (`gh attestation verify`), `promote` (`gh release edit`) and `tap` (`gh release download`),
+  which take the tag's own copies (`ref: ${{ env.RELEASE_REF }}`, as every release.yml checkout:
+  a release never runs main's scripts; `verify` already runs the tag's `bounded.sh`, so a tag
+  without it fails there, before anything is published). scheduled-release.yml's `tag` is the one
+  exception: it holds `contents: write`, so it checks out nothing and runs nothing from the source
+  tree, and its two `gh api` writes wait out the limit inline in the step (each try `timeout 60`,
+  tried once but for a refusal by the limit, which created nothing, then after the reset `gh api
+  rate_limit` gives, else 15 s doubling, up to 10 tries and no wait past 220 s;
+  `TestTagJobWaitsOutTheRateLimitInline`). `scripts/spanner-emulator-fetch.sh` (ci.yml's build job,
   release.yml) downloads the pinned archive through it (300 s a try, `SPANNER_FETCH_SECONDS`), and
   `scripts/osv-mirror.sh` makes each of its `gh` calls through it: reads and the `--clobber`
   upload 3 tries, a pull request, issue or comment one.
