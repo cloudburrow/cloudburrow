@@ -36,6 +36,11 @@
 //     VPN or Interconnect site's LAN that may be public-looking, are let
 //     by out of vpc0 alone (followVPCRoutes): vpc0's datagrams go to the
 //     kind network's addresses, which these rules judge;
+//   - likewise a pod's prefix that the node's policy routing hands to a
+//     gateway pod on the node (Cloud Run's Direct VPC egress and
+//     connectors), from that pod and out of the gateway's veth alone
+//     (followPodRoutes, #2787): the gateway carries it into the VPC, and
+//     what it sends is judged as any pod's;
 //   - the filter table (chain CBKBF, first in FORWARD and OUTPUT) then
 //     refuses anything that is not for those addresses, or a reply: what
 //     the nat table let by and kube-proxy then sent elsewhere (a Service
@@ -82,7 +87,9 @@
 // attempt is printed as BLOCKED, and does not fail the run by itself: a
 // test whose workload needed it fails on its own. A line the escape probe
 // (TestKindNodesBlockGoogleAtTheNetworkLayer) expects is listed in the
-// directory's expected file and is printed as EXPECTED, and CoreDNS's own
+// directory's expected file and is printed as EXPECTED, as is a test's
+// own attempt at a public-looking host of its own (expectation's "to",
+// #2787: an on-premises site's host), never a Google one, and CoreDNS's own
 // loop check (an HINFO query for a random name) as LOOPCHECK.
 //
 // Image pulls: the block covers containerd too, so a node pulls nothing from
@@ -903,16 +910,17 @@ type node_ struct {
 	w          *watcher
 	name, kind string
 
-	addr     netip.Prefix      // the node's address on the kind network
-	resolver string            // the node's resolver, Docker's, as its resolv.conf names it
-	hosts    []string          // the host's gateway: the resolver's address and host.docker.internal's
-	search   []string          // the node's search domains (the runner's cloud's), which the sink answers NXDOMAIN under
-	cluster  []string          // the cluster's pod and service ranges
-	attached map[string]string // the other bridge networks' subnets the node may reach, and their interfaces (followAttached)
-	vpc      map[string]bool   // the IPv4 prefixes the node routes into the emulated VPC, vpc0 (followVPCRoutes)
-	gen      string            // this application's log file suffix
-	refused  int               // the filter table's refusals reported so far, attributed or not
-	pods     pods              // the node's pod sandboxes by address (source)
+	addr      netip.Prefix      // the node's address on the kind network
+	resolver  string            // the node's resolver, Docker's, as its resolv.conf names it
+	hosts     []string          // the host's gateway: the resolver's address and host.docker.internal's
+	search    []string          // the node's search domains (the runner's cloud's), which the sink answers NXDOMAIN under
+	cluster   []string          // the cluster's pod and service ranges
+	attached  map[string]string // the other bridge networks' subnets the node may reach, and their interfaces (followAttached)
+	vpc       map[string]bool   // the IPv4 prefixes the node routes into the emulated VPC, vpc0 (followVPCRoutes)
+	podRoutes map[podRoute]bool // pods' prefixes the node routes to a gateway pod (followPodRoutes)
+	gen       string            // this application's log file suffix
+	refused   int               // the filter table's refusals reported so far, attributed or not
+	pods      pods              // the node's pod sandboxes by address (source)
 	// attributed is the packets the sink's refused-* lines have named
 	// (tail), and seen the counters' totals of keep's last reads, oldest
 	// first: a refusal is named a second or two after its counter moves.
@@ -1570,6 +1578,7 @@ true`, nodeDir)
 		failures = 0
 		n.followAttached(ctx)
 		n.followVPCRoutes(ctx)
+		n.followPodRoutes(ctx)
 		refused, stopping, down := 0, false, false
 		for _, l := range strings.Split(out, "\n") {
 			f := strings.Fields(l)
@@ -1813,7 +1822,7 @@ func vpcRoutes(routes string) []string {
 		}
 		p = p.Masked()
 		c := p.String()
-		if seen[c] || inAny(p, private) || inAny(p, docRanges) || p.Contains(netip.MustParseAddr(metadataIP)) || overlapsGoogle(p) {
+		if seen[c] || !siteRoutable(p) {
 			continue
 		}
 		seen[c] = true
@@ -1821,6 +1830,161 @@ func vpcRoutes(routes string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// siteRoutable reports whether p, an IPv4 prefix routed to a part of the
+// emulated VPC on this machine, may be let by for that route: not the
+// default route or a prefix wider than a /8, not one in the private ranges
+// or the documentation ranges (already let by, or judged by
+// docRangesScript), not the metadata server's, and nothing that overlaps a
+// Google range (googleAddrs).
+func siteRoutable(p netip.Prefix) bool {
+	return p.Addr().Is4() && p.Bits() >= 8 && !inAny(p, private) && !inAny(p, docRanges) &&
+		!p.Contains(netip.MustParseAddr(metadataIP)) && !overlapsGoogle(p)
+}
+
+// podRoutesScript prints the node's IPv4 policy rules, then each table a
+// rule looks up ("table T" and its routes).
+const podRoutesScript = `ip -4 rule show
+for t in $(ip -4 rule show | sed -n 's/.* lookup \([0-9][0-9]*\).*/\1/p' | sort -u); do
+  echo "table $t"
+  ip -4 -o route show table "$t"
+done`
+
+// podRoute is a pod's traffic to a prefix that the node's policy routing
+// hands to another pod on the node, out of that pod's interface.
+type podRoute struct{ src, dst, dev string }
+
+// podRoutes are the routes podRoutesScript's output gives a pod (a rule
+// "from POD lookup T", POD in one of the cluster's ranges) to a prefix
+// that table T sends "via GW dev DEV", GW another pod of the cluster on
+// this node (DEV its veth, not eth0 or another node's way): Cloud Run's
+// Direct VPC egress and connectors (cmd/cloudburrow/computerunegress.go)
+// route a revision's pods' traffic to the VPC to their gateway pod, which
+// carries it into the network over its VXLAN device (#2787: an
+// on-premises site's public-looking LAN, 11.0.74.0/24, learned over a VPN
+// tunnel). The gateway pod's own packets are judged as any pod's. Only the
+// prefixes siteRoutable allows; never the default route, which
+// ALL_TRAFFIC also sends to the gateway.
+func podRoutes(out string, cluster []string) []podRoute {
+	inCluster := func(a netip.Addr) bool {
+		for _, c := range cluster {
+			if p, err := netip.ParsePrefix(c); err == nil && p.Contains(a) {
+				return true
+			}
+		}
+		return false
+	}
+	srcs := map[string][]string{} // table -> pods
+	tables := map[string][]string{}
+	table := ""
+	for _, l := range strings.Split(out, "\n") {
+		f := strings.Fields(l)
+		if len(f) == 2 && f[0] == "table" {
+			table = f[1]
+			continue
+		}
+		if table != "" {
+			tables[table] = append(tables[table], l)
+			continue
+		}
+		// A rule: "1789:	from 10.244.0.35 lookup 17950".
+		if len(f) < 5 || f[1] != "from" || f[3] != "lookup" {
+			continue
+		}
+		src := strings.TrimSuffix(f[2], "/32")
+		a, err := netip.ParseAddr(src)
+		if err != nil || !a.Is4() || !inCluster(a) {
+			continue
+		}
+		srcs[f[4]] = append(srcs[f[4]], a.String())
+	}
+	seen := map[podRoute]bool{}
+	var res []podRoute
+	for t, pods := range srcs {
+		for _, l := range tables[t] {
+			f := strings.Fields(l)
+			if len(f) == 0 || f[0] == "default" || f[0] == "throw" {
+				continue
+			}
+			via, dev := "", ""
+			for i := 1; i+1 < len(f); i++ {
+				switch f[i] {
+				case "via":
+					via = f[i+1]
+				case "dev":
+					dev = f[i+1]
+				}
+			}
+			gw, err := netip.ParseAddr(via)
+			if err != nil || !inCluster(gw) || dev == "" || dev == "eth0" || dev == vpcDevice {
+				continue
+			}
+			dst := f[0]
+			if !strings.Contains(dst, "/") {
+				dst += "/32"
+			}
+			p, err := netip.ParsePrefix(dst)
+			if err != nil || !siteRoutable(p.Masked()) {
+				continue
+			}
+			for _, src := range pods {
+				r := podRoute{src: src, dst: p.Masked().String(), dev: dev}
+				if !seen[r] {
+					seen[r] = true
+					res = append(res, r)
+				}
+			}
+		}
+	}
+	sort.Slice(res, func(i, j int) bool {
+		if res[i].src != res[j].src {
+			return res[i].src < res[j].src
+		}
+		if res[i].dst != res[j].dst {
+			return res[i].dst < res[j].dst
+		}
+		return res[i].dev < res[j].dev
+	})
+	return res
+}
+
+// followPodRoutes lets a pod reach the prefixes the node's policy routing
+// hands to a gateway pod on the node (podRoutes), from that pod alone and
+// out of the gateway's interface alone, as followVPCRoutes does vpc0's: a
+// route that goes away has its rules removed, and the prefix is refused
+// again.
+func (n *node_) followPodRoutes(ctx context.Context) {
+	out, err := n.exec(ctx, podRoutesScript)
+	if err != nil {
+		return
+	}
+	want := map[podRoute]bool{}
+	for _, r := range podRoutes(out, n.cluster) {
+		want[r] = true
+	}
+	if n.podRoutes == nil {
+		n.podRoutes = map[podRoute]bool{}
+	}
+	for r := range n.podRoutes {
+		if want[r] {
+			continue
+		}
+		_, _ = n.exec(ctx, `iptables -t nat -D CBKB -s "$1" -d "$2" -j RETURN; iptables -D CBKBF -s "$1" -d "$2" -o "$3" -j RETURN; true`, r.src+"/32", r.dst, r.dev)
+		delete(n.podRoutes, r)
+		n.w.logf("node %s: %s no longer routes %s to a gateway pod (%s)", n.name, r.src, r.dst, r.dev)
+	}
+	for r := range want {
+		if n.podRoutes[r] {
+			continue
+		}
+		if o, err := n.exec(ctx, `iptables -I CBKBF 1 -s "$1" -d "$2" -o "$3" -j RETURN && iptables -t nat -I CBKB 1 -s "$1" -d "$2" -j RETURN`, r.src+"/32", r.dst, r.dev); err != nil {
+			n.w.logf("ERROR node %s: let %s reach %s through its gateway pod (%s): %v %s", n.name, r.src, r.dst, r.dev, err, o)
+			continue
+		}
+		n.podRoutes[r] = true
+		n.w.logf("node %s: %s routes %s to a gateway pod (%s), on this machine, and is let by", n.name, r.src, r.dst, r.dev)
+	}
 }
 
 // overlapsGoogle reports whether p and any of googleAddrs share an address.
@@ -2054,9 +2218,17 @@ func loopCheck(line string) bool {
 // (a name of the probe's own, looked up through the cluster's DNS, whose
 // query reaches the sink from CoreDNS); "from IP FROM UNTIL" every line
 // from IP between FROM and UNTIL (Unix seconds): the probe pod's address
-// while it runs, which no other pod holds then.
+// while it runs, which no other pod holds then; "to ADDR FROM UNTIL" every
+// connection line to the address ADDR (any port and source) between FROM
+// and UNTIL: a test's own host at a public-looking address that exists
+// only on this machine, such as an on-premises site's host behind a VPN
+// tunnel (#2787), whose test dials it before the tunnel's routes reach the
+// pod, or where Google sends it to the internet (PRIVATE_RANGES_ONLY). A
+// "to" line for a Google address (googleAddrs, the metadata server's) is
+// ignored, and one never makes a Google line EXPECTED.
 type expectation struct {
 	name, from string
+	dst        netip.Addr
 	since, to  int64
 }
 
@@ -2073,6 +2245,13 @@ func expectations(dir string) []expectation {
 			to, err2 := strconv.ParseInt(f[3], 10, 64)
 			if err1 == nil && err2 == nil {
 				out = append(out, expectation{from: f[1], since: since, to: to})
+			}
+		case len(f) == 4 && f[0] == "to":
+			a, err := netip.ParseAddr(f[1])
+			since, err1 := strconv.ParseInt(f[2], 10, 64)
+			to, err2 := strconv.ParseInt(f[3], 10, 64)
+			if err == nil && err1 == nil && err2 == nil && !a.Is4In6() && !overlapsGoogle(netip.PrefixFrom(a, a.BitLen())) {
+				out = append(out, expectation{dst: a, since: since, to: to})
 			}
 		}
 	}
@@ -2094,6 +2273,7 @@ func expected(line string, ex []expectation) bool {
 	if len(f) >= 2 && f[len(f)-2] == "from" {
 		from = f[len(f)-1]
 	}
+	dst := lineDestination(f)
 	for _, e := range ex {
 		if e.name != "" && f[3] == "dns" && len(f) > 4 && strings.ToLower(strings.TrimSuffix(f[4], ".")) == e.name {
 			return true
@@ -2101,8 +2281,27 @@ func expected(line string, ex []expectation) bool {
 		if e.from != "" && from == e.from && at >= e.since && at <= e.to {
 			return true
 		}
+		if e.dst.IsValid() && dst == e.dst && at >= e.since && at <= e.to && !isGoogle(strings.Join(f[2:], " ")) {
+			return true
+		}
 	}
 	return false
+}
+
+// lineDestination is the address a stamped connection line ("UNIX NODE
+// EGRESS tcp|udp|refused-* ADDR:PORT ...", or a bare ADDR) names; invalid
+// for a DNS line or anything else.
+func lineDestination(f []string) netip.Addr {
+	if len(f) < 5 || f[3] == "dns" || (f[3] != "tcp" && f[3] != "udp" && !strings.HasPrefix(f[3], "refused-")) {
+		return netip.Addr{}
+	}
+	if ap, err := netip.ParseAddrPort(f[4]); err == nil {
+		return ap.Addr().Unmap()
+	}
+	if a, err := netip.ParseAddr(f[4]); err == nil {
+		return a.Unmap()
+	}
+	return netip.Addr{}
 }
 
 // check fails on a Google host in any node's lines, on a node whose block

@@ -321,6 +321,14 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- Cloud Run: a Direct VPC egress or connector gateway under `ALL_TRAFFIC` now names each prefix its
+  network's routes carry (an on-premises site's public-looking LAN learned over a VPN tunnel among
+  them) in the nodes' routing table, beside its default route. The CI kind egress block lets a pod
+  reach such a prefix through its gateway pod (never the default route, a Google range or the
+  metadata server), and a test lists its own site host (`to ADDR FROM UNTIL` in the block's
+  expected file), so the #2443 hybrid tests' probes of 11.0.73.10 and 11.0.74.10 show as EXPECTED,
+  not BLOCKED (#2787).
+
 - Cloud SQL: an instance on an older maintenance version (`POSTGRES_17_10.R20260707.00_00`,
   `POSTGRES_16_14.R20260708.00_00`, `POSTGRES_18_4.R20260707.00_00`, MySQL 8.4's earlier build) runs
   that release's server again, so its `databaseInstalledVersion` is the release's minor version

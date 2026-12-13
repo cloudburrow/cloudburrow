@@ -103,6 +103,18 @@ func TestGKEAndRunFollowHybridRoutes2417(t *testing.T) {
 	if !strings.Contains(rs, " 192.168.77.0/24 ") || strings.Contains(rs, "203.0.113.0/24") || !strings.Contains(rs, " 10.0.0.0/24 ") {
 		t.Fatalf("GatewayRanges = %s", rs)
 	}
+	// ALL_TRAFFIC names the public learned prefix too, which its default
+	// route carries as well (#2787: the kind block follows named routes).
+	gws = s.SetGateways([]Gateway{{Key: "direct:d", Subnetwork: sub, Region: region}, {Key: "direct:all", Subnetwork: sub, Region: region, AllTraffic: true}})
+	if len(gws) != 2 {
+		t.Fatalf("gateways: %+v", gws)
+	}
+	if all := " " + strings.Join(s.GatewayRanges("direct:all"), " ") + " "; !strings.Contains(all, " 192.168.77.0/24 ") || !strings.Contains(all, " 203.0.113.0/24 ") || !strings.Contains(all, " 10.0.0.0/24 ") || strings.Contains(all, " 10.0.0.0/8 ") {
+		t.Fatalf("ALL_TRAFFIC's GatewayRanges = %s, want the subnet's and both learned prefixes, not private-ranges-only's", all)
+	}
+	if got := hybridRoutes("routevia 100.64.1.0/24 10.0.0.9\nroutevia 11.0.74.0/24 10.0.0.9\nroutevia 2001:db8::/32 10.0.0.9\nroute 10.1.0.0/16\n"); strings.Join(got, " ") != "100.64.1.0/24 11.0.74.0/24" {
+		t.Fatalf("hybridRoutes = %v", got)
+	}
 	// Which learned prefixes private-ranges-only carries.
 	if got := hybridGatewayRanges("routevia 100.64.1.0/24 10.0.0.9\nroutevia 8.8.8.0/24 10.0.0.9\nroutevia 199.36.153.4/30 10.0.0.9\nroute 10.1.0.0/16\n"); strings.Join(got, " ") != "100.64.1.0/24 199.36.153.4/30" {
 		t.Fatalf("hybridGatewayRanges = %v", got)

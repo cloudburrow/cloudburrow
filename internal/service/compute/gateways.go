@@ -289,7 +289,11 @@ func gatewayNFT(self vmNet, peerPods []string, internet bool) string {
 // network covers it, so one no route covers is dropped in the network
 // (here by the gateway, which forwards nothing else) rather than leaving
 // from the Cloud Run node. Under ALL_TRAFFIC the gateway's default route
-// carries everything (cmd/cloudburrow/computerunegress.go).
+// carries everything (cmd/cloudburrow/computerunegress.go), and every
+// prefix the gateway's routes name is listed too (hybridRoutes), public
+// ones among them: the same gateway carries them, and the kind nodes'
+// egress block in CI (test/tools/kindblock) lets a pod reach a prefix its
+// node routes to a gateway pod, never the default route (#2787).
 func (s *Server) GatewayRanges(key string) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -306,9 +310,12 @@ func (s *Server) GatewayRanges(key string) []string {
 	for _, c := range out {
 		have[c] = true
 	}
-	extra := hybridGatewayRanges(s.routeViaLocked(self))
-	if !g.AllTraffic {
-		extra = append(extra, PrivateRangesOnly...)
+	routes := s.routeViaLocked(self)
+	var extra []string
+	if g.AllTraffic {
+		extra = hybridRoutes(routes)
+	} else {
+		extra = append(hybridGatewayRanges(routes), PrivateRangesOnly...)
 	}
 	for _, c := range extra {
 		if !have[c] {
@@ -354,6 +361,22 @@ func hybridGatewayRanges(lines string) []string {
 				out = append(out, n.String())
 				break
 			}
+		}
+	}
+	return out
+}
+
+// hybridRoutes are every IPv4 prefix of routevia lines (a gateway's
+// routes), the ones private-ranges-only leaves out among them.
+func hybridRoutes(lines string) []string {
+	var out []string
+	for _, l := range strings.Split(lines, "\n") {
+		f := strings.Fields(l)
+		if len(f) != 3 || f[0] != "routevia" {
+			continue
+		}
+		if _, n, err := net.ParseCIDR(f[1]); err == nil && n.IP.To4() != nil {
+			out = append(out, n.String())
 		}
 	}
 	return out
