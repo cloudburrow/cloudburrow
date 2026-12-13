@@ -10,8 +10,8 @@ import (
 // OnDemandNodeImages are the images an instance's cluster nodes pull only
 // when a resource asks for one, in groups by what asks: the Cloud SQL
 // databaseVersion servers other than each engine's default
-// (CloudSQLVersionImages) with the managed connection pooler (postgres)
-// and the physical sync's XtraBackup jobs (mysql); Memorystore's other
+// (CloudSQLVersionImages) (postgres) with the physical sync's XtraBackup
+// jobs (mysql); Memorystore's other
 // Redis and Valkey versions, VALKEY_9_1, Google's default engine_version,
 // among them, and the previous maintenance releases' servers (memorystore); and Managed Service for Apache Kafka's
 // brokers, which run per cluster (managedkafka); and the Model Garden
@@ -90,7 +90,11 @@ var GKENodeImages = map[string][]string{
 }
 
 func OnDemandNodeImages() map[string][]string {
-	postgres := map[string]bool{PgBouncerImage: true}
+	// Not the managed connection pooler (PgBouncerImage): a pooled
+	// instance of the default version runs it too, so prefetch stores it
+	// with the backends and up imports it before anything starts
+	// (offlinePlan; main run 49089741994).
+	postgres := map[string]bool{}
 	mysql := map[string]bool{XtraBackup80Image: true, XtraBackup24Image: true}
 	add := func(version, ref string) {
 		if ref == CloudSQLImage || ref == CloudSQLMySQLImage {

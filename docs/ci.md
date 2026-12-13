@@ -762,7 +762,7 @@ parts then fetched the model from Hugging Face inside their deadline and timed o
 | `localai-models-` | ci.yml `localai-models` (the generation model) | 2250 |
 | `node-images-v1-mysql-` | `.github/actions/node-images` (MySQL 5.6 to 8.0, XtraBackup) | 1300 |
 | `vm-image-` | ci.yml `vm-images` (rocky-linux-9 400, debian-12 340, ubuntu-2404-lts 230) | 970 |
-| `node-images-v1-postgres-` | `.github/actions/node-images` (PostgreSQL 9.6 to 18, PgBouncer) | 850 |
+| `node-images-v1-postgres-` | `.github/actions/node-images` (PostgreSQL 9.6 to 18) | 850 |
 | `localai-instance-models-` | ci.yml `compat` (localai 1) | 800 |
 | `bigquery-emulator-tests-` | ci.yml `bigquery-emulator-patches` (Go's caches) | 800 |
 | `go-mod-` | ci.yml `check` (Go's module downloads) | 600 |

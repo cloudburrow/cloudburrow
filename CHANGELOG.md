@@ -376,6 +376,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- `cloudburrow prefetch` stores Cloud SQL's and AlloyDB's managed connection pooler (PgBouncer) with the
+  instance's own images, and `up` imports it into the nodes before anything starts, rather than as an
+  on-demand image of the `postgres` group: a pooled instance of the default version runs it too. Behind
+  CI's egress block a pooled instance's node otherwise had to wait for the run's node-images-postgres
+  artifact (every other PostgreSQL version's server), whose download the GitHub API refused (403) in main run 49089741994,
+  so TestCloudSQLManagedConnectionPooling's instance never started (ImagePullBackOff).
 - Cloud Run: a Direct VPC egress or connector gateway under `ALL_TRAFFIC` now names each prefix its
   network's routes carry (an on-premises site's public-looking LAN learned over a VPN tunnel among
   them) in the nodes' routing table, beside its default route. The CI kind egress block lets a pod
