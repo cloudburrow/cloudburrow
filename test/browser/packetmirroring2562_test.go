@@ -41,6 +41,8 @@ func TestPacketMirroringThroughTheBrowser2562(t *testing.T) {
 	for _, u := range p.unnamedControls() {
 		t.Errorf("Create policy: an unnamed %s", u)
 	}
+	// The API's refusal, which the page shows, is the create's 400.
+	p.expected = append(p.expected, "status of 400 (Bad Request) http://"+endpoint(t, envConsole)+"/api/resources/vpc-packet-mirroring?project="+url.QueryEscape(project))
 	p.submitForm(map[string]string{"name": "bpm", "tags": "web", "collector": "us-central1/none"}, "name")
 	p.waitFor(`document.querySelector("#view").textContent.includes("forwardingRules/none")`)
 }

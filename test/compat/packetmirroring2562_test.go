@@ -16,9 +16,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// Its covers line (packetMirrorings insert, get, list, aggregatedList,
-// patch, delete, testIamPermissions) is added once it has passed on an
-// instance (#2562, 2026-12-13: written, not yet run).
+// covers: compute.packetMirrorings.insert, compute.packetMirrorings.get, compute.packetMirrorings.list, compute.packetMirrorings.aggregatedList, compute.packetMirrorings.patch, compute.packetMirrorings.delete, compute.packetMirrorings.testIamPermissions
 //
 // TestPacketMirroringToACollectorVM2562 (#2562), the official
 // compute/apiv1 REST clients, as vpc/docs/using-packet-mirroring sets it
@@ -30,6 +28,10 @@ import (
 // original headers: the source's UDP to the destination arrives; its TCP
 // (another protocol), the destination's UDP back (egress: another
 // direction) and, once the policy is disabled, the UDP itself do not.
+// The subnet is dual-stack, and the filter names the source's IPv6
+// address too ("To mirror IPv6 traffic, use filters to specify the IPv6
+// CIDR ranges"): its IPv6 UDP arrives at the collector's IPv6 address,
+// and the destination's IPv6 UDP back does not.
 func TestPacketMirroringToACollectorVM2562(t *testing.T) {
 	h := New(t)
 	opts := computeOpts(t, h)
@@ -69,12 +71,13 @@ func TestPacketMirroringToACollectorVM2562(t *testing.T) {
 	name := "ct-pm-" + sfx
 	netRel := "projects/" + p + "/global/networks/" + name
 	wait(nets.Insert(ctx, &computepb.InsertNetworkRequest{Project: p, NetworkResource: &computepb.Network{
-		Name: proto.String(name), AutoCreateSubnetworks: proto.Bool(false)}}))
+		Name: proto.String(name), AutoCreateSubnetworks: proto.Bool(false), EnableUlaInternalIpv6: proto.Bool(true)}}))
 	cleanup(func(c context.Context) (*computeapi.Operation, error) {
 		return nets.Delete(c, &computepb.DeleteNetworkRequest{Project: p, Network: name})
 	})
 	wait(subs.Insert(ctx, &computepb.InsertSubnetworkRequest{Project: p, Region: region, SubnetworkResource: &computepb.Subnetwork{
-		Name: proto.String(name), Network: proto.String(netRel), IpCidrRange: proto.String("10.93.0.0/24")}}))
+		Name: proto.String(name), Network: proto.String(netRel), IpCidrRange: proto.String("10.93.0.0/24"),
+		StackType: proto.String("IPV4_IPV6"), Ipv6AccessType: proto.String("INTERNAL")}}))
 	cleanup(func(c context.Context) (*computeapi.Operation, error) {
 		return subs.Delete(c, &computepb.DeleteSubnetworkRequest{Project: p, Region: region, Subnetwork: name})
 	})
@@ -87,12 +90,27 @@ func TestPacketMirroringToACollectorVM2562(t *testing.T) {
 		})
 	}
 
+	wait(fws.Insert(ctx, &computepb.InsertFirewallRequest{Project: p, FirewallResource: &computepb.Firewall{
+		Name: proto.String(name + "-in6"), Network: proto.String(netRel), SourceRanges: []string{"::/0"},
+		Allowed: []*computepb.Allowed{{IPProtocol: proto.String("all")}}}}))
+	cleanup(func(c context.Context) (*computeapi.Operation, error) {
+		return fws.Delete(c, &computepb.DeleteFirewallRequest{Project: p, Firewall: name + "-in6"})
+	})
+
 	vms := newVPCVMs(ctx, t, h, zone)
 	src, dst, col := "ct-pmsrc-"+sfx, "ct-pmdst-"+sfx, "ct-pmcol-"+sfx
 	nic := func() *computepb.NetworkInterface {
-		return &computepb.NetworkInterface{Subnetwork: proto.String("regions/" + region + "/subnetworks/" + name)}
+		return &computepb.NetworkInterface{Subnetwork: proto.String("regions/" + region + "/subnetworks/" + name), StackType: proto.String("IPV4_IPV6")}
 	}
 	ips := vms.make(map[string]*computepb.NetworkInterface{src: nic(), dst: nic(), col: nic()})
+	ip6 := map[string]string{}
+	for _, vm := range []string{src, dst, col} {
+		i, err := vms.insts.Get(ctx, &computepb.GetInstanceRequest{Project: p, Zone: zone, Instance: vm})
+		if err != nil || i.GetNetworkInterfaces()[0].GetIpv6Address() == "" {
+			t.Fatalf("%s has no IPv6 address: %v, %v", vm, i, err)
+		}
+		ip6[vm] = i.GetNetworkInterfaces()[0].GetIpv6Address()
+	}
 
 	// The collector: an internal passthrough load balancer configured for
 	// Packet Mirroring, its backend the collector VM.
@@ -142,7 +160,7 @@ func TestPacketMirroringToACollectorVM2562(t *testing.T) {
 		CollectorIlb: &computepb.PacketMirroringForwardingRuleInfo{Url: proto.String(scope + "forwardingRules/" + name)},
 		MirroredResources: &computepb.PacketMirroringMirroredResourceInfo{Instances: []*computepb.PacketMirroringMirroredResourceInfoInstanceInfo{
 			{Url: proto.String("projects/" + p + "/zones/" + zone + "/instances/" + dst)}}},
-		Filter: &computepb.PacketMirroringFilter{CidrRanges: []string{ips[src] + "/32"}, IPProtocols: []string{"udp"}, Direction: proto.String("INGRESS")}}}))
+		Filter: &computepb.PacketMirroringFilter{CidrRanges: []string{ips[src] + "/32", ip6[src] + "/128"}, IPProtocols: []string{"udp"}, Direction: proto.String("INGRESS")}}}))
 	cleanup(func(c context.Context) (*computeapi.Operation, error) {
 		return pms.Delete(c, &computepb.DeletePacketMirroringRequest{Project: p, Region: region, PacketMirroring: name})
 	})
@@ -185,9 +203,16 @@ func TestPacketMirroringToACollectorVM2562(t *testing.T) {
 	vms.run(col, "sudo nft add table ip cap && sudo nft add chain ip cap pre '{ type filter hook prerouting priority -400; }' && "+
 		cnt("ip saddr "+ips[src]+" ip daddr "+ips[dst]+" udp dport 7777")+" && "+
 		cnt("ip saddr "+ips[src]+" ip daddr "+ips[dst]+" tcp dport 7778")+" && "+
-		cnt("ip saddr "+ips[dst]+" ip daddr "+ips[src]+" udp dport 7779"))
+		cnt("ip saddr "+ips[dst]+" ip daddr "+ips[src]+" udp dport 7779")+" && "+
+		"sudo nft add table ip6 cap && sudo nft add chain ip6 cap pre '{ type filter hook prerouting priority -400; }' && "+
+		"sudo nft add rule ip6 cap pre ip6 saddr "+ip6[src]+" ip6 daddr "+ip6[dst]+" udp dport 7780 counter && "+
+		"sudo nft add rule ip6 cap pre ip6 saddr "+ip6[dst]+" ip6 daddr "+ip6[src]+" udp dport 7781 counter")
 	counter := func(port string) int {
-		out := vms.run(col, "sudo nft list chain ip cap pre")
+		fam := "ip"
+		if port == "7780" || port == "7781" {
+			fam = "ip6"
+		}
+		out := vms.run(col, "sudo nft list chain "+fam+" cap pre")
 		m := regexp.MustCompile(`dport ` + port + ` counter packets (\d+)`).FindStringSubmatch(out)
 		if m == nil {
 			t.Fatalf("no counter for %s: %s", port, out)
@@ -196,7 +221,8 @@ func TestPacketMirroringToACollectorVM2562(t *testing.T) {
 		return n
 	}
 	vms.eventually("the mirrored VM's guest duplicates to the collector", dst, "sudo nft list table ip cloudburrow-mirror", "dup to "+ips[col])
-	send := "for i in 1 2 3; do echo m | nc -u -w1 " + ips[dst] + " 7777; echo t | nc -w1 " + ips[dst] + " 7778; done; true"
+	vms.eventually("the mirrored VM's guest duplicates IPv6 to the collector", dst, "sudo nft list table ip6 cloudburrow-mirror", "dup to "+ip6[col])
+	send := "for i in 1 2 3; do echo m | nc -u -w1 " + ips[dst] + " 7777; echo t | nc -w1 " + ips[dst] + " 7778; echo s | nc -u -w1 " + ip6[dst] + " 7780; done; true"
 	deadline := time.Now().Add(2 * time.Minute)
 	for counter("7777") == 0 {
 		if time.Now().After(deadline) {
@@ -204,7 +230,13 @@ func TestPacketMirroringToACollectorVM2562(t *testing.T) {
 		}
 		vms.run(src, send)
 	}
-	vms.run(dst, "for i in 1 2 3; do echo r | nc -u -w1 "+ips[src]+" 7779; done; true")
+	for counter("7780") == 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("no mirrored IPv6 UDP reached the collector:\n%s\n%s", vms.run(col, "sudo nft list ruleset"), vms.run(dst, "sudo nft list table ip6 cloudburrow-mirror"))
+		}
+		vms.run(src, send)
+	}
+	vms.run(dst, "for i in 1 2 3; do echo r | nc -u -w1 "+ips[src]+" 7779; echo r | nc -u -w1 "+ip6[src]+" 7781; done; true")
 	time.Sleep(2 * time.Second)
 	if n := counter("7778"); n != 0 {
 		t.Errorf("TCP (filtered out by IPProtocols) reached the collector %d times", n)
@@ -212,17 +244,24 @@ func TestPacketMirroringToACollectorVM2562(t *testing.T) {
 	if n := counter("7779"); n != 0 {
 		t.Errorf("the destination's egress UDP (filtered out by direction INGRESS) reached the collector %d times", n)
 	}
+	if n := counter("7781"); n != 0 {
+		t.Errorf("the destination's egress IPv6 UDP (filtered out by direction INGRESS) reached the collector %d times", n)
+	}
 
 	// Disabled: the guest's mirror table goes, and nothing more arrives.
 	cur, _ := pms.Get(ctx, &computepb.GetPacketMirroringRequest{Project: p, Region: region, PacketMirroring: name})
 	cur.Enable = proto.String("FALSE")
 	wait(pms.Patch(ctx, &computepb.PatchPacketMirroringRequest{Project: p, Region: region, PacketMirroring: name, PacketMirroringResource: cur}))
 	vms.eventually("a disabled policy stops mirroring", dst, "sudo nft list table ip cloudburrow-mirror 2>&1 || true", "No such file")
-	before := counter("7777")
+	vms.eventually("a disabled policy stops mirroring IPv6", dst, "sudo nft list table ip6 cloudburrow-mirror 2>&1 || true", "No such file")
+	before, before6 := counter("7777"), counter("7780")
 	vms.run(src, send)
 	time.Sleep(2 * time.Second)
 	if n := counter("7777"); n != before {
 		t.Errorf("a disabled policy still mirrored %d packets", n-before)
+	}
+	if n := counter("7780"); n != before6 {
+		t.Errorf("a disabled policy still mirrored %d IPv6 packets", n-before6)
 	}
 	if _, err := frs.Delete(ctx, &computepb.DeleteForwardingRuleRequest{Project: p, Region: region, ForwardingRule: name}); err == nil {
 		t.Error("the collector's forwarding rule was deleted while a policy uses it")

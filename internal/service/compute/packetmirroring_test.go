@@ -124,7 +124,7 @@ func TestPacketMirroringResource(t *testing.T) {
 func TestPacketMirroringGuestTable(t *testing.T) {
 	s := pmFixture(t)
 	old := pmCollectors
-	pmCollectors = func(*Server, obj) []string { return []string{"10.10.0.9"} }
+	pmCollectors = func(*Server, obj) []pmCol { return []pmCol{{"10.10.0.9", "fd20:a:b:c:0:9::"}} }
 	defer func() { pmCollectors = old }()
 	const coll = "regions/us-central1/packetMirrorings"
 	if _, err := s.Call("POST", "p", coll, nil, pmBody("wide", obj{"mirroredResources": obj{"tags": []any{"web"}}})); err != nil {
@@ -157,12 +157,74 @@ func TestPacketMirroringGuestTable(t *testing.T) {
 	if o, _ := vmNetOf("projects/p/zones/us-central1-a/instances/c", col); s.mirrorNFTLocked(o, col) != "" {
 		t.Fatal("collector mirrors itself")
 	}
-	for _, n := range []string{"wide", "narrow"} {
+	if strings.Contains(nft, "table ip6") {
+		t.Fatalf("IPv6 mirrored without an IPv6 range:\n%s", nft)
+	}
+	// IPv6 (#2562): only for a filter's IPv6 ranges, to the collector's
+	// IPv6 address, on a dual-stack VM; icmp is ICMPv6 there.
+	if _, err := s.Call("POST", "p", coll, nil, pmBody("six", obj{"mirroredResources": obj{"tags": []any{"web"}},
+		"filter": obj{"cidrRanges": []any{"::/0"}, "IPProtocols": []any{"icmp", "udp"}}})); err != nil {
+		t.Fatal(err)
+	}
+	dual := copyObj(inst)
+	dual["networkInterfaces"] = []any{map[string]any{"network": "projects/p/global/networks/net", "subnetwork": "projects/p/regions/us-central1/subnetworks/sub",
+		"networkIP": "10.10.0.2", "ipv6Address": "fd20:a:b:c:0:2::"}}
+	d, _ := vmNetOf("projects/p/zones/us-central1-a/instances/vm", dual)
+	nft = s.mirrorNFTLocked(d, dual)
+	_, six, _ := strings.Cut(nft, "table ip6 cloudburrow-mirror")
+	if !strings.Contains(six, `iifname "vpc0" ip6 saddr { ::/0 } meta l4proto { 58, 17 } dup to fd20:a:b:c:0:9:: device "vpc0" accept comment "six"`) ||
+		strings.Contains(six, `"wide"`) {
+		t.Fatalf("IPv6 table:\n%s", nft)
+	}
+	if v4, _, _ := strings.Cut(nft, "table ip6"); strings.Contains(v4, `"six"`) {
+		t.Fatalf("an IPv6-only policy mirrors IPv4:\n%s", nft)
+	}
+	if strings.Contains(s.mirrorNFTLocked(self, inst), "table ip6") {
+		t.Fatal("an IPv4-only VM got an IPv6 table")
+	}
+	for _, n := range []string{"wide", "narrow", "six"} {
 		if _, err := s.Call("PATCH", "p", coll+"/"+n, nil, obj{"enable": "FALSE"}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if got := s.mirrorNFTLocked(self, inst); got != "" {
 		t.Fatalf("disabled:\n%s", got)
+	}
+}
+
+// TestPacketMirroringGKENodes (#2562): a Kubernetes Engine node is a VM
+// of its network, which a policy selects by its network tags or its
+// instance; its configuration carries the mirror table, and a node no
+// policy selects gets none.
+func TestPacketMirroringGKENodes(t *testing.T) {
+	s := pmFixture(t)
+	old := pmCollectors
+	pmCollectors = func(*Server, obj) []pmCol { return []pmCol{{"10.10.0.9", ""}} }
+	defer func() { pmCollectors = old }()
+	const nw, sub = "projects/p/global/networks/net", "projects/p/regions/us-central1/subnetworks/sub"
+	s.SetGKENodes([]GKENode{
+		{Name: "gke-c-pool-1", Project: "p", Zone: "us-central1-a", Network: nw, Subnetwork: sub, Cluster: "projects/p/locations/us-central1-a/clusters/c",
+			Pool: "pool", Tags: []string{"gke-c-node"}, Underlay: "172.18.0.5", PodRange: "10.4.1.0/24"},
+		{Name: "gke-d-pool-1", Project: "p", Zone: "us-central1-a", Network: nw, Subnetwork: sub, Cluster: "projects/p/locations/us-central1-a/clusters/d",
+			Pool: "pool", Tags: []string{"gke-d-node"}, Underlay: "172.18.0.6", PodRange: "10.4.2.0/24"},
+	})
+	const coll = "regions/us-central1/packetMirrorings"
+	if _, err := s.Call("POST", "p", coll, nil, pmBody("nodes", obj{"mirroredResources": obj{"tags": []any{"gke-c-node"}}})); err != nil {
+		t.Fatal(err)
+	}
+	conf, ok := s.GKENodeConfig("gke-c-pool-1", "p", "us-central1-a")
+	if !ok || !strings.Contains(conf, "table ip cloudburrow-mirror {") || !strings.Contains(conf, `iifname "vpc0" dup to 10.10.0.9 device "vpc0" accept comment "nodes"`) {
+		t.Fatalf("the tagged node's configuration:\n%s", conf)
+	}
+	if conf, _ := s.GKENodeConfig("gke-d-pool-1", "p", "us-central1-a"); strings.Contains(conf, "cloudburrow-mirror") {
+		t.Fatalf("an untagged node mirrors:\n%s", conf)
+	}
+	// By instance: the node's selfLink.
+	if _, err := s.Call("POST", "p", coll, nil, pmBody("one", obj{"mirroredResources": obj{"instances": []any{
+		obj{"url": "projects/p/zones/us-central1-a/instances/gke-d-pool-1"}}}, "priority": 10.0})); err != nil {
+		t.Fatal(err)
+	}
+	if conf, _ := s.GKENodeConfig("gke-d-pool-1", "p", "us-central1-a"); !strings.Contains(conf, `accept comment "one"`) {
+		t.Fatalf("the node named by instance does not mirror:\n%s", conf)
 	}
 }

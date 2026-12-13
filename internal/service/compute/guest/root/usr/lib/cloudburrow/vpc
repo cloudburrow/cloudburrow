@@ -49,10 +49,12 @@ val() { sed -n "s/^$1 //p" "$RUN/conf" | head -n 1; }
 
 apply() {
   sed -n '/^nft$/,$p' "$RUN/conf" | sed 1d > "$RUN/ruleset"
-  # Packet Mirroring's table ip cloudburrow-mirror (packetmirroring.go)
-  # follows the firewall's in the ruleset, and is replaced with it.
+  # Packet Mirroring's tables ip and ip6 cloudburrow-mirror
+  # (packetmirroring.go) follow the firewall's in the ruleset, and are
+  # replaced with it.
   { echo "table inet cloudburrow"; echo "delete table inet cloudburrow"
     echo "table ip cloudburrow-mirror"; echo "delete table ip cloudburrow-mirror"
+    echo "table ip6 cloudburrow-mirror"; echo "delete table ip6 cloudburrow-mirror"
     cat "$RUN/ruleset"; } > "$RUN/ruleset.nft"
   if ! nft -f "$RUN/ruleset.nft"; then
     log "cannot apply the firewall rules"

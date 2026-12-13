@@ -33,7 +33,8 @@ import (
 //     non-mirrored traffic that is sent to the load balancer is dropped").
 //
 // Mirroring is real: each selected VM's guest gets a table ip
-// cloudburrow-mirror whose prerouting (ingress) and postrouting (egress)
+// cloudburrow-mirror (and table ip6 for the IPv6 ranges a filter names)
+// whose prerouting (ingress) and postrouting (egress)
 // chains duplicate every matching packet, headers and payload unchanged,
 // to one of the collector's backend VMs over the network's VXLAN segment
 // (nftables dup, the next hop rewritten, as Google delivers mirrored
@@ -198,6 +199,11 @@ func (s *Server) checkPacketMirroring(project, region string, b, o obj, create b
 		for i, e := range insts {
 			ref := pmRef(e, project)
 			io, ok := s.res[ref]
+			if n, nok := s.gkeNodes[ref]; !ok && nok {
+				// A Kubernetes Engine node is an instance of its network
+				// (#2562: "mirroring GKE nodes", by instance or tag).
+				io, ok = s.gkeNodeObjLocked(n), true
+			}
 			if !ok || !strings.Contains(ref, "/instances/") {
 				return notFound(ref)
 			}
@@ -363,31 +369,43 @@ func (s *Server) pmUsersLocked(rel string) []string {
 	return out
 }
 
-// pmCollectorsLocked are the internal IPv4 addresses of a collector
-// forwarding rule's backend VMs: the healthy ones, or every one while
-// none is healthy (an internal passthrough load balancer's failing open).
-func (s *Server) pmCollectorsLocked(rule obj) []string {
+// pmCol is a collector backend VM's internal IPv4 address and, when its
+// interface is dual-stack, its IPv6 address.
+type pmCol struct{ ip, ip6 string }
+
+// pmCollectorsLocked are a collector forwarding rule's backend VMs: the
+// healthy ones, or every one while none is healthy (an internal
+// passthrough load balancer's failing open), by IPv4 address.
+func (s *Server) pmCollectorsLocked(rule obj) []pmCol {
 	set, ok := s.backendSetLocked(str(rule, "backendService"))
 	if !ok {
 		return nil
 	}
-	var healthy, all []string
+	var healthy, all []pmCol
+	add := func(l []pmCol, v vmNet) []pmCol {
+		for _, c := range l {
+			if c.ip == v.ip {
+				return l
+			}
+		}
+		return append(l, pmCol{v.ip, v.ip6})
+	}
 	for _, g := range set.groups {
 		for _, ep := range g.endpoints {
-			if ep.hasVM && ep.vmNet.ip != "" && !hasStr(all, ep.vmNet.ip) {
-				all = append(all, ep.vmNet.ip)
+			if ep.hasVM && ep.vmNet.ip != "" {
+				all = add(all, ep.vmNet)
 			}
 		}
 		for _, ep := range g.healthy {
-			if ep.hasVM && ep.vmNet.ip != "" && !hasStr(healthy, ep.vmNet.ip) {
-				healthy = append(healthy, ep.vmNet.ip)
+			if ep.hasVM && ep.vmNet.ip != "" {
+				healthy = add(healthy, ep.vmNet)
 			}
 		}
 	}
 	if len(healthy) == 0 {
 		healthy = all
 	}
-	sort.Strings(healthy)
+	sort.Slice(healthy, func(i, j int) bool { return healthy[i].ip < healthy[j].ip })
 	return healthy
 }
 
@@ -429,12 +447,35 @@ type pmRule struct {
 	nft      string
 }
 
-// mirrorNFTLocked is the table ip cloudburrow-mirror of a VM's guest: its
-// mirroring policies' matches, each duplicating the packet to the
-// collector's backends, "" when no enabled policy selects it.
+// mirrorNFTLocked is what a VM's guest mirrors: its table ip
+// cloudburrow-mirror and, for a dual-stack VM a policy mirrors IPv6
+// ranges of, its table ip6 cloudburrow-mirror, each duplicating the
+// matching packets to the collector's backends; "" when no enabled policy
+// selects it.
+//
+// IPv6 (vpc/docs/packet-mirroring, re-read 2026-12-13): "By default,
+// Packet Mirroring collects all IPv4 traffic of mirrored instances", and
+// "To mirror IPv6 traffic, use filters to specify the IPv6 CIDR ranges of
+// the IPv6 traffic that you want to mirror" (::/0 for all of it). The
+// IPv6 copies go to the collector backends' own IPv6 addresses, so a
+// collector VM on an IPv4-only interface receives none (UNVERIFIED: Google
+// does not say how it delivers IPv6 copies to a collector).
 func (s *Server) mirrorNFTLocked(self vmNet, inst obj) string {
+	out := s.mirrorFamilyNFTLocked(self, inst, false)
+	if self.ip6 != "" {
+		out += s.mirrorFamilyNFTLocked(self, inst, true)
+	}
+	return out
+}
+
+// mirrorFamilyNFTLocked is one family's table of mirrorNFTLocked.
+func (s *Server) mirrorFamilyNFTLocked(self vmNet, inst obj, v6 bool) string {
 	if self.ip == "" {
 		return ""
+	}
+	fam, addr := "ip", "ip"
+	if v6 {
+		fam, addr = "ip6", "ip6"
 	}
 	var in, out []pmRule
 	for k, p := range s.res {
@@ -446,35 +487,55 @@ func (s *Server) mirrorNFTLocked(self vmNet, inst obj) string {
 			continue
 		}
 		cols := pmCollectors(s, rule)
-		if len(cols) == 0 || hasStr(cols, self.ip) {
+		var to4, to6 []string
+		self4 := false
+		for _, c := range cols {
+			to4 = append(to4, c.ip)
+			if c.ip6 != "" {
+				to6 = append(to6, c.ip6)
+			}
+			self4 = self4 || c.ip == self.ip
+		}
+		if len(cols) == 0 || self4 {
 			// "You cannot mirror and collect traffic on the same network
 			// interface of a VM instance".
 			continue
 		}
-		to := "dup to " + cols[0] + " device \"vpc0\""
-		if len(cols) > 1 {
+		dests := to4
+		if v6 {
+			dests = to6
+		}
+		if len(dests) == 0 {
+			continue
+		}
+		to := "dup to " + dests[0] + " device \"vpc0\""
+		if len(dests) > 1 {
 			var m []string
-			for i, c := range cols {
+			for i, c := range dests {
 				m = append(m, strconv.Itoa(i)+" : "+c)
 			}
-			to = "dup to symhash mod " + strconv.Itoa(len(cols)) + " map { " + strings.Join(m, ", ") + " } device \"vpc0\""
+			to = "dup to symhash mod " + strconv.Itoa(len(dests)) + " map { " + strings.Join(m, ", ") + " } device \"vpc0\""
 		}
 		f := objOf(p["filter"])
 		dir := str(f, "direction")
 		var ranges []netip.Prefix
 		for _, r := range strsAny(f["cidrRanges"]) {
-			if pr, err := netip.ParsePrefix(r); err == nil && pr.Addr().Is4() {
+			if pr, err := netip.ParsePrefix(r); err == nil && pr.Addr().Is4() != v6 {
 				ranges = append(ranges, pr.Masked())
 			}
 		}
-		if len(strsAny(f["cidrRanges"])) > 0 && len(ranges) == 0 {
-			// IPv6 ranges only: no IPv4 traffic matches (UNVERIFIED
-			// for IPv6, re-read 2026-12-13, vpc/docs/packet-mirroring: IPv6 mirroring is not built).
+		if len(ranges) == 0 && (v6 || len(strsAny(f["cidrRanges"])) > 0) {
+			// IPv4 is mirrored by default, IPv6 only for its ranges; a
+			// policy whose ranges are all of the other family mirrors
+			// none of this one.
 			continue
 		}
 		var protos []string
 		for _, pr := range strsAny(f["IPProtocols"]) {
 			if n, ok := pmProtocolNumber(pr); ok {
+				if v6 && n == 1 {
+					n = 58 // icmp is ICMPv6 for IPv6 traffic
+				}
 				protos = append(protos, strconv.Itoa(n))
 			}
 		}
@@ -488,12 +549,12 @@ func (s *Server) mirrorNFTLocked(self vmNet, inst obj) string {
 			match := ""
 			if len(ranges) > 0 {
 				var l []string
-				r.prefix = 32
+				r.prefix = 128
 				for _, pr := range ranges {
 					l = append(l, pr.String())
 					r.prefix = min(r.prefix, pr.Bits())
 				}
-				match = " ip " + side + " " + nftSet(l)
+				match = " " + addr + " " + side + " " + nftSet(l)
 			}
 			r.nft = "    " + ifk + " \"vpc0\"" + match + protoMatch + " " + to + " accept comment \"" + lastSeg(k) + "\"\n"
 			return r
@@ -529,7 +590,7 @@ func (s *Server) mirrorNFTLocked(self vmNet, inst obj) string {
 	order(in)
 	order(out)
 	var b strings.Builder
-	b.WriteString("table ip cloudburrow-mirror {\n")
+	b.WriteString("table " + fam + " cloudburrow-mirror {\n")
 	b.WriteString("  chain ingress {\n    type filter hook prerouting priority -300; policy accept;\n")
 	for _, r := range in {
 		b.WriteString(r.nft)

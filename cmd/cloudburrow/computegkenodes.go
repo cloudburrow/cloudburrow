@@ -43,7 +43,12 @@ cat > "$RUN/conf"
 val() { sed -n "s/^$1 //p" "$RUN/conf" | head -n 1; }
 # The firewall first, atomically, so nothing crosses vpc0 before it holds.
 sed -n '/^nft$/,$p' "$RUN/conf" | sed 1d > "$RUN/ruleset"
-{ echo "table inet cloudburrow"; echo "delete table inet cloudburrow"; cat "$RUN/ruleset"; } > "$RUN/ruleset.nft"
+# Packet Mirroring's tables (#2562) follow it in the ruleset, replaced
+# with it.
+{ echo "table inet cloudburrow"; echo "delete table inet cloudburrow"
+  echo "table ip cloudburrow-mirror"; echo "delete table ip cloudburrow-mirror"
+  echo "table ip6 cloudburrow-mirror"; echo "delete table ip6 cloudburrow-mirror"
+  cat "$RUN/ruleset"; } > "$RUN/ruleset.nft"
 nft -f "$RUN/ruleset.nft" || { echo "cannot apply the firewall rules" >&2; exit 1; }
 vni=$(val vni); mtu=$(val mtu); addr=$(val addr); mac=$(val mac)
 # A control plane without a private endpoint has only its table.
@@ -777,7 +782,7 @@ func (e *gkeVPCNodes) syncMasters(ctx context.Context, ms []compute.GKEMaster) [
 		if strings.HasPrefix(k, masterKey) && !seen[k] {
 			// A control plane no longer gated: its table goes.
 			_ = exec.CommandContext(ctx, "docker", "exec", strings.TrimPrefix(k, masterKey), "sh", "-c",
-				"nft delete table inet cloudburrow 2>/dev/null; ip link del vpc0 2>/dev/null; true").Run()
+				"nft delete table inet cloudburrow 2>/dev/null; nft delete table ip cloudburrow-mirror 2>/dev/null; nft delete table ip6 cloudburrow-mirror 2>/dev/null; ip link del vpc0 2>/dev/null; true").Run()
 			delete(e.last, k)
 			delete(e.at, k)
 		}

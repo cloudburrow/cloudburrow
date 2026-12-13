@@ -2229,13 +2229,13 @@ compute	compute.networks.removePeering	tested	call	TestTerraformComputeFirewallR
 compute	compute.networks.requestRemovePeering	501	unimplemented	
 compute	compute.networks.switchToCustomMode	tested	call	TestComputeNetworksOperationsAndNamedSetsSurface2623
 compute	compute.networks.updatePeering	tested	sdk	TestTerraformComputeFirewallRouteAndPeering
-compute	compute.packetMirrorings.aggregatedList	missing	untested	
-compute	compute.packetMirrorings.delete	missing	untested	
-compute	compute.packetMirrorings.get	missing	untested	
-compute	compute.packetMirrorings.insert	missing	untested	
-compute	compute.packetMirrorings.list	missing	untested	
-compute	compute.packetMirrorings.patch	missing	untested	
-compute	compute.packetMirrorings.testIamPermissions	missing	untested	
+compute	compute.packetMirrorings.aggregatedList	tested	call	TestPacketMirroringToACollectorVM2562
+compute	compute.packetMirrorings.delete	tested	call	TestPacketMirroringToACollectorVM2562
+compute	compute.packetMirrorings.get	tested	call	TestPacketMirroringToACollectorVM2562
+compute	compute.packetMirrorings.insert	tested	call	TestPacketMirroringToACollectorVM2562
+compute	compute.packetMirrorings.list	tested	call	TestPacketMirroringToACollectorVM2562
+compute	compute.packetMirrorings.patch	tested	call	TestPacketMirroringToACollectorVM2562
+compute	compute.packetMirrorings.testIamPermissions	tested	call	TestPacketMirroringToACollectorVM2562
 compute	compute.projects.disableXpnHost	tested	call	TestSharedVPCThroughTheGoClient2140
 compute	compute.projects.disableXpnResource	tested	call	TestSharedVPCThroughTheGoClient2140
 compute	compute.projects.enableXpnHost	tested	call	TestSharedVPCThroughTheGoClient2140

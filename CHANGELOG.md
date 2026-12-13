@@ -32,7 +32,9 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   testIamPermissions) with Google's fields and limits (5 subnets, 50 instances, 5 tags, 30 filters,
   a collector forwarding rule with `isMirroringCollector`), and real mirroring: the selected VMs'
   guests copy matching packets, original headers intact, to the collector load balancer's backend VMs.
-  Console: VPC network > Packet mirroring. Firewall policies' packet mirroring rules remain 501.
+  IPv6 traffic is mirrored for a filter's IPv6 ranges, and Kubernetes Engine nodes (and their pods'
+  traffic) are selected by tag, subnet or instance. Console: VPC network > Packet mirroring.
+  Firewall policies' packet mirroring rules remain 501 (#2832); second interfaces are not mirrored (#2838).
 - Network Connectivity Center: gateway spokes (`Spoke.gateway`) and their advertised routes are served
   (#2771): `CreateGatewayAdvertisedRoute`, `GetGatewayAdvertisedRoute`, `ListGatewayAdvertisedRoutes`,
   `UpdateGatewayAdvertisedRoute` and `DeleteGatewayAdvertisedRoute`, which the networkconnectivity
