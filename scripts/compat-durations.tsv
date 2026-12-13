@@ -2129,6 +2129,7 @@ served	b	TestGKEServedBlueGreenThroughTheBrowser	123
 served	b	TestGKEServedCloudDNSThroughTheBrowser2350	120
 served	b	TestGKEServedClusterThroughTheBrowser	154
 served	b	TestGKEServedFeatureManagerThroughTheBrowser2357	17
+served	b	TestGKEServedRepairDelayThroughTheBrowser2538	20
 served	b	TestGKEServedRollbackThroughTheBrowser	175
 served	b	TestGKEServedSettingsThroughTheBrowser	128
 served	b	TestGKEServedUpgradeThroughTheBrowser	386
@@ -3316,3 +3317,5 @@ computevms	c	TestComputeManagedGroupsSurface2623	60
 # as TestRunWorkerPoolMountsACloudStorageVolume, its pattern, took 4-9 s locally and 12 s on CI.
 # TestRunCloudStorageMounterOfAnOlderVersionIsReplaced2620 took 97 s on a Mac (two worker pools, a
 # mount pod deleted and made again twice); 150 allows for CI's runners.
+# #2538 (2026-12-12, a local instance with gke): TestGKEServedRepairDelayThroughTheBrowser2538 took 6 s on a Mac
+# (its dialog's WCAG audit included, no cluster); 20 allows for CI's runners.

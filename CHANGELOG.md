@@ -19,6 +19,9 @@ section and add its link at the bottom.
 
 ### Compute and networking
 
+- A browser test now covers the Kubernetes clusters list's **Set auto-repair delay (CloudBurrow
+  extension)** (#2538): it opens the dialog, sets 45s and then 0s (GKE's ten minutes again), checks
+  each result row against the API's `autoRepair:setDelay`, and audits the dialog for WCAG.
 - GKE control plane upgrades and rollbacks are much faster: about 45 s instead of 4 to 5 minutes
   on an M-series Mac (#2621). kubeadm's control-plane step restarted etcd, the API server, the
   controller manager and the scheduler one at a time. After etcd's restart the old API server
