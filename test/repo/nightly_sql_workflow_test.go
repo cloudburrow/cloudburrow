@@ -150,15 +150,13 @@ func TestNightlySQLEphemeralIsPinnedAndReadOnly(t *testing.T) {
 		// modules' template builds with fetch-artifact.sh while the
 		// instance starts (#2276); the parts (sql-ephemeral, spark,
 		// dataflow) download the run's instance-images-<shard>, and the
-		// spark parts' kindblock watch node-images-dataprocgke;
-		// nightly-coverage fetches the parts' compat-log-* with
-		// fetch-artifact.sh --each (#2816).
-		case name == "job-durations" || name == "sql-ephemeral" || name == "spark" || name == "dataflow" || name == "nightly-coverage" || nightlyCarried[name]:
+		// spark parts' kindblock watch node-images-dataprocgke.
+		case name == "job-durations" || name == "sql-ephemeral" || name == "spark" || name == "dataflow" || nightlyCarried[name]:
 			if n != 1 || !strings.Contains(j, "    permissions:\n      contents: read\n      actions: read\n") {
 				t.Errorf("%s's %s does not ask for exactly contents: read and actions: read", nightlySQLWorkflow, name)
 			}
 		case n != 0:
-			t.Errorf("%s's %s job sets permissions; only job-durations, the parts, nightly-coverage and the prebuild jobs read more than the repository", nightlySQLWorkflow, name)
+			t.Errorf("%s's %s job sets permissions; only job-durations, the parts and the prebuild jobs read more than the repository", nightlySQLWorkflow, name)
 		}
 	}
 	if strings.Contains(body, "secrets.") {

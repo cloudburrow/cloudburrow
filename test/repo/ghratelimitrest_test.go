@@ -117,26 +117,24 @@ func TestRateLimitCheckoutsAreSparse(t *testing.T) {
 	}
 }
 
-// compat-coverage and nightly-coverage fetch the parts' logs through
-// fetch-artifact.sh --each, each in its own directory as download-artifact
-// gave them, with actions: read for the API.
-func TestCoverageJobsFetchLogsWithFetchArtifact(t *testing.T) {
+// compat-coverage and nightly-coverage download the parts' compat-log-*
+// with actions/download-artifact and no more permissions than the
+// workflow's: fetch-artifact.sh would spend about 340 GitHub API calls a
+// run against the same installation rate limit #2816 is about, which the
+// action's artifact service does not.
+func TestCoverageJobsDownloadLogsWithDownloadArtifact(t *testing.T) {
 	for file, job := range map[string]string{"ci.yml": "compat-coverage", "nightly-sql-ephemeral.yml": "nightly-coverage"} {
 		_, js := workflowJobs(t, file)
 		j := js[job]
 		if j == "" {
 			t.Fatalf("%s has no job %s", file, job)
 		}
-		if strings.Contains(j, "pattern: compat-log-*") {
-			t.Errorf("%s's %s still downloads compat-log-* with actions/download-artifact", file, job)
+		if !strings.Contains(j, "uses: actions/download-artifact@") || !strings.Contains(j, "pattern: compat-log-*\n          path: logs\n") {
+			t.Errorf("%s's %s no longer downloads compat-log-* into logs with actions/download-artifact", file, job)
 		}
-		for _, want := range []string{
-			"run: .github/scripts/fetch-artifact.sh --each logs 'compat-log-*'",
-			"GH_TOKEN: ${{ github.token }}",
-			"    permissions:\n      contents: read\n      actions: read\n",
-		} {
-			if !strings.Contains(j, want) {
-				t.Errorf("%s's %s lacks %q", file, job, want)
+		for _, bad := range []string{"fetch-artifact.sh", "permissions:", "GH_TOKEN"} {
+			if strings.Contains(j, bad) {
+				t.Errorf("%s's %s has %q: it downloads its logs with actions/download-artifact, which spends none of the API rate limit (#2816)", file, job, bad)
 			}
 		}
 	}
