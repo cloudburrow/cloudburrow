@@ -200,6 +200,8 @@ jobs:
             --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" \
             --label "org.opencontainers.image.version=${RELEASE_TAG}" \
             --label "org.opencontainers.image.licenses=Apache-2.0" \
+            --label "org.opencontainers.image.documentation=https://github.com/${GITHUB_REPOSITORY}/blob/${RELEASE_TAG}/NOTICE" \
+            --label "com.cloudburrow.debian-source=${LOCAL_AI_IMAGE}:${RELEASE_TAG}-source" \
             --metadata-file metadata.json \
             --output "type=image,name=${LOCAL_AI_IMAGE},push-by-digest=true,name-canonical=true,push=true"
           df -h /
@@ -292,6 +294,8 @@ jobs:
             --annotation "index:org.opencontainers.image.version=${RELEASE_TAG}" \
             --annotation "index:org.opencontainers.image.licenses=Apache-2.0" \
             --annotation "index:org.opencontainers.image.description=LiteRT-LM runtime for CloudBurrow's local generation endpoint" \
+            --annotation "index:org.opencontainers.image.documentation=https://github.com/${GITHUB_REPOSITORY}/blob/${RELEASE_TAG}/NOTICE" \
+            --annotation "index:com.cloudburrow.debian-source=${LOCAL_AI_IMAGE}:${RELEASE_TAG}-source" \
             "$@"
           digest="$(docker buildx imagetools inspect "${LOCAL_AI_IMAGE}:${RELEASE_TAG}" --format '{{json .Manifest}}' | jq -r .digest)"
           case "${digest}" in sha256:*) ;; *) echo "::error::could not read the index digest"; exit 1 ;; esac
@@ -328,6 +332,93 @@ jobs:
             echo "| Platforms | linux/amd64, linux/arm64 |"
             echo
             echo "Stamped into this release's CLIs as the default \`--local-ai-image\`."
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+  # The corresponding source of the runtime image's Debian packages (#2718).
+  # The image ships Debian's GNU C Library, GCC runtime and other GPL and
+  # LGPL binaries, and distributing them carries the duty to offer their
+  # source, so each release publishes it beside the image rather than only
+  # pointing at snapshot.debian.org: the source package of every Debian
+  # package installed on either platform, at exactly the installed version,
+  # as ${LOCAL_AI_IMAGE}:<release tag>-source, a FROM scratch image whose
+  # one layer is the .dsc files and tarballs with PACKAGES.tsv and
+  # SHA256SUMS (NOTICE says how to extract it). The package list is read
+  # from the published image's own dpkg database, so it is what shipped,
+  # whatever the Dockerfile's base. publish waits on this job: no release
+  # is published without its image's source.
+  runtime-image-source:
+    name: publish the runtime image's Debian source
+    needs: runtime-image-publish
+    runs-on: ubuntu-latest
+    # 22 s for the 10 source packages (174 MB) of the distroless base,
+    # measured from a laptop; the push is the same size again.
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_REF }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to ghcr.io
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "${GH_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+
+      - name: Read the installed Debian packages from the published image
+        env:
+          DIGEST: ${{ needs.runtime-image-publish.outputs.digest }}
+        run: |
+          set -eu
+          case "${DIGEST}" in sha256:*) ;; *) echo "::error::no runtime image digest"; exit 1 ;; esac
+          for arch in amd64 arm64; do
+            .github/scripts/bounded.sh -m 300 -t 3 "the runtime image for linux/${arch}" -- \
+              docker pull -q --platform "linux/${arch}" "${LOCAL_AI_IMAGE}@${DIGEST}"
+            # The image has no shell to run dpkg-query in, so its dpkg
+            # database is copied out and read (debian-sources.sh).
+            id="$(docker create --platform "linux/${arch}" "${LOCAL_AI_IMAGE}@${DIGEST}")"
+            mkdir -p "$RUNNER_TEMP/dpkg"
+            docker cp -q "${id}:/var/lib/dpkg" "$RUNNER_TEMP/dpkg/${arch}"
+            docker rm "${id}" >/dev/null
+          done
+
+      - name: Fetch and check the Debian source packages
+        run: .github/scripts/debian-sources.sh "$RUNNER_TEMP/debian-source" "$RUNNER_TEMP/dpkg/amd64" "$RUNNER_TEMP/dpkg/arm64"
+
+      - name: Push the source beside the image
+        env:
+          DIGEST: ${{ needs.runtime-image-publish.outputs.digest }}
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP/debian-source"
+          printf 'FROM scratch\nCOPY . /debian-source/\n' > "$RUNNER_TEMP/source.Dockerfile"
+          docker buildx build . \
+            --file "$RUNNER_TEMP/source.Dockerfile" \
+            --platform linux/amd64 \
+            --provenance=false \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.version=${RELEASE_TAG}" \
+            --label "org.opencontainers.image.description=Debian source packages of ${LOCAL_AI_IMAGE}@${DIGEST} (${RELEASE_TAG})" \
+            --label "org.opencontainers.image.documentation=https://github.com/${GITHUB_REPOSITORY}/blob/${RELEASE_TAG}/NOTICE" \
+            --label "com.cloudburrow.source-of=${LOCAL_AI_IMAGE}@${DIGEST}" \
+            --metadata-file "$RUNNER_TEMP/source-metadata.json" \
+            --output "type=image,name=${LOCAL_AI_IMAGE}:${RELEASE_TAG}-source,push=true"
+          src="$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/source-metadata.json")"
+          case "${src}" in sha256:*) ;; *) echo "::error::no digest for the source image"; exit 1 ;; esac
+          # What the tag now names is what was pushed.
+          got="$(timeout 120 docker buildx imagetools inspect "${LOCAL_AI_IMAGE}:${RELEASE_TAG}-source" --format '{{json .Manifest}}' | jq -r .digest)"
+          [ "${got}" = "${src}" ] || { echo "::error::${LOCAL_AI_IMAGE}:${RELEASE_TAG}-source is ${got}, not the pushed ${src}"; exit 1; }
+          {
+            echo "## Runtime image Debian source"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Tag | \`${LOCAL_AI_IMAGE}:${RELEASE_TAG}-source\` |"
+            echo "| Digest | \`${src}\` |"
+            echo "| Source of | \`${LOCAL_AI_IMAGE}@${DIGEST}\` |"
+            echo "| Source packages | $(cut -f4,5 PACKAGES.tsv | sort -u | wc -l) ($(du -sh . | cut -f1)) |"
           } >> "${GITHUB_STEP_SUMMARY}"
 
   # The patched BigQuery emulator every CLI embeds (#1061), built from the
@@ -985,7 +1076,7 @@ jobs:
     name: publish release
     # After sign-macos, so the checksums, attestations and formula below are
     # computed over the signed darwin archives when signing is configured.
-    needs: [require-ci-green, build, sign-macos, runtime-image-publish]
+    needs: [require-ci-green, build, sign-macos, runtime-image-publish, runtime-image-source]
     # Only a tag publishes. A manual dispatch builds and uploads artifacts for
     # inspection but never creates a release, so the workflow can be exercised
     # without shipping anything.
