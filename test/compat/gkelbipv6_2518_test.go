@@ -35,8 +35,9 @@ import (
 //   - the network tier annotation changed from Premium to Standard tears
 //     the Premium rule down, then the old address, released with it, is
 //     no longer the project's: the sync fails with the user's
-//     IPConfigurationError, and the next sync (an annotation change)
-//     makes the Standard rule on a new address.
+//     IPConfigurationError, no rule is made until the Service's next
+//     enqueue (#2587), and that sync (an annotation change) makes the
+//     Standard rule on a new address.
 //
 // covers: compute.addresses.insert, compute.addresses.get, compute.forwardingRules.get
 func TestGKEServiceIPv6AddressAndTierChange2518(t *testing.T) {
@@ -226,14 +227,12 @@ func TestGKEServiceIPv6AddressAndTierChange2518(t *testing.T) {
 	wantTier := failed + `IP configuration error: "` + old + `" address not found. Check if the IP is valid and is reserved in your VPC.`
 	lb5Eventually(t, "tier's warning", func() string { return events("tier") }, func(s string) bool { return strings.Contains(s, wantTier) })
 	// The failed sync tore the Premium rule down before it reserved the
-	// address (tearDownRulesIfNetworkTierMismatch comes first). The rule's
-	// name may already hold a new STANDARD rule by the time the warning is
-	// read: CloudBurrow syncs every Service at each pass of its loop (3 s),
-	// so its next pass can make it before this Get. Either way the Premium
-	// rule itself (its id) must be gone.
+	// address (tearDownRulesIfNetworkTierMismatch comes first), and the
+	// user error leaves the Service forgotten until its next enqueue
+	// (#2587: skipUserError), so no pass makes a rule meanwhile.
 	fr, err := frs.Get(ctx, &computepb.GetForwardingRuleRequest{Project: p, Region: region, ForwardingRule: tierRule})
-	if computeCode(err) != 404 && (err != nil || fr.GetId() == premium.GetId() || fr.GetNetworkTier() != "STANDARD") {
-		t.Errorf("the Premium rule %s (id %d) after the tier change: %v, %v; want 404 (torn down), or a new STANDARD rule", tierRule, premium.GetId(), fr, err)
+	if computeCode(err) != 404 {
+		t.Errorf("the Premium rule %s (id %d) after the tier change: %v, %v; want 404 (torn down, and not made again before an update)", tierRule, premium.GetId(), fr, err)
 	}
 	// An annotation change syncs it again (needsUpdate).
 	if out, err := kubectlRun(kc, "", time.Minute, "annotate", "service", "tier", "example.com/resync=1"); err != nil {

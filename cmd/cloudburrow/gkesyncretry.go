@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"sort"
+	"strconv"
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/gkelb"
@@ -26,11 +27,43 @@ import (
 // syncInternal), through the recorder's EventCorrelator, which counts the
 // repeats and rate-limits them.
 //
-// CloudBurrow syncs every Service at each pass of its loop (3 s). A pass
-// whose sync of a Service fails records one warning for each of the
-// work queue's syncs since the pass before: the first failed sync, each
-// retry due by now (at the time it was due), and an enqueue (an update
-// or a resync) meanwhile, which syncs at once.
+// CloudBurrow's loop passes every 3 s. Since #2587 a pass syncs a
+// Service of an L4 controller only when that controller's work queue
+// would have synced it by then (skipSync), as kubernetes/ingress-gce
+// v1.44.2 (commit 4329ec7fc, 2026-11-26; master 3b16d969d is the same in
+// these files) runs it:
+//   - pkg/utils/taskqueue.go:71-88 (runInternal): a sync that returns an
+//     error is put back with AddRateLimited (:81); one that returns nil
+//     is forgotten (:84) and synced again only when enqueued again;
+//   - pkg/l4/controllers/l4lbcommon.go:111-117 (skipUserError), which
+//     l4controller.go:535, :571 and :590 and l4netlbcontroller.go:631
+//     return: a sync whose error resources.IsUserError tells
+//     (pkg/l4/resources/user_error.go:11-31) returns nil, so the
+//     Service is forgotten;
+//   - the enqueues are the Service informer's handlers, which handle
+//     (gkeservicelbevents.go) follows: l4controller.go:137-186 (its add;
+//     an update its needsUpdate (:608) or needsDeletion (:596) takes;
+//     and the informer's resync, an update whose old and new are equal
+//     (:176), for a Service that wants the load balancer) and
+//     l4netlbcontroller.go:151-182 (shouldProcessService, :353:
+//     needsAddition (:235), needsUpdate (:275), needsDeletion (:244) and
+//     needsPeriodicEnqueue (:266)); the resync is the informer's
+//     --sync-period, 10 minutes (pkg/flags/flags.go:282,
+//     pkg/context/context.go:183 and :217). The ServiceNetworkEndpointGroup
+//     and L4LBConfig handlers (l4controller.go:190 and :200) are
+//     registered only with --enable-multi-subnet-cluster-phase1 and
+//     --manage-l4lb-logging, both off by default (flags.go:365 and :385),
+//     and CloudBurrow serves neither resource; node changes reach the NEG
+//     controller (pkg/neg/controller.go:514), not the L4 queues, so a
+//     skipped Service's NEGs still follow the nodes (gkelb's skip).
+//
+// A pass whose sync of a Service fails records one warning for each of
+// the work queue's syncs since the pass before: the first failed sync,
+// each retry due by now (at the time it was due), and an enqueue (an
+// update or a resync) meanwhile, which syncs at once. A Service whose
+// retry is not due yet, or that a user error forgot and nothing has
+// enqueued since, is not synced at all: its resources stay as its last
+// sync left them, and it records no Event.
 
 //
 // Kubernetes' service controller, which makes the legacy load balancers
@@ -60,6 +93,16 @@ type syncRetry struct {
 	max      time.Duration
 	due      time.Time // when the rate-limited add puts it back
 	enqueued bool      // an informer enqueue since the last sync
+	// The enqueues a sync has not taken yet (#2587): enqueuedRV is the
+	// newest resourceVersion an update enqueued, syncedRV the one the
+	// last sync read, and resyncSeq the enqueue sequence number
+	// (gkeServiceLBs.enqueueSeq) of the latest resync's enqueue, 0 for
+	// none. The loop lists the Services apart from the watch that
+	// delivers their updates, so a sync may read an update before its
+	// enqueue arrives, which then adds nothing, or an enqueue may arrive
+	// after the sync's list, which it then still owes a sync.
+	enqueuedRV, syncedRV int64
+	resyncSeq            uint64
 	// forgotten: the last sync failed with a user error, which is not
 	// retried; only an enqueue syncs the Service again.
 	forgotten bool
@@ -84,6 +127,48 @@ func (r *syncRetry) itemBackoff() time.Duration {
 	return max
 }
 
+// resourceVersion is k's resourceVersion as a number, 0 when it is not
+// one (the API server's are etcd's revisions).
+func resourceVersion(k k8sService) int64 {
+	n, err := strconv.ParseInt(k.Metadata.ResourceVersion, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// enqueue is an informer's enqueue of k, a resync's when resync, the
+// seq'th enqueue (#2587): an update counts unless a sync has read k
+// already.
+func (r *syncRetry) enqueue(k k8sService, resync bool, seq uint64) {
+	if resync {
+		r.resyncSeq = seq // the latest: one after a sync's list is owed
+		r.enqueued = true
+		return
+	}
+	rv := resourceVersion(k)
+	if rv == 0 || rv > r.syncedRV {
+		r.enqueued = true
+		r.enqueuedRV = max(r.enqueuedRV, rv)
+	}
+}
+
+// synced records a sync of k on r, the Service's place in the queue
+// since, prev its place before; listed is the enqueue sequence number
+// when the sync's list was read (0 when unknown: every enqueue is
+// taken). The sync takes the enqueues it read; one of a later update,
+// or a resync after the list, is still owed.
+func (r *syncRetry) synced(prev *syncRetry, k k8sService, listed uint64) {
+	if prev != nil && prev != r {
+		r.enqueuedRV, r.resyncSeq = prev.enqueuedRV, prev.resyncSeq
+	}
+	r.syncedRV = resourceVersion(k)
+	if listed == 0 || r.resyncSeq <= listed {
+		r.resyncSeq = 0
+	}
+	r.enqueued = r.resyncSeq != 0 || (r.syncedRV != 0 && r.enqueuedRV > r.syncedRV)
+}
+
 // newSyncRetry is a Service's new place in the queue ctrl.
 func newSyncRetry(ctrl string) *syncRetry {
 	if ctrl == svcController {
@@ -103,6 +188,25 @@ func l4Controller(m gkelb.Mode) string {
 		return "|netlb"
 	}
 	return ""
+}
+
+// skipSync is whether the work queue of the L4 controller ctrl ("|ilb"
+// or "|netlb") leaves the Service key (cluster/namespace/name) unsynced
+// at now (#2587): its last sync failed, and either a user error forgot it
+// or its rate-limited retry is not due, and no enqueue (an update its
+// handlers take, or a resync) has added it since. A Service of the
+// service controller's ("") is synced at each pass, as before.
+func (l *gkeServiceLBs) skipSync(key, ctrl string, now time.Time) bool {
+	if ctrl == "" {
+		return false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	r := l.retries[key+ctrl]
+	if r == nil || r.enqueued {
+		return false
+	}
+	return r.forgotten || r.due.After(now)
 }
 
 // addRateLimited is AddRateLimited at t: the item comes back after
@@ -143,6 +247,7 @@ func (l *gkeServiceLBs) failedSync(ctx context.Context, kc serviceEvents, nn gke
 	var syncs []time.Time
 	l.mu.Lock()
 	r := l.retries[rk]
+	prev := r
 	if ctrl != svcController && gkelb.IsUserError(err) {
 		// skipUserError: the sync returns nil and the queue forgets the
 		// Service; its next enqueue syncs it, and fails, again.
@@ -171,9 +276,7 @@ func (l *gkeServiceLBs) failedSync(ctx context.Context, kc serviceEvents, nn gke
 			l.addRateLimited(nn.Cluster, ctrl, r, now)
 		}
 	}
-	if r != nil {
-		r.enqueued = false
-	}
+	r.synced(prev, k, l.listed[nn.Cluster])
 	l.events[key] = "failed: " + e.message
 	l.mu.Unlock()
 	sort.Slice(syncs, func(i, j int) bool { return syncs[i].Before(syncs[j]) })

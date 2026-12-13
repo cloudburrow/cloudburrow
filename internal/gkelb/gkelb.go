@@ -141,6 +141,25 @@ type Service struct {
 	// external Service (#2516), NetworkTierSet whether it is present.
 	NetworkTier    string
 	NetworkTierSet bool
+	// SourceRangesFromSpec is whether SourceRanges are
+	// spec.loadBalancerSourceRanges; SourceRangesAnnotation is the
+	// service.beta.kubernetes.io/load-balancer-source-ranges annotation,
+	// SourceRangesAnnotationSet whether it is present: ingress-gce's L4
+	// controllers parse it when the spec has none, an empty value too
+	// (#2587, getAllSourceRanges).
+	SourceRangesFromSpec      bool
+	SourceRangesAnnotation    string
+	SourceRangesAnnotationSet bool
+	// Skip is a Service its controller's work queue does not sync at
+	// this pass (#2587): a user error forgot it until its next enqueue,
+	// or a failed sync's retry is not due. Sync leaves its load balancer
+	// as it is: it keeps Held, the resources the Service's last sync
+	// kept (Result.Held), and, as ingress-gce's NEG controller syncs a
+	// Service's network endpoint groups apart from the L4 controllers'
+	// queues, keeps the nodes of its NEGs among them; it makes no other
+	// call for it.
+	Skip bool
+	Held []string
 }
 
 // IPv4 is whether the Service has the IPv4 family.
@@ -412,6 +431,12 @@ type Result struct {
 	// Events are the Events its sync records besides its outcome's, as
 	// IPv4ToUse's MixedStaticIP (#2516), whatever the outcome.
 	Events []Event
+	// Held are the resources this sync kept for the Service, made or
+	// to be made, shared ones too (#2587): a later Sync that skips the
+	// Service keeps them (Service.Held).
+	Held []string
+	// Skipped is a Service.Skip one's: Sync did not sync it.
+	Skipped bool
 }
 
 // Event is an Event a sync records: its type and reason, and message.
@@ -529,10 +554,19 @@ func (r *Reconciler) Sync(c Cluster, nodes []Node, svcs []Service, made []string
 	}
 	sort.Slice(svcs, func(i, j int) bool { return svcs[i].Key() < svcs[j].Key() })
 	for _, s := range svcs {
-		res, err := r.ensure(c, nodes, s, keep)
+		if s.Skip {
+			results[s.Key()] = r.skip(c, nodes, s, keep)
+			continue
+		}
+		var held []string
+		res, err := r.ensure(c, nodes, s, func(rel string) {
+			keep(rel)
+			held = append(held, rel)
+		})
 		if err != nil {
 			res.Err = err
 		}
+		res.Held = held
 		results[s.Key()] = res
 	}
 	// What was made before and is wanted no more, the forwarding rules
@@ -553,6 +587,29 @@ func (r *Reconciler) Sync(c Cluster, nodes []Node, svcs []Service, made []string
 	}
 	sort.Strings(holding)
 	return results, holding, left
+}
+
+// skip is Sync of a Service its controller's work queue does not sync
+// (Service.Skip, #2587): what its last sync kept stays, and its network
+// endpoint groups among them follow the nodes, as ingress-gce's NEG
+// controller keeps them apart from the L4 controllers' work queues
+// (pkg/neg/controller.go's node handler, kubernetes/ingress-gce v1.44.2).
+// A NEG that cannot be kept is left for the Service's next sync.
+func (r *Reconciler) skip(c Cluster, nodes []Node, s Service, keep func(string)) Result {
+	m := ModeOf(c, s)
+	held := map[string]bool{}
+	for _, rel := range s.Held {
+		keep(rel)
+		held[rel] = true
+	}
+	if (m == ModeILBSubsetting || m == ModeNetLBRBS) && len(s.Ports) > 0 {
+		for _, g := range buildPlan(c, nodes, s, m, s.Protocol()).groups {
+			if held[g.rel] {
+				_ = r.ensureGroup(g)
+			}
+		}
+	}
+	return Result{Mode: m, Held: s.Held, Skipped: true}
 }
 
 // plan is what one Service needs, in kindOrder but for its firewall rules,
@@ -761,6 +818,14 @@ func (r *Reconciler) ensureMode(c Cluster, nodes []Node, s Service, keep func(st
 	}
 	out.IP = out.IPs[0]
 	out.Rule = out.Rules[0]
+	if m == ModeILBSubsetting || m == ModeNetLBRBS {
+		// ingress-gce's L4 controllers parse the source ranges before
+		// their nodes' firewall rules (ensureIPv4NodesFirewall, #2587);
+		// cloud-provider's take an empty annotation as everything.
+		if err := sourceRangesErr(s); err != nil {
+			return out, err
+		}
+	}
 	var fws []res
 	if v4 {
 		fws = pl.firewall(ip4)

@@ -6,10 +6,15 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+
+	utilnet "k8s.io/utils/net"
 )
 
 // ingress-gce's classification of a sync's errors as the user's (#2503),
-// from kubernetes/ingress-gce master (3b16d969d, read 2026-12-03):
+// from kubernetes/ingress-gce master (3b16d969d, read 2026-12-03;
+// re-checked 2026-12-07 against v1.44.2, commit 4329ec7fc, whose
+// user_error.go, errors.go and sourceranges.go are the same; #2587 added
+// the two source range errors, which this list had missed):
 // pkg/l4/resources/user_error.go (IsUserError), pkg/l4/utils/errors.go
 // (the error types and predicates), pkg/l4/resources/forwarding_rules.go
 // (isAddressAlreadyInUseError, isConflictingPortsError) and
@@ -93,6 +98,62 @@ type FirewallXPNError struct {
 }
 
 func (e *FirewallXPNError) Error() string { return e.Message }
+
+// InvalidLoadBalancerSourceRangesSpecError is a
+// spec.loadBalancerSourceRanges entry that is no IP range
+// (l4utils.InvalidLoadBalancerSourceRangesSpecError, pkg/l4/utils/
+// sourceranges.go, kubernetes/ingress-gce v1.44.2; #2587).
+type InvalidLoadBalancerSourceRangesSpecError struct {
+	Spec     []string
+	ParseErr error
+}
+
+func (e *InvalidLoadBalancerSourceRangesSpecError) Error() string {
+	return fmt.Sprintf("service.Spec.LoadBalancerSourceRanges: %v is not valid. Expecting a list of IP ranges. For example, 10.0.0.0/24. Error msg: %v", e.Spec, e.ParseErr)
+}
+
+// InvalidLoadBalancerSourceRangesAnnotationError is a
+// service.beta.kubernetes.io/load-balancer-source-ranges annotation that
+// is not a comma-separated list of IP ranges
+// (l4utils.InvalidLoadBalancerSourceRangesAnnotationError; #2587).
+type InvalidLoadBalancerSourceRangesAnnotationError struct {
+	Annotation string
+	ParseErr   error
+}
+
+func (e *InvalidLoadBalancerSourceRangesAnnotationError) Error() string {
+	return fmt.Sprintf("Service annotation %s: %s is not valid. Expecting a comma-separated list of source IP ranges. For example, 10.0.0.0/24,192.168.2.0/24",
+		sourceRangesAnnotation, e.Annotation)
+}
+
+// sourceRangesAnnotation is v1.AnnotationLoadBalancerSourceRangesKey.
+const sourceRangesAnnotation = "service.beta.kubernetes.io/load-balancer-source-ranges"
+
+// sourceRangesErr is getAllSourceRanges' error, nil when s's source
+// ranges parse: the spec's entries, trimmed, when there are any, else the
+// annotation's when it is present, even empty (its one empty entry is no
+// range), each by k8s.io/utils/net's ParseIPNets, as ingress-gce's L4
+// controllers parse them before their nodes' firewall rules
+// (IPv4ServiceSourceRanges, IPv6ServiceSourceRanges).
+func sourceRangesErr(s Service) error {
+	if s.SourceRangesAnnotationSet && !s.SourceRangesFromSpec {
+		if _, err := utilnet.ParseIPNets(strings.Split(s.SourceRangesAnnotation, ",")...); err != nil {
+			return &InvalidLoadBalancerSourceRangesAnnotationError{Annotation: s.SourceRangesAnnotation, ParseErr: err}
+		}
+		return nil
+	}
+	if !s.SourceRangesFromSpec {
+		return nil
+	}
+	specs := make([]string, len(s.SourceRanges))
+	for i, r := range s.SourceRanges {
+		specs[i] = strings.TrimSpace(r)
+	}
+	if _, err := utilnet.ParseIPNets(specs...); err != nil {
+		return &InvalidLoadBalancerSourceRangesSpecError{Spec: specs, ParseErr: err}
+	}
+	return nil
+}
 
 var networkTierErrorRegexp = regexp.MustCompile(`The network tier of external IP is STANDARD|PREMIUM, that of Address must be the same.`)
 
@@ -178,9 +239,12 @@ func IsUserError(err error) bool {
 		scheme *UnsupportedLoadBalancingSchemeError
 		proto  *UnsupportedProtocolError
 		xpn    *FirewallXPNError
+		spec   *InvalidLoadBalancerSourceRangesSpecError
+		ann    *InvalidLoadBalancerSourceRangesAnnotationError
 	)
 	return errors.As(err, &nt) || errors.As(err, &ipc) || IsIPOutOfRangeError(err) || IsIPSpaceExhaustedError(err) ||
 		IsFirewallPortsLimitExceededError(err) || errors.As(err, &ports) || errors.As(err, &subnet) ||
+		errors.As(err, &spec) || errors.As(err, &ann) ||
 		errors.As(err, &unt) || IsConstraintViolationError(err) || IsInternalForwardingRuleQuotaExceededError(err) ||
 		errors.As(err, &scheme) || errors.As(err, &proto) || errors.As(err, &xpn) || errors.As(err, &u)
 }
