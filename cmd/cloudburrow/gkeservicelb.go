@@ -726,6 +726,13 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 	// settings first: the watch's first list records each Service's ADD
 	// by its mode (#2442).
 	l.mu.Lock()
+	if prev, ok := l.clusters[nn.Cluster]; ok && prev != c {
+		// The cluster's load balancer settings changed (its control
+		// plane's version, GKE subsetting): GKE restarts the controllers
+		// with the control plane, and their informers' first list adds
+		// every Service to new, empty work queues (#2683).
+		l.restartQueuesLocked(nn.Cluster)
+	}
 	l.clusters[nn.Cluster] = c
 	l.mu.Unlock()
 	if l.ctx == nil {
@@ -751,13 +758,8 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 			}
 		}
 		// A Service its controller's work queue does not sync now keeps
-		// its load balancer as it is (#2587).
-		if l.skipSync(nn.Cluster+"/"+k.key(), l4Controller(gkelb.ModeOf(c, s)), now) {
-			s.Skip = true
-			l.mu.Lock()
-			s.Held = l.held[nn.Cluster+"/"+k.key()]
-			l.mu.Unlock()
-		}
+		// its load balancer as it is (#2587, #2683).
+		s = l.queued(nn, c, s, now)
 		svcs = append(svcs, s)
 		m := ruleRoute{tcp: map[int]int{}, udp: map[int]int{}}
 		for _, p := range s.Ports {
@@ -800,9 +802,7 @@ func (l *gkeServiceLBs) syncCluster(ctx context.Context, r *gkelb.Reconciler, nn
 		if res.Skipped {
 			continue
 		}
-		l.mu.Lock()
-		l.held[nn.Cluster+"/"+key] = res.Held
-		l.mu.Unlock()
+		l.keepHeld(nn, key, res)
 		// The sync's own Events, as IPv4ToUse's MixedStaticIP (#2516),
 		// by the L4 controllers' recorder.
 		for _, e := range res.Events {
@@ -1166,8 +1166,22 @@ func (l *gkeServiceLBs) ensured(ctx context.Context, kc serviceEvents, nn gke.No
 	l.mu.Lock()
 	due := l.pending[key+ctrl]
 	delete(l.pending, key+ctrl)
-	// The sync succeeded: its work queue forgets the Service (#2496).
-	delete(l.retries, key+ctrl)
+	// The sync succeeded: its work queue forgets the Service (#2496,
+	// runInternal's Forget), which is synced again only when enqueued
+	// (#2683): an update its handlers take or the informer's resync.
+	// The record keeps what the sync read, so an enqueue of a version it
+	// read adds nothing and one delivered after its list is still owed.
+	// The other L4 controller's record goes: the Service is this one's.
+	prev := l.retries[key+ctrl]
+	r := newSyncRetry(ctrl)
+	r.forgotten = true
+	r.synced(prev, k, l.listed[nn.Cluster])
+	l.retries[key+ctrl] = r
+	for _, other := range []string{"|ilb", "|netlb"} {
+		if other != ctrl {
+			delete(l.retries, key+other)
+		}
+	}
 	l.mu.Unlock()
 	if due {
 		l.occur(ctx, kc, nn, k, ensuredEvent(m, k))
