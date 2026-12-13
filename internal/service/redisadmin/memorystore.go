@@ -469,6 +469,10 @@ func renderValkeyMade(r *clusterRecord, made map[string]AutoEndpoint, disc strin
 		if r.pendingReplicas >= 0 {
 			ui.TargetReplicaCount = proto.Int32(r.pendingReplicas)
 		}
+		if r.pendingNodeType != "" {
+			// A node type change (#2750).
+			ui.TargetNodeType = memorystorepb.Instance_NodeType(memorystorepb.Instance_NodeType_value[r.pendingNodeType]).Enum()
+		}
 		out.StateInfo = &memorystorepb.Instance_StateInfo{Info: &memorystorepb.Instance_StateInfo_UpdateInfo_{UpdateInfo: ui}}
 	}
 	if r.state == clusterpb.Cluster_CREATING {
@@ -875,6 +879,9 @@ func (s *MemorystoreServer) CreateInstance(ctx context.Context, req *memorystore
 	if err := checkValkeyConfigs(in.GetEngineConfigs()); err != nil {
 		return nil, err
 	}
+	if err := checkValkeyMaxClients(nt, in.GetEngineConfigs()); err != nil {
+		return nil, err
+	}
 	if err := checkPersistence(in.GetPersistenceConfig()); err != nil {
 		return nil, err
 	}
@@ -1189,6 +1196,23 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 		}
 		next.RedisConfigs = copyMap(in.GetEngineConfigs())
 	}
+	if vf.NodeType != r.Valkey.NodeType {
+		// The refusals of a node type change (valkeynodetype.go, #2750).
+		if err := c.checkValkeyNodeTypeMove(ctx, r, vf.nodeType(), next.RedisConfigs); err != nil {
+			return nil, err
+		}
+	} else if set["engine_configs"] {
+		if err := checkValkeyMaxClients(vf.nodeType(), next.RedisConfigs); err != nil {
+			return nil, err
+		}
+	}
+	// A node type change without a shape change or an engine upgrade
+	// replaces the nodes (moveNodeType, #2750), as for a Redis cluster
+	// (#2713); with a shape change the nodes are resized in place while
+	// shards or replicas are added or removed, and an upgrade's new nodes
+	// start with the new size.
+	nodeTypeMove := vf.NodeType != r.Valkey.NodeType && next.ShardCount == r.ShardCount && next.ReplicaCount == r.ReplicaCount &&
+		(!set["engine_version"] || in.GetEngineVersion() == r.Valkey.EngineVersion)
 	if set["persistence_config"] {
 		if err := checkPersistence(in.GetPersistenceConfig()); err != nil {
 			return nil, err
@@ -1260,7 +1284,10 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 				}
 			}
 		}
-		settings["maxmemory"] = strconv.FormatInt(next.maxMemory(), 10)
+		if !nodeTypeMove {
+			// Otherwise the new nodes start with the new size.
+			settings["maxmemory"] = strconv.FormatInt(next.maxMemory(), 10)
+		}
 		var pairs [][2]string
 		for k, v := range settings {
 			pairs = append(pairs, [2]string{k, v})
@@ -1321,9 +1348,18 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 		// The policy's users on every node, and the users of the policy
 		// it replaced removed (aclpolicy.go), and with token auth turned
 		// on the default user's password and token (iamauth.go), then done.
-		c.busy[r.Name] = op
 		snap, users := *r, c.aclUsers(r)
 		nodes := append([]*clusterNode(nil), r.Nodes...)
+		if nodeTypeMove {
+			// On the nodes there are, then the new nodes start with it.
+			return c.moveNodeType(r, op, func(ctx context.Context) error {
+				if err := c.switchAuth(ctx, &snap, oldPassword, authChange, users, nodes); err != nil {
+					return fmt.Errorf("the nodes' ACL users did not change: %w", err)
+				}
+				return nil
+			})
+		}
+		c.busy[r.Name] = op
 		return s.api.launch(op, func() {
 			ctx, cancel := context.WithTimeout(c.bg, clusterWait)
 			defer cancel()
@@ -1337,6 +1373,9 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 			}
 			c.finish(op, out, err)
 		})
+	}
+	if nodeTypeMove {
+		return c.moveNodeType(r, op, nil)
 	}
 	if !reshape {
 		c.finish(op, c.renderValkey(r), nil)
