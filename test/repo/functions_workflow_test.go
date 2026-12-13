@@ -119,7 +119,7 @@ func TestFunctionsWorkflowRunsTheGatedTests(t *testing.T) {
 		t.Error("functions.yml does not check pack's tarball against a pinned SHA-256")
 	}
 
-	// The selection names exactly the fourteen gated tests, the ungated
+	// The selection names exactly the fifteen gated tests, the ungated
 	// TestFunctionsAPI, TestFunctionsEventTriggers, TestFunctionsV1API,
 	// TestFunctionsFields and TestFunctionsV1Fields (#1464),
 	// and gcloud's, the console's and Terraform's Functions tests (#1377,
@@ -150,7 +150,8 @@ func TestFunctionsWorkflowRunsTheGatedTests(t *testing.T) {
 		"TestFunctionsAPIBuildsAndServes", "TestFunctionsAPI", "TestGcloudFunctions", "TestTerraformCloudFunctions2Function",
 		"TestFunctionsEventTriggers", "TestFunctionsEventTriggerBuilds", "TestGcloudFunctionsEventTriggers",
 		"TestFunctionsV1API", "TestFunctionsV1BuildsAndServes", "TestGcloudFunctionsV1", "TestConsoleFunctionsV1", "TestTerraformCloudFunctionsFunction",
-		"TestFunctionsFields", "TestFunctionsV1Fields", "TestFunctionsSecretsBuildsAndMounts"} {
+		"TestFunctionsFields", "TestFunctionsV1Fields", "TestFunctionsSecretsBuildsAndMounts", "TestFunctionsSubmitBuildRuntimes2696",
+		"TestFunctionsSubmitBuildRuntimesMore2759"} {
 		found := false
 		for _, g := range got {
 			found = found || g == want
@@ -159,8 +160,8 @@ func TestFunctionsWorkflowRunsTheGatedTests(t *testing.T) {
 			t.Errorf("-run %s does not select %s; it selects %q", functionsSelection, want, got)
 		}
 	}
-	if len(got) != 25 {
-		t.Errorf("-run %s selects %q; want the fourteen gated Functions tests, TestFunctionsAPI, TestFunctionsEventTriggers, "+
+	if len(got) != 27 {
+		t.Errorf("-run %s selects %q; want the fifteen gated Functions tests, TestFunctionsAPI, TestFunctionsEventTriggers, "+
 			"TestFunctionsV1API, TestFunctionsFields, TestFunctionsV1Fields, TestGcloudFunctions, TestGcloudFunctionsEventTriggers, TestGcloudFunctionsV1, "+
 			"TestTerraformCloudFunctions2Function, TestConsoleFunctionsV1 and TestTerraformCloudFunctionsFunction", functionsSelection, got)
 	}
