@@ -43,12 +43,12 @@ tracks it; a closed issue is named only where it says what was built.
 | Database Migration Service | 15 | 3 | 4 | 8 | 0 |
 | Managed Service for Apache Kafka | 6 | 0 | 2 | 4 | 0 |
 | Dataform | 9 | 1 | 2 | 6 | 0 |
-| Cloud DNS | 18 | 1 | 6 | 11 | 0 |
+| Cloud DNS | 19 | 1 | 6 | 12 | 0 |
 | Service Directory | 13 | 2 | 1 | 10 | 0 |
 | Console | 26 | 8 | 12 | 6 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 1 | 0 | 0 | 0 | 1 |
-| **Total** | **260** | **46** | **77** | **129** | **8** |
+| **Total** | **261** | **46** | **77** | **130** | **8** |
 
 ## Cloud Storage
 
