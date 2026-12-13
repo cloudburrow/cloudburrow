@@ -995,7 +995,12 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # (300 s) takes gke's fullest part to 485 s at 34 parts: gke to 35
 # (compat_part_items and compat_part_seconds, each part checked), at
 # most 477 s.
-COMPAT_SHARD_PARTS="storage:13 served:29 gke:35 gkeupgrade:8 computevms:12 vpcvms:20 run:22 crossservice:27 scale:9 emulators:14 memorystore:18 sql:33 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
+# Landing 213 (2026-12-13): #2862's TestGKENodeLocalDNSUpdateKubeDNS2862
+# and TestGKENodeLocalDNSUpdateCloudDNS2862 (420 s each) take gke's
+# fullest part to 499 s at 35 parts and 490 s at 36: gke to 37
+# (compat_part_items and compat_part_seconds, each part checked), at
+# most 480 s.
+COMPAT_SHARD_PARTS="storage:13 served:29 gke:37 gkeupgrade:8 computevms:12 vpcvms:20 run:22 crossservice:27 scale:9 emulators:14 memorystore:18 sql:33 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
 # #2623 part 4 (2026-12-06): TestComputeVMResourcesSurface2623 (140 s)
 # and TestComputeManagedGroupsSurface2623 (60 s; 70 s and 25 s on a Mac,
 # doubled for CI's runners) boot VMs: computevms, whose fullest part goes
