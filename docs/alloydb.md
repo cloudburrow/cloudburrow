@@ -1454,9 +1454,15 @@ session's logging off:
   passed over, and then `postgres.log` gets a WARNING line saying how many bytes of which file
   were not read (its text is CloudBurrow's), never a silent gap. The collector reads the files in
   PostgreSQL's binary result format, hands each line to Cloud Logging as it is read, and writes
-  them in batches; a pass that is behind logs its read rate in CloudBurrow's own log. Its reads go
-  through the server's tunnel at about 9 MB/s, so your own `auto_explain` logging every statement
-  (2 to 4 GB of csvlog a minute) still outruns it, and the gap lines appear (#2810, open).
+  them in batches; a pass that is behind logs its read rate in CloudBurrow's own log, split into
+  reads, parsing and shipping. The files' bytes are read where the server writes them (#2810):
+  from the kind node, through the server container's root, gzipped on the node and read with
+  `docker exec`, 128 MB at a time, with the next chunks read while the last is parsed; a read that
+  fails is made over SQL (`pg_read_binary_file`, about 9 MB/s through the server's tunnel), and
+  the collector reads over SQL for a minute after it. Measured on Docker Desktop for Mac, the
+  collector sustains about 150 MB/s: your own `auto_explain` logging every statement of an
+  extension script (8.7 GB of csvlog in a minute) is read with no gap. A burst of about 220 MB/s
+  still reaches the bound, and its gap line appears (#2810, open).
   UNVERIFIED (re-read 2026-12-07): Google documents no retention or disk bound for a managed instance's own
   log files, nor how its log shipping behaves under such a burst; AlloyDB Omni rotates at 200 MB
   and keeps archives 7 days ([log rotation](https://docs.cloud.google.com/alloydb/omni/kubernetes/current/docs/configure-log-rotation));

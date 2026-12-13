@@ -2,10 +2,12 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -44,7 +46,8 @@ func TestRunningContainer2810(t *testing.T) {
 }
 
 // fakeNode is a kind node's docker exec: crictl inspect answers pid, and
-// dd reads data at offset for count bytes, failing failDD times first.
+// nodeReadScript gzips data's bytes at offset for count bytes, failing
+// failDD times first.
 type fakeNode struct {
 	pid    string
 	data   []byte
@@ -61,28 +64,28 @@ func (f *fakeNode) run(_ context.Context, stdout, stderr *bytes.Buffer, args ...
 	case "crictl":
 		stdout.WriteString(f.pid + "\n")
 		return nil
-	case "dd":
+	case "sh":
+		if len(args) != 9 || args[3] != "-c" || args[4] != nodeReadScript || args[5] != "sh" {
+			return fmt.Errorf("not the read script: %q", args)
+		}
 		if f.failDD > 0 {
 			f.failDD--
-			stderr.WriteString("dd: failed to open '/proc/41/root/x': No such file or directory\n")
-			return errors.New("exit status 1")
+			stderr.WriteString("cannot read " + args[6] + "\n")
+			return errors.New("exit status 2")
 		}
-		var skip, count int
-		for _, a := range args[3:] {
-			fmt.Sscanf(a, "skip=%d", &skip)
-			fmt.Sscanf(a, "count=%d", &count)
+		skip, _ := strconv.Atoi(args[7])
+		count, _ := strconv.Atoi(args[8])
+		zw := gzip.NewWriter(stdout)
+		if end := min(skip+count, len(f.data)); skip < end {
+			zw.Write(f.data[skip:end])
 		}
-		end := min(skip+count, len(f.data))
-		if skip < end {
-			stdout.Write(f.data[skip:end])
-		}
-		return nil
+		return zw.Close()
 	}
 	return errors.New("unknown command")
 }
 
 // TestReadServerFile2810: the engine reads a server's file on its pod's
-// node, through its container's root, with dd's byte offsets; it looks the
+// node, through its container's root, gzipped at bytes' offsets; it looks the
 // process up once, and again when a read fails (a restarted pod); paths
 // that are not a plain absolute file path are refused before any command.
 func TestReadServerFile2810(t *testing.T) {
@@ -97,10 +100,10 @@ func TestReadServerFile2810(t *testing.T) {
 	if err != nil || string(b) != "456789" {
 		t.Fatalf("ReadServerFile = %q, %v", b, err)
 	}
-	wantDD := []string{"exec", "cloudburrow-w-control-plane", "dd", "if=/proc/4242/root/var/lib/postgresql/data/log/postgresql-07.csv",
-		"bs=4M", "iflag=skip_bytes,count_bytes", "skip=4", "count=6", "status=none"}
+	wantDD := []string{"exec", "cloudburrow-w-control-plane", "sh", "-c", nodeReadScript, "sh",
+		"/proc/4242/root/var/lib/postgresql/data/log/postgresql-07.csv", "4", "6"}
 	if got := node.calls[len(node.calls)-1]; !slices.Equal(got, wantDD) {
-		t.Errorf("dd: %q, want %q", got, wantDD)
+		t.Errorf("read: %q, want %q", got, wantDD)
 	}
 	if b, err := e.ReadServerFile(ctx, "c1-i1", "/var/lib/postgresql/data/log/postgresql-07.csv", 12, 100); err != nil || string(b) != "cdef" {
 		t.Errorf("a read past the end = %q, %v: want the bytes to it", b, err)
@@ -120,8 +123,8 @@ func TestReadServerFile2810(t *testing.T) {
 	// answers by reading over SQL.
 	node.failDD = 2
 	if _, err := e.ReadServerFile(ctx, "c1-i1", "/var/lib/postgresql/data/log/postgresql-07.csv", 0, 3); err == nil ||
-		!strings.Contains(err.Error(), "No such file") {
-		t.Errorf("two failed reads: %v, want dd's error", err)
+		!strings.Contains(err.Error(), "cannot read") {
+		t.Errorf("two failed reads: %v, want the script's error", err)
 	}
 	calls := len(node.calls)
 	for _, p := range []string{"log/postgresql-07.csv", "/data/../etc/shadow", "/data/log/a b.csv", "/data/log/$(id).csv", "/data/log/x;rm", "/data/.."} {

@@ -145,18 +145,37 @@ func TestTelemetryLogReadFromFiles2810(t *testing.T) {
 }
 
 // TestTelemetryLogFilesFallBack2810: a read of the files that fails (the
-// pod restarted, the node's docker exec refused) is made over the source
-// instead, so no line is lost or reordered; the collector says so once,
-// and reads over the source for fileReadRetry before it tries the files
-// again.
+// pod restarted, the node's docker exec refused) is made again, or over
+// the source, so no line is lost or reordered; when the files cannot be
+// read, the collector says so once, and reads over the source for
+// fileReadRetry before it tries the files again.
 func TestTelemetryLogFilesFallBack2810(t *testing.T) {
 	scaleLogBounds(t, 64<<20, 64<<10, 1<<20, 1<<30)
 	fc := telemetryFileChunk
 	telemetryFileChunk = 256 << 10
 	t.Cleanup(func() { telemetryFileChunk = fc })
+	// One read that fails, a read ahead: read again, nothing lost, nothing
+	// said.
+	{
+		log := newMemLog()
+		want := burstFiles(log, 2, 3000)
+		s, st, _, logged := filesServer(t, log, func(n int) bool { return n == 2 })
+		var shipped []LogLine
+		s.SetLogSink(func(ls []LogLine) { shipped = append(shipped, ls...) })
+		if err := s.readLogFrom(context.Background(), s.withFiles(log, st), st); err != nil {
+			t.Fatal(err)
+		}
+		if got := shippedMessages(shipped); !slices.Equal(got, want) {
+			t.Fatalf("one failed read: shipped %d lines, want %d in the server's order", len(got), len(want))
+		}
+		if len(*logged) != 0 {
+			t.Errorf("one failed read ahead: logged %q", *logged)
+		}
+	}
+	// Every read after the first fails: the source reads the rest.
 	log := newMemLog()
 	want := burstFiles(log, 2, 3000)
-	s, st, _, logged := filesServer(t, log, func(n int) bool { return n == 2 })
+	s, st, _, logged := filesServer(t, log, func(n int) bool { return n >= 2 })
 	var shipped []LogLine
 	s.SetLogSink(func(ls []LogLine) { shipped = append(shipped, ls...) })
 	if err := s.readLogFrom(context.Background(), s.withFiles(log, st), st); err != nil {

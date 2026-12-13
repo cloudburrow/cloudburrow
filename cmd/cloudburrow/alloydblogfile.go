@@ -2,9 +2,12 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os/exec"
 	"regexp"
 	"strconv"
@@ -19,9 +22,10 @@ import (
 // (/proc/<pid>/root), with docker exec, rather than with
 // pg_read_binary_file through the server's tunnel. The tunnel (the
 // Kubernetes port-forward to the pod, internal/netfwd) carried about
-// 9 MB/s, short of the 70 MB/s a user's auto_explain flood writes; docker
-// exec carries a node's file at hundreds of MB/s on Linux and on Docker
-// Desktop alike. The container's root reaches the file on whatever volume
+// 9 MB/s, short of the 200 MB/s a user's auto_explain flood of extension
+// scripts' plans writes; docker exec, the bytes gzipped on the node
+// (nodeReadScript), carries hundreds of MB/s of the log on Linux and on
+// Docker Desktop alike. The container's root reaches the file on whatever volume
 // the server has (its claim's, or an encrypted volume's host path, #2313)
 // at the path the server itself names (data_directory), so the collector
 // needs no knowledge of either.
@@ -72,18 +76,43 @@ func (e *alloyDBEngine) ReadServerFile(ctx context.Context, server, path string,
 	}
 }
 
-// readOnNode is dd on p's node: GNU dd (the kind node's), the offset and
-// count in bytes, read whole blocks of the pipe it writes to.
+// nodeReadScript reads bytes $2 to $2+$3 of $1 with GNU dd (the kind
+// node's) and gzips them: pigz, which kind's node image has for
+// containerd, on four of the node's cores, or gzip where it has none.
+// csvlog compresses well (an extension script's plans about 17 times, at
+// about 1 GB/s), so docker exec, whose stream carries about 250 MB/s on
+// Docker Desktop (and less while the server writes a burst beside it),
+// carries a fraction of the bytes. Anything dd says on stderr is a failed
+// read: a pipe's status is its last command's.
+const nodeReadScript = `f=$1
+[ -r "$f" ] || { echo "cannot read $f" >&2; exit 2; }
+z="gzip -1"
+command -v pigz >/dev/null 2>&1 && z="pigz -1 -p 4"
+dd if="$f" bs=4M iflag=skip_bytes,count_bytes skip="$2" count="$3" status=none | $z`
+
+// readOnNode reads n bytes of path from offset on in p's container, as
+// nodeReadScript on p's node, and unzips them.
 func (e *alloyDBEngine) readOnNode(ctx context.Context, p serverProc, path string, offset, n int64) ([]byte, error) {
-	args := []string{"exec", p.node, "dd", "if=/proc/" + strconv.Itoa(p.pid) + "/root" + path, "bs=4M",
-		"iflag=skip_bytes,count_bytes", "skip=" + strconv.FormatInt(offset, 10), "count=" + strconv.FormatInt(n, 10), "status=none"}
-	out := bytes.NewBuffer(make([]byte, 0, n))
-	var errb bytes.Buffer
-	if err := e.nodeRun(ctx, out, &errb, args...); err != nil {
+	args := []string{"exec", p.node, "sh", "-c", nodeReadScript, "sh", "/proc/" + strconv.Itoa(p.pid) + "/root" + path,
+		strconv.FormatInt(offset, 10), strconv.FormatInt(n, 10)}
+	var zipped, errb bytes.Buffer
+	if err := e.nodeRun(ctx, &zipped, &errb, args...); err != nil || errb.Len() > 0 {
+		if err == nil {
+			err = errors.New("dd failed")
+		}
 		return nil, fmt.Errorf("read %s on %s: %w: %s", path, p.node, err, strings.TrimSpace(tail(errb.String(), 500)))
 	}
+	zr, err := gzip.NewReader(&zipped)
+	if err != nil {
+		return nil, fmt.Errorf("read %s on %s: %w", path, p.node, err)
+	}
+	out := bytes.NewBuffer(make([]byte, 0, min(n, 4*int64(zipped.Len())+64<<10)))
+	// One byte past n tells a read that returned more than it asked.
+	if _, err := io.Copy(out, io.LimitReader(zr, n+1)); err != nil {
+		return nil, fmt.Errorf("read %s on %s: %w", path, p.node, err)
+	}
 	if int64(out.Len()) > n {
-		return nil, fmt.Errorf("read %s on %s: %d bytes, asked %d", path, p.node, out.Len(), n)
+		return nil, fmt.Errorf("read %s on %s: more than the %d bytes asked", path, p.node, n)
 	}
 	return out.Bytes(), nil
 }
