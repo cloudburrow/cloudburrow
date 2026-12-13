@@ -2341,7 +2341,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		coord.Register(hostComp)
 		if gkeSvc != nil {
 			// Kubernetes Engine clusters' pods reach the relay too (#2689).
-			coord.RegisterWorker(&gkeGoogleAPIs{gke: gkeSvc, host: hostComp, out: stdout})
+			coord.RegisterWorker(&gkeGoogleAPIs{gke: gkeSvc, host: hostComp, relay: googleAPIs, out: stdout})
 		}
 		if managedKafkaSvc != nil {
 			managedKafkaSvc.host = func() *clusterHost { return hostComp }

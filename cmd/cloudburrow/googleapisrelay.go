@@ -11,10 +11,12 @@ import (
 	"time"
 
 	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
+	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/egress"
 	"github.com/cloudburrow/cloudburrow/internal/googlerelay"
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
+	gkeapi "github.com/cloudburrow/cloudburrow/internal/service/gke"
 	"github.com/cloudburrow/cloudburrow/internal/workloadca"
 )
 
@@ -96,7 +98,12 @@ func (w *googleAPIsCA) Run(ctx context.Context) error {
 	apply := w.apply
 	if apply == nil {
 		apply = func(ctx context.Context, ns, manifest string) error {
-			return k8s.New(w.cfg.KubeconfigPath(), "", ns).Apply(ctx, manifest, k8s.ApplyOptions{})
+			// Server-side: a client-side apply copies the whole ConfigMap,
+			// the public roots and the trust store, into its
+			// last-applied-configuration annotation, past the 256 KiB
+			// limit on annotations.
+			return k8s.New(w.cfg.KubeconfigPath(), "", ns).Apply(ctx, manifest,
+				k8s.ApplyOptions{ServerSide: true, ForceConflicts: true, FieldManager: "cloudburrow"})
 		}
 	}
 	warned := false
@@ -181,17 +188,23 @@ func (g *googleAPIsRelay) Stop(context.Context) error {
 // cluster is set again when the relay's address changes (each up binds a
 // new port).
 type gkeGoogleAPIs struct {
-	gke  *gkeService
-	host *clusterHost
-	out  io.Writer
+	gke   *gkeService
+	host  *clusterHost
+	relay *googleAPIsRelay
+	out   io.Writer
 	// applied is the relay's address last given to each kind cluster.
 	applied map[string]string
+	// ca is what each kind cluster's pods have of the relay's CA
+	// (cluster.GKE.SetGoogleAPIsCA): its ConfigMap in each namespace, and
+	// the admission policy that mounts it.
+	ca map[string]*cluster.GoogleAPIsCA
 }
 
 func (w *gkeGoogleAPIs) Name() string { return "gke-googleapis" }
 
 func (w *gkeGoogleAPIs) Run(ctx context.Context) error {
 	w.applied = map[string]string{}
+	w.ca = map[string]*cluster.GoogleAPIsCA{}
 	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()
 	for {
@@ -228,5 +241,40 @@ func (w *gkeGoogleAPIs) reconcile(ctx context.Context) {
 		}
 		w.applied[cl.Kind] = addr
 		fmt.Fprintf(w.out, "  %s's pods reach the Google API relay at %s (%s)\n", cl.Name, ip, addr)
+	}
+	w.reconcileCA(ctx, api.DNSClusters())
+}
+
+// reconcileCA gives each running cluster's pods the trust of the relay's
+// CA (#2689): its ConfigMap in every namespace as it appears, and on a
+// 1.36 cluster the admission policy that mounts it into each new pod. A
+// 1.35 cluster has no MutatingAdmissionPolicy v1, so its pods trust the CA
+// only by mounting the ConfigMap themselves; that is said once.
+func (w *gkeGoogleAPIs) reconcileCA(ctx context.Context, clusters []gkeapi.DNSCluster) {
+	ca := w.relay.caPEM()
+	if len(ca) == 0 {
+		return
+	}
+	for _, cl := range clusters {
+		if !cl.Running || w.applied[cl.Kind] == "" {
+			continue
+		}
+		st := w.ca[cl.Kind]
+		if st == nil {
+			st = &cluster.GoogleAPIsCA{}
+			w.ca[cl.Kind] = st
+		}
+		had, hadNo := st.Policy, st.NoPolicy
+		cctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		err := w.gke.kind.SetGoogleAPIsCA(cctx, cl.Kind, ca, st)
+		cancel()
+		switch {
+		case err != nil:
+			fmt.Fprintf(w.out, "  warning: %s's pods do not trust the Google API relay's CA yet: %v\n", cl.Name, err)
+		case st.Policy && !had:
+			fmt.Fprintf(w.out, "  %s's pods trust the Google API relay's CA\n", cl.Name)
+		case st.NoPolicy && !hadNo:
+			fmt.Fprintf(w.out, "  %s's Kubernetes version has no MutatingAdmissionPolicy v1: its pods trust the Google API relay's CA only by mounting ConfigMap %s themselves\n", cl.Name, workloadca.ConfigMapName)
+		}
 	}
 }
