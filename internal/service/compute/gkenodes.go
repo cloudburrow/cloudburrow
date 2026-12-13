@@ -252,9 +252,10 @@ func (s *Server) gkeNodeVMNetsLocked() []vmNet {
 // gkePodRoutesLocked are the routevia lines of the pod ranges of the
 // nodes on reach's networks, each through its node's address, but self's
 // own and those of self's own cluster (whose nodes route each other's pod
-// ranges over Docker's network, as kind does).
-func (s *Server) gkePodRoutesLocked(self vmNet, reach map[string]bool) string {
-	cluster := ""
+// ranges over Docker's network, as kind does): own is the cluster of a
+// control plane, which is no node (#2563).
+func (s *Server) gkePodRoutesLocked(self vmNet, reach map[string]bool, own string) string {
+	cluster := own
 	if n, ok := s.gkeNodes[self.rel]; ok {
 		cluster = n.Cluster
 	}
@@ -326,7 +327,7 @@ func (s *Server) GKENodeConfig(name, project, zone string) (string, bool) {
 		fmt.Fprintf(&b, "route %s\n", c)
 	}
 	b.WriteString(s.routeViaLocked(self))
-	b.WriteString(s.gkePodRoutesLocked(self, reach))
+	b.WriteString(s.gkePodRoutesLocked(self, reach, ""))
 	// The pods' range and the destinations their addresses are kept to,
 	// as GKE's IP masquerade agent's defaults keep them (#2417,
 	// GKENonMasqueradeCIDRs); what else the pods send through vpc0 leaves

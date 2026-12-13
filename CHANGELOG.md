@@ -26,6 +26,14 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ## [Unreleased]
 
+### Kubernetes Engine
+
+- A private cluster's control plane reached over VPC Network Peering opens its connections to its nodes
+  from its control plane /28 over the network (#2563), so VPC firewall rules and firewall policies decide
+  them as on Google: GKE's `-master` rule lets `kubectl logs` and `exec` reach the kubelet on 10250, an
+  admission webhook on another pod port needs a rule allowing it from the /28, and a deny of the /28 stops
+  both.
+
 ### Compute and networking
 
 - Firewall policy rules' FQDN objects (`srcFqdns` in ingress, `destFqdns` in egress rules of
