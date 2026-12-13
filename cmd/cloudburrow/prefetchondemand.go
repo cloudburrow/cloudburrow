@@ -260,6 +260,15 @@ func buildOnDemand(ctx context.Context, ref string, out io.Writer) (bool, error)
 		if vmimages.Built(ctx, img) {
 			return true, nil
 		}
+		// A saved build (CLOUDBURROW_VM_IMAGES, CI's vm-images job) first,
+		// as an instance's first VM loads it: building reaches the
+		// distribution's mirrors, which ran at 11 kB/s in main run
+		// 49075073682 and failed two instance-images jobs.
+		if _, ok, err := vmimages.Load(ctx, img); err == nil && ok {
+			return true, nil
+		} else if err != nil {
+			fmt.Fprintf(out, "  %s: %v; building it\n", img.Family, err)
+		}
 		_, err := vmimages.Build(ctx, img, nil, out)
 		return true, err
 	}

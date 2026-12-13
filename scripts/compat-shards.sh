@@ -981,6 +981,19 @@ COMPAT_NIGHTLY_SHARD_PARTS="spark:31 dataflow:50"
 # compat_part_items balances the parts by; scripts/compat-durations.sh
 # writes it from a run's compat-log artifacts.
 COMPAT_DURATIONS=${COMPAT_DURATIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/compat-durations.tsv}
+# The on-demand image groups (#2696) ci.yml's compat prefetches store: the
+# default groups less those its parts get from artifacts of their own,
+# mysql and postgres (node-images-<group>, which test/tools/kindblock
+# imports into a node on its first pull) and compute (vm-image-<family>,
+# CLOUDBURROW_VM_IMAGES). With them, each sql and sqlreplicas part
+# downloaded a 5.6 GB instance-images-<shard> (1.9 GB before; 89 s against
+# 22 s, setup 214 s against 87 s: main run 49075073682's sql 32/32 ran out
+# of its part's time 1 s past its tests' 461 s), and the instance-images
+# job built the VM images from the distributions' mirrors inside its 6
+# minutes: sqlreplicas' and alloydb's failed on a slow Rocky Linux mirror,
+# and sqlreplicas 1/21 then prefetched everything itself for 10 minutes and
+# had 9 s left for its tests.
+CI_PREFETCH_ON_DEMAND=--on-demand=gke,dataflow,dataform
 # The AlloyDB server versions each test starts (#2621), which
 # compat_part_alloydb_majors reads.
 ALLOYDB_VERSIONS=${ALLOYDB_VERSIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/test/alloydb-versions.tsv}
