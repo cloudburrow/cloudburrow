@@ -122,6 +122,8 @@ type Carry struct {
 	// tools is what each helper has for a compressed copy, by endpoint and
 	// image (helperTools).
 	tools map[string]helperTools
+	// compressedSave is savesCompressed's answer, by endpoint.
+	compressedSave map[string]bool
 }
 
 // carryJournal is what CarryOptions.Journal holds.
@@ -645,7 +647,7 @@ func (c *Carry) carry(ctx context.Context) error {
 		}
 		c.progress("image", "Copying %s's image to the target", name)
 		if err := c.transfer(ctx, name+"'s image", []string{"save", ref}, []string{"load", "-q"}, func(gz bool) ([]string, []string) {
-			if gz {
+			if gz && !c.savesCompressed(ctx, c.o.From) {
 				return []string{dockerShell("save", ref), c.imageCompressor(ctx)}, []string{"gzip -dc", dockerShell("load", "-q")}
 			}
 			return []string{dockerShell("save", ref)}, []string{dockerShell("load", "-q")}
@@ -910,8 +912,17 @@ type helperTools struct {
 // nodes (by that label) and anything else that finds a cluster's nodes by
 // them would take a tar container for one of the cluster's nodes (#2641:
 // the CI egress block's watch did). Both are set empty on a helper.
+//
+// A helper logs nothing (--log-driver none): what it writes to its stdout
+// is a volume's tar stream or an image, which `docker run` hands on
+// attached, and which Docker's default json-file driver would also encode
+// as JSON, line by line, into a log file on that host as it went. That
+// copy was the move's bottleneck (#2858): a helper's tar read a volume at
+// 94 MiB/s logged and 305 MiB/s not, on an M-series Mac, and a CI runner's
+// four vCPUs, shared with both Dockers, ssh and pigz, copied at 14 MiB/s.
+// The attached stream is the same either way.
 func helperRun(args ...string) []string {
-	return append([]string{"run", "--rm", "--label", "io.x-k8s.kind.cluster=", "--label", "io.x-k8s.kind.role="}, args...)
+	return append([]string{"run", "--rm", "--log-driver", "none", "--label", "io.x-k8s.kind.cluster=", "--label", "io.x-k8s.kind.role="}, args...)
 }
 
 // helperTools probes helper on side once, in one container, and keeps the
@@ -971,6 +982,34 @@ func volumeTarArgs(codec tarCodec) (read, write []string) {
 		write = []string{"-C", "/v", "--use-compress-program", "pigz", "-xpf", "-"}
 	}
 	return read, write
+}
+
+// savesCompressed reports whether side's Docker keeps images in
+// containerd's image store, whose `docker save` writes each layer as it is
+// stored: compressed, as it was pulled or committed. Docker 29, which a VM
+// `cloudburrow cloud create` makes runs, uses that store by default. Its
+// save gains nothing from gzip (a kind node image: 351.7 MB saved, 349.9 MB
+// gzipped), so a direct copy sends it as it is rather than spend the two
+// hosts' CPUs compressing it again (#2858). The classic store's save writes
+// each layer uncompressed, and is compressed as before.
+func (c *Carry) savesCompressed(ctx context.Context, side DockerEndpoint) bool {
+	c.mu.Lock()
+	v, ok := c.compressedSave[side.Host]
+	c.mu.Unlock()
+	if ok {
+		return v
+	}
+	out, err := c.run(ctx, side, "info", "--format", "{{json .DriverStatus}}")
+	v = err == nil && strings.Contains(out, "io.containerd.snapshotter")
+	if err == nil {
+		c.mu.Lock()
+		if c.compressedSave == nil {
+			c.compressedSave = map[string]bool{}
+		}
+		c.compressedSave[side.Host] = v
+		c.mu.Unlock()
+	}
+	return v
 }
 
 // imageCompressor is the source host's command that compresses a direct

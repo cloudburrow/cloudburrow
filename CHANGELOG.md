@@ -604,6 +604,16 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   resolver (gke 19, 23, 30, 32, 33 and served 22). The egress sink no longer asks the cluster's DNS
   about a name already under `cluster.local`, which multiplied those lines. The kind egress check
   fails a run on any such lookup (`LOCALNAME`).
+- `cloudburrow cloud move` copies two to three times faster (#2858). The helper containers that
+  read and write a moved volume, and the one that compresses an image on a direct copy, also
+  wrote everything they streamed into Docker's json-file log, line by line: that was the move's
+  bottleneck (about 14 MiB/s on CI's runners, which timed out both remotehosts walk-throughs in
+  main run 49135698956). They now run with `--log-driver none`. A direct copy also no longer
+  gzips an image saved from Docker's containerd image store (a VM's Docker 29), whose layers
+  are compressed already. On a loaded Mac a kind node image with a 1 GiB volume moved from one
+  stand-in host to another in 29 to 34 s, not 78 to 110 s, and from this machine to a host in
+  30 to 33 s, not 46 to 55 s (`TestStandInMoveSpeed`, run by hand with
+  `CLOUDBURROW_TEST_MOVE_SPEED_IMAGE`).
 - CI: every packet the kind nodes' egress block refuses now says what sent it (#2756). A packet from
   the node's own address names the process holding its source port (`process kubelet[812]`, or
   `process outside the node` for Docker's resolver), an ICMP error names the packet it answers and the
