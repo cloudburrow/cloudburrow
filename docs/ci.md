@@ -797,10 +797,12 @@ server that accepts a connection and never answers, and against one that trickle
 
 ### The kind nodes' egress block
 
-Every job that starts an instance (ci.yml's compat parts but remotehosts', functions.yml,
+Every job that starts an instance (ci.yml's compat parts, remotehosts' included, functions.yml,
 arm64.yml and the Cloud SQL ephemeral, spark and dataflow nightlies) runs
 `scripts/kind-egress-block.sh start` before `up` and `check` as its last step but the uploads
-(#2390, test/compat/README.md). The nodes of the instance's kind cluster and of its Kubernetes
+(#2390, test/compat/README.md). `TestEveryInstanceJobRunsTheKindEgressBlock2390` (test/repo)
+holds every workflow job with a `cloudburrow up` step to that: the block starts in a step before
+its first `up` and is checked in a step after its last. The nodes of the instance's kind cluster and of its Kubernetes
 Engine clusters then reach only the loopback, the private ranges and the host's gateway; every
 other attempt, and every outside DNS query, is logged and refused on the node, and an attempt at
 a Google host fails the job. The logs (`kindblock.log`, `egress.log`, `kindblock-check.log`)
@@ -843,6 +845,15 @@ itself took about three minutes of its twelve (PR #2456's run 47148810910: emula
 suite step took 654 s against 288 s before the block, and its browser step ran out of time). A
 part whose artifact is missing prefetches what is missing itself. The prefetched images are not
 kept in the Actions cache (the budget below has no room for them).
+
+What the block costs a part, measured on main run 47766943133 (bffe38b85, 317 compat parts of
+24 shards; remotehosts' did not run in it): restoring the shard's `instance-images` copy takes a
+median of 21 s (90th percentile 35 s, longest 50 s, crossservice's), the suite's own `prefetch`
+then 1 s (longest 86 s, an sqlreplicas part that found an image missing), and starting the block
+29 s (longest 42 s, most of it building `test/tools/kindblock`). That is about 50 s of the part's
+setup, none of it in its 12 minutes, which start after the block is up. The run's 24
+`instance-images` jobs took a median of 144 s each (longest 282 s) and its 7 `node-images` jobs
+72 s (longest 116 s), once a run, in parallel with the other jobs the parts wait for.
 
 The `remotehosts` shard's instance runs on a stand-in remote host (#2209) and is behind the same
 block and check since #2641. The stand-in has no route off the machine: it is on a network made
