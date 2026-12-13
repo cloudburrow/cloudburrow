@@ -2527,6 +2527,7 @@ sql	c	TestCloudSQLMySQLVectorJoins2515	103
 sql	c	TestCloudSQLMySQLVectorOuterRefs2520	95
 sql	c	TestCloudSQLMySQLVectorLookupCost2540	98
 sql	c	TestCloudSQLMySQLVectorIndexDDL2464	106
+sql	c	TestCloudSQLMySQLVectorOn84_2460	150
 sql	c	TestCloudSQLInstanceWrites	78
 sql	c	TestCloudSQLLogsToStorage	100
 sql	c	TestCloudSQLMySQL56	260

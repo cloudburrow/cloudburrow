@@ -10,11 +10,11 @@ import (
 func TestRewriteVectorSQL2453(t *testing.T) {
 	for _, c := range []struct{ in, want string }{
 		{"CREATE TABLE books (id INT PRIMARY KEY, title TEXT, embedding VECTOR(3) USING VARBINARY)",
-			"CREATE TABLE books (id INT PRIMARY KEY, title TEXT, embedding VARBINARY(12) CONSTRAINT `books_cloudsql_vector` CHECK (octet_length(embedding) = 12))"},
+			"CREATE TABLE books (id INT PRIMARY KEY, title TEXT, embedding VARBINARY(12) CONSTRAINT `books_cloudsql_vector` CHECK (octet_length(embedding) = 12) COMMENT 'cloudsql_vector VECTOR(3) USING VARBINARY')"},
 		{"alter table t add column `my col` vector( 768 )  using varbinary not null",
-			"alter table t add column `my col` VARBINARY(3072) CONSTRAINT `t_cloudsql_vector` CHECK (octet_length(`my col`) = 3072) not null"},
+			"alter table t add column `my col` VARBINARY(3072) CONSTRAINT `t_cloudsql_vector` CHECK (octet_length(`my col`) = 3072) not null COMMENT 'cloudsql_vector VECTOR(768) USING VARBINARY'"},
 		{"CREATE TABLE t (id INT PRIMARY KEY, e VECTOR(16000) USING VARBINARY)",
-			"CREATE TABLE t (id INT PRIMARY KEY, e VARBINARY(64000) CONSTRAINT `t_cloudsql_vector` CHECK (octet_length(e) = 64000))"},
+			"CREATE TABLE t (id INT PRIMARY KEY, e VARBINARY(64000) CONSTRAINT `t_cloudsql_vector` CHECK (octet_length(e) = 64000) COMMENT 'cloudsql_vector VECTOR(16000) USING VARBINARY')"},
 	} {
 		got, changed, err := RewriteVectorSQL(c.in)
 		if err != nil || !changed || got != c.want {
@@ -68,8 +68,8 @@ func TestCopyVectorCommands2453(t *testing.T) {
 	}
 	var want bytes.Buffer
 	want.Write(myPacket(1, []byte("handshake VECTOR(3) USING VARBINARY")))
-	want.Write(myPacket(0, append([]byte{myComQuery}, "CREATE TABLE t (id INT PRIMARY KEY, e VARBINARY(8) CONSTRAINT `t_cloudsql_vector` CHECK (octet_length(e) = 8))"...)))
-	want.Write(myPacket(0, append([]byte{myComStmtPrepare}, "ALTER TABLE t ADD f VARBINARY(4) CONSTRAINT `t_cloudsql_vector` CHECK (octet_length(f) = 4)"...)))
+	want.Write(myPacket(0, append([]byte{myComQuery}, "CREATE TABLE t (id INT PRIMARY KEY, e VARBINARY(8) CONSTRAINT `t_cloudsql_vector` CHECK (octet_length(e) = 8) COMMENT 'cloudsql_vector VECTOR(2) USING VARBINARY')"...)))
+	want.Write(myPacket(0, append([]byte{myComStmtPrepare}, "ALTER TABLE t ADD f VARBINARY(4) CONSTRAINT `t_cloudsql_vector` CHECK (octet_length(f) = 4) COMMENT 'cloudsql_vector VECTOR(1) USING VARBINARY'"...)))
 	want.Write(myPacket(0, append([]byte{myComQuery}, "SELECT 1"...)))
 	if !bytes.Equal(up.Bytes(), want.Bytes()) {
 		t.Errorf("sent to the server:\n%q\nwant\n%q", up.Bytes(), want.Bytes())
@@ -85,7 +85,7 @@ func TestCopyVectorCommands2453(t *testing.T) {
 	up.Reset()
 	in.Write(myPacket(0, append([]byte{myComQuery, 0, 1}, "CREATE TABLE t (e VECTOR(1) USING VARBINARY)"...)))
 	_ = copyVectorCommands(&up, &in, &client, myQueryAttributes)
-	if want := myPacket(0, append([]byte{myComQuery, 0, 1}, "CREATE TABLE t (e VARBINARY(4) CONSTRAINT `t_cloudsql_vector` CHECK (octet_length(e) = 4))"...)); !bytes.Equal(up.Bytes(), want) {
+	if want := myPacket(0, append([]byte{myComQuery, 0, 1}, "CREATE TABLE t (e VARBINARY(4) CONSTRAINT `t_cloudsql_vector` CHECK (octet_length(e) = 4) COMMENT 'cloudsql_vector VECTOR(1) USING VARBINARY')"...)); !bytes.Equal(up.Bytes(), want) {
 		t.Errorf("with query attributes: %q", up.Bytes())
 	}
 

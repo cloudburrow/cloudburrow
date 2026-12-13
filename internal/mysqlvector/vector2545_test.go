@@ -44,7 +44,7 @@ func TestQueryAttributes2545(t *testing.T) {
 	var up, client bytes.Buffer
 	in := bytes.NewBuffer(myPacket(0, body))
 	_ = copyVectorCommands(&up, in, &client, myQueryAttributes)
-	want := myPacket(0, queryWithAttributes("CREATE TABLE t (e VARBINARY(4) CONSTRAINT `t_cloudsql_vector` CHECK (octet_length(e) = 4))"))
+	want := myPacket(0, queryWithAttributes("CREATE TABLE t (e VARBINARY(4) CONSTRAINT `t_cloudsql_vector` CHECK (octet_length(e) = 4) COMMENT 'cloudsql_vector VECTOR(1) USING VARBINARY')"))
 	if !bytes.Equal(up.Bytes(), want) {
 		t.Errorf("sent %q\nwant %q", up.Bytes(), want)
 	}
@@ -174,7 +174,7 @@ func TestPrepareFrom2545(t *testing.T) {
 		return up.String()[5:]
 	}
 	if got := run(`PREPARE s FROM 'CREATE TABLE t (id INT, e VECTOR(2) USING VARBINARY, note VARCHAR(9) DEFAULT ''it\\''s'')'`); got !=
-		`PREPARE s FROM 'CREATE TABLE t (id INT, e VARBINARY(8) CONSTRAINT `+"`t_cloudsql_vector`"+` CHECK (octet_length(e) = 8), note VARCHAR(9) DEFAULT ''it\\''s'')'` {
+		`PREPARE s FROM 'CREATE TABLE t (id INT, e VARBINARY(8) CONSTRAINT `+"`t_cloudsql_vector`"+` CHECK (octet_length(e) = 8) COMMENT ''cloudsql_vector VECTOR(2) USING VARBINARY'', note VARCHAR(9) DEFAULT ''it\\''s'')'` {
 		t.Errorf("PREPARE ... FROM: %s", got)
 	}
 	if got := run("PREPARE g FROM 'ALTER TABLE books FORCE'"); !strings.HasPrefix(got, "PREPARE g FROM 'CALL mysql.cloudsql_vector_alter(") {
@@ -499,7 +499,7 @@ func TestFrontSessions2545(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := strings.Join(srv.seen()[before:], "\n")
-			for _, want := range []string{"CREATE TABLE t (id INT PRIMARY KEY, e VARBINARY(12) CONSTRAINT `t_cloudsql_vector` CHECK (octet_length(e) = 12))",
+			for _, want := range []string{"CREATE TABLE t (id INT PRIMARY KEY, e VARBINARY(12) CONSTRAINT `t_cloudsql_vector` CHECK (octet_length(e) = 12) COMMENT 'cloudsql_vector VECTOR(3) USING VARBINARY')",
 				"CALL mysql.cloudsql_vector_alter(DATABASE(), NULL, 'books', 'ALTER TABLE ', ' FORCE', ', ALGORITHM=INSTANT')",
 				"PREPARE CALL mysql.cloudsql_vector_create_index(", "SELECT 1"} {
 				if !strings.Contains(got, want) {
