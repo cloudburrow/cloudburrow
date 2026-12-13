@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -117,29 +118,19 @@ spec:
 	}
 }
 
-// connectSource is the peer address in nc -v's "connect to ... from
-// ADDR:PORT" (or "from [ADDR]:PORT") lines, the last one.
+// connectSource is the peer address of nc -lv's last "Connection
+// received on ADDR PORT" (or "connect to ... from [ADDR] ...") line.
 func connectSource(out string) net.IP {
 	var ip net.IP
-	for _, line := range strings.Split(out, "\n") {
-		i := strings.Index(line, " from ")
-		if i < 0 {
-			continue
-		}
-		f := strings.Fields(line[i+6:])
-		if len(f) == 0 {
-			continue
-		}
-		a := strings.Trim(f[0], "[],")
-		if j := strings.LastIndex(a, ":"); j > 0 && strings.Count(a, ":") == 1 {
-			a = a[:j]
-		}
-		if p := net.ParseIP(strings.Trim(a, "[]")); p != nil {
+	for _, m := range connectSourceRE.FindAllStringSubmatch(out, -1) {
+		if p := net.ParseIP(m[1]); p != nil {
 			ip = p
 		}
 	}
 	return ip
 }
+
+var connectSourceRE = regexp.MustCompile(`(?:received on|from) \[?([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)`)
 
 // covers: google.cloud.vpcaccess.v1.VpcAccessService/CreateConnector, google.cloud.run.v2.Services/CreateService, compute.routers.getRouterStatus
 //

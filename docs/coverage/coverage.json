@@ -736,6 +736,9 @@
           "test/compat/artifactregistry_registry_test.go:99 TestArtifactRegistryDockerRegistry",
           "test/compat/artifactregistry_remote_test.go:45 TestArtifactRegistryRemoteDockerRepository",
           "test/compat/dns2350c_test.go:310 TestCloudRunResolvesPrivateZones2350",
+          "test/compat/hybridattach2443_test.go:233 TestRunDirectVPCEgressOverVLANAttachments2443",
+          "test/compat/hybridegress2443_test.go:159 TestRunAllTrafficAndAConnectorReachAPublicSitePrefix2443",
+          "test/compat/hybridegress2443_test.go:262 TestRunPrivateRangesOnlyDropsUncoveredPrivateDestinations2443",
           "test/compat/hybridgkerun2417_test.go:206 TestRunDirectVPCEgressReachesAnOnPremSite2417",
           "test/compat/orgpolicycustom1891_test.go:523 TestOrgPolicyCustomConstraintsRun",
           "test/compat/run_test.go:60 TestRunServiceLifecycle",
@@ -21364,6 +21367,7 @@
           "test/compat/havpninterconnect2419_test.go:277 TestGcloudHAVPNOverInterconnect2419",
           "test/compat/havpninterconnect2419_test.go:34 TestHAVPNOverInterconnectThroughTheGoClient2419",
           "test/compat/havpninterconnect2451_test.go:34 TestHAVPNOverPartnerInterconnectThroughTheGoClient2451",
+          "test/compat/hybridattach2443_test.go:233 TestRunDirectVPCEgressOverVLANAttachments2443",
           "test/compat/interconnect2383r3_test.go:425 TestGcloudInterconnectToAnOnPremSite2383",
           "test/compat/interconnect2383r3_test.go:73 TestInterconnectToAnOnPremSiteThroughTheGoClient2383",
           "test/compat/interconnectmtu2423_test.go:32 TestInterconnectAttachmentMTUsThroughTheGoClient2423",
@@ -21383,6 +21387,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/havpninterconnect2451_test.go:34 TestHAVPNOverPartnerInterconnectThroughTheGoClient2451",
+          "test/compat/hybridattach2443_test.go:233 TestRunDirectVPCEgressOverVLANAttachments2443",
+          "test/compat/hybridattach2443_test.go:292 TestGKEPodsOverVLANAttachments2443",
           "test/compat/interconnect2383r3_test.go:73 TestInterconnectToAnOnPremSiteThroughTheGoClient2383",
           "test/compat/ncc2425_test.go:37 TestNCCPolicyBasedRouteFromAVLANAttachment2425",
           "test/compat/vpn2383_test.go:420 TestInterconnectPartnerAttachmentThroughTheGoClient2383"
@@ -23407,6 +23413,9 @@
         "tests": [
           "test/compat/havpninterconnect2419_test.go:34 TestHAVPNOverInterconnectThroughTheGoClient2419",
           "test/compat/havpninterconnect2451_test.go:34 TestHAVPNOverPartnerInterconnectThroughTheGoClient2451",
+          "test/compat/hybridattach2443_test.go:292 TestGKEPodsOverVLANAttachments2443",
+          "test/compat/hybridegress2443_test.go:159 TestRunAllTrafficAndAConnectorReachAPublicSitePrefix2443",
+          "test/compat/hybridegress2443_test.go:37 TestGKEPodsMasqueradeToAPublicSitePrefix2443",
           "test/compat/hybridgkerun2417_test.go:206 TestRunDirectVPCEgressReachesAnOnPremSite2417",
           "test/compat/hybridgkerun2417_test.go:79 TestGKEPodsAndAnOnPremSiteOverHAVPN2417",
           "test/compat/interconnect2383r3_test.go:73 TestInterconnectToAnOnPremSiteThroughTheGoClient2383",
@@ -33361,6 +33370,8 @@
         "method": "google.cloud.vpcaccess.v1.VpcAccessService/CreateConnector",
         "status": "Verified",
         "tests": [
+          "test/compat/hybridegress2443_test.go:159 TestRunAllTrafficAndAConnectorReachAPublicSitePrefix2443",
+          "test/compat/hybridegress2443_test.go:262 TestRunPrivateRangesOnlyDropsUncoveredPrivateDestinations2443",
           "test/compat/terraform_compute1578_test.go:763 TestTerraformVPCAccessConnector",
           "test/compat/vpcaccess2140_test.go:88 TestServerlessVPCAccessConnectorsThroughTheGoClient",
           "test/compat/vpctraffic2140_test.go:322 TestRunReachesVMsThroughConnectorsAndDirectVPCEgress2140"
@@ -35219,6 +35230,8 @@
           "test/compat/gkeserviceevents2492_test.go:33 TestGKEServiceSyncEventsAndWarnings2492",
           "test/compat/gkeserviceevents2496_test.go:36 TestGKEServiceEventAggregationAndSpamFilter2496",
           "test/compat/gkeserviceusererror2503_test.go:36 TestGKEServiceAddressInUseUserError2503",
+          "test/compat/hybridattach2443_test.go:292 TestGKEPodsOverVLANAttachments2443",
+          "test/compat/hybridegress2443_test.go:37 TestGKEPodsMasqueradeToAPublicSitePrefix2443",
           "test/compat/hybridgkerun2417_test.go:79 TestGKEPodsAndAnOnPremSiteOverHAVPN2417",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool",
           "test/compat/terraform_gkeprivate2365_test.go:25 TestTerraformContainerPrivateCluster2365"

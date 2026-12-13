@@ -159,19 +159,24 @@ func newAttachLab(ctx context.Context, t *testing.T, h *Harness, prefix, cidr, l
 		}
 		return n == 2
 	})
-	// The network learns the LAN over both attachments.
+	// Both sessions are up with the LAN learned, and the network's best
+	// route to it is over an attachment (one of them: the two AS paths
+	// differ, so they are not equal-cost).
 	for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(5 * time.Second) {
 		rs, err := l.routers.GetRouterStatus(ctx, &computepb.GetRouterStatusRouterRequest{Project: l.p, Region: l.region, Router: l.network})
 		if err != nil {
 			t.Fatal(err)
 		}
-		hops := map[string]bool{}
-		for _, b := range rs.GetResult().GetBestRoutes() {
-			if b.GetDestRange() == lan && b.GetNextHopInterconnectAttachment() != "" {
-				hops[b.GetNextHopInterconnectAttachment()] = true
+		up, best := 0, false
+		for _, ps := range rs.GetResult().GetBgpPeerStatus() {
+			if ps.GetStatus() == "UP" && ps.GetNumLearnedRoutes() >= 1 {
+				up++
 			}
 		}
-		if len(hops) == 2 {
+		for _, b := range rs.GetResult().GetBestRoutes() {
+			best = best || (b.GetDestRange() == lan && strings.Contains(b.GetNextHopInterconnectAttachment(), "/interconnectAttachments/"))
+		}
+		if up == 2 && best {
 			break
 		}
 		if time.Now().After(deadline) {
