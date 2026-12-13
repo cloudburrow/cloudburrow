@@ -257,7 +257,11 @@ func TestPoolingNotOverPublicIP2574(t *testing.T) {
 	}
 	h, p := hp(publicPooler)
 	err = direct(h, p, "require")
-	if err == nil || !strings.Contains(err.Error(), "reset") {
+	// The reset reaches the client as ECONNRESET on a read, or, when it
+	// arrives before the client's SSLRequest write completes (as it can
+	// on macOS), as EPIPE ("broken pipe") on that write: both are the
+	// peer's RST.
+	if err == nil || !(strings.Contains(err.Error(), "reset") || strings.Contains(err.Error(), "broken pipe")) {
 		t.Errorf("6432 at the public IP %s: %v, want the connection reset", publicPooler, err)
 	}
 	// Plaintext is reset too, before anything is read.
