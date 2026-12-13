@@ -27,6 +27,7 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 ## [Unreleased]
 
 ### Kubernetes Engine
+- CI: the "fetch the local AI generation model" job checks out `.github/scripts/fetch-url.sh`, which `scripts/localai-models.sh` calls on a cache miss. The whisper pin changed the cache key, so main run 49145958734 missed the cache and the fetch stopped on the missing script.
 
 - A private cluster's control plane reached over VPC Network Peering opens its connections to its nodes
   from its control plane /28 over the network (#2563), so VPC firewall rules and firewall policies decide
