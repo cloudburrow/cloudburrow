@@ -130,10 +130,60 @@ var credentialPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`\beyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]+`),
 }
 
+// credentialKeys are, for each of credentialPatterns, the words one of
+// which every match holds: ASCII, lower case for a pattern that ignores
+// case (matched against the message lowered), as written for one that
+// does not.
+var credentialKeys = [][]string{
+	{"ya29."},
+	{"cbl_"},
+	{"authorization"},
+	{"api", "password", "secret", "token", "credential"},
+	{"api", "password", "secret", "token", "credential"},
+	{"bearer"},
+	{"-----BEGIN "},
+	{"eyJ"},
+}
+
+// credentialFolds are the patterns that ignore case.
+var credentialFolds = []bool{true, true, true, true, true, true, false, false}
+
 // Redact removes credentials from a message.
+//
+// A pattern runs only on a message holding one of its words (#2810: the
+// eight patterns ran at about 5 MB/s, and every Cloud Logging entry, up to
+// 256 KiB, passes through here on its way to the console, which held an
+// AlloyDB server log's burst to about 10 MB/s). The words are exact: no
+// match is possible without one. A message with any byte that is not
+// ASCII runs every pattern, as (?i) also folds some letters that are not
+// (U+017F to s, U+212A to k).
 func Redact(message string) string {
 	out := message
-	for _, re := range credentialPatterns {
+	ascii := true
+	for i := 0; i < len(message) && ascii; i++ {
+		ascii = message[i] < 0x80
+	}
+	lower := ""
+	if ascii {
+		lower = strings.ToLower(message)
+	}
+	for k, re := range credentialPatterns {
+		if ascii {
+			in := message
+			if credentialFolds[k] {
+				in = lower
+			}
+			found := false
+			for _, w := range credentialKeys[k] {
+				if strings.Contains(in, w) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				continue
+			}
+		}
 		out = re.ReplaceAllStringFunc(out, func(match string) string {
 			// The prefix is kept so the line still says what kind of thing
 			// was there; a line that loses its shape loses its meaning.
@@ -157,6 +207,23 @@ func Redact(message string) string {
 // buffer with one payload and push out everything that explains it. The
 // truncation is marked so nobody reads a cut line as the whole line.
 const MaxMessageBytes = 2048
+
+// redactMargin is how far past MaxMessageBytes a message is redacted
+// before it is cut: past any credential's length, a private key's
+// included.
+const redactMargin = 32 << 10
+
+// RedactHead is message's first MaxMessageBytes and redactMargin bytes,
+// redacted: all of it a Recorder keeps, redacted as the whole message is
+// (a credential that starts in the part kept and runs on is still matched
+// whole), without redacting the rest (#2810: a 256 KiB Cloud Logging
+// entry was redacted whole, twice, to keep its first 2 KiB).
+func RedactHead(message string) string {
+	if len(message) > MaxMessageBytes+redactMargin {
+		message = message[:MaxMessageBytes+redactMargin]
+	}
+	return Redact(message)
+}
 
 // Recorder holds a bounded, in-memory log.
 //
@@ -207,7 +274,7 @@ func (r *Recorder) Log(e Entry) Entry {
 	if e.Severity == "" {
 		e.Severity = SeverityInfo
 	}
-	e.Message = Redact(e.Message)
+	e.Message = RedactHead(e.Message)
 	if len(e.Message) > MaxMessageBytes {
 		e.Message = e.Message[:MaxMessageBytes] + "… [truncated]"
 	}

@@ -165,7 +165,7 @@ func burstServer(t *testing.T) (*Server, *telemetryState, *[]LogLine) {
 		t.Fatal(err)
 	}
 	var shipped []LogLine
-	s.SetLogSink(func(l LogLine) { shipped = append(shipped, l) })
+	s.SetLogSink(func(ls []LogLine) { shipped = append(shipped, ls...) })
 	st := testState(defaultInsights())
 	st.explain = insightsExplain
 	st.primed = true // files first seen are read from their start

@@ -42,6 +42,7 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"math"
@@ -51,6 +52,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	alloydbpb "cloud.google.com/go/alloydb/apiv1/alloydbpb"
@@ -481,6 +483,12 @@ type telemetryState struct {
 	diskWarned           bool
 	// behind is whether the last read left bytes of the log unread.
 	behind bool
+	// dataDir is the server's data directory (data_directory), read
+	// when the collector connects, where the Engine reads its log files
+	// (LogFileReader, #2810); fileReadFailed is when such a read last
+	// failed: the log is read over SQL for fileReadRetry after one.
+	dataDir        string
+	fileReadFailed time.Time
 }
 
 type latKey struct {
@@ -559,8 +567,10 @@ func newTelemetryState(mi MetricInstance) *telemetryState {
 		lastWait: map[int32][2]string{}, rate: -2}
 }
 
-// SetLogSink has the collector hand every server log line to sink.
-func (s *Server) SetLogSink(sink func(LogLine)) {
+// SetLogSink has the collector hand every server log line to sink, in
+// the order the server wrote them, a batch at a time (#2810: the writer
+// makes one Cloud Logging write of each, not one a line).
+func (s *Server) SetLogSink(sink func([]LogLine)) {
 	s.telMu.Lock()
 	defer s.telMu.Unlock()
 	s.logSink = sink
@@ -743,9 +753,17 @@ func (s *Server) collect(st *telemetryState) {
 			_ = c.Close(context.Background())
 			return
 		}
+		// Where the Engine reads the log's files (#2810).
+		var dataDir string
+		if _, ok := s.opts.Engine.(LogFileReader); ok {
+			if err := c.QueryRow(ctx, `SELECT /* `+insightsMarker+` */ current_setting('data_directory')`).Scan(&dataDir); err != nil {
+				dataDir = ""
+			}
+		}
 		st.mu.Lock()
 		st.conn = c
 		st.explain = explain
+		st.dataDir = dataDir
 		st.mu.Unlock()
 	}
 	fail := func(err error) {
@@ -772,7 +790,7 @@ func (s *Server) collect(st *telemetryState) {
 	} else {
 		// The log's disk bound every second, between reads: a burst
 		// writes hundreds of MB a second (#2659).
-		fail(s.boundLog(ctx, pgLogSource{conn}, st))
+		fail(s.boundLog(ctx, pgLogSource{c: conn}, st))
 	}
 	if tick%planTuneEvery == 2 {
 		s.tunePlans(ctx, conn, st)
@@ -996,6 +1014,163 @@ type logSource interface {
 	truncate(ctx context.Context, name string) error
 }
 
+// LogFileReader is an Engine that reads a server's files where they are,
+// on the volume its server writes, rather than over its tunnel (#2810):
+// the collector reads the log's bytes so. A server's tunnel (the
+// Kubernetes port-forward, internal/netfwd) carried pg_read_binary_file's
+// 4 MB in 300 to 400 ms, about 9 MB/s, where a user's auto_explain flood
+// writes 70 MB/s: the collector fell more than telemetryLogDiskMax behind
+// and passed lines over. Its listing, its start, its disk bound and every
+// read that fails are still over SQL.
+type LogFileReader interface {
+	// ReadServerFile is n bytes (fewer at its end) of server's file at
+	// path, an absolute path in its server's container, from offset on.
+	ReadServerFile(ctx context.Context, server, path string, offset, n int64) ([]byte, error)
+}
+
+// The Engine's reads of the log (LogFileReader): a chunk each, up to
+// telemetryFileReadMax of a file in a pass (whose time bounds it too: a
+// pass ended by telemetryReadMax waited for the next tick, up to a second,
+// with the log behind), and after one fails, the log's reads over SQL for
+// fileReadRetry.
+var (
+	telemetryFileChunk   int64 = 128 << 20
+	telemetryFileReadMax int64 = 1 << 30
+	fileReadRetry              = time.Minute
+)
+
+// bodyReader is a logSource with a faster way to read the log's bytes than
+// read, which the pass reads the files' bodies with: chunk bytes a call.
+type bodyReader interface {
+	readBody(ctx context.Context, name string, offset, n int64) ([]byte, error)
+	chunk() int64
+	// readMax bounds one file's read in one pass.
+	readMax() int64
+	// readAhead reads as readBody does, but never from the source itself,
+	// so it may run beside the pass's other reads (the source's
+	// connection serves one statement at a time).
+	readAhead(ctx context.Context, name string, offset, n int64) ([]byte, error)
+	// via says how the bodies are read, for the pass's rate line.
+	via() string
+}
+
+// telemetryReadAhead is how many of a file's next chunks a pass reads
+// ahead, while it parses and ships the last (readLogFrom), and
+// telemetryAheadMax how many in all: the reads, the node's gzip and the
+// pass's parsing overlap.
+var telemetryReadAhead, telemetryAheadMax = 2, 3
+
+// aheadRead is one chunk read ahead.
+type aheadRead struct {
+	offset, n int64
+	done      chan struct{}
+	b         []byte
+	err       error
+}
+
+// aheadReads are a pass's reads ahead, by file, in offset order.
+type aheadReads struct {
+	src      bodyReader
+	ctx      context.Context
+	byFile   map[string][]*aheadRead
+	inFlight int
+}
+
+// take is the read ahead of name at offset for n bytes, waited for; nil
+// when there is none or it failed (the caller reads it itself). Those
+// that do not start at offset are dropped.
+func (a *aheadReads) take(name string, offset, n int64) []byte {
+	q := a.byFile[name]
+	for len(q) > 0 && q[0].offset != offset {
+		a.inFlight--
+		q = q[1:]
+	}
+	if len(q) == 0 {
+		delete(a.byFile, name)
+		return nil
+	}
+	r := q[0]
+	a.byFile[name] = q[1:]
+	a.inFlight--
+	if r.n != n {
+		return nil
+	}
+	<-r.done
+	if r.err != nil || len(r.b) == 0 {
+		return nil
+	}
+	return r.b
+}
+
+// start reads ahead name's chunks from offset on, up to end.
+func (a *aheadReads) start(name string, offset, end, chunk int64) {
+	q := a.byFile[name]
+	if len(q) > 0 {
+		last := q[len(q)-1]
+		offset = last.offset + last.n
+	}
+	for len(q) < telemetryReadAhead && a.inFlight < telemetryAheadMax && offset < end {
+		r := &aheadRead{offset: offset, n: min(chunk, end-offset), done: make(chan struct{})}
+		go func() {
+			defer close(r.done)
+			r.b, r.err = a.src.readAhead(a.ctx, name, r.offset, r.n)
+		}()
+		q = append(q, r)
+		a.inFlight++
+		offset += r.n
+	}
+	a.byFile[name] = q
+}
+
+// fileLogSource is a log source whose files' bodies the Engine reads
+// where they are (LogFileReader), and the source itself when that fails.
+type fileLogSource struct {
+	logSource
+	// files reads server's files under dataDir. failed is called when a
+	// read fails, which the source then made.
+	files   LogFileReader
+	server  string
+	dataDir string
+	failed  func(error)
+	// down is set once a read failed: the pass's other reads are the
+	// source's.
+	down *atomic.Bool
+}
+
+func (f fileLogSource) via() string    { return "from its files" }
+func (f fileLogSource) chunk() int64   { return telemetryFileChunk }
+func (f fileLogSource) readMax() int64 { return telemetryFileReadMax }
+
+func (f fileLogSource) readAhead(ctx context.Context, name string, offset, n int64) ([]byte, error) {
+	if f.down != nil && f.down.Load() {
+		return nil, errors.New("its files are not read")
+	}
+	if !logFileName.MatchString(name) {
+		return nil, fmt.Errorf("log file %q: not a csvlog file name", name)
+	}
+	return f.files.ReadServerFile(ctx, f.server, strings.TrimSuffix(f.dataDir, "/")+"/"+telemetryLogDir+"/"+name, offset, n)
+}
+
+// readBody reads through files, and from the source when it cannot.
+func (f fileLogSource) readBody(ctx context.Context, name string, offset, n int64) ([]byte, error) {
+	if f.down != nil && f.down.Load() {
+		return f.read(ctx, name, offset, min(n, telemetryChunk))
+	}
+	b, err := f.readAhead(ctx, name, offset, n)
+	if err == nil {
+		return b, nil
+	}
+	if !logFileName.MatchString(name) {
+		return nil, err
+	}
+	if f.down == nil || f.down.CompareAndSwap(false, true) {
+		if f.failed != nil {
+			f.failed(err)
+		}
+	}
+	return f.read(ctx, name, offset, min(n, telemetryChunk))
+}
+
 // pgLogSource reads the log over the collector's connection.
 type pgLogSource struct{ c *pgx.Conn }
 
@@ -1064,7 +1239,36 @@ func quotePGLiteral(s string) string { return "'" + strings.ReplaceAll(s, "'", "
 
 // readLog reads what the server's log files gained since the last read.
 func (s *Server) readLog(ctx context.Context, c *pgx.Conn, st *telemetryState) error {
-	return s.readLogFrom(ctx, pgLogSource{c}, st)
+	return s.readLogFrom(ctx, s.logSourceOf(c, st), st)
+}
+
+// logSourceOf is st's server's log over c, its bytes read by the Engine
+// where it reads them (LogFileReader, #2810) but for fileReadRetry after
+// such a read failed.
+func (s *Server) logSourceOf(c *pgx.Conn, st *telemetryState) logSource {
+	return s.withFiles(pgLogSource{c: c}, st)
+}
+
+// withFiles is src with its files' bodies read by the Engine where it
+// reads them, but for fileReadRetry after such a read failed.
+func (s *Server) withFiles(src logSource, st *telemetryState) logSource {
+	files, ok := s.opts.Engine.(LogFileReader)
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if !ok || st.dataDir == "" || time.Since(st.fileReadFailed) < fileReadRetry {
+		return src
+	}
+	name := st.instance.Name
+	fs := fileLogSource{logSource: src, files: files, server: st.instance.Server, dataDir: st.dataDir, down: new(atomic.Bool)}
+	fs.failed = func(err error) {
+		st.mu.Lock()
+		st.fileReadFailed = time.Now()
+		st.mu.Unlock()
+		if s.opts.Logf != nil {
+			s.opts.Logf("AlloyDB: %s's server log: read over SQL for %s: its files cannot be read where they are: %v", name, fileReadRetry, err)
+		}
+	}
+	return fs
 }
 
 // readLogFrom is readLog's pass over src (#2659 for its bounds):
@@ -1123,6 +1327,20 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 		audits []AuditEntry
 	}
 	var pass []*passFile
+	began, passBytes := time.Now(), int64(0)
+	// The files' bodies: through the source's faster reads where it has
+	// them (LogFileReader, #2810), a chunk of its size each.
+	// Where the pass's time goes, for its rate line.
+	var readDur, parseDur, shipDur time.Duration
+	readBody, chunk, readMax, via := src.read, telemetryChunk, telemetryReadMax, "over SQL"
+	var ahead *aheadReads
+	if br, ok := src.(bodyReader); ok {
+		readBody, chunk, readMax, via = br.readBody, br.chunk(), br.readMax(), br.via()
+		// The reads ahead end with the pass.
+		actx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		ahead = &aheadReads{src: br, ctx: actx, byFile: map[string][]*aheadRead{}}
+	}
 	for _, f := range files {
 		head, err := src.read(ctx, f.name, 0, 64)
 		if err != nil {
@@ -1150,6 +1368,34 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 		st.mu.Unlock()
 		pass = append(pass, &passFile{f: f, lf: lf})
 	}
+	// The lines read go to the sinks as soon as they may (#2810: a pass
+	// that held a burst's lines until its end held hundreds of MB): those
+	// of the oldest file not read to its end in this pass, and of the
+	// files before it, at once; a newer file's once the older ones are
+	// done, so they still go out as the server wrote them, file by file,
+	// oldest first.
+	s.telMu.Lock()
+	sink, auditSink := s.logSink, s.auditSink
+	s.telMu.Unlock()
+	head := 0
+	ship := func(all bool) {
+		for head < len(pass) {
+			p := pass[head]
+			if sink != nil && len(p.lines) > 0 {
+				sink(p.lines)
+			}
+			if auditSink != nil {
+				for _, a := range p.audits {
+					auditSink(a)
+				}
+			}
+			p.lines, p.audits = nil, nil
+			if !p.done && !all {
+				return
+			}
+			head++
+		}
+	}
 	// The reads go in rounds, a chunk of each file with lines unread a
 	// round, newest file first: one far behind, however slow its reads
 	// (a slow connection, a loaded host's parse), never keeps the newer
@@ -1170,12 +1416,28 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 			st.mu.Lock()
 			offset := p.lf.offset
 			st.mu.Unlock()
-			if offset >= p.f.size || p.read >= telemetryReadMax {
+			if offset >= p.f.size || p.read >= readMax {
 				p.done = true
 				continue
 			}
-			n := min(telemetryChunk, p.f.size-offset, telemetryReadMax-p.read)
-			b, err := src.read(ctx, p.f.name, offset, n)
+			n := min(chunk, p.f.size-offset, readMax-p.read)
+			t0 := time.Now()
+			var b []byte
+			var err error
+			if ahead != nil {
+				b = ahead.take(p.f.name, offset, n)
+			}
+			if b == nil {
+				b, err = readBody(ctx, p.f.name, offset, n)
+			}
+			if ahead != nil && err == nil && len(b) > 0 {
+				// The file's next chunks, read while this one is parsed
+				// and shipped; a scan that keeps some bytes back (a
+				// resync) moves the offset elsewhere, and they are dropped.
+				ahead.start(p.f.name, offset+int64(len(b)), min(p.f.size, offset-p.read+readMax), chunk)
+			}
+			t1 := time.Now()
+			readDur += t1.Sub(t0)
 			if err != nil || len(b) == 0 {
 				p.done = true
 				continue
@@ -1191,31 +1453,22 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 			p.audits = append(p.audits, st.audits...)
 			st.audits = nil
 			st.mu.Unlock()
+			t2 := time.Now()
+			parseDur += t2.Sub(t1)
 			p.read += int64(len(b))
+			passBytes += int64(len(b))
 			if used == 0 {
 				p.done = true // a resync's few bytes: more next pass
-				continue
+			} else {
+				more = true
 			}
-			more = true
+			ship(false)
+			shipDur += time.Since(t2)
 		}
 	}
-	// The lines read are shipped as the server wrote them: file by file,
-	// oldest first.
-	s.telMu.Lock()
-	sink, auditSink := s.logSink, s.auditSink
-	s.telMu.Unlock()
-	for _, p := range pass {
-		if sink != nil {
-			for _, l := range p.lines {
-				sink(l)
-			}
-		}
-		if auditSink != nil {
-			for _, a := range p.audits {
-				auditSink(a)
-			}
-		}
-	}
+	t3 := time.Now()
+	ship(true)
+	shipDur += time.Since(t3)
 	// Its own few seconds: the reads may have taken the pass's.
 	bctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	s.boundLogDisk(bctx, src, st, files)
@@ -1229,6 +1482,7 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 		}
 	}
 	st.auditBacklog = backlog
+	wasBehind := st.behind
 	st.behind = backlog > 0
 	// Forget the files the server removed.
 	for name := range st.files {
@@ -1241,6 +1495,15 @@ func (s *Server) readLogFrom(ctx context.Context, src logSource, st *telemetrySt
 		}
 	}
 	st.mu.Unlock()
+	// A pass behind, or that caught up, says how fast it read (#2810), in
+	// CloudBurrow's own log, so a run's diagnostics show whether the
+	// collector keeps up with a burst.
+	if read := passBytes; (backlog > 0 || wasBehind) && read > 0 && s.opts.Logf != nil {
+		d := time.Since(began)
+		s.opts.Logf("AlloyDB: %s's server log: read %d bytes %s in %s (%.1f MB/s; reads %s, parsing %s, shipping %s), %d bytes behind",
+			st.instance.Name, read, via, d.Round(time.Millisecond), float64(read)/1e6/max(d.Seconds(), 1e-3),
+			readDur.Round(time.Millisecond), parseDur.Round(time.Millisecond), shipDur.Round(time.Millisecond), backlog)
+	}
 	return nil
 }
 
@@ -1287,9 +1550,9 @@ func (s *Server) boundLogDisk(ctx context.Context, src logSource, st *telemetryS
 			if s.opts.Logf != nil {
 				s.opts.Logf("AlloyDB: %s's server log: %s", st.instance.Name, l.Text)
 			}
-			if sink != nil {
-				sink(l)
-			}
+		}
+		if sink != nil && len(gaps) > 0 {
+			sink(gaps)
 		}
 	}()
 	st.mu.Lock()
@@ -1445,7 +1708,11 @@ func (lf *logFile) scan(b []byte) ([][]string, int) {
 				continue
 			}
 			if !lf.skip {
-				if rec, ok := parseRecord(append(lf.partial, b[start:i+1]...)); ok {
+				whole := b[start : i+1]
+				if len(lf.partial) > 0 {
+					whole = append(lf.partial, whole...)
+				}
+				if rec, ok := parseRecord(whole); ok {
 					out = append(out, rec)
 				}
 			}
@@ -1458,13 +1725,103 @@ func (lf *logFile) scan(b []byte) ([][]string, int) {
 	return out, len(b)
 }
 
-// parseRecord is one whole csvlog record.
+// parseRecord is one whole csvlog record: the first record
+// encoding/csv's Reader (LazyQuotes, any number of fields) reads from b.
+// A record that ends in a newline and holds no carriage return (as
+// PostgreSQL's csvlog does, but for a message with one in it) is parsed
+// here, with two allocations, by the Reader's own steps (#2810: a Reader
+// a record, with its 4 KB buffer and its copies, allocated about 11 KB a
+// line and held a burst of short lines to about 130 MB/s); any other goes
+// to the Reader.
 func parseRecord(b []byte) ([]string, bool) {
-	r := csv.NewReader(bytes.NewReader(b))
-	r.FieldsPerRecord = -1
-	r.LazyQuotes = true
-	rec, err := r.Read()
-	return rec, err == nil
+	if len(b) == 0 || b[len(b)-1] != '\n' || bytes.IndexByte(b, '\r') >= 0 {
+		r := csv.NewReader(bytes.NewReader(b))
+		r.FieldsPerRecord = -1
+		r.LazyQuotes = true
+		rec, err := r.Read()
+		return rec, err == nil
+	}
+	// Every line of b ends in a newline: the Reader skips the empty ones
+	// before the record.
+	pos := 0
+	for pos < len(b) && b[pos] == '\n' {
+		pos++
+	}
+	if pos == len(b) {
+		return nil, false // io.EOF
+	}
+	// nextLine is the line from pos on, through its newline.
+	nextLine := func() []byte {
+		if pos >= len(b) {
+			return nil
+		}
+		end := pos + bytes.IndexByte(b[pos:], '\n') + 1
+		line := b[pos:end]
+		pos = end
+		return line
+	}
+	line := nextLine()
+	var buf strings.Builder
+	buf.Grow(len(b))
+	var ends [csvColumns + 8]int
+	idx := ends[:0]
+field:
+	for {
+		if len(line) == 0 || line[0] != '"' {
+			// A field not quoted: up to the comma, or the line's end.
+			i := bytes.IndexByte(line, ',')
+			f := line
+			if i >= 0 {
+				f = f[:i]
+			} else if len(f) > 0 && f[len(f)-1] == '\n' {
+				f = f[:len(f)-1]
+			}
+			buf.Write(f)
+			idx = append(idx, buf.Len())
+			if i < 0 {
+				break field
+			}
+			line = line[i+1:]
+			continue
+		}
+		// A quoted field.
+		line = line[1:]
+		for {
+			if i := bytes.IndexByte(line, '"'); i >= 0 {
+				buf.Write(line[:i])
+				line = line[i+1:]
+				switch {
+				case len(line) > 0 && line[0] == '"':
+					buf.WriteByte('"')
+					line = line[1:]
+				case len(line) > 0 && line[0] == ',':
+					line = line[1:]
+					idx = append(idx, buf.Len())
+					continue field
+				case len(line) == 0 || len(line) == 1 && line[0] == '\n':
+					idx = append(idx, buf.Len())
+					break field
+				default:
+					buf.WriteByte('"') // a bare quote (LazyQuotes)
+				}
+			} else if len(line) > 0 {
+				// The field goes on on the next line.
+				buf.Write(line)
+				line = nextLine()
+			} else {
+				// b's end inside the quotes (LazyQuotes).
+				idx = append(idx, buf.Len())
+				break field
+			}
+		}
+	}
+	str := buf.String()
+	rec := make([]string, len(idx))
+	prev := 0
+	for i, end := range idx {
+		rec[i], prev = str[prev:end], end
+	}
+	return rec, true
 }
 
 // parseRecordHead is a record's first part, its last field cut (quoted:
@@ -1484,11 +1841,35 @@ func parseRecordHead(head []byte, quoted bool) ([]string, bool) {
 	return rec, true
 }
 
+// readChunk is n bytes of the log file name from offset on, in the
+// binary result format (#2810): the collector's connection uses the
+// simple protocol, whose text result is a bytea's hex, twice its bytes
+// to send over the server's tunnel and to decode.
 func readChunk(ctx context.Context, c *pgx.Conn, name string, offset, n int64) ([]byte, error) {
+	const (
+		textOID, int8OID, boolOID = 25, 20, 16
+		binary                    = 1
+	)
+	rr := c.PgConn().ExecParams(ctx, `SELECT /* `+insightsMarker+` */ pg_read_binary_file($1, $2, $3, true)`,
+		[][]byte{[]byte(telemetryLogDir + "/" + name), strconv.AppendInt(nil, offset, 10), strconv.AppendInt(nil, n, 10), []byte("true")},
+		[]uint32{textOID, int8OID, int8OID, boolOID}, nil, []int16{binary})
 	var b []byte
-	err := c.QueryRow(ctx, `SELECT /* `+insightsMarker+` */ pg_read_binary_file($1, $2, $3, true)`,
-		telemetryLogDir+"/"+name, offset, n).Scan(&b)
-	return b, err
+	rows := 0
+	for rr.NextRow() {
+		if v := rr.Values(); len(v) == 1 && rows == 0 {
+			// The row's bytes are the connection's buffer's until the
+			// next read: copied.
+			b = append(make([]byte, 0, len(v[0])), v[0]...)
+		}
+		rows++
+	}
+	if _, err := rr.Close(); err != nil {
+		return nil, err
+	}
+	if rows != 1 {
+		return nil, fmt.Errorf("pg_read_binary_file: %d rows", rows)
+	}
+	return b, nil
 }
 
 // splitCSVRecords splits buf into its complete csvlog records (a record
@@ -1549,7 +1930,54 @@ var csvNames = []string{"log_time", "user_name", "database_name", "process_id", 
 	"detail", "hint", "internal_query", "internal_query_pos", "context", "query", "query_pos", "location", "application_name",
 	"backend_type", "leader_pid", "query_id"}
 
-var durationRE = regexp.MustCompile(`(?s)^duration: ([0-9.]+) ms  (statement|execute [^:]*|bind [^:]*|parse [^:]*|plan|insights plan):\s?(.*)$`)
+// parseDuration parses a duration line's message, as the pattern
+//
+//	(?s)^duration: ([0-9.]+) ms  (statement|execute [^:]*|bind [^:]*|parse [^:]*|plan|insights plan):\s?(.*)$
+//
+// would, returning its three groups: the milliseconds, the kind and the
+// body. It is that pattern written out by hand (#2810): the regexp ran
+// over every byte of the body, an auto_explain plan's whole extension
+// script, and took 80% of the collector's time in a burst, holding it to
+// about 45 MB/s on a fast machine.
+func parseDuration(msg string) (ms, kind, body string, ok bool) {
+	rest, found := strings.CutPrefix(msg, "duration: ")
+	if !found {
+		return "", "", "", false
+	}
+	n := 0
+	for n < len(rest) && (rest[n] >= '0' && rest[n] <= '9' || rest[n] == '.') {
+		n++
+	}
+	if n == 0 {
+		return "", "", "", false
+	}
+	ms = rest[:n]
+	if rest, found = strings.CutPrefix(rest[n:], " ms  "); !found {
+		return "", "", "", false
+	}
+	switch {
+	case strings.HasPrefix(rest, "statement:"):
+		kind = "statement"
+	case strings.HasPrefix(rest, "plan:"):
+		kind = "plan"
+	case strings.HasPrefix(rest, "insights plan:"):
+		kind = "insights plan"
+	case strings.HasPrefix(rest, "execute "), strings.HasPrefix(rest, "bind "), strings.HasPrefix(rest, "parse "):
+		// The word, then anything up to the first colon.
+		c := strings.IndexByte(rest, ':')
+		if c < 0 {
+			return "", "", "", false
+		}
+		kind = rest[:c]
+	default:
+		return "", "", "", false
+	}
+	rest = rest[len(kind)+1:]
+	if rest != "" && strings.IndexByte(" \t\n\f\r", rest[0]) >= 0 {
+		rest = rest[1:]
+	}
+	return ms, kind, rest, true
+}
 
 // severityOf is Cloud Logging's severity of a PostgreSQL message level.
 // Google lists INFO, NOTICE, WARNING, ERROR and ALERT for postgres.log
@@ -1631,9 +2059,9 @@ func (st *telemetryState) observeRecord(rec []string, admin string) (LogLine, bo
 	// runs psql in the server's pod; clients connect over TCP): its
 	// executions are left out of Query insights, as AlloyDB's own are.
 	own := rec[csvFrom] == "[local]"
-	if m := durationRE.FindStringSubmatch(rec[csvMessage]); m != nil && rec[csvSeverity] == "LOG" {
-		ms, _ := strconv.ParseFloat(m[1], 64)
-		kind, _, _ := strings.Cut(m[2], " ")
+	if msText, durKind, body, isDur := parseDuration(rec[csvMessage]); isDur && rec[csvSeverity] == "LOG" {
+		ms, _ := strconv.ParseFloat(msText, 64)
+		kind, _, _ := strings.Cut(durKind, " ")
 		session := rec[csvSession]
 		if own {
 			kind = "own"
@@ -1653,10 +2081,10 @@ func (st *telemetryState) observeRecord(rec []string, admin string) (LogLine, bo
 		case "statement", "execute":
 			total := ms + st.pending[session]
 			delete(st.pending, session)
-			st.observeExecution(rec[csvDatabase], rec[csvUser], client, queryID, m[3], total*1000)
+			st.observeExecution(rec[csvDatabase], rec[csvUser], client, queryID, body, total*1000)
 		case "plan":
-			st.observePlanStats(rec[csvDatabase], rec[csvUser], client, queryID, m[3])
-			st.observePlan(at, rec[csvDatabase], rec[csvUser], client, queryID, ms, m[3])
+			st.observePlanStats(rec[csvDatabase], rec[csvUser], client, queryID, body)
+			st.observePlan(at, rec[csvDatabase], rec[csvUser], client, queryID, ms, body)
 		}
 		ship = kind == "user plan" || kind != "plan" && kind != "own" && userLogsDuration(st.instance.Flags, ms)
 	}

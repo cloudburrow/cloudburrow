@@ -257,7 +257,7 @@ type Server struct {
 	// logSink where it sends the servers' log lines; telMu guards both.
 	telMu   sync.Mutex
 	tel     map[string]*telemetryState
-	logSink func(LogLine)
+	logSink func([]LogLine)
 	// telLogs are how far each server's log was read while its instance
 	// does not serve (an update's restart, a stop), by telemetry key, so
 	// the collector reads on from there when it serves again (#2311).
