@@ -356,61 +356,131 @@ func TestTestImagesArePrebuiltAndLoaded(t *testing.T) {
 		}
 	}
 
-	// The PSC connectors' Python and Node.js packages install from
-	// lockfiles with every package's hash (#2806).
-	psc := filepath.Join(compatDir, "testdata", "sqlpscconnectors")
-	dockerfile, err := os.ReadFile(filepath.Join(psc, "Dockerfile"))
-	if err != nil {
-		t.Fatal(err)
+	// Every image's Python and Node.js packages install from lockfiles
+	// with every package's hash (#2806).
+	checkTestImageLocks(t, filepath.Join(compatDir, "testdata"), names)
+}
+
+// testImageLocks is what each test image installs from a package
+// registry; each is locked with hashes (#2806). Debian's packages come from
+// the snapshot.debian.org pin (#2258), Go modules are checked against
+// go.sum, and the downloaded binaries against their published SHA-256.
+var testImageLocks = map[string]struct{ pip, npm bool }{
+	"sqlpscconnectors":  {pip: true, npm: true},
+	"alloydbconnectors": {pip: true},
+	"egress":            {pip: true, npm: true},
+	"envdns":            {pip: true, npm: true},
+}
+
+// checkTestImageLocks: each image in names installs its Python packages
+// only from requirements.txt, every requirement pinned with sha256 hashes,
+// under pip --require-hashes --no-deps --only-binary=:all:, and its Node.js
+// packages only from package-lock.json, every package with a sha512
+// integrity from registry.npmjs.org, under npm ci; egress and envdns, which
+// share their first layers, have the same lockfiles.
+func checkTestImageLocks(t *testing.T, testdata string, names []string) {
+	t.Helper()
+	var listed []string
+	for n := range testImageLocks {
+		listed = append(listed, n)
 	}
-	for _, want := range []string{
-		"COPY requirements.txt /py-requirements.txt",
-		"--require-hashes --no-deps --only-binary=:all:",
-		"-r /py-requirements.txt",
-		"COPY package.json package-lock.json /node/",
-		"npm ci --omit=dev",
-	} {
-		if !strings.Contains(string(dockerfile), want) {
-			t.Errorf("sqlpscconnectors' Dockerfile does not have %q", want)
-		}
-	}
-	if strings.Contains(string(dockerfile), "npm install") {
-		t.Error("sqlpscconnectors' Dockerfile runs npm install, which may resolve past package-lock.json; npm ci installs the lock")
-	}
-	reqs, err := os.ReadFile(filepath.Join(psc, "requirements.txt"))
-	if err != nil {
-		t.Fatal(err)
+	sort.Strings(listed)
+	if want := slices.Sorted(slices.Values(names)); !slices.Equal(listed, want) {
+		t.Errorf("testImageLocks lists %v; test-image.sh names %v: say what each image installs", listed, want)
 	}
 	pinned := regexp.MustCompile(`(?m)^([A-Za-z0-9._-]+)==\S+( ;[^\\]*)? \\\n(    --hash=sha256:[0-9a-f]{64}( \\)?\n)+`)
 	reqLine := regexp.MustCompile(`(?m)^[A-Za-z0-9]`)
-	if n, m := len(reqLine.FindAllString(string(reqs), -1)), len(pinned.FindAllString(string(reqs), -1)); m == 0 || n != m {
-		t.Errorf("sqlpscconnectors/requirements.txt: %d requirements, %d pinned with == and sha256 hashes; want every one", n, m)
-	}
-	var lock struct {
-		LockfileVersion int `json:"lockfileVersion"`
-		Packages        map[string]struct {
-			Version   string `json:"version"`
-			Resolved  string `json:"resolved"`
-			Integrity string `json:"integrity"`
-			Link      bool   `json:"link"`
-		} `json:"packages"`
-	}
-	lockJSON, err := os.ReadFile(filepath.Join(psc, "package-lock.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(lockJSON, &lock); err != nil {
-		t.Fatalf("sqlpscconnectors/package-lock.json: %v", err)
-	}
-	if lock.LockfileVersion < 3 || len(lock.Packages) < 2 {
-		t.Errorf("sqlpscconnectors/package-lock.json: lockfileVersion %d, %d packages", lock.LockfileVersion, len(lock.Packages))
-	}
-	for path, p := range lock.Packages {
-		if path == "" || p.Link {
+	pipRun := regexp.MustCompile(`pip3? install[^\n]*`)
+	for _, name := range listed {
+		want := testImageLocks[name]
+		dir := filepath.Join(testdata, name)
+		b, err := os.ReadFile(filepath.Join(dir, "Dockerfile"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		dockerfile := string(b)
+		// Every pip install is the locked one.
+		for _, m := range pipRun.FindAllString(dockerfile, -1) {
+			if !strings.Contains(m, "--require-hashes --no-deps --only-binary=:all:") {
+				t.Errorf("%s's Dockerfile runs %q: every pip install takes --require-hashes --no-deps --only-binary=:all: and requirements.txt", name, m)
+			}
+		}
+		if strings.Contains(dockerfile, "npm install") || strings.Contains(dockerfile, "npm i ") {
+			t.Errorf("%s's Dockerfile runs npm install, which may resolve past package-lock.json; npm ci installs the lock", name)
+		}
+		if want.pip {
+			for _, w := range []string{
+				"COPY requirements.txt /py-requirements.txt",
+				"pip install --no-cache-dir --require-hashes --no-deps --only-binary=:all:",
+				"-r /py-requirements.txt",
+			} {
+				if !strings.Contains(dockerfile, w) {
+					t.Errorf("%s's Dockerfile does not have %q", name, w)
+				}
+			}
+			if _, err := os.Stat(filepath.Join(dir, "requirements.in")); err != nil {
+				t.Errorf("%s: requirements.in, which requirements.txt is compiled from: %v", name, err)
+			}
+			reqs, err := os.ReadFile(filepath.Join(dir, "requirements.txt"))
+			if err != nil {
+				t.Errorf("%s: %v", name, err)
+			} else if n, m := len(reqLine.FindAllString(string(reqs), -1)), len(pinned.FindAllString(string(reqs), -1)); m == 0 || n != m {
+				t.Errorf("%s/requirements.txt: %d requirements, %d pinned with == and sha256 hashes; want every one", name, n, m)
+			}
+		} else if strings.Contains(dockerfile, "pip install") {
+			t.Errorf("%s's Dockerfile installs Python packages; testImageLocks says it does not", name)
+		}
+		if !want.npm {
+			if strings.Contains(dockerfile, "npm ") {
+				t.Errorf("%s's Dockerfile runs npm; testImageLocks says it does not", name)
+			}
 			continue
 		}
-		if !strings.HasPrefix(p.Integrity, "sha512-") || !strings.HasPrefix(p.Resolved, "https://registry.npmjs.org/") {
-			t.Errorf("sqlpscconnectors/package-lock.json: %s has integrity %q, resolved %q; want a sha512 integrity from registry.npmjs.org", path, p.Integrity, p.Resolved)
+		for _, w := range []string{
+			"COPY package.json package-lock.json /node/",
+			"npm ci --omit=dev",
+		} {
+			if !strings.Contains(dockerfile, w) {
+				t.Errorf("%s's Dockerfile does not have %q", name, w)
+			}
+		}
+		var lock struct {
+			LockfileVersion int `json:"lockfileVersion"`
+			Packages        map[string]struct {
+				Version   string `json:"version"`
+				Resolved  string `json:"resolved"`
+				Integrity string `json:"integrity"`
+				Link      bool   `json:"link"`
+			} `json:"packages"`
+		}
+		lockJSON, err := os.ReadFile(filepath.Join(dir, "package-lock.json"))
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if err := json.Unmarshal(lockJSON, &lock); err != nil {
+			t.Errorf("%s/package-lock.json: %v", name, err)
+			continue
+		}
+		if lock.LockfileVersion < 3 || len(lock.Packages) < 2 {
+			t.Errorf("%s/package-lock.json: lockfileVersion %d, %d packages", name, lock.LockfileVersion, len(lock.Packages))
+		}
+		for path, p := range lock.Packages {
+			if path == "" || p.Link {
+				continue
+			}
+			if !strings.HasPrefix(p.Integrity, "sha512-") || !strings.HasPrefix(p.Resolved, "https://registry.npmjs.org/") {
+				t.Errorf("%s/package-lock.json: %s has integrity %q, resolved %q; want a sha512 integrity from registry.npmjs.org", name, path, p.Integrity, p.Resolved)
+			}
+		}
+	}
+	// envdns repeats egress's first steps word for word, so the two share
+	// those layers; their lockfiles are the same too.
+	for _, f := range []string{"requirements.in", "requirements.txt", "package.json", "package-lock.json"} {
+		a, errA := os.ReadFile(filepath.Join(testdata, "egress", f))
+		b, errB := os.ReadFile(filepath.Join(testdata, "envdns", f))
+		if errA != nil || errB != nil || string(a) != string(b) {
+			t.Errorf("egress/%s and envdns/%s differ (or are missing: %v, %v); keep them the same", f, f, errA, errB)
 		}
 	}
 }

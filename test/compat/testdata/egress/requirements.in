@@ -1,0 +1,10 @@
+# Google's Python client libraries for the no-egress container, at the
+# versions docs/security.md measured. requirements.txt locks them, with
+# hashes (#2806); after a change here:
+#   uv pip compile --universal --python-version 3.11 --generate-hashes --no-header \
+#     --emit-index-url requirements.in -o requirements.txt
+# (Python 3.11 is bookworm's python3, which the Dockerfile's venv runs.)
+# testdata/envdns has the same two files, byte for byte: keep them in step.
+google-cloud-kms==3.19.0
+google-auth==2.63.1
+google-api-core==2.44.0

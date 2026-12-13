@@ -4885,7 +4885,7 @@
         "checksumsNote": "Copied from the v1.18.0 release notes' table on 2026-11-23; the arm64 binary built into the image matched it."
       },
       "alloydbPythonConnector": {
-        "$comment": "pip install in test/compat/testdata/alloydbconnectors/Dockerfile: Google's google-cloud-alloydb-connector[pg8000] 1.15.0 (Apache-2.0), with pg8000 (BSD-3-Clause) and what pip resolves for them.",
+        "$comment": "pip install in test/compat/testdata/alloydbconnectors/Dockerfile: Google's google-cloud-alloydb-connector[pg8000] 1.15.0 (Apache-2.0), with pg8000 (BSD-3-Clause) and their dependencies, installed from requirements.txt (locked from requirements.in, every distribution pinned with its sha256 hash, under pip --require-hashes; #2806).",
         "version": "1.15.0",
         "source": "https://pypi.org/project/google-cloud-alloydb-connector/1.15.0/",
         "license": "Apache-2.0 (Google's package); BSD-3-Clause (pg8000)",

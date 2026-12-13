@@ -22,8 +22,14 @@ RUN printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' > /etc/
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv iptables iproute2 ca-certificates \
     openjdk-17-jdk-headless maven curl \
  && rm -rf /var/lib/apt/lists/*
-RUN python3 -m venv /py && /py/bin/pip install --no-cache-dir \
-    google-cloud-alloydb-connector[pg8000]==1.15.0
+# The Python connector from a lockfile with every distribution's hash
+# (#2806), as testdata/sqlpscconnectors installs its own: requirements.txt
+# (from requirements.in) under --require-hashes, which refuses any
+# distribution not hashed there.
+COPY requirements.txt /py-requirements.txt
+RUN python3 -m venv /py && /py/bin/pip install --no-cache-dir --require-hashes --no-deps --only-binary=:all: \
+      --timeout 60 --retries 5 -r /py-requirements.txt \
+ && rm /py-requirements.txt
 COPY pom.xml /java/pom.xml
 # Maven 3.8 (bookworm's) downloads through Wagon, whose read timeout is the
 # maven.wagon.rto system property, 30 minutes by default: Maven 3.8's
