@@ -1270,13 +1270,22 @@ jobs:
   # machine. Here its flags' --compute is empty (no stand-in in this job),
   # so the images are stored from this runner's Docker, of the same
   # architecture.
+  # Compute Engine's VM images are not built here: a shard that serves
+  # Compute Engine loads the vm-images job's tars (CLOUDBURROW_VM_IMAGES,
+  # which prefetch loads rather than builds), as its parts do, so the run
+  # builds each family once, from the Actions cache when its inputs are
+  # unchanged, and this job reaches no distribution mirror (main run
+  # 49075073682: alloydb's and sqlreplicas' rocky-linux-9 builds read a
+  # mirror at 3 to 10 kB/s, took both 6-minute tries and failed the run).
+  # When vm-images failed this job builds what it lacks, as before.
   instance-images:
     name: instance images (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [changes, build, build-onnx]
+    needs: [changes, build, build-onnx, vm-images]
     if: >-
       !cancelled() && needs.build.result == 'success' && needs.build-onnx.result == 'success' &&
+      (needs.vm-images.result == 'success' || needs.vm-images.result == 'failure') &&
       (github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration'))
     strategy:
       fail-fast: false
@@ -1296,6 +1305,23 @@ jobs:
         with:
           install_only: true
           version: v0.33.0
+      # Missing is not an error: prefetch then builds them.
+      - name: Download Compute Engine's VM images
+        if: needs.vm-images.result == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # shellcheck source=scripts/compat-shards.sh
+          . scripts/compat-shards.sh
+          compat_shard "$SHARD" >/dev/null
+          case ",$SERVICES," in
+            *,compute,*) ;;
+            *) echo "the $SHARD shard serves no Compute Engine"; exit 0 ;;
+          esac
+          .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/vm-images" 'vm-image-*'
+          ls -l "$RUNNER_TEMP/vm-images"
+          echo "CLOUDBURROW_VM_IMAGES=$RUNNER_TEMP/vm-images" >> "$GITHUB_ENV"
       - name: Prefetch the shard's instance images
         run: |
           if [ -f bin/cloudburrow-onnx ]; then mv bin/cloudburrow-onnx bin/cloudburrow; fi

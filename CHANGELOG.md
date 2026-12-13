@@ -279,6 +279,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- Compute Engine's `rocky-linux-9` image installs Rocky Linux's packages from one fixed minor
+  release (9.9, the base image's) on dl.rockylinux.org, falling back to its vault once that release
+  is superseded, rather than through the mirror list, whose mirror could serve a few kB/s and run
+  the build past every attempt; the build stops, naming the fix, if the base is another release.
+  `cloudburrow prefetch` now loads a VM image saved under `CLOUDBURROW_VM_IMAGES` instead of
+  building it again (part of #2620).
+
 - CI: the CLI integration run's `TestStopKeepsSharedImageAnotherInstanceUses` (#2597) no longer
   hangs its shard (#2727). Its first on-premises site builds the routers' image from Compute
   Engine's debian-12 VM image. A fresh runner had to build that image from nothing, which
