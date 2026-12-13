@@ -180,7 +180,12 @@ func TestAlloyDBInsightsExplain2311(t *testing.T) {
 	}
 	for _, want := range []string{"ARG ALLOYDB_INSIGHTS_EXPLAIN\n", `sha256sum -c -; \`, `'s/"auto_explain/"alloydb_insights_explain/g'`,
 		`'s/ms  plan:\\n/ms  insights plan:\\n/'`, `test "$(grep -c '"auto_explain' "$f")" = 0`, `grep -q 'ms  insights plan:' "$f"`,
-		"MODULES = alloydb_insights_explain", "rm -rf /tmp/alloydb_insights_explain;"} {
+		"MODULES = alloydb_insights_explain", "rm -rf /tmp/alloydb_insights_explain;",
+		// Query insights' copy logs nothing inside CREATE/ALTER EXTENSION
+		// (#2810): its scripts' statements are not client queries.
+		`'s|^#include "commands/explain.h"$|&\n#include "commands/extension.h"|'`,
+		`'s/^\t(auto_explain_log_min_duration >= 0 /\t(!creating_extension \&\& auto_explain_log_min_duration >= 0 /'`,
+		`test "$(grep -c '(!creating_extension && auto_explain_log_min_duration >= 0 && ' "$f")" = 1`} {
 		if !strings.Contains(AlloyDBExtDockerfile, want) {
 			t.Errorf("the Dockerfile lacks %q", want)
 		}

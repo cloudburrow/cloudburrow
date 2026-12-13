@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/csv"
 	"fmt"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -148,11 +150,11 @@ func autoExplainPlan(size int) string {
 }
 
 // scaleLogBounds scales readLogFrom's bounds down for a test.
-func scaleLogBounds(t *testing.T, readMax, chunk int64, record int, backlog, disk int64) {
-	r, c, rec, b, d := telemetryReadMax, telemetryChunk, telemetryMaxRecord, telemetryMaxBacklog, telemetryLogDiskMax
-	telemetryReadMax, telemetryChunk, telemetryMaxRecord, telemetryMaxBacklog, telemetryLogDiskMax = readMax, chunk, record, backlog, disk
+func scaleLogBounds(t *testing.T, readMax, chunk int64, record int, disk int64) {
+	r, c, rec, d := telemetryReadMax, telemetryChunk, telemetryMaxRecord, telemetryLogDiskMax
+	telemetryReadMax, telemetryChunk, telemetryMaxRecord, telemetryLogDiskMax = readMax, chunk, record, disk
 	t.Cleanup(func() {
-		telemetryReadMax, telemetryChunk, telemetryMaxRecord, telemetryMaxBacklog, telemetryLogDiskMax = r, c, rec, b, d
+		telemetryReadMax, telemetryChunk, telemetryMaxRecord, telemetryLogDiskMax = r, c, rec, d
 	})
 }
 
@@ -185,7 +187,7 @@ func TestTelemetryLogRecords2659(t *testing.T) {
 }
 
 func testTelemetryLogRecords(t *testing.T, disk int64) {
-	scaleLogBounds(t, 4<<20, 256<<10, 1<<20, 64<<20, disk)
+	scaleLogBounds(t, 4<<20, 256<<10, 1<<20, disk)
 	s, st, shipped := burstServer(t)
 	log := newMemLog()
 	at := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
@@ -244,26 +246,26 @@ func testTelemetryLogRecords(t *testing.T, disk int64) {
 
 // TestTelemetryLogBurst2659: a burst like #2659's (auto_explain's 1 MB
 // plans of CREATE EXTENSION postgis_tiger_geocoder's INSERTs, far more
-// than a pass reads) does not hold the lines after it back: the user's
-// line written after the burst is shipped within a few passes of being
-// written, not after the whole backlog; no record, however long, stops
-// the read; and the csvlog files stay within telemetryLogDiskMax.
+// than a pass reads) keeps the csvlog files within telemetryLogDiskMax;
+// no record, however long, stops the read; the user's line written after
+// the burst is shipped once; and the bytes the disk bound passes over
+// unread are announced in postgres.log, a WARNING line each (#2810), never
+// dropped silently.
 func TestTelemetryLogBurst2659(t *testing.T) {
 	const (
 		readMax = 2 << 20
-		backlog = 8 << 20
 		disk    = 24 << 20
 	)
-	scaleLogBounds(t, readMax, 512<<10, 1<<20, backlog, disk)
+	scaleLogBounds(t, readMax, 512<<10, 1<<20, disk)
 	s, st, shipped := burstServer(t)
 	log := newMemLog()
 	start := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
 	plan := autoExplainPlan(1 << 20)
 	huge := autoExplainPlan(5 * readMax) // longer than a whole pass reads
 	const marker = "after the burst: user line 2659"
-	markerPass, shippedPass := -1, -1
+	shippedPass := -1
 	line := 0
-	for pass := 0; pass < 40; pass++ {
+	for pass := 0; pass < 60; pass++ {
 		at := start.Add(time.Duration(pass) * 5 * time.Second) // a pass every 5 s
 		name := fmt.Sprintf("postgresql-%02d.csv", at.Minute())
 		if at.Second() == 0 && pass > 0 {
@@ -282,7 +284,6 @@ func TestTelemetryLogBurst2659(t *testing.T) {
 		case pass == 15:
 			line++
 			log.write(name, at, csvRecord(at, 5151, line, marker))
-			markerPass = pass
 		}
 		if err := s.readLogFrom(context.Background(), log, st); err != nil {
 			t.Fatal(err)
@@ -299,13 +300,17 @@ func TestTelemetryLogBurst2659(t *testing.T) {
 	if shippedPass < 0 {
 		t.Fatalf("the line after the burst was never shipped (%d lines shipped)", len(*shipped))
 	}
-	if shippedPass-markerPass > 2 {
-		t.Errorf("the line after the burst was shipped %d passes after it was written, want within 2", shippedPass-markerPass)
-	}
-	n := 0
+	n, gaps := 0, int64(0)
 	for _, l := range *shipped {
 		if strings.Contains(l.Text, marker) {
 			n++
+		}
+		if m := regexp.MustCompile(`WARNING:  ([0-9]+) bytes of the server log were not read \(postgresql-[0-9]+\.csv, bytes [0-9]+ to [0-9]+\)`).FindStringSubmatch(l.Text); m != nil {
+			if l.Severity != "WARNING" || l.InstanceID != st.instance.Instance {
+				t.Errorf("gap line %q: severity %s, instance %q", l.Text, l.Severity, l.InstanceID)
+			}
+			b, _ := strconv.ParseInt(m[1], 10, 64)
+			gaps += b
 		}
 	}
 	if n != 1 {
@@ -315,7 +320,22 @@ func TestTelemetryLogBurst2659(t *testing.T) {
 	skipped, freed := st.logSkipped, st.logFreed
 	st.mu.Unlock()
 	if skipped == 0 || freed == 0 || log.freed == 0 {
-		t.Errorf("the burst should have been passed over in part (skipped %d bytes) and its read bytes freed (%d)", skipped, freed)
+		t.Errorf("a burst over the disk bound should have been passed over in part (skipped %d bytes) and its read bytes freed (%d)", skipped, freed)
+	}
+	if gaps != skipped {
+		t.Errorf("the gap lines announce %d bytes passed over, want every one of the %d", gaps, skipped)
+	}
+	// A file passed over to its end is not passed over again once the
+	// server has moved on (the instance's run: "2 bytes ... were not read"
+	// for the same file at every pass).
+	seen := map[string]bool{}
+	for _, l := range *shipped {
+		if m := regexp.MustCompile(`not read \((postgresql-[0-9]+\.csv, bytes [0-9]+ to [0-9]+)\)`).FindStringSubmatch(l.Text); m != nil {
+			if seen[m[1]] {
+				t.Errorf("the same gap announced twice: %s", m[1])
+			}
+			seen[m[1]] = true
+		}
 	}
 	for _, l := range *shipped {
 		e := &loggingpb.LogEntry{Payload: &loggingpb.LogEntry_TextPayload{TextPayload: l.Text}}
@@ -326,11 +346,55 @@ func TestTelemetryLogBurst2659(t *testing.T) {
 	}
 }
 
+// TestTelemetryLogKeepsTheLinesBeforeABurst2810: main run 49089741994's
+// alloydb 8/22. A line written just before a burst far bigger than a pass
+// reads (the auto_explain plan of the test's mark, then CREATE EXTENSION
+// scripts' plans, 445 MB a minute) is shipped, and so is every line of
+// the burst, in order and once: the collector reads on in order, however
+// far behind, while the disk bound holds (it used to read on from a
+// file's last 32 MB once 256 MB behind, and the mark's line was lost).
+func TestTelemetryLogKeepsTheLinesBeforeABurst2810(t *testing.T) {
+	scaleLogBounds(t, 2<<20, 512<<10, 1<<20, 1<<30)
+	s, st, shipped := burstServer(t)
+	log := newMemLog()
+	at := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+	const mark = "duration: 0.031 ms  plan:\nQuery Text: SELECT /* ae2311-on-1 */ count(*) FROM generate_series(1, 3)"
+	log.write("postgresql-26.csv", at, csvRecord(at, 77, 1, mark))
+	plan := autoExplainPlan(900 << 10)
+	const burst = 40 // 36 MB, 18 times a pass's read
+	for i := 0; i < burst; i++ {
+		log.write("postgresql-26.csv", at, csvRecord(at.Add(time.Duration(i+1)*time.Millisecond), 88, i+2, plan))
+	}
+	log.write("postgresql-26.csv", at, csvRecord(at.Add(time.Second), 77, burst+2, "after the burst"))
+	for pass := 0; pass < 40; pass++ {
+		if err := s.readLogFrom(context.Background(), log, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(*shipped) != burst+2 {
+		t.Fatalf("shipped %d lines, want %d", len(*shipped), burst+2)
+	}
+	if !strings.Contains((*shipped)[0].Text, "ae2311-on-1") || !strings.Contains((*shipped)[burst+1].Text, "after the burst") {
+		t.Errorf("the mark's line or the line after the burst is not where it was written")
+	}
+	for i, l := range *shipped {
+		if l.Fields["session_line_num"] != fmt.Sprint(i+1) {
+			t.Fatalf("line %d shipped as the server's line %s: out of order, or one passed over", i+1, l.Fields["session_line_num"])
+		}
+	}
+	st.mu.Lock()
+	skipped, behind := st.logSkipped, st.behind
+	st.mu.Unlock()
+	if skipped != 0 || behind {
+		t.Errorf("passed over %d bytes (behind %v), want none", skipped, behind)
+	}
+}
+
 // TestTelemetryLogDiskBoundAfterASlowPass2659: the disk bound holds when
 // the pass's reads took all its time (an instance's run of #2659's
 // compat test: "cannot be emptied: timeout: context already done").
 func TestTelemetryLogDiskBoundAfterASlowPass2659(t *testing.T) {
-	scaleLogBounds(t, 1<<20, 256<<10, 512<<10, 64<<20, 4<<20)
+	scaleLogBounds(t, 1<<20, 256<<10, 512<<10, 4<<20)
 	s, st, _ := burstServer(t)
 	log := newMemLog()
 	at := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
@@ -351,7 +415,7 @@ func TestTelemetryLogDiskBoundAfterASlowPass2659(t *testing.T) {
 // connection, does not take a pass's whole time: the newer file, which
 // holds the line written after the burst, is read in the same pass.
 func TestTelemetryLogNewerFileRead2659(t *testing.T) {
-	scaleLogBounds(t, 64<<20, 256<<10, 1<<20, 256<<20, 1<<30)
+	scaleLogBounds(t, 64<<20, 256<<10, 1<<20, 1<<30)
 	s, st, shipped := burstServer(t)
 	log := newMemLog()
 	at := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
@@ -381,7 +445,7 @@ func TestTelemetryLogNewerFileRead2659(t *testing.T) {
 // holds the latest line, read in that pass; the older file's lines are
 // all read in the passes after, each once.
 func TestTelemetryLogNewerFileReadUnderLoad2659(t *testing.T) {
-	scaleLogBounds(t, 64<<20, 256<<10, 2<<20, 256<<20, 1<<30)
+	scaleLogBounds(t, 64<<20, 256<<10, 2<<20, 1<<30)
 	s, st, shipped := burstServer(t)
 	log := newMemLog()
 	at := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
@@ -436,7 +500,7 @@ func TestTelemetryLogNewerFileReadUnderLoad2659(t *testing.T) {
 // first, but their lines are shipped as the server wrote them: the older
 // file's, then the newer one's.
 func TestTelemetryLogPassOrder2659(t *testing.T) {
-	scaleLogBounds(t, 64<<20, 256<<10, 2<<20, 256<<20, 1<<30)
+	scaleLogBounds(t, 64<<20, 256<<10, 2<<20, 1<<30)
 	s, st, shipped := burstServer(t)
 	log := newMemLog()
 	at := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
@@ -466,10 +530,11 @@ func TestTelemetryLogPassOrder2659(t *testing.T) {
 
 // TestTelemetryLogBoundBetweenReads2659: the bound the collector keeps
 // every second between its reads (boundLog), with the unread bytes alone
-// over it, passes them over to the file's end, and the next line the
-// server writes is read whole, not lost to the resync.
+// over it, passes them over to the file's end, says so in postgres.log,
+// and the next line the server writes is read whole, not lost to the
+// resync.
 func TestTelemetryLogBoundBetweenReads2659(t *testing.T) {
-	scaleLogBounds(t, 1<<20, 256<<10, 512<<10, 64<<20, 4<<20)
+	scaleLogBounds(t, 1<<20, 256<<10, 512<<10, 4<<20)
 	s, st, shipped := burstServer(t)
 	log := newMemLog()
 	at := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
@@ -495,7 +560,9 @@ func TestTelemetryLogBoundBetweenReads2659(t *testing.T) {
 	for _, l := range *shipped {
 		got = append(got, l.Fields["message"])
 	}
-	if len(got) != 2 || got[0] != "first" || got[1] != marker {
-		t.Fatalf("shipped %q, want the first line and the next one", got)
+	// Between them, the line that says the bytes passed over were not
+	// read (#2810).
+	if len(got) != 3 || got[0] != "first" || got[2] != marker || !strings.Contains((*shipped)[1].Text, "bytes of the server log were not read") {
+		t.Fatalf("shipped %q, want the first line, the gap's and the next one", got)
 	}
 }

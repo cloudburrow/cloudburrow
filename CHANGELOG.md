@@ -164,6 +164,19 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   `databaseVersion`. A SQL Server instance's physical backup is SQL Server's own, `BACKUP DATABASE` of
   each user database with its logins, and restores only into the same `databaseVersion`.
 
+- AlloyDB: the server log collector reads each csvlog file in order, however far behind, and no
+  longer drops the lines written before a burst (#2810). It used to read on from a file's last
+  32 MiB once it was 256 MiB behind, so an `auto_explain` plan logged just before a run of
+  `CREATE EXTENSION` never reached `postgres.log` (main run 49089741994's
+  `TestAlloyDBExtensions2311Postgres15/auto_explain`). A collector behind now reads at every tick
+  until it catches up, and if the csvlog files' 1 GiB disk bound ever forces it to pass over
+  unread bytes, `postgres.log` gets a WARNING line naming the file and the bytes. Query insights'
+  own `auto_explain` copy (`alloydb_insights_explain`) no longer logs the statements of an
+  extension's script, which are not client queries: it logged each with the whole script as its
+  query text, hundreds of MB of csvlog a minute during PostGIS's `CREATE EXTENSION`. Your own
+  `auto_explain` keeps PostgreSQL's behaviour. Removing a server now logs any step that takes 10 s
+  or more.
+
 - Cloud SQL (#2445): a `PHYSICAL` backup restored into a high-availability (`REGIONAL`) PostgreSQL
   or MySQL instance swaps its primary's data directory too, and makes its standby again from the
   restored primary, with synchronous replication on, before the restore ends. A restore into a

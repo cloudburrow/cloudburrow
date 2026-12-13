@@ -1006,9 +1006,22 @@ func (e *alloyDBEngine) Restart(ctx context.Context, server string) error {
 }
 
 func (e *alloyDBEngine) Remove(ctx context.Context, server string) error {
+	// Each step that takes longer than alloyDBSlowStep is logged, so a
+	// slow delete says where its time went (#2810: a DeleteCluster that
+	// ran on for more than 190 s after its pod was deleted, with nothing
+	// in the diagnostics to say why).
+	step := time.Now()
+	slow := func(what string) {
+		if d := time.Since(step); d >= alloyDBSlowStep {
+			e.logf("AlloyDB server %s: removing it: %s took %s", server, what, d.Round(time.Second))
+		}
+		step = time.Now()
+	}
 	e.stopTunnel(ctx, server)
+	slow("stopping its tunnels")
 	_, err := e.inst.Kubectl(ctx, "-n", e.inst.Namespace, "delete", "deployment/"+server, "service/"+server,
 		"persistentvolumeclaim/"+server+"-data", "networkpolicy/"+alloyDBOutboundPolicyName(server), "--ignore-not-found", "--wait=true")
+	slow("deleting its deployment, service, volume claim and network policy")
 	if err != nil {
 		return err
 	}
@@ -1016,13 +1029,21 @@ func (e *alloyDBEngine) Remove(ctx context.Context, server string) error {
 	// one, is closed and its image deleted (#2313).
 	if _, err := e.inst.Kubectl(ctx, "-n", e.inst.Namespace, "wait", "--for=delete", "pod", "-l", "app="+server,
 		"--timeout=120s"); err != nil && !strings.Contains(err.Error(), "no matching resources") {
+		slow("waiting for its pods to go")
 		return err
 	}
+	slow("waiting for its pods to go")
 	if e.removeKey != nil {
 		e.removeKey(server)
 	}
-	return e.deleteVolume(ctx, server)
+	err = e.deleteVolume(ctx, server)
+	slow("deleting its encrypted volume")
+	return err
 }
+
+// alloyDBSlowStep is how long a step of removing a server takes before
+// Remove logs it.
+const alloyDBSlowStep = 10 * time.Second
 
 // Prune removes the AlloyDB servers that keep names none of.
 func (e *alloyDBEngine) Prune(ctx context.Context, keep []string) error {
