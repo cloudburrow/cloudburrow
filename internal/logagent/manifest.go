@@ -116,6 +116,11 @@ spec:
         component: fluentbit-gke
     spec:
       serviceAccountName: %[1]s
+      # On the node's network, as GKE's fluentbit-gke: a pod on a Standard
+      # cluster's control plane, no node of GKE's, takes no address of a
+      # pod range (#2575).
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
       priorityClassName: system-node-critical
       terminationGracePeriodSeconds: 10
       tolerations:

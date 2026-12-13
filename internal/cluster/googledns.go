@@ -170,11 +170,76 @@ func SetGoogleDNS(ctx context.Context, r Runner, kubeconfig string) (bool, error
 // and OUTPUT (the node and host-network pods), that sends its port 80 to
 // $1, the address and port this machine's metadata server is reached at
 // from the node. Re-running it replaces the chain.
+//
+// It first installs and runs the node's hold (metadataHoldScript, #2687),
+// and makes the hold a systemd unit of the node that containerd and the
+// kubelet require and start after. A node that restarts (the instance's
+// stop and up, Docker restarting, the host rebooting) loses its
+// addresses and iptables rules, and its kubelet starts its pods again at
+// once, seconds before `up` runs this script again: in that window a pod
+// that dialled 169.254.169.254 left the node for Google's metadata server
+// (on a Linux host on Compute Engine, the real one). With the unit, the
+// address is on the node, and refused there, before any pod can run; the
+// destination is not kept, since the next up's may differ (a relay's
+// port), and up points the address at it again.
 const MetadataNodeScript = `set -e
-ip -4 addr show dev lo | grep -q ' ` + MetadataIP + `/32 ' || ip addr add ` + MetadataIP + `/32 dev lo
+mkdir -p /etc/cloudburrow /etc/systemd/system/containerd.service.requires /etc/systemd/system/kubelet.service.requires
+cat > ` + metadataHoldPath + ` <<'CLOUDBURROW_EOF'
+` + metadataHoldScript + `CLOUDBURROW_EOF
+cat > /etc/systemd/system/` + metadataHoldUnit + ` <<'CLOUDBURROW_EOF'
+` + metadataHoldUnitFile + `CLOUDBURROW_EOF
+for u in containerd kubelet; do
+  ln -sf ../` + metadataHoldUnit + ` /etc/systemd/system/$u.service.requires/` + metadataHoldUnit + `
+done
+sh ` + metadataHoldPath + `
 iptables -t nat -N CLOUDBURROW-METADATA 2>/dev/null || iptables -t nat -F CLOUDBURROW-METADATA
 iptables -t nat -A CLOUDBURROW-METADATA -d ` + MetadataIP + `/32 -p tcp --dport 80 -j DNAT --to-destination "$1"
 for c in PREROUTING OUTPUT; do
   iptables -t nat -C "$c" -j CLOUDBURROW-METADATA 2>/dev/null || iptables -t nat -I "$c" 1 -j CLOUDBURROW-METADATA
 done
+`
+
+// The node's hold of the metadata address (#2687): the script, and the
+// systemd unit that runs it as the node boots.
+const (
+	metadataHoldPath = "/etc/cloudburrow/metadata-hold.sh"
+	metadataHoldUnit = "cloudburrow-metadata-hold.service"
+)
+
+// metadataHoldScript puts 169.254.169.254 on the node's loopback, so a
+// packet for it stays on the node, and refuses, in the filter table's
+// CLOUDBURROW-METADATA-HOLD chain (first in INPUT, FORWARD and OUTPUT),
+// every new connection to the address that the nat chain did not send
+// elsewhere: all of them until up adds the nat chain, and afterwards
+// those to a port other than 80. A reply is never NEW, and a connection
+// the nat chain sent on no longer has the address as its destination
+// there, so the chain stays in place once up has run.
+const metadataHoldScript = `set -e
+ip -4 addr show dev lo | grep -q ' ` + MetadataIP + `/32 ' || ip addr add ` + MetadataIP + `/32 dev lo
+iptables -N CLOUDBURROW-METADATA-HOLD 2>/dev/null || iptables -F CLOUDBURROW-METADATA-HOLD
+iptables -A CLOUDBURROW-METADATA-HOLD -d ` + MetadataIP + `/32 -p tcp -m conntrack --ctstate NEW -j REJECT --reject-with tcp-reset
+iptables -A CLOUDBURROW-METADATA-HOLD -d ` + MetadataIP + `/32 -m conntrack --ctstate NEW -j REJECT
+for c in INPUT FORWARD OUTPUT; do
+  iptables -C "$c" -j CLOUDBURROW-METADATA-HOLD 2>/dev/null || iptables -I "$c" 1 -j CLOUDBURROW-METADATA-HOLD
+done
+`
+
+// metadataHoldUnitFile runs the hold before containerd and the kubelet
+// start, so before any pod (or its sandbox) exists; both require it, so a
+// hold that failed starts neither, rather than pods without it. The unit
+// leaves the default dependencies off to run as early as the root file
+// system allows.
+const metadataHoldUnitFile = `[Unit]
+Description=CloudBurrow: hold ` + MetadataIP + ` on the node until up serves the metadata server there (#2687)
+DefaultDependencies=no
+After=local-fs.target
+Before=containerd.service kubelet.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh ` + metadataHoldPath + `
+
+[Install]
+RequiredBy=containerd.service kubelet.service
 `

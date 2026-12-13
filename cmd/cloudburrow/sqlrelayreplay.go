@@ -19,11 +19,14 @@ package main
 // RELAY_LOG_POS). A binary log and a relay log share a format, and a copy
 // keeps the source's positions, so the stop found in the store's copy is
 // where the applier stops. MySQL 5.6 has no replication channels: its
-// replay stays the replication from the source's disk.
+// clone's default channel takes the store's files as its relay log
+// instead (#2550), which 5.6's CHANGE MASTER TO RELAY_LOG_FILE and START
+// SLAVE SQL_THREAD UNTIL RELAY_LOG_FILE also take.
 
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"os"
@@ -95,20 +98,124 @@ func relaySpan(logs, store []string, first, last string) ([]string, bool) {
 	return span, true
 }
 
-// relayName is the clone's name for the i'th (from 1) file of the replay:
-// the channel's relay log, whose basename is the server's relay log
-// basename and the channel's name.
-func relayName(base string, i int) string {
-	return fmt.Sprintf("%s-%s.%06d", base, mysqlRelayChannel, i)
+// relaySuffix is what the replay's relay log adds to the server's relay
+// log basename: the channel's name, or nothing on MySQL 5.6, which has no
+// channels and replays through its one default channel (#2550).
+func relaySuffix(version string) string {
+	if version == "MYSQL_5_6" {
+		return ""
+	}
+	return "-" + mysqlRelayChannel
 }
 
-// mysqlRelayPrepare prints the clone's relay log directory and basename,
-// and clears any relay log of the channel left there.
+// relayStop moves a stop that is a file's first transaction, with only
+// the file's header events (its format description and previous GTIDs)
+// before it, to the previous file's closing Rotate event, and drops that
+// file from span: the same point in the log. MySQL 5.6's applier checks
+// START SLAVE UNTIL RELAY_LOG_POS only once it has passed the header of a
+// file it opened, so it would apply the first transaction before stopping
+// (seen in TestCloudSQLPITRFromStoreLegacy2550, #2550); before a Rotate
+// event every version stops.
+func relayStop(dir string, span []string, stopPos int64) ([]string, int64, error) {
+	if len(span) < 2 {
+		return span, stopPos, nil
+	}
+	last, err := os.ReadFile(filepath.Join(dir, span[len(span)-1]))
+	if err != nil {
+		return nil, 0, err
+	}
+	if !binlogHeaderOnly(last, stopPos) {
+		return span, stopPos, nil
+	}
+	prev, err := os.ReadFile(filepath.Join(dir, span[len(span)-2]))
+	if err != nil {
+		return nil, 0, err
+	}
+	at, ok := binlogRotateAt(prev)
+	if !ok {
+		return span, stopPos, nil
+	}
+	return span[:len(span)-1], at, nil
+}
+
+// Binary log event types a file starts with, before any transaction.
+const (
+	binlogRotateEvent            = 4
+	binlogFormatDescriptionEvent = 15
+	binlogPreviousGTIDsEvent     = 35
+)
+
+// binlogHeaderOnly is whether every event of the binary log raw before pos
+// is a header event, and pos is an event's start.
+func binlogHeaderOnly(raw []byte, pos int64) bool {
+	if len(raw) < 4 || string(raw[:4]) != "\xfebin" {
+		return false
+	}
+	off := int64(4)
+	for off < pos && off+binlogHeaderLen <= int64(len(raw)) {
+		typ := raw[off+4]
+		size := int64(binary.LittleEndian.Uint32(raw[off+9 : off+13]))
+		if size < binlogHeaderLen || (typ != binlogFormatDescriptionEvent && typ != binlogPreviousGTIDsEvent) {
+			return false
+		}
+		off += size
+	}
+	return off == pos
+}
+
+// binlogRotateAt is the offset of the Rotate event that closes the binary
+// log raw, its last event.
+func binlogRotateAt(raw []byte) (int64, bool) {
+	if len(raw) < 4 || string(raw[:4]) != "\xfebin" {
+		return 0, false
+	}
+	off, lastOff, lastTyp := int64(4), int64(-1), byte(0)
+	for off+binlogHeaderLen <= int64(len(raw)) {
+		size := int64(binary.LittleEndian.Uint32(raw[off+9 : off+13]))
+		if size < binlogHeaderLen || off+size > int64(len(raw)) {
+			break
+		}
+		lastOff, lastTyp = off, raw[off+4]
+		off += size
+	}
+	if lastTyp != binlogRotateEvent || off != int64(len(raw)) {
+		return 0, false
+	}
+	return lastOff, true
+}
+
+// relayName is the clone's name for the i'th (from 1) file of the replay:
+// the channel's relay log, whose basename is the server's relay log
+// basename and the channel's name (on 5.6, the server's own relay log).
+func relayName(base, version string, i int) string {
+	return fmt.Sprintf("%s%s.%06d", base, relaySuffix(version), i)
+}
+
+// mysqlRelayPrepare prints the clone's relay log directory, basename and
+// the replay's index file, and clears any relay log of the replay left
+// there. RELAY_SUFFIX is relaySuffix's; RELAY_INDEX prints the index's
+// name; RELAY_RESET readies 5.6's default channel.
 const mysqlRelayPrepare = `set -e
-` + mysqlRootEnv + `rb=$(mysql $MYSQL_LOCAL -N -B -e 'SELECT @@relay_log_basename')
+` + mysqlRootEnv + `q() { mysql $MYSQL_LOCAL -N -B -e "$1"; }
+RELAY_RESET
+rb=$(q 'SELECT @@relay_log_basename')
 d=$(dirname "$rb"); b=$(basename "$rb")
-rm -f "$d/$b-` + mysqlRelayChannel + `".*
-echo "$d"; echo "$b"`
+rm -f "$d/$b"RELAY_SUFFIX.[0-9]*
+ix=RELAY_INDEX
+rm -f "$d/$ix"
+echo "$d"; echo "$b"; echo "$ix"`
+
+// relayPrepareScript is mysqlRelayPrepare as version runs it. A MySQL 5.6
+// clone replays through its default channel: whatever replication it has
+// is reset, and the index is the server's relay_log_index.
+func relayPrepareScript(version string) string {
+	reset, index := "", `"$b`+relaySuffix(version)+`.index"`
+	if version == "MYSQL_5_6" {
+		reset = `q "STOP REPLICA" 2>/dev/null || true; q "RESET REPLICA ALL" 2>/dev/null || true`
+		index = `$(basename "$(q 'SELECT @@relay_log_index')"); case "$ix" in ""|NULL|.) ix="$b.index";; esac`
+	}
+	return strings.NewReplacer("RELAY_RESET", reset, "RELAY_SUFFIX", relaySuffix(version), "RELAY_INDEX", index).Replace(mysqlRelayPrepare)
+}
 
 // mysqlRelayReplay applies the relay log the files were copied into:
 // $1 the directory, $2 the channel's index, $3 the first file and $4 the
@@ -121,7 +228,7 @@ d=$1; idx=$2; first=$3; pos=$4; last=$5; until=$6; sid=$7; shift 7
 : > "$d/$idx"
 for f in "$@"; do chown mysql:mysql "$d/$f" 2>/dev/null || true; echo "./$f" >> "$d/$idx"; done
 chown mysql:mysql "$d/$idx" 2>/dev/null || true
-ch="FOR CHANNEL '` + mysqlRelayChannel + `'"
+ch="CHANNEL_CLAUSE"
 done_() { q "STOP REPLICA SQL_THREAD $ch" 2>/dev/null || true; q "RESET REPLICA ALL $ch" 2>/dev/null || true; }
 q "SET GLOBAL server_id = $sid"
 LEGACY_REPOSITORIES
@@ -148,13 +255,17 @@ done`
 // channel other than the default only with them in tables.
 const mysqlLegacyRepositories = `q "SET GLOBAL master_info_repository = 'TABLE'"; q "SET GLOBAL relay_log_info_repository = 'TABLE'"`
 
-// relayReplayScript is mysqlRelayReplay as version runs it.
+// relayReplayScript is mysqlRelayReplay as version runs it: on the
+// channel, or on MySQL 5.6 the default channel, which has no FOR CHANNEL.
 func relayReplayScript(version string) string {
-	legacy := ""
-	if version == "MYSQL_5_7" {
+	legacy, ch := "", "FOR CHANNEL '"+mysqlRelayChannel+"'"
+	switch version {
+	case "MYSQL_5_7":
 		legacy = mysqlLegacyRepositories
+	case "MYSQL_5_6":
+		ch = ""
 	}
-	return strings.Replace(mysqlRelayReplay, "LEGACY_REPOSITORIES", legacy, 1)
+	return strings.NewReplacer("LEGACY_REPOSITORIES", legacy, "CHANNEL_CLAUSE", ch).Replace(mysqlRelayReplay)
 }
 
 // relayReplay copies the store's files span, which run from the base's
@@ -162,22 +273,22 @@ func relayReplayScript(version string) string {
 // applies them from basePos to stopPos.
 func (d *sqlDumper) relayReplay(ctx context.Context, src, dst sqladmin.DumpTarget, span []string, basePos, stopPos int64, serverID uint32) error {
 	var out bytes.Buffer
-	if err := d.sh(ctx, dst, nil, &out, mysqlRelayPrepare); err != nil {
+	if err := d.sh(ctx, dst, nil, &out, relayPrepareScript(dst.Version)); err != nil {
 		return fmt.Errorf("ready %s's relay log: %w", dst.Instance, err)
 	}
 	f := strings.Fields(out.String())
-	if len(f) != 2 {
+	if len(f) != 3 {
 		return fmt.Errorf("ready %s's relay log: %q", dst.Instance, out.String())
 	}
-	dir, base := f[0], f[1]
+	dir, base, index := f[0], f[1], f[2]
 	names := make([]string, len(span))
 	for i, l := range span {
-		names[i] = relayName(base, i+1)
+		names[i] = relayName(base, dst.Version, i+1)
 		if err := d.pushFile(ctx, dst, filepath.Join(src.LogStore, l), dir, names[i]); err != nil {
 			return fmt.Errorf("copy %s from the store into %s: %w", l, dst.Instance, err)
 		}
 	}
-	args := append([]string{dir, base + "-" + mysqlRelayChannel + ".index", names[0], strconv.FormatInt(basePos, 10),
+	args := append([]string{dir, index, names[0], strconv.FormatInt(basePos, 10),
 		names[len(names)-1], strconv.FormatInt(stopPos, 10), fmt.Sprint(serverID)}, names...)
 	if err := d.sh(ctx, dst, nil, io.Discard, relayReplayScript(dst.Version), args...); err != nil {
 		return fmt.Errorf("replay the store's binary log into %s: %w", dst.Instance, err)

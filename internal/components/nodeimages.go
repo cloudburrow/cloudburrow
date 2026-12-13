@@ -24,7 +24,9 @@ import (
 // GKENodeImages). vLLM's images and the
 // CUDA and arm64 builds are not here: no CI part deploys them
 // (TestModelGardenDeploysHuggingFaceModels is opt-in). `cloudburrow prefetch`
-// stores what an instance runs as it starts (its backends), not these. A
+// stores what an instance runs as it starts (its backends) and, of these,
+// the managedkafka and memorystore groups (#2695); the others are #2696's
+// (TestEveryOnDemandImageIsPrefetched2695 holds offlinePlan to them). A
 // harness that blocks its nodes' egress (test/tools/kindblock, #2390)
 // caches them beforehand (tools/sampleimage -store-only -on-demand) and
 // imports one into a node when its containerd asks for it.

@@ -225,7 +225,7 @@ COMPAT_LOCALAI_SPEECH_TESTS="^Test($(echo "$COMPAT_LOCALAI_TEST_NAMES" | tr -s '
 # 3 s), the Kubernetes Engine tests 2,440 s and then 2,828 s of it.
 # TestTerraformContainerAsset2395 (#2395): Cloud Asset Inventory's view of
 # a cluster's Kubernetes objects, through Terraform.
-COMPAT_GKE_TESTS='^Test(GKE[A-Za-z0-9_]*|GcloudContainer[A-Za-z0-9_]*|TerraformContainer(ClusterAndNodePool|PrivateCluster2365|AuthorizedNetworks2365|Asset2395|LoadBalancerService2365|MixedProtocolService2365|CloudDNS2350|CloudDNSClusterScope2350|DualStackService2481))$'
+COMPAT_GKE_TESTS='^Test(GKE[A-Za-z0-9_]*|GcloudContainer[A-Za-z0-9_]*|TerraformContainer(ClusterAndNodePool|PrivateCluster2365|AuthorizedNetworks2365|Asset2395|LoadBalancerService2365|MixedProtocolService2365|CloudDNS2350|CloudDNSClusterScope2350|DualStackService2481|MaxPodsPerNode2575))$'
 
 # The gkeupgrade shard's tests (COMPAT_GKE_UPGRADE_TESTS), by name, which
 # the gke shard skips: Kubernetes Engine's upgrades, rollbacks and
@@ -285,7 +285,9 @@ COMPAT_COMPUTE_VM_TEST_NAMES="ComputeRegionalDisksThroughTheGoClient ComputeVMsT
   ComputeInstanceScheduleStartsTheVMThroughTheGoClient ComputeHyperdiskBalancedHAThroughTheGoClient
   ComputeDiskVolumeIsCiphertextWhileTheVMWrites ComputeRegionalDisksHAThroughTheGoClient
   ComputeConcurrentVMBootsAnswerSSH2250 ComputeCryptReleasesLoops2536
-  ComputeVMResourcesSurface2623 ComputeManagedGroupsSurface2623"
+  ComputeVMResourcesSurface2623 ComputeManagedGroupsSurface2623
+  ComputeReopenRestartSetup2572 ComputeReopenAcrossRestart2572
+  ComputeTunnelsRestartSetup2679 ComputeTunnelsAcrossRestart2679"
 COMPAT_COMPUTE_VM_TESTS="^Test($(echo "$COMPAT_COMPUTE_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetworkingThroughTheGoClient
   RelayedConnectionsFollowTheEgressFirewall ComputeIPv6ThroughTheGoClient
@@ -899,13 +901,45 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # gkeupgrade frees go to computevms, 9 to 10 (490 s at 9 with main's rows
 # on 2026-12-07, 437 at 10), and served, 27 to 28 (482 s at 27, 465 at
 # 28): no compat part plans past 480 s.
-COMPAT_SHARD_PARTS="storage:13 served:28 gke:28 gkeupgrade:6 computevms:10 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:16 sql:31 sqlreplicas:21 alloydb:21 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:11"
+# #2575 (2026-12-07): TestGKEMaxPodsPerNode2575 (210 s) and
+# TestTerraformContainerMaxPodsPerNode2575 (255 s) take gke's fullest part
+# from 472 s to 490 s at 28 parts: gke to 29, at most 480 s; and
+# TestGKEServedMaxPodsPerNode2575 (150 s, a browser test) takes served's
+# from 482 s to 487 s at 27: served to 28, at most 470 s (compat_part_items
+# and compat_part_seconds, each part checked).
+# #2572 (2026-12-07): computevms's restart probes,
+# TestComputeReopenRestartSetup2572 (180 s) and
+# TestComputeReopenAcrossRestart2572 (240 s), estimates (67-89 s and 45 s
+# on a Mac, with room for CI's slower runners), pinned to the first part,
+# whose PART1_SECONDS (140) are its two restarts: at 9 parts the fullest
+# planned 530 s, at 10 490 s; computevms to 11, at most 437 s, the first
+# 420 s (compat_part_items and compat_part_seconds, each part checked).
+# #2679 (2026-12-11): a plain VM's tunnels ride the same stop and up, no
+# third restart: TestComputeTunnelsRestartSetup2679 (60 s; 16 and 13 s on
+# a Mac) and TestComputeTunnelsAcrossRestart2679 (60 s; 6 and 4 s) join
+# the first part, and TestComputeReopenAcrossRestart2572 goes from 240 s
+# to 120 s as measured (29 s on a Mac, 45 s before, under 9 s after a
+# crash), so the first part still plans 420 s (180 + 120 + 60 + 60) at
+# 11 parts, the others unchanged, at most 437 s.
+# #2443 (2026-12-12), by compat_part_items over compat-durations.tsv:
+# TestGKEPodsMasqueradeToAPublicSitePrefix2443 (370 s) and
+# TestGKEPodsOverVLANAttachments2443 (170 s) take gke from 28 parts to 29
+# (485 s at 28, 476 at 29); crossservice's three (430 s) leave its 27
+# parts at most 480 s.
+# Landing 202 (2026-12-12), by compat_part_items and compat_part_seconds
+# over every member's rows, each part checked: gke 30 to 32 (491 s at 30,
+# over 480 at 31, 476 at 32), sql 31 to 32 (481 s at 31, 465 at 32) and
+# managedkafka 11 to 12 (496 s at 11, 468 at 12).
+COMPAT_SHARD_PARTS="storage:13 served:28 gke:32 gkeupgrade:8 computevms:12 vpcvms:19 run:22 crossservice:27 scale:9 emulators:14 memorystore:16 sql:32 sqlreplicas:21 alloydb:21 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:4 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
 # #2623 part 4 (2026-12-06): TestComputeVMResourcesSurface2623 (140 s)
 # and TestComputeManagedGroupsSurface2623 (60 s; 70 s and 25 s on a Mac,
 # doubled for CI's runners) boot VMs: computevms, whose fullest part goes
 # from 440 s to 460 s at 9 parts (compat_part_items and
 # compat_part_seconds, each part checked). The part's five API-only tests
 # take under 2 s each and run in served with no row.
+# #2542 part 2 (2026-12-12): TestGKEEventWriteQueueOutage2542 (190 s)
+# keeps gke at 28 parts, its fullest part planning 480 s (472 without
+# it; compat_part_items and compat_part_seconds, each part checked).
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
@@ -913,6 +947,9 @@ COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"
 # compat_part_items balances the parts by; scripts/compat-durations.sh
 # writes it from a run's compat-log artifacts.
 COMPAT_DURATIONS=${COMPAT_DURATIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/compat-durations.tsv}
+# The AlloyDB server versions each test starts (#2621), which
+# compat_part_alloydb_majors reads.
+ALLOYDB_VERSIONS=${ALLOYDB_VERSIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/test/alloydb-versions.tsv}
 
 # The crossservice shard's tests (COMPAT_CROSSSERVICE_TESTS), which the run shard skips:
 # Eventarc's, whose triggers route events from Cloud Storage, Pub/Sub,
@@ -1016,7 +1053,7 @@ COMPAT_CROSSSERVICE_TESTS="^Test((Gcloud|Terraform|GcloudAndTerraform)?Eventarc[
 # API's service connection policies and the automatic endpoints made
 # through them, and managed connection pooling, which the sql shard (near
 # its COMPAT_TIMEOUT) had no time left for.
-COMPAT_SQL_NETWORK_TESTS='^Test(CloudSQLZonesPrivateIPAndPSCEndpoints|CloudSQLPrivateIPAndPSCReachableFromAVM|CloudSQLPSCAutoConnections|CloudSQLPSCAutoConnectionStatuses2348|CloudSQLConnectorsPSCJavaPythonNode(Postgres|MySQL)2348|CloudSQLManagedConnectionPooling|CloudSQLMySQLManagedConnectionPooling|CloudSQLConnectionPoolingMetrics|NetworkConnectivity[A-Za-z]*)$'
+COMPAT_SQL_NETWORK_TESTS='^Test(CloudSQLZonesPrivateIPAndPSCEndpoints|CloudSQLPrivateIPAndPSCReachableFromAVM|CloudSQLPSCAutoConnections|CloudSQLPSCAutoConnectionStatuses2348|CloudSQLConnectorsPSCJavaPythonNode(Postgres|MySQL)2348|CloudSQLManagedConnectionPooling|CloudSQLMySQLManagedConnectionPooling|CloudSQLConnectionPoolingMetrics|CloudSQLMySQLVectorPrivateIPFromAVM2545|NetworkConnectivity[A-Za-z]*)$'
 # And, for the same reason (the sql shard's suite reached its 60m in the
 # nightly ephemeral run of Landing 169, at 3,504 s of tests): the
 # password authentication test, an instance of every Cloud SQL version
@@ -1485,6 +1522,18 @@ compat_shard() {
         # The served shard's instance again, for the Compute Engine tests
         # that boot VMs (COMPAT_COMPUTE_VM_TESTS).
         COMPAT_RUN=$COMPAT_COMPUTE_VM_TESTS
+        # Compute Engine's encrypted disks across stop and up (#2572):
+        # three running VMs with Cloud KMS and customer-supplied disks,
+        # one restarted and two terminated as host events, and the
+        # console's view of them. The probe reads the console too.
+        # And a plain VM's host tunnels across them (#2679): SSH at its
+        # cloudburrowSshAddress and through the console's SSH action, and
+        # its port 80 through a forwarding rule.
+        SETUP_TESTS="TestComputeReopenRestartSetup2572 TestComputeTunnelsRestartSetup2679"
+        PROBE_TESTS="TestComputeReopenAcrossRestart2572 TestComputeTunnelsAcrossRestart2679"
+        PROBE_VARS=COMPUTE,KMS,CONSOLE
+        # The two restarts of the instance, as gke's (140).
+        PART1_SECONDS=140
       elif [ "$1" = vpcvms ]; then
         # The served shard's instance again, for the VPC tests that carry
         # VM traffic (COMPAT_VPC_VM_TESTS), and Resource Manager, which every
@@ -1601,9 +1650,13 @@ compat_shard() {
         COMPAT_SKIP=$COMPAT_CROSSSERVICE_TESTS
         # Workflows (#1996): an execution waiting on a callback when the
         # instance stops carries on after it starts again.
-        SETUP_TESTS="TestWorkflowsRestartSetup"
-        PROBE_TESTS="TestWorkflowsAcrossRestart"
-        PROBE_VARS=WORKFLOWS
+        # The metadata server's address across the restart (#2687): two
+        # worker pools whose pods ask 169.254.169.254 as the restarted
+        # node starts them (one through Cloud Storage FUSE's mounter); no
+        # packet for the address may reach the egress block.
+        SETUP_TESTS="TestWorkflowsRestartSetup TestMetadataRedirectRestartSetup2687"
+        PROBE_TESTS="TestWorkflowsAcrossRestart TestMetadataRedirectAcrossRestart2687"
+        PROBE_VARS=WORKFLOWS,RUN_STORAGE
         # 330, not 190, since #2621: the first part ran 534 s past its
         # tests' planned seconds (90th percentile; 13.8 minutes in main
         # run 47680580110), 312 more than the others.
@@ -2096,8 +2149,11 @@ compat_setup_exports() {
                CLOUDBURROW_TEST_TASKS_PROBE="$2/tasks-probe.json" \
                CLOUDBURROW_TEST_SCHEDULER_PROBE="$2/scheduler-probe.json" \
                CLOUDBURROW_TEST_STORAGE_RESTART_PROBE="setup:$2/storage-restart-probe.json" ;;
-    run) export CLOUDBURROW_TEST_WORKFLOWS_PROBE="$2/workflows-probe.json" ;;
+    run) export CLOUDBURROW_TEST_WORKFLOWS_PROBE="$2/workflows-probe.json" \
+           CLOUDBURROW_TEST_METADATA_BOOT_PROBE="$2/metadata-boot-probe.json" ;;
     sql) export CLOUDBURROW_TEST_CLOUDSQL_SETUP=1 ;;
+    computevms) export CLOUDBURROW_TEST_COMPUTE_REOPEN_PROBE="$2/compute-reopen-probe.json" \
+                  CLOUDBURROW_TEST_COMPUTE_TUNNELS_PROBE="$2/compute-tunnels-probe.json" ;;
     emulators) export CLOUDBURROW_TEST_FIRESTORE_SETUP=1 ;;
   esac
 }
@@ -2107,7 +2163,7 @@ compat_setup_exports() {
 # fixture in <dir>.
 compat_probe_expect() {
   local v
-  for v in MEMORYSTORE MYSQL CLOUDSQL DATASTORE FIRESTORE KMS SECRETS TASKS SCHEDULER WORKFLOWS GKE_LOGS; do
+  for v in MEMORYSTORE MYSQL CLOUDSQL DATASTORE FIRESTORE KMS SECRETS TASKS SCHEDULER WORKFLOWS GKE_LOGS COMPUTE_REOPEN COMPUTE_TUNNELS METADATA_BOOT; do
     echo "CLOUDBURROW_TEST_${v}_EXPECT=$1"
   done
   echo "CLOUDBURROW_TEST_STORAGE_RESTART_PROBE=$1:$2/storage-restart-probe.json"
@@ -2263,6 +2319,41 @@ compat_part_seconds() {
     }
     NF >= 2 { s += w[$1 "\t" $2] }
     END { printf "%d\n", s + 0.5 }' "$items"
+}
+
+# compat_part_alloydb_majors <items>: the PostgreSQL major versions of the
+# AlloyDB servers a part's items (compat_part_items' output, "<kind>\t<name>"
+# lines) start, by test/alloydb-versions.tsv's third column (ALLOYDB_VERSIONS): ascending,
+# space-separated, each once, and nothing when none does. ci.yml's and
+# nightly-sql-ephemeral.yml's parts load those versions' alloydb-images
+# artifacts and no others (.github/actions/load-alloydb-images, #2621).
+# Fails on a row whose versions are not 14 to 18.
+compat_part_alloydb_majors() {
+  local items=$1
+  [ -r "$ALLOYDB_VERSIONS" ] || { echo "compat_part_alloydb_majors: no $ALLOYDB_VERSIONS" >&2; return 1; }
+  LC_ALL=C awk -F '\t' -v vfile="$ALLOYDB_VERSIONS" '
+    BEGIN {
+      while ((getline line < vfile) > 0) {
+        if (line ~ /^#/ || line == "") continue
+        split(line, f, "\t")
+        if (f[3] == "-") continue
+        n = split(f[3], m, ",")
+        for (i = 1; i <= n; i++) {
+          if (m[i] !~ /^1[4-8]$/) { printf "compat_part_alloydb_majors: %s: %s: version %s is not 14 to 18\n", vfile, f[2], m[i] > "/dev/stderr"; bad = 1; exit 1 }
+          v[f[1] "\t" f[2]] = v[f[1] "\t" f[2]] " " m[i]
+        }
+      }
+    }
+    NF >= 2 && (($1 "\t" $2) in v) {
+      n = split(v[$1 "\t" $2], m, " ")
+      for (i = 1; i <= n; i++) want[m[i]] = 1
+    }
+    END {
+      if (bad) exit 1
+      out = ""
+      for (x = 14; x <= 18; x++) if (want[x]) out = out (out == "" ? "" : " ") x
+      print out
+    }' "$items"
 }
 
 # The official Spanner clients export built-in metrics to Google's Cloud

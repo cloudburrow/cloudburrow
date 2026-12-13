@@ -307,3 +307,108 @@ func TestAlloyDBBackendPLV8RDKit2315(t *testing.T) {
 		t.Errorf("loaded %s, want %s", got, want)
 	}
 }
+
+// TestAlloyDBPrebuiltImagesFailLoudly2621: with
+// CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES (CI's AlloyDB parts, which load only
+// their tests' versions) a version whose extensions, PostGIS, or plv8 and
+// rdkit image is not there, or does not load, fails the server's start,
+// naming the variable for an image not in Docker, instead of building it
+// or falling back to the image under it; each call checks again. Without
+// it the same failures leave the server on the image before, as ever.
+func TestAlloyDBPrebuiltImagesFailLoudly2621(t *testing.T) {
+	t.Setenv(alloyDBPrebuiltEnv, "1")
+	if e := newAlloyDBEngine(config.Config{}, nil); !e.prebuilt {
+		t.Fatalf("%s=1: the engine builds images", alloyDBPrebuiltEnv)
+	}
+	t.Setenv(alloyDBPrebuiltEnv, "0")
+	if e := newAlloyDBEngine(config.Config{}, nil); e.prebuilt {
+		t.Fatalf("%s=0: the engine builds no images", alloyDBPrebuiltEnv)
+	}
+	t.Setenv(alloyDBPrebuiltEnv, "")
+	if e := newAlloyDBEngine(config.Config{}, nil); e.prebuilt {
+		t.Fatalf("%s unset: the engine builds no images", alloyDBPrebuiltEnv)
+	}
+
+	tag := func(stage, v string) string {
+		ext, _, _ := components.AlloyDBExtBuild(v)
+		if stage == "ext" {
+			return ext
+		}
+		gis, _, _ := components.AlloyDBPostGISBuild(v, ext)
+		if stage == "gis" {
+			return gis
+		}
+		rdkit, _ := components.AlloyDBRDKitBuild("")
+		chem, _, _ := components.AlloyDBPLV8RDKitBuild(v, gis, rdkit)
+		return chem
+	}
+	missing := errors.New("missing")
+	for _, c := range []struct {
+		name, fail, want string
+	}{
+		{"no extensions image", "ext", "extensions image"},
+		{"no PostGIS image", "gis", "PostGIS image"},
+		{"no plv8 and rdkit image", "chem", "plv8 and rdkit image"},
+		{"a load that fails", "load", "loading it into the cluster"},
+	} {
+		for _, prebuilt := range []bool{true, false} {
+			e := newAlloyDBEngine(config.Config{}, nil)
+			e.prebuilt = prebuilt
+			e.buildExt = func(_ context.Context, v string) (string, error) {
+				if c.fail == "ext" {
+					return "", missing
+				}
+				return tag("ext", v), nil
+			}
+			e.buildPostGIS = func(_ context.Context, v, _ string) (string, error) {
+				if c.fail == "gis" {
+					return "", missing
+				}
+				return tag("gis", v), nil
+			}
+			e.buildPLV8RDKit = func(_ context.Context, v, _ string) (string, error) {
+				if c.fail == "chem" {
+					return "", missing
+				}
+				return tag("chem", v), nil
+			}
+			e.loadImage = func(_ context.Context, tag string) error {
+				if c.fail == "load" && strings.Contains(tag, "-plv8rdkit-") {
+					return missing
+				}
+				return nil
+			}
+			spec := alloydb.ServerSpec{Server: "alloydb-a", Version: "POSTGRES_17", Flags: map[string]string{}}
+			for i := 0; i < 2; i++ {
+				err := e.ensureExt(context.Background(), spec)
+				if prebuilt && (err == nil || !errors.Is(err, missing) || !strings.Contains(err.Error(), c.want) || !strings.Contains(err.Error(), "POSTGRES_17")) {
+					t.Errorf("%s, prebuilt, call %d: %v, want an error naming POSTGRES_17's %s", c.name, i+1, err, c.want)
+				}
+				if !prebuilt && err != nil {
+					t.Errorf("%s, not prebuilt: %v, want the server left on the image before", c.name, err)
+				}
+			}
+			if img := e.extImage("POSTGRES_17"); prebuilt && img != "" {
+				t.Errorf("%s, prebuilt: the server runs %s", c.name, img)
+			}
+		}
+	}
+
+	// All three there: the last is the server's, as without the variable.
+	e := newAlloyDBEngine(config.Config{}, nil)
+	e.prebuilt = true
+	e.buildExt = func(_ context.Context, v string) (string, error) { return tag("ext", v), nil }
+	e.buildPostGIS = func(_ context.Context, v, _ string) (string, error) { return tag("gis", v), nil }
+	e.buildPLV8RDKit = func(_ context.Context, v, _ string) (string, error) { return tag("chem", v), nil }
+	e.loadImage = func(context.Context, string) error { return nil }
+	if err := e.ensureExt(context.Background(), alloydb.ServerSpec{Server: "alloydb-a", Version: "POSTGRES_16"}); err != nil || e.extImage("POSTGRES_16") != tag("chem", "POSTGRES_16") {
+		t.Errorf("every image there: %v, %s", err, e.extImage("POSTGRES_16"))
+	}
+
+	// The default builders look in Docker only (alloyDBPrebuilt): an image
+	// that is not there is an error naming the variable, never a build.
+	if err := alloyDBNotPrebuilt("dev.local/cloudburrow-alloydb-postgres:17-ext-x"); err == nil ||
+		!strings.Contains(err.Error(), alloyDBPrebuiltEnv) || !strings.Contains(err.Error(), "test/alloydb-versions.tsv") {
+		t.Errorf("an image not in Docker: %v", err)
+	}
+}

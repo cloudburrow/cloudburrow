@@ -638,11 +638,6 @@ func (s *Server) mysqlSignIn(tc *tls.Conn, project string, e Engine, certHash, a
 		return fail(err)
 	}
 	r, okResp := parseMyResponse(resp)
-	// The client's capabilities, for vector search's rewrite (#2453).
-	var clientConn net.Conn = client
-	if okResp {
-		clientConn = myClientConn{client, r.caps}
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), engineTimeout)
 	defer cancel()
 	u, isIAM := User{}, false
@@ -653,7 +648,7 @@ func (s *Server) mysqlSignIn(tc *tls.Conn, project string, e Engine, certHash, a
 		if _, err := up.Write(myPacket(cseq, resp)); err != nil {
 			return fail(err)
 		}
-		return clientConn, server, nil
+		return client, server, nil
 	}
 	next := cseq + 1 // the client's next sequence number
 	hash := certHash
@@ -700,7 +695,7 @@ func (s *Server) mysqlSignIn(tc *tls.Conn, project string, e Engine, certHash, a
 			if _, err := tc.Write(myPacket(next, pkt)); err != nil {
 				return fail(err)
 			}
-			return clientConn, server, nil
+			return client, server, nil
 		case 0xff: // ERR
 			_, _ = tc.Write(myPacket(next, pkt))
 			return fail(errors.New("the server refused the sign-in"))

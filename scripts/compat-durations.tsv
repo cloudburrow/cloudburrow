@@ -67,6 +67,11 @@
 # built; kept at 120. #2548's TestAlloyDBUseMyIPThroughThePage2548 (sql)
 # 60 (16 s there) and TestAlloyDBPublicIPAuthorizedNetworks2548 (alloydb)
 # 40 (9 s there, its cluster and primary with the images built).
+# #2574's TestAlloyDBPoolingNotOverPublicIP2574 (alloydb) is an estimate,
+# 60: one cluster and pooling primary, as the #2548 test's.
+# #2573's TestAlloyDBOutboundPublicIP2573 (alloydb) 60 (32 s on an M-series Mac, images built):
+# one cluster and primary, two updates, and two blocked dblink tries that
+# wait out a 10-second statement_timeout.
 # #2354's tests are estimates, about twice their times on an M-series Mac
 # (2026-12-01) with the images built: TestAlloyDBQueryForwarding2354
 # (alloydbmetrics) 120 (36 s) and TestAlloyDBQueryForwardingThroughThePage2354
@@ -288,6 +293,7 @@
 # #2496 (2026-12-03, a Mac): TestGKEServiceEventAggregationAndSpamFilter2496 56 s, about 40 of them the cluster's create (120, for a loaded runner). Re-time it from the first run.
 # #2510/#2511 (2026-12-03, a Mac): TestGKEServiceLoadBalancerIPAndQuota2510 43 s, about 30 of them the cluster's create; it carries about 2.5 times that (110). Re-time it from the first run.
 # #2518 (2026-12-05, a Mac): TestGKEServiceIPv6AddressAndTierChange2518 44 s (a 1.36 dual-stack cluster, five Services, a tier change and its resync); it carries about 2.5 times that (110). Re-time it from the first run.
+# #2587 (2026-12-08, a Mac): TestGKEServiceUserErrorQueue2587 91 s, about 32 of them the cluster's create and 33 its fixed waits for passes that must not sync; it carries about 2.5 times that (230). Re-time it from the first run.
 # #2516/#2517 (2026-12-03, a Mac): TestGKEServiceStaticIPAndTier2516 71 s, about 35 of them the cluster's create and about 20 the service controller's backoff; it carries about 2.5 times that (180). Re-time it from the first run.
 # #2426 (2026-12-03, a Mac): TestGKEDualStackLoadBalancerServices2426 38 s (a 1.36 dual-stack cluster, two Services); it carries about 2.5 times that (100). Re-time it from the first run.
 # #2481 (2026-12-03, a Mac, the VM image loaded): TestGcloudContainerDualStackIPv6FromAVM2481 146 s (gcloud's dual-stack cluster, a dual-stack VM), TestTerraformContainerDualStackService2481 91 s; each carries about 2.5 times that (365, 230). Re-time them from the first run.
@@ -299,6 +305,8 @@
 # #2557 (2026-12-05, a Mac): TestExternalIPv6SubnetHalves2557 89 s (addresses, rules and refusals on an external and an internal dual-stack subnet, one dual-stack VM); about 2.5 times that (225). Re-time it from the first run.
 # #2542 (2026-12-05, a Mac): TestGKEILBIPv6HoldAndEndpointType2542 38 s (two endpoint type refusals, a 1.36 dual-stack cluster, a dual-stack internal Service, its resync and a promotion); about 2.5 times that (95). Re-time it from the first run.
 # #2546 (2026-12-05, a Mac): TestGKEServicesAndPodRanges2546 40 s (two clusters made side by side, about 36 s); about 2.5 times that (100). TestGKEServedPodAndServiceRanges2546 45 s (served); about 2.5 times that (110). Re-time them from the first run.
+# #2575 (2026-12-07, a Mac): TestGKEMaxPodsPerNode2575 83 s (a cluster and two pools, made one after the other), TestTerraformContainerMaxPodsPerNode2575 101 s; about 2.5 times that (210, 255). TestGKEServedMaxPodsPerNode2575 (served) 61 s; about 2.5 times that (150). Re-time them from the first run.
+# #2542 part 2 (2026-12-12, a Mac): TestGKEEventWriteQueueOutage2542 75 s (a cluster, about 32 s its create, a 25 s cut of the host off its API server and up to 10 s for the queued Events' next try); about 2.5 times that (190). Re-time it from the first run.
 # #1524 round 2 (2026-12-01): the ten Cloud SQL tests of connector enforcement, REGIONAL and cross-project replicas, cross-project point-in-time restore and IAM group roles carry twice their time on a Mac (verify-local style, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # #1524 round 3 (2026-12-01): TestBackupDRManagementServersAndInitialize1524, TestCloudSQLReplicaOfReplicaOfUpsServer1524, TestMemorystoreValkeyMigrationIntoTLS1524 and TestBackupDRManagementServerAndDefaultPlanThroughThePage1524 carry twice their time on a Mac (37, 71, 56 and 3 s, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # TestDataflowProvidedCdcDataGeneratorSpanner and ...MySQL (#2256) are
@@ -324,6 +332,7 @@
 # #2520 (2026-12-05): TestCloudSQLMySQLVectorOuterRefs2520 (sql) twice its measured time on a Mac with the MySQL image built, 67 (33.4 s); until a CI run gives its own.
 # #2540 (2026-12-05): TestCloudSQLMySQLVectorLookupCost2540 (sql) twice its measured time on a Mac with the MySQL image built, 44 (22.1 s; 64.1 s on the run that built the image); until a CI run gives its own.
 # #2464 (2026-12-05): TestCloudSQLMySQLVectorIndexDDL2464 (sql) twice its measured time on a Mac with the MySQL image built, 33 (16.2 s); until a CI run gives its own.
+# #2545 (2026-12-07): each twice its measured time on a Mac with the MySQL image built, until a CI run gives its own: TestCloudSQLMySQLVectorPrivateIPFromAVM2545 (sqlreplicas, c) 104 (51.7 s, the VM included), TestCloudSQLMySQLVectorMySQLClient2545 (sql, c) 133 (66.3 s), TestCloudSQLMySQLVectorStudioThroughThePage2545 (sql, b) 53 (26.3 s), TestCloudSQLMySQLVectorRunSQLAndTerminalThroughThePage2545 (sql, b) 35 (17.4 s).
 # #2513 (2026-12-05): TestValkeyPscIPVersion2505 lost its IPV6 refusals (33 s on a Mac, carried as 66) to TestValkeyPscIPv6_2513 (memorystore, c, 64 s, carried as 128).
 # #2543 (2026-12-07): TestValkeyPscEndpointsFromAVM2543 (memorystore, c, 82 s on a Mac, one run) carries twice its time, until a CI run gives its own.
 # shard	kind	test	seconds
@@ -546,6 +555,10 @@
 # 2 s (left out); TestAgentPlatformRAGEngineV1Beta1_2623 and
 # TestEmbedContentThroughTheV1Beta1PredictionClient2623 need the localai
 # shard's embedding model and are given their v1 twins' 10 and 2.
+# #2443, measured locally 2026-12-12 against one instance (images built), each given about twice for CI's runners:
+# TestRunPrivateRangesOnlyDropsUncoveredPrivateDestinations2443 100 s (200), TestRunAllTrafficAndAConnectorReachAPublicSitePrefix2443
+# 67 s (140), TestRunDirectVPCEgressOverVLANAttachments2443 41 s (90), TestGKEPodsMasqueradeToAPublicSitePrefix2443 183 s (370),
+# TestGKEPodsOverVLANAttachments2443 83 s (170).
 acceptance	c	TestAcceptanceWorkflow	84
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -582,7 +595,9 @@ alloydb	c	TestAlloyDBInstancesConnectorAndBackups	126
 alloydb	c	TestAlloyDBOmniRefusedWithoutAcceptance	63
 alloydb	c	TestAlloyDBOracleFDWRefusedWithoutAcceptance	48
 alloydb	c	TestAlloyDBPasswordAuthentication	70
+alloydb	c	TestAlloyDBOutboundPublicIP2573	60
 alloydb	c	TestAlloyDBPublicIPAuthorizedNetworks2548	40
+alloydb	c	TestAlloyDBPoolingNotOverPublicIP2574	60
 alloydb	c	TestAlloyDBReadPoolNodes2277	91
 alloydb	c	TestAlloyDBResetDuringAnAutoscale	400
 alloydb	c	TestAlloyDBSecondaryClusters	78
@@ -648,7 +663,11 @@ computevms	c	TestComputePlacementPoliciesThroughTheGoClient	67
 computevms	c	TestComputeRegionalDisksHAThroughTheGoClient	251
 computevms	c	TestComputeRegionalDisksThroughTheGoClient	288
 computevms	c	TestComputeRegionalGroupsThroughTheGoClient	175
+computevms	c	TestComputeReopenAcrossRestart2572	120
+computevms	c	TestComputeReopenRestartSetup2572	180
 computevms	c	TestComputeRollingUpdatesThroughTheGoClient2139	115
+computevms	c	TestComputeTunnelsAcrossRestart2679	60
+computevms	c	TestComputeTunnelsRestartSetup2679	60
 computevms	c	TestComputeVMsThroughTheGoClient	209
 computevms	c	TestGcloudComputeInstances	135
 computevms	c	TestShieldedVMHTTPSMetadataServer2179	136
@@ -1107,6 +1126,7 @@ emulators	b	TestSpannerQueryPlanView	3
 emulators	b	TestSpannerSchemaAndPartitionsThroughThePage	5
 emulators	b	TestSpannerStudioGraphInNamedSchema	3
 emulators	b	TestSpannerStudioDatabaseRole2343	3
+emulators	b	TestSpannerPostgreSQLRolesConsole2343	4
 emulators	b	TestSpannerStudioGraphQueryPlans	3
 emulators	b	TestSpannerStudioNamedSchemaObjects	8
 emulators	b	TestSpannerStudioOptimizerOptions2369	5
@@ -1344,6 +1364,7 @@ emulators	c	TestSpannerCMEK	10
 emulators	c	TestSpannerCallsReachMetricsAndTheRequestLog	2
 emulators	c	TestSpannerFromInsideAPod	79
 emulators	c	TestSpannerFineGrainedAccessControl	2
+emulators	c	TestSpannerRoleRules2343	2
 emulators	c	TestSpannerFrontRestartKeepsItsState	4
 emulators	c	TestSpannerGraphQueryPlansOfEveryPattern	21
 emulators	c	TestSpannerGraphQueryPlansOfEveryStatement	25
@@ -1449,6 +1470,7 @@ gke	c	TestGKEServiceAddressInUseUserError2503	150
 gke	c	TestGKEServiceLoadBalancerIPAndQuota2510	110
 gke	c	TestGKEServiceStaticIPAndTier2516	180
 gke	c	TestGKEServiceIPv6AddressAndTierChange2518	110
+gke	c	TestGKEServiceUserErrorQueue2587	230
 gke	c	TestGKEDualStackLoadBalancerServices2426	100
 gke	c	TestGcloudContainerDualStackIPv6FromAVM2481	365
 gke	c	TestTerraformContainerDualStackService2481	230
@@ -1457,7 +1479,10 @@ gke	c	TestGKEDualStackNodeLifecycle2495	295
 gke	c	TestGKEDualStackNodeAutoRepairKeepsItsRanges2499	320
 gke	c	TestGKEIPMasqAgentAndPodSecondaryRange2444	300
 gke	c	TestGKEILBIPv6HoldAndEndpointType2542	95
+gke	c	TestGKEEventWriteQueueOutage2542	190
 gke	c	TestGKEServicesAndPodRanges2546	100
+gke	c	TestGKEMaxPodsPerNode2575	210
+gke	c	TestTerraformContainerMaxPodsPerNode2575	255
 gke	c	TestTerraformContainerMixedProtocolService2365	220
 gke	c	TestTerraformContainerCloudDNS2350	180
 gke	c	TestTerraformContainerCloudDNSClusterScope2350	180
@@ -1643,6 +1668,7 @@ managedkafka	c	TestManagedKafkaBigQuerySink	260
 managedkafka	c	TestManagedKafkaCMEK	200
 managedkafka	c	TestManagedKafkaClusterTopicsAndGroups	185
 managedkafka	c	TestManagedKafkaConnect	242
+managedkafka	c	TestManagedKafkaConnectGoogleHosts	300
 managedkafka	c	TestManagedKafkaDebeziumCloudSQL	266
 managedkafka	c	TestManagedKafkaDebeziumPrivateIP	283
 managedkafka	c	TestManagedKafkaFromVMs	240
@@ -2125,6 +2151,7 @@ served	b	TestGKEAuthorizedNetworksThroughTheBrowser2365	110
 served	b	TestGKELoadBalancerServiceThroughTheBrowser2365	145
 served	b	TestGKEPrivateClusterThroughTheBrowser2365	100
 served	b	TestGKEServedPodAndServiceRanges2546	110
+served	b	TestGKEServedMaxPodsPerNode2575	150
 served	b	TestGKEServedBlueGreenThroughTheBrowser	123
 served	b	TestGKEServedCloudDNSThroughTheBrowser2350	120
 served	b	TestGKEServedClusterThroughTheBrowser	154
@@ -3214,6 +3241,8 @@ sql	c	TestServiceNetworkingPeeredDNSDomainFromAlloyDB2507	180
 memorystore	c	TestServiceNetworkingPeeredDNSDomainFromMemorystore2507	15
 run	c	TestServiceNetworkingPeeredDNSDomainFromMemorystore2507	15
 gke	c	TestGKEPodResolvesServiceNetworkingDNSZone2508	76
+gke	c	TestGKEPodsMasqueradeToAPublicSitePrefix2443	370
+gke	c	TestGKEPodsOverVLANAttachments2443	170
 served	c	TestServiceNetworkingPeeredDNSDomainFromFilestore2514	30
 sql	c	TestCloudSQLLogsEnterprisePlus2550	110
 sql	c	TestCloudSQLLogsUpgradeSwitch2550	150
@@ -3247,6 +3276,9 @@ sql	c	TestCloudSQLLogsUpgradeSwitch2550	150
 sqlreplicas	c	TestCloudSQLLogsSwitchReplicaRefused2550	107
 sql	b	TestCloudSQLUpgradeEditionThroughThePage2550	33
 crossservice	c	TestRunCancelOperationAsGoogle	2
+crossservice	c	TestRunPrivateRangesOnlyDropsUncoveredPrivateDestinations2443	200
+crossservice	c	TestRunAllTrafficAndAConnectorReachAPublicSitePrefix2443	140
+crossservice	c	TestRunDirectVPCEgressOverVLANAttachments2443	90
 emulators	b	TestBigQueryStudioSplitsTabsIntoTwoPanes	2
 emulators	b	TestDatastoreNameIDColumnTellsANameFromAnID	2
 emulators	b	TestSpannerEmulatorBuildOnTheInstancePage2392	2
@@ -3316,3 +3348,12 @@ computevms	c	TestComputeManagedGroupsSurface2623	60
 # as TestRunWorkerPoolMountsACloudStorageVolume, its pattern, took 4-9 s locally and 12 s on CI.
 # TestRunCloudStorageMounterOfAnOlderVersionIsReplaced2620 took 97 s on a Mac (two worker pools, a
 # mount pod deleted and made again twice); 150 allows for CI's runners.
+sqlreplicas	c	TestCloudSQLMySQLVectorPrivateIPFromAVM2545	104
+sql	c	TestCloudSQLMySQLVectorMySQLClient2545	133
+sql	b	TestCloudSQLMySQLVectorStudioThroughThePage2545	53
+sql	b	TestCloudSQLMySQLVectorRunSQLAndTerminalThroughThePage2545	35
+run	c	TestMetadataRedirectRestartSetup2687	60
+run	c	TestMetadataRedirectAcrossRestart2687	30
+# #2550 (2026-12-12): TestCloudSQLPITRFromStoreLegacy2550 took 102 s locally (5.7 55 s,
+# 5.6 47 s, through Rosetta); planned at 120.
+sql	c	TestCloudSQLPITRFromStoreLegacy2550	120

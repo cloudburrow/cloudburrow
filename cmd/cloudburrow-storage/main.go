@@ -14,6 +14,10 @@
 // (internal/callfront, #1288), all from the same image, so the cluster
 // needs no second locally built image.
 //
+// `cloudburrow-storage mysql-vector-front` is the front Cloud SQL for
+// MySQL's pod runs in front of mysqld while cloudsql_vector is on
+// (internal/mysqlvector, #2545).
+//
 // `cloudburrow-storage dms-tunnel` is a Database Migration Service source
 // profile's forward SSH tunnel (internal/dmstunnel, #2257).
 //
@@ -39,6 +43,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/dmstunnel"
 	"github.com/cloudburrow/cloudburrow/internal/filestorecsi"
 	"github.com/cloudburrow/cloudburrow/internal/mysqlpool"
+	"github.com/cloudburrow/cloudburrow/internal/mysqlvector"
 	"github.com/cloudburrow/cloudburrow/internal/pubsubfront"
 	"github.com/cloudburrow/cloudburrow/internal/rediscmek"
 	"github.com/cloudburrow/cloudburrow/internal/redistlsfront"
@@ -143,6 +148,16 @@ func main() {
 		if err := mysqlpool.Run(ctx, os.Args[2:], os.Stdout, os.Stderr); err != nil {
 			if !errors.Is(err, mysqlpool.ErrUsage) {
 				fmt.Fprintln(os.Stderr, "cloudburrow-storage mysql-thread-pool:", err)
+			}
+			os.Exit(2)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "mysql-vector-front" {
+		// Cloud SQL for MySQL's vector syntax on every path (#2545).
+		if err := mysqlvector.Run(ctx, os.Args[2:], os.Stdout, os.Stderr); err != nil {
+			if !errors.Is(err, mysqlvector.ErrUsage) {
+				fmt.Fprintln(os.Stderr, "cloudburrow-storage mysql-vector-front:", err)
 			}
 			os.Exit(2)
 		}

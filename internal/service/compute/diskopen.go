@@ -6,15 +6,16 @@ import (
 	"strings"
 )
 
-// Encrypted are the instance's disks that have a data key: the boot disk
-// and the attached disks.
+// Encrypted are the instance's encrypted disks (a data key, or a dm-crypt
+// image whose key is not at hand, #2572): the boot disk and the attached
+// disks.
 func (vm VMSpec) Encrypted() []DiskSpec {
 	var out []DiskSpec
-	if vm.BootDisk.DataKey != nil {
+	if vm.BootDisk.DataKey != nil || vm.BootDisk.Crypt {
 		out = append(out, vm.BootDisk)
 	}
 	for _, d := range vm.Disks {
-		if d.Disk.DataKey != nil {
+		if d.Disk.DataKey != nil || d.Disk.Crypt {
 			out = append(out, d.Disk)
 		}
 	}

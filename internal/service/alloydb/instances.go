@@ -414,6 +414,7 @@ func (s *Server) specOf(in *alloydbpb.Instance) (ServerSpec, error) {
 		spec.PITR = s.pitrOn(c)
 	}
 	spec.Pooler = poolerOf(in)
+	spec.OutboundPublicIP = outboundOn(in)
 	// Advanced query insights' query length, for the Active queries
 	// view's texts (#2353).
 	spec.ActivityQuerySize = ActivityQuerySize(in)
@@ -628,12 +629,47 @@ func (s *Server) UpdateInstance(ctx context.Context, req *alloydbpb.UpdateInstan
 	// (nodes.go); a stopped instance's change applies when it starts.
 	was, now := nodeCount(cur), nodeCount(next)
 	scale := was != now && next.GetActivationPolicy() != alloydbpb.Instance_NEVER && !stop
+	prev := cur
+	// Outbound public IP turned on or off changes the running servers'
+	// egress (#2573, outbound.go); a restart or a start applies it with
+	// the rest of the spec, and a stopped instance's when it starts.
+	var egress Egress
+	if e, ok := s.opts.Engine.(Egress); ok && outboundOn(cur) != outboundOn(next) && next.GetActivationPolicy() != alloydbpb.Instance_NEVER && !restart && !start {
+		egress = e
+	}
+	open, servers := outboundOn(next), serversOf(next)
+	setEgress := func(ctx context.Context) error {
+		if egress == nil {
+			return nil
+		}
+		for _, srv := range servers {
+			if err := egress.SetOutbound(ctx, srv, open); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
 	if !restart && !stop && !start && !scale {
 		s.instances[name] = next
-		s.finishOp(op.Name, clone(next), nil)
-		return clone(s.ops[op.Name]), nil
+		if egress == nil {
+			s.finishOp(op.Name, clone(next), nil)
+			return clone(s.ops[op.Name]), nil
+		}
+		next.Reconciling = true
+		s.background(op.Name, setEgress, func(err error) (proto.Message, error) {
+			in, ok := s.instances[name]
+			if !ok {
+				return nil, err
+			}
+			in.Reconciling = false
+			if err != nil {
+				s.instances[name] = prev
+				return nil, err
+			}
+			return clone(in), nil
+		})
+		return op, nil
 	}
-	prev := cur
 	specs, err := s.nodeSpecs(next)
 	if err != nil {
 		return nil, err
@@ -655,7 +691,10 @@ func (s *Server) UpdateInstance(ctx context.Context, req *alloydbpb.UpdateInstan
 			if err := s.startNodes(ctx, added); err != nil {
 				return err
 			}
-			return s.removeNodes(ctx, removed)
+			if err := s.removeNodes(ctx, removed); err != nil {
+				return err
+			}
+			return setEgress(ctx)
 		}, func(err error) (proto.Message, error) {
 			in, ok := s.instances[name]
 			if !ok {

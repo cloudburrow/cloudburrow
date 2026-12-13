@@ -282,6 +282,14 @@ func gatewayNFT(self vmNet, peerPods []string, internet bool) string {
 // (secondary ranges among them) and connectors' ranges, and the
 // prefixes of the network's dynamic routes and its static routes through
 // Cloud VPN tunnels that the gateway follows (#2417, hybridGatewayRanges).
+// Under PRIVATE_RANGES_ONLY every private-ranges-only destination is
+// carried too (#2443, PrivateRangesOnly): Google routes a packet "through
+// the VPC network only if [its destination matches] RFC 1918, RFC 6598,
+// 199.36.153.4/30 and 199.36.153.8/30", whether or not a route of the
+// network covers it, so one no route covers is dropped in the network
+// (here by the gateway, which forwards nothing else) rather than leaving
+// from the Cloud Run node. Under ALL_TRAFFIC the gateway's default route
+// carries everything (cmd/cloudburrow/computerunegress.go).
 func (s *Server) GatewayRanges(key string) []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -298,7 +306,11 @@ func (s *Server) GatewayRanges(key string) []string {
 	for _, c := range out {
 		have[c] = true
 	}
-	for _, c := range hybridGatewayRanges(s.routeViaLocked(self)) {
+	extra := hybridGatewayRanges(s.routeViaLocked(self))
+	if !g.AllTraffic {
+		extra = append(extra, PrivateRangesOnly...)
+	}
+	for _, c := range extra {
 		if !have[c] {
 			have[c] = true
 			out = append(out, c)
@@ -308,11 +320,17 @@ func (s *Server) GatewayRanges(key string) []string {
 	return out
 }
 
-// privateRangesOnly are the destinations egress PRIVATE_RANGES_ONLY sends
+// PrivateRangesOnly are the destinations egress PRIVATE_RANGES_ONLY sends
 // through a connector or Direct VPC egress: "RFC 1918", "RFC 6598" and
 // "199.36.153.4/30 and 199.36.153.8/30" (run/docs/configuring/
-// vpc-connectors, read 2026-12-03).
-var privateRangesOnly = cidrs("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "199.36.153.4/30", "199.36.153.8/30")
+// vpc-connectors, re-read 2026-12-12: "Traffic is routed through the VPC
+// network only if the packets carrying the traffic have destinations that
+// match" them; "Packets to any other destination are routed from Cloud Run
+// to the internet").
+var PrivateRangesOnly = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "199.36.153.4/30", "199.36.153.8/30"}
+
+// privateRangesOnly are PrivateRangesOnly, parsed.
+var privateRangesOnly = cidrs(PrivateRangesOnly...)
 
 // hybridGatewayRanges are the prefixes of routevia lines (a gateway's
 // routes: what Cloud Router learned, over tunnels, attachments or from

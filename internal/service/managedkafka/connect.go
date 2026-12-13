@@ -258,6 +258,9 @@ var required = map[string][]string{
 // UNVERIFIED wording: Google publishes the required properties, not its
 // errors (docs re-read 2026-12-02: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/connect-cluster/connectors-overview).
 func checkConnectorConfigs(c map[string]string) error {
+	if err := checkGoogleHosts("connector.configs", c); err != nil {
+		return err
+	}
 	class := c["connector.class"]
 	switch class {
 	case "":
@@ -295,6 +298,60 @@ func checkConnectorConfigs(c map[string]string) error {
 }
 
 func checkConnectCapacity(c *mkpb.CapacityConfig) error { return checkCapacity(c) }
+
+// googleHostRE finds the Google host names in a configuration's value: a
+// URL's, a host:port's or a bare one's (a key file's token_uri included).
+var googleHostRE = regexp.MustCompile(`(?i)(?:^|[^a-z0-9.-])((?:[a-z0-9-]+\.)*(?:googleapis\.com|google\.com|googleusercontent\.com|google\.internal|goog|gcr\.io|pkg\.dev|appspot\.com|run\.app|cloudfunctions\.net))(?:$|[^a-z0-9.-])`)
+
+// googleDomains are googleHostRE's domains, which name no host.
+var googleDomains = map[string]bool{"googleapis.com": true, "google.com": true, "googleusercontent.com": true,
+	"google.internal": true, "gcr.io": true, "pkg.dev": true, "appspot.com": true, "run.app": true, "cloudfunctions.net": true}
+
+// managedKafkaHostRE is a Managed Kafka cluster's bootstrap or broker
+// name (Domain), which the cluster's DNS answers with the instance's
+// front (cmd/cloudburrow's managedKafkaDNSRule).
+var managedKafkaHostRE = regexp.MustCompile(`(?i)^(?:[a-z0-9-]+\.)+managedkafka\.(?:[a-z0-9-]+\.)+cloud\.goog$`)
+
+// checkGoogleHosts refuses a connector's or a Connect cluster's
+// configuration that names a Google host the workers do not reach
+// locally (#2680): a Kafka Connect plugin dials what its configuration
+// names, and on a user's machine nothing stops it reaching Google. The
+// names the workers resolve to the relay (RelayAnswers), which serves or
+// refuses each, and Managed Kafka clusters' own names are allowed.
+// CloudBurrow's refusal: Google's workers reach Google.
+func checkGoogleHosts(field string, c map[string]string) error {
+	keys := make([]string, 0, len(c))
+	for k := range c {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		v := c[k]
+		for i := 0; i < len(v); {
+			m := googleHostRE.FindStringSubmatchIndex(v[i:])
+			if m == nil {
+				break
+			}
+			host := strings.ToLower(v[i+m[2] : i+m[3]])
+			// The match's trailing boundary may start the next one.
+			i += m[3]
+			if strings.HasPrefix(host, "com.") || strings.HasPrefix(host, "io.") || strings.HasPrefix(host, "org.") {
+				// A Java class or package name (com.google.cloud...),
+				// not a host.
+				continue
+			}
+			if !strings.Contains(host, ".") || googleDomains[host] {
+				// A domain, not a host: a key file's universe_domain.
+				continue
+			}
+			if reachesLocally(host) || managedKafkaHostRE.MatchString(host) {
+				continue
+			}
+			return apierror.InvalidArgument("%s %s names %s, a Google host CloudBurrow does not serve to Managed Kafka Connect: its workers reach only the instance's services, never Google", field, k, host)
+		}
+	}
+	return nil
+}
 
 // checkConnectGcp checks a Connect cluster's networks and secrets.
 func (s *Server) checkConnectGcp(ctx context.Context, region string, g *mkpb.ConnectGcpConfig) error {
@@ -347,6 +404,12 @@ func (s *Server) readSecrets(ctx context.Context, paths []string) (map[string]st
 		}
 		b, err := s.opts.Secrets(ctx, p)
 		if err != nil {
+			return nil, err
+		}
+		// A mounted file a connector reads (a key file's URLs, a
+		// properties file) names no Google host the workers cannot reach
+		// locally either (#2680).
+		if err := checkGoogleHosts("gcp_config.secret_paths", map[string]string{p: string(b)}); err != nil {
 			return nil, err
 		}
 		out[m[1]+"-"+m[2]+"-"+m[3]] = string(b)
@@ -445,6 +508,9 @@ func (c *connectServer) CreateConnectCluster(ctx context.Context, req *mkpb.Crea
 	}
 	if in.GetKafkaCluster() == "" {
 		return nil, apierror.InvalidArgument("connect_cluster.kafka_cluster is required")
+	}
+	if err := checkGoogleHosts("connect_cluster.config", in.GetConfig()); err != nil {
+		return nil, err
 	}
 	if err := s.checkWorkerVPC(ctx, in); err != nil {
 		return nil, err
@@ -599,6 +665,9 @@ func (c *connectServer) UpdateConnectCluster(ctx context.Context, req *mkpb.Upda
 	if err := checkLabels(next.GetLabels()); err != nil {
 		return nil, err
 	}
+	if err := checkGoogleHosts("connect_cluster.config", next.GetConfig()); err != nil {
+		return nil, err
+	}
 	m := connectClusterRE.FindStringSubmatch(next.GetName())
 	if err := s.checkConnectGcp(ctx, m[2], next.GetGcpConfig()); err != nil {
 		return nil, err
@@ -717,10 +786,17 @@ var connectRebalanceWait = 60 * time.Second
 // because of a conflicting operation (e.g. worker rebalance)". Its other
 // 409, "Connector X already exists", is no such thing.
 func rebalancing(b []byte, code int) bool {
+	m := strings.ToLower(restErr(b, code))
+	// A worker that is not the leader forwards a write to the leader's
+	// URL; while a rebalance moves the leadership that URL can refuse the
+	// connection, and Kafka Connect answers 500 "IO Error trying to forward
+	// REST request" (#2680's run): a moment's wait as well.
+	if code == http.StatusInternalServerError && strings.Contains(m, "trying to forward rest request") {
+		return true
+	}
 	if code != http.StatusConflict {
 		return false
 	}
-	m := strings.ToLower(restErr(b, code))
 	return strings.Contains(m, "momentarily") || strings.Contains(m, "rebalanc") || strings.Contains(m, "conflicting operation")
 }
 

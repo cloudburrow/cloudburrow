@@ -83,9 +83,13 @@ type alloyDBService struct {
 	mlAddr   string
 	// omniRelay is the AlloyDB Omni engine's model relay (#2290), and host
 	// the cluster-host publication, whose Service gives the relay its
-	// cluster IP; nil without one.
-	omniRelay *alloydb.OmniRelay
-	host      func() *clusterHost
+	// cluster IP; nil without one. relayMu guards omniRelay, which an
+	// Omni server's start serves again when it is not serving (#2681),
+	// and relayStopped, set by Stop.
+	omniRelay    *alloydb.OmniRelay
+	relayMu      sync.Mutex
+	relayStopped bool
+	host         func() *clusterHost
 	// keys is Cloud KMS for customer-managed keys (#2313); nil without kms.
 	keys *cmek.Keys
 	// networks are Compute Engine's networks, whose private services
@@ -170,6 +174,14 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 		state = filepath.Join(s.cfg.InstanceDir(), "alloydb.json")
 	}
 	s.engine = newAlloyDBEngine(s.cfg, s.logw)
+	// What a server without outbound public IP still reaches on this
+	// machine (#2573): its published ports.
+	s.engine.publishedPorts = func() []int {
+		if s.host == nil {
+			return nil
+		}
+		return s.host().PublishedPorts()
+	}
 	opts := alloydb.Options{Engine: s.engine, BackupsDir: filepath.Join(s.cfg.InstanceDir(), "alloydb-backups"),
 		ConnectorHost: s.cfg.BindAddress, Logf: s.logf,
 		AdminUser: components.AlloyDBAdminUser, AdminPassword: postgresAdminPassword(s.cfg),
@@ -286,8 +298,9 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 	}
 	// The Omni engine's model relay (#2290), before any server starts.
 	if err := s.serveOmniRelay(api); err != nil {
-		s.logf("AlloyDB: the AlloyDB Omni model relay: %v; Omni servers' Vertex AI calls are not served", err)
+		s.logf("AlloyDB: the AlloyDB Omni model relay: %v; an Omni server's start serves it again, and fails without it", err)
 	}
+	s.wireOmniML(api)
 	// The servers of the instances kept (a persistent instance's), and
 	// the removal of those that are not; then the automated backups.
 	s.stop = make(chan struct{})
@@ -416,6 +429,10 @@ func alloyDBLogWriter(api func() *logging.Server) func(alloydb.LogLine) {
 			Payload:   &loggingpb.LogEntry_TextPayload{TextPayload: l.Text},
 			Timestamp: timestamppb.New(l.At), Severity: sev, Labels: labels, InsertId: fmt.Sprintf("%016x", h.Sum64()),
 		}
+		// A line over Cloud Logging's 256 KiB entry (auto_explain's plan of
+		// a statement in a 1 MB extension script) is truncated to fit, as
+		// Google's agents truncate an over-limit text entry (#2659).
+		logging.FitEntry(e)
 		if _, err := srv.WriteLogEntries(context.Background(), &loggingpb.WriteLogEntriesRequest{Entries: []*loggingpb.LogEntry{e}}); err != nil {
 			log.Printf("alloydb: writing a server log line: %v", err)
 		}
@@ -433,10 +450,13 @@ func (s *alloyDBService) Stop(ctx context.Context) error {
 		_ = s.mlServer.Close()
 		s.mlServer, s.mlAddr = nil, ""
 	}
+	s.relayMu.Lock()
 	if s.omniRelay != nil {
 		_ = s.omniRelay.Close()
 		s.omniRelay = nil
 	}
+	s.relayStopped = true
+	s.relayMu.Unlock()
 	if s.engine != nil {
 		s.engine.Close()
 	}
@@ -490,6 +510,10 @@ type alloyDBEngine struct {
 	extFailed map[string]bool
 	extMu     sync.Mutex
 	buildExt  func(ctx context.Context, version string) (string, error)
+	// prebuilt: AlloyDB's server images are used only as they are in
+	// Docker, never built, and a version's that are not there fail its
+	// servers' start (alloyDBPrebuiltEnv, #2621).
+	prebuilt bool
 	// buildPostGIS builds a version's PostGIS image over its extensions
 	// image (#2310; nil: alloyDBPostGISImage) and buildPLV8RDKit its plv8
 	// and rdkit image over that (#2315; nil: alloyDBPLV8RDKitImage);
@@ -516,13 +540,22 @@ type alloyDBEngine struct {
 	// volume opened meanwhile is never swept.
 	volMu  sync.Mutex
 	opened map[string]bool
+	// publishedPorts are this machine's ports published to the cluster,
+	// which a server without outbound public IP still reaches (#2573,
+	// alloydboutbound.go; nil: none); kindNet the kind network's IPv4
+	// subnet and gateway, read once by inspectKindNetwork (nil: docker
+	// network inspect); egressMu guards them.
+	publishedPorts     func() []int
+	inspectKindNetwork func(ctx context.Context) (string, error)
+	kindNet            *[2]string
+	egressMu           sync.Mutex
 }
 
 func newAlloyDBEngine(cfg config.Config, logw io.Writer) *alloyDBEngine {
 	e := &alloyDBEngine{cfg: cfg, logw: logw,
 		inst: &components.Installer{Kubeconfig: cfg.KubeconfigPath(), Namespace: cfg.Cluster.Namespace, Instance: cfg.Name},
 		fwds: map[string]*netfwd.Forwarder{}, up: map[string]bool{}, pools: map[string]map[int]*netfwd.Forwarder{},
-		growers: map[string]func(){}, opened: map[string]bool{}}
+		growers: map[string]func(){}, opened: map[string]bool{}, prebuilt: alloyDBPrebuiltFromEnv()}
 	// sqlDumper names a created instance's server sqlinst-<name>; an
 	// AlloyDB server's Deployment is its name alone.
 	e.dump = &sqlDumper{cfg: cfg, exec: func(d string) func(context.Context, io.Reader, io.Writer, ...string) error {
@@ -780,7 +813,9 @@ func (e *alloyDBEngine) psql(ctx context.Context, server, script string) (string
 }
 
 func (e *alloyDBEngine) Start(ctx context.Context, spec alloydb.ServerSpec) error {
-	e.ensureExt(ctx, spec)
+	if err := e.ensureExt(ctx, spec); err != nil {
+		return err
+	}
 	if err := e.ensurePgAudit(ctx, spec); err != nil {
 		return err
 	}
@@ -803,7 +838,14 @@ func (e *alloyDBEngine) Start(ctx context.Context, spec alloydb.ServerSpec) erro
 			e.logf("AlloyDB: %s's service account key: %v", spec.Server, err)
 		}
 	}
-	b = e.withOmniML(ctx, b, spec)
+	if b, err = e.withOmniML(ctx, b, spec); err != nil {
+		e.logf("AlloyDB: %v", err)
+		return err
+	}
+	// Its own connections' egress, before its pod runs (#2573).
+	if err := e.SetOutbound(ctx, spec.Server, spec.OutboundPublicIP); err != nil {
+		return fmt.Errorf("the egress of %s: %w", spec.Server, err)
+	}
 	if err := e.inst.Apply(ctx, b.Manifest(e.inst.Namespace, e.inst.Instance)); err != nil {
 		return err
 	}
@@ -966,7 +1008,7 @@ func (e *alloyDBEngine) Restart(ctx context.Context, server string) error {
 func (e *alloyDBEngine) Remove(ctx context.Context, server string) error {
 	e.stopTunnel(ctx, server)
 	_, err := e.inst.Kubectl(ctx, "-n", e.inst.Namespace, "delete", "deployment/"+server, "service/"+server,
-		"persistentvolumeclaim/"+server+"-data", "--ignore-not-found", "--wait=true")
+		"persistentvolumeclaim/"+server+"-data", "networkpolicy/"+alloyDBOutboundPolicyName(server), "--ignore-not-found", "--wait=true")
 	if err != nil {
 		return err
 	}

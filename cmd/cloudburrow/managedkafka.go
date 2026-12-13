@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"cloud.google.com/go/logging/apiv2/loggingpb"
@@ -77,7 +78,9 @@ type managedKafkaService struct {
 	// it.
 	platformLog func(ctx context.Context, e *loggingpb.LogEntry) error
 
-	server *grpctransport.Server
+	// server is the API's server, an atomic as the Google API relay's
+	// connections read its address (#2680).
+	server atomic.Pointer[grpctransport.Server]
 	api    *managedkafka.Server
 	front  *managedkafka.Front
 	relay  *managedkafka.APIRelay
@@ -118,10 +121,10 @@ func (s *managedKafkaService) API() *managedkafka.Server {
 
 // Addr is the API's bound address.
 func (s *managedKafkaService) Addr() string {
-	if s == nil || s.server == nil {
+	if s == nil || s.server.Load() == nil {
 		return ""
 	}
-	return s.server.Addr()
+	return s.server.Load().Addr()
 }
 
 // MTLSAddr is the front's mTLS listener's bound address.
@@ -293,6 +296,19 @@ func (s *managedKafkaService) Start(ctx context.Context) error {
 			return forwarded(service)
 		}
 	}
+	// Managed Kafka's own API (its schema registries, a converter's
+	// schema.registry.url) is served in process too (#2680).
+	inProcess := backend
+	backend = func(service string) string {
+		if service == "managedkafka" {
+			srv := s.server.Load()
+			if srv == nil || srv.Addr() == "" {
+				return ""
+			}
+			return dialable(srv.Addr())
+		}
+		return inProcess(service)
+	}
 	relay, err := managedkafka.NewAPIRelay(front, net.JoinHostPort(s.cfg.BindAddress, "0"), backend)
 	if err != nil {
 		_ = front.Close()
@@ -317,13 +333,14 @@ func (s *managedKafkaService) Start(ctx context.Context) error {
 			}
 		}
 	}()
-	s.server = grpctransport.New(net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.ManagedKafka)))
-	s.server.Observe(s.calls)
+	srv := grpctransport.New(net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.ManagedKafka)))
+	s.server.Store(srv)
+	srv.Observe(s.calls)
 	if s.tracing != nil {
-		s.server.ServerOptions(s.tracing.ServerOptions()...)
+		srv.ServerOptions(s.tracing.ServerOptions()...)
 	}
 	for _, i := range s.interpose {
-		s.server.Interpose(i)
+		srv.Interpose(i)
 	}
 	var checks []grpc.UnaryServerInterceptor
 	if s.registryCheck != nil {
@@ -336,11 +353,11 @@ func (s *managedKafkaService) Start(ctx context.Context) error {
 	if s.requests != nil {
 		jsonAPI = rest.Observe(jsonAPI, s.requests)
 	}
-	s.server.ServeHTTP(jsonAPI)
-	if err := s.server.Register(func(g *grpc.Server) { api.Register(g) }); err != nil {
+	srv.ServeHTTP(jsonAPI)
+	if err := srv.Register(func(g *grpc.Server) { api.Register(g) }); err != nil {
 		return err
 	}
-	return s.server.Start(ctx)
+	return srv.Start(ctx)
 }
 
 // authorize checks a client's access token at the front: one this
@@ -387,8 +404,8 @@ func (s *managedKafkaService) authorizeKey(ctx context.Context, cluster string, 
 
 func (s *managedKafkaService) Stop(ctx context.Context) error {
 	var err error
-	if s.server != nil {
-		err = s.server.Stop(ctx)
+	if srv := s.server.Load(); srv != nil {
+		err = srv.Stop(ctx)
 	}
 	if s.relay != nil {
 		_ = s.relay.Close()

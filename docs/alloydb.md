@@ -195,8 +195,12 @@ Google's extensions page (re-read 2026-11-30, "Last updated 2026-11-17":
 are available on every AlloyDB instance". On the PostgreSQL engine every server runs its version's
 extensions image. CloudBurrow builds that image on the machine from the version's pinned
 PostgreSQL image (`components.AlloyDBExtBuild`), once per version, and loads it into the cluster;
-pgAudit's and `google_ml_integration`'s images are built over it. Each release in it is pinned by
-the hash of its GitHub archive:
+pgAudit's and `google_ml_integration`'s images are built over it. With
+`CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES=1` set on `up`, the instance builds none of a version's
+extensions, PostGIS, and plv8 and rdkit images: it uses them only as they already are in Docker
+(`go run ./tools/alloydbimages` builds them ahead, as CI does), and a server whose version's images
+are not there fails to start, saying so, rather than start without the extensions (#2621). Each
+release in it is pinned by the hash of its GitHub archive:
 
 | Extension | 14 | 15 | 16 | 17 | 18 | Google lists |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -1022,10 +1026,23 @@ process instead of Google:
 - `/etc/hosts` entries sending `oauth2.googleapis.com`, `discoveryengine.googleapis.com`,
   `aiplatform.googleapis.com` and every region's `REGION-aiplatform.googleapis.com` to the relay's
   Service, `cloudburrow-host-alloydb-googleapis`, at port 443 (a Service of its own: the
-  `cloudburrow-host` Service's 443 is Managed Kafka Connect's relay);
+  `cloudburrow-host` Service's 443 is Managed Kafka Connect's relay), and the key file's other
+  hosts, `accounts.google.com` and `www.googleapis.com`, to the same address, where the relay
+  refuses them at the TLS handshake, so no Google name an Omni server is given resolves to Google;
 - the AlloyDB CA (`CLOUDBURROW_ALLOYDB_CA_FILE`), which signs the relay's certificates, as
   `/etc/cloudburrow-ml/ca.pem`, named by `SSL_CERT_FILE`, `CURL_CA_BUNDLE` and
   `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH`.
+
+An Omni server never starts without the relay (#2681). Its start waits, for at most two minutes,
+for the relay's Service to be published in the cluster, reading it again every second, so a relay
+published meanwhile, or published again at a new address, is what the server is given; a relay
+that failed to start with `up` is started again by the next Omni server's start. When the relay
+cannot serve, or its Service is not published in time, the start fails with an error naming the
+relay and `cloudburrow-host-alloydb-googleapis`, and nothing is applied to the cluster: Omni is
+never run with Google's endpoints to fall back to. A server on PostgreSQL does not wait for it.
+`TestAlloyDBOmniStartWaitsForTheRelay2681`, `TestAlloyDBOmniStartFailsWithoutTheRelay2681`,
+`TestAlloyDBOmniRelayComingBackIsPickedUp2681` and `TestAlloyDBOmniConfigHasNoGoogleHost2681`
+check this with a stand-in kubectl in place of the cluster, as no test runs Omni.
 
 The relay (`CLOUDBURROW_ALLOYDB_OMNI_RELAY_ENDPOINT` on this machine; TLS only, the name sent as SNI,
 any other name refused at the handshake):
@@ -1073,8 +1090,9 @@ auto embeddings and optimized functions series), and calls of other providers' m
 
 `connection_pool_config.enabled` on a primary or read pool instance runs a pooler beside its
 server: PgBouncer (`edoburu/pgbouncer`, ISC licence), as Cloud SQL's managed pooling does here
-(#2141). Clients reach it on port 6432 at the instance's address; the connectors and the Auth
-Proxy are pooled too, in a pool of their own. Google's pooling flags (`pool_mode`,
+(#2141). Clients reach it on port 6432 at the instance's address (its private IP's, when it has
+public IP: see [Public IP](#public-ip-2462-2548)); the connectors and the Auth Proxy are pooled
+too, in a pool of their own. Google's pooling flags (`pool_mode`,
 `max_pool_size`, `min_pool_size`, `max_client_connections`, `client_connection_idle_timeout`,
 `server_connection_idle_timeout`, `query_wait_timeout`, `max_prepared_statements`,
 `ignore_startup_parameters`, `server_lifetime`, `stats_users`) are checked against Google's
@@ -1281,13 +1299,41 @@ it), and `network_config.authorized_external_networks` restricts the direct conn
   `network_config.authorized_external_networks`, the latter an empty list), as the console and
   gcloud's `--assign-inbound-public-ip=NO_PUBLIC_IP` do. Update masks take each
   `network_config.<field>` on its own.
-- A direct PostgreSQL connection (5432, and the pooler's 6432) at the public IP is accepted only
-  from an address of an authorized external network; with none, only the connectors and the
-  Auth Proxy connect (UNVERIFIED, re-read 2026-12-05, as Cloud SQL's public IP). The connectors' port 5433 and the
+- A direct PostgreSQL connection on 5432 at the public IP is accepted only from an address of an
+  authorized external network; with none, only the connectors and the Auth Proxy connect
+  (UNVERIFIED, re-read 2026-12-05, as Cloud SQL's public IP). The connectors' port 5433 and the
   private IP's listeners are not checked. A refused connection is closed at once.
+- "Managed connection pooling isn't supported for public IP connections"
+  (<https://docs.cloud.google.com/alloydb/docs/configure-managed-connection-pooling>, re-read
+  2026-12-07, #2574): the pooler's 6432 at the public IP resets every connection, from an
+  authorized network too, before anything is read. Google documents no message or error for it
+  (UNVERIFIED, re-read 2026-12-07): the reset is how a port nothing serves answers. The pooler, and its
+  statistics console, are reached at the private IP's 6432: the cluster's **Connectivity** and
+  the Instances list's **Port 6432 (connection pooling)** give where this machine serves it, and
+  the hidden column **Port 6432 (public IP, not pooled)** the public IP's. The connectors keep
+  their pool. Verified by `TestAlloyDBPoolingNotOverPublicIP2574` (the official Go client and
+  connector, and pgx) and `TestPoolingNotOverPublicIP2574`.
 - `network_config.enable_outbound_public_ip`, on primary and secondary instances only, gives two
-  `outbound_public_ip_addresses` (from 192.0.2.0/24, a documentation range). The instance's own
-  outbound connections do not yet go out from them (docs/gaps.md).
+  `outbound_public_ip_addresses` (from 192.0.2.0/24, a documentation range), and is the
+  instance's way out (#2573): Google's "so your database can initiate connections to external
+  sources", such as `dblink` or `postgres_fdw` to an external database
+  (<https://docs.cloud.google.com/alloydb/docs/connection-overview>, re-read 2026-12-07).
+  Without it, a server's own connections reach only its network: the cluster's other servers and
+  pods, the kind network's containers (Database Migration Service's sources, the VMs), and
+  Google's services as this machine serves them (its published ports: the model gateway, the
+  search and BigQuery relays). Anything else, the internet and this machine's other ports, is
+  dropped by the server's NetworkPolicy, so the connection's connect hangs until it times out
+  (dblink and postgres_fdw ignore `connect_timeout` from PostgreSQL 17 on, so they wait out TCP's
+  SYN retries, about two minutes, unless a `statement_timeout` ends them first). With it, the
+  policy is removed and the server's connections go out as any pod's. Turning it on or off is an
+  update operation that changes the running servers without a restart; a read pool never has
+  it. A destination sees this machine's address (the kind node's on Linux, the host's loopback
+  through Docker Desktop), not one of the two reported addresses, which nothing here can send
+  from (UNVERIFIED, re-read 2026-12-07: <https://docs.cloud.google.com/alloydb/docs/connect-public-ip>; so is
+  how Google's refusal shows, which is not documented).
+  Verified by `TestAlloyDBOutboundPublicIP2573` (the official Go client and connector, pgx, and
+  `dblink` to a PostgreSQL server the test starts on this machine) and
+  `TestOutboundPublicIPEgress2573`, `TestAlloyDBOutboundPolicy2573`.
 - The console has Enable Public IP and Authorized external networks with **Use my IP** (this
   browser's IPv4 address as a /32), Edit's **Outbound Public IP Connectivity**, the Connectivity
   rows, and each instance row's **View connectivity configuration**.
@@ -1387,7 +1433,19 @@ session's logging off:
   under the instance's flags, and a duration line only where the instance's own
   `log_min_duration_statement` would log it, is written to Cloud Logging as `projects/P/logs/alloydb.googleapis.com%2Fpostgres.log` on the
   `alloydb.googleapis.com/Instance` resource, which System insights' Log errors counts (severity
-  ERROR and above, the last day) and opens in Logs Explorer;
+  ERROR and above, the last day) and opens in Logs Explorer. A line over Cloud Logging's 256 KiB
+  entry limit ([quotas](https://docs.cloud.google.com/logging/quotas)) is truncated to fit, with
+  nothing added, as "Any LogEntry exceeding the size limit is dropped for jsonPayload logs and
+  truncated for textPayload logs" ([About GKE logs](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/about-logs),
+  read 2026-12-07); UNVERIFIED (re-read 2026-12-07) whether Google marks a truncated line. A record over 4 MiB is read as
+  its first 4 MiB. Each pass reads up to 32 MiB of a file; one more than 256 MiB behind (a burst
+  such as `auto_explain.log_min_duration` 0 during `CREATE EXTENSION postgis_tiger_geocoder`) is
+  read on from its last 32 MiB, the lines between passed over, so later lines arrive within
+  seconds; and the disk the csvlog files take is kept to about 1 GiB, by punching out the bytes
+  already read, oldest file first, checked every second, so no unread line is lost to it (#2659).
+  UNVERIFIED (re-read 2026-12-07): Google documents no retention or disk bound for a managed instance's own
+  log files, nor how its log shipping behaves under such a burst; AlloyDB Omni rotates at 200 MB
+  and keeps archives 7 days ([log rotation](https://docs.cloud.google.com/alloydb/omni/kubernetes/current/docs/configure-log-rotation));
 - has auto_explain (`alloydb_insights_explain` on the extensions image) log every top-level
   execution's plan (`sample_rate` 1 and `log_min_duration` 0, with `ALTER SYSTEM` and a reload,
   #2261): each execution's rows (the top
