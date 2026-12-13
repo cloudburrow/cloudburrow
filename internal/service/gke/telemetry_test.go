@@ -133,3 +133,38 @@ func TestDefaultTelemetry(t *testing.T) {
 	c = &containerpb.Cluster{MonitoringService: "monitoring.googleapis.com"}
 	wantCode(t, "legacy monitoring", defaultTelemetry(c), codes.InvalidArgument)
 }
+
+// TestMonitoringNoneAtCreate (#2620): a cluster created with
+// monitoringService none gives the metrics samplers nothing to read: no
+// system metrics, cAdvisor or kubelet metrics (which they read from each
+// kubelet through the API server's node proxy) and no managed collection.
+// TestGKEControlPlaneToNodesUnderTheFirewall2563 relies on it: those reads
+// kept the API server's pooled connection to the kubelet open under its
+// deny rule.
+func TestMonitoringNoneAtCreate(t *testing.T) {
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	s, _ := newCtlServer(t, &now)
+	ctx := context.Background()
+	const loc = "us-central1-a"
+	op, err := s.CreateCluster(ctx, &containerpb.CreateClusterRequest{Parent: "projects/p/locations/" + loc,
+		Cluster: &containerpb.Cluster{Name: "c1", InitialNodeCount: 1, MonitoringService: "none"}})
+	mustDone(t, s, loc, op, err)
+	c, err := s.GetCluster(ctx, &containerpb.GetClusterRequest{Name: "projects/p/locations/" + loc + "/clusters/c1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.MonitoringService != "none" || len(c.GetMonitoringConfig().GetComponentConfig().GetEnableComponents()) != 0 ||
+		c.GetMonitoringConfig().GetManagedPrometheusConfig().GetEnabled() {
+		t.Errorf("monitoring none at create: %q %v", c.MonitoringService, c.GetMonitoringConfig())
+	}
+	if c.LoggingService != loggingKubernetes {
+		t.Errorf("logging service = %q, want GKE's default", c.LoggingService)
+	}
+	ts := s.Telemetry()
+	if len(ts) != 1 {
+		t.Fatalf("Telemetry = %+v, want one cluster", ts)
+	}
+	if tt := ts[0]; tt.SystemMetrics || tt.CAdvisor || tt.Kubelet || tt.ManagedPrometheus || len(tt.ControlPlaneMetrics) != 0 || !tt.SystemLogs {
+		t.Errorf("target = %+v", tt)
+	}
+}

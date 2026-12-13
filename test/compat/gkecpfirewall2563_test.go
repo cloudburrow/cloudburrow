@@ -91,8 +91,16 @@ func TestGKEControlPlaneToNodesUnderTheFirewall2563(t *testing.T) {
 			gkeWait(t, cg, p, zone, op)
 		}
 	})
+	// Cloud Monitoring is off (monitoringService none): GKE's system
+	// metrics are read every 60 s from each kubelet through the API server
+	// (/api/v1/nodes/<node>/proxy/stats/summary), over the same pooled
+	// connection to the kubelet as kubectl logs, which they would keep from
+	// ever being idle for the 90 s that closes it. Under the deny below,
+	// logs then kept working on that connection for as long as the test
+	// polled (main run 49154379545, gke 9/35), as the stateful firewall
+	// lets an established connection be.
 	op, err := cg.CreateCluster(ctx, &containerpb.CreateClusterRequest{Parent: czone, Cluster: &containerpb.Cluster{Name: cname, InitialNodeCount: 1,
-		Network: netName, Subnetwork: subName,
+		Network: netName, Subnetwork: subName, MonitoringService: "none",
 		PrivateClusterConfig: &containerpb.PrivateClusterConfig{EnablePrivateNodes: true, MasterIpv4CidrBlock: master},
 		MasterAuth:           &containerpb.MasterAuth{ClientCertificateConfig: &containerpb.ClientCertificateConfig{IssueClientCertificate: true}}}})
 	if err != nil {
@@ -275,7 +283,8 @@ webhooks:
 	// (firewall/docs/firewalls, read 2026-12-13), and the API server
 	// keeps its connections to the kubelet (logs) and to the webhook open
 	// while they are used (idle 90 s, Kubernetes' transport default), so
-	// both are checked once those have closed.
+	// both are checked once those have closed: only this test uses them,
+	// with the cluster's system metrics off (above).
 	last := lastLogs
 	if lastWebhook.After(last) {
 		last = lastWebhook
