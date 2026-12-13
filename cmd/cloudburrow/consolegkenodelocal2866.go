@@ -29,9 +29,10 @@ import (
 //   - "This change requires recreating the nodes" (PR #2872 serves the
 //     re-creation).
 //
-// UNVERIFIED (2026-12-13): the details page's NodeLocal DNSCache row and
-// the Edit DNS provider dialog's layout; Google's pages name the controls
-// but show neither. CloudBurrow does not yet default the add-on on for
+// UNVERIFIED (re-read 2026-12-13, the page above and
+// https://docs.cloud.google.com/kubernetes-engine/docs/how-to/cloud-dns):
+// the details page's NodeLocal DNSCache row and the Edit DNS provider
+// dialog's layout; Google's pages name the controls but show neither. CloudBurrow does not yet default the add-on on for
 // Standard 1.34.1-gke.3720000 and later (#2880).
 
 // gkeNodeLocalDNSCacheLabel is the checkbox's label on both pages.

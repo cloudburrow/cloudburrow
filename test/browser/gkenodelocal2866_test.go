@@ -10,14 +10,14 @@ import (
 	"time"
 )
 
-// TestGKENodeLocalDNSCacheThroughTheBrowser2866 (#2866): Kubernetes
+// TestGKEServedNodeLocalDNSCacheThroughTheBrowser2866 (#2866): Kubernetes
 // Engine's Create cluster has Enable NodeLocal DNSCache under Networking's
 // Advanced networking options for a Standard cluster only. A Standard
 // cluster made there with it checked has addonsConfig.dnsCacheConfig
 // enabled in the API, and its details page shows NodeLocal DNSCache
 // Enabled; Edit DNS provider on the DNS provider row turns it off, which
 // the API and the details page then show.
-func TestGKENodeLocalDNSCacheThroughTheBrowser2866(t *testing.T) {
+func TestGKEServedNodeLocalDNSCacheThroughTheBrowser2866(t *testing.T) {
 	needService(t, "gkeclusters")
 	gkeAddr := endpoint(t, envGKE)
 	project := uniqueProject(t)
