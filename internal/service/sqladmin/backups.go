@@ -684,6 +684,9 @@ func (s *Server) restoreBackup(r *http.Request, base, project string, e Engine) 
 			s.dropMSChain(t.Instance)
 			s.mslog.mu.Unlock()
 			err = s.takePITRBase(t.Instance)
+		} else if err == nil {
+			// PostgreSQL's and MySQL's archived logs go too (#2445).
+			err = s.resetPITR(ctx, t)
 		}
 		if prev != "" {
 			s.setState(e.Instance(), prev)
