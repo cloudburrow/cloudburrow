@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/images"
 )
@@ -287,7 +288,10 @@ func (f *fakeRunner) Run(_ context.Context, name string, args ...string) (string
 	c := f.record(name, args)
 	switch {
 	case strings.HasPrefix(c, "docker image inspect "), strings.Contains(c, " crictl inspecti -q "):
-		if f.present[args[len(args)-1]] {
+		f.mu.Lock()
+		has := f.present[args[len(args)-1]]
+		f.mu.Unlock()
+		if has {
 			return "{}", nil
 		}
 		return "", errors.New("No such image")
@@ -842,5 +846,111 @@ func TestNameIndexSkipsAttestation2696(t *testing.T) {
 	}
 	if _, err := nameIndex([]byte(`{"manifests":[{"digest":"sha256:a"},{"digest":"sha256:b"}]}`), "n"); err == nil {
 		t.Error("two images accepted")
+	}
+}
+
+// slowImports is a fakeRunner whose ctr imports and docker loads each wait
+// until two of them are running, or a second has passed, and that counts
+// how many ran at once.
+type slowImports struct {
+	*fakeRunner
+	mu       sync.Mutex
+	running  int
+	most     int
+	two      chan struct{}
+	twoClose sync.Once
+	fail     string // an import of this archive fails
+}
+
+func (s *slowImports) Run(ctx context.Context, name string, args ...string) (string, error) {
+	c := name + " " + strings.Join(args, " ")
+	if !strings.Contains(c, " images import ") && !strings.HasPrefix(c, "docker load ") {
+		return s.fakeRunner.Run(ctx, name, args...)
+	}
+	s.mu.Lock()
+	s.running++
+	if s.running > s.most {
+		s.most = s.running
+	}
+	if s.running >= 2 {
+		s.twoClose.Do(func() { close(s.two) })
+	}
+	s.mu.Unlock()
+	select {
+	case <-s.two:
+	case <-time.After(time.Second):
+	}
+	defer func() { s.mu.Lock(); s.running--; s.mu.Unlock() }()
+	if s.fail != "" && strings.Contains(c, " images import ") {
+		s.fakeRunner.mu.Lock()
+		what := string(s.fakeRunner.copied[args[len(args)-1]])
+		s.fakeRunner.mu.Unlock()
+		if what == "archive:"+s.fail {
+			return "", errors.New("ctr: failed to import " + s.fail)
+		}
+	}
+	return s.fakeRunner.Run(ctx, name, args...)
+}
+
+// LoadHost and LoadNodes load several cached images at once (#2620): one
+// at a time, a slow CI runner's `up` spent nearly three minutes on them
+// (main run 49123174743's run 4/22). Every image still loads, and a failed
+// import is still LoadNodes' error, naming the image.
+func TestLoaderLoadsSeveralImagesAtOnce2620(t *testing.T) {
+	t.Parallel()
+	c := Cache{Dir: t.TempDir()}
+	p := testPlan()
+	// The cached Knative YAML names Knative's images, three more node images.
+	write(t, c.Path(Artifact{Kind: Manifest, Name: "serving-core.yaml", SHA256: p.Knative[0].SHA256}), []byte(coreYAML))
+	arts := c.Artifacts(p)
+	for _, a := range arts {
+		if a.Kind != Manifest {
+			write(t, c.Path(a), []byte("archive:"+a.Ref))
+		}
+	}
+	newRunner := func(fail string) *slowImports {
+		f := &fakeRunner{present: map[string]bool{}, loadAs: map[string]string{}}
+		for _, a := range arts {
+			f.loadAs[c.Path(a)] = a.Ref
+		}
+		return &slowImports{fakeRunner: f, two: make(chan struct{}), fail: fail}
+	}
+
+	r := newRunner("")
+	l := &Loader{Cache: c, Runner: r, Nodes: &images.Loader{ClusterName: "cloudburrow-x", Runner: r}, Out: io.Discard}
+	if err := l.LoadHost(context.Background(), arts); err != nil {
+		t.Fatal(err)
+	}
+	if r.most < 2 {
+		t.Errorf("LoadHost loaded %d image at a time, want several", r.most)
+	}
+	r.most, r.two, r.twoClose = 0, make(chan struct{}), sync.Once{}
+	if err := l.LoadNodes(context.Background(), arts); err != nil {
+		t.Fatal(err)
+	}
+	if r.most < 2 || r.most > loadWidth {
+		t.Errorf("LoadNodes imported %d images at a time, want 2 to %d", r.most, loadWidth)
+	}
+	for _, a := range arts {
+		if a.Kind == Manifest || a.Optional {
+			continue
+		}
+		if !r.present[a.Ref] {
+			t.Errorf("%s was not loaded", a.Ref)
+		}
+	}
+
+	var node Artifact
+	for _, a := range arts {
+		if a.Kind == NodeImage && !a.Optional {
+			node = a
+			break
+		}
+	}
+	r = newRunner(node.Ref)
+	l = &Loader{Cache: c, Runner: r, Nodes: &images.Loader{ClusterName: "cloudburrow-x", Runner: r}, Out: io.Discard}
+	err := l.LoadNodes(context.Background(), arts)
+	if err == nil || !strings.Contains(err.Error(), node.What) || !strings.Contains(err.Error(), "failed to import") {
+		t.Errorf("LoadNodes with %s's import failing = %v, want that failure, naming it", node.Ref, err)
 	}
 }

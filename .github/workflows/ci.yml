@@ -17,9 +17,20 @@ on:
 permissions:
   contents: read
 
+# A pull request's or merge group's newer push cancels its run in progress.
+# A push to main never does (#2620): main's runs take about 90 minutes and
+# landings merge faster, so cancel-in-progress cancelled most of them before
+# they finished (main runs 49075073682, 49085390522, 49089741994,
+# 49109352314, 49135698956 and 49145002818 on 2026-12-13, each at the next
+# push's start; 49135698956's last 45 compat parts all at 18:09:36, when
+# 49145002818 started). None of those runs could count towards #2620's
+# three first-attempt-green runs, and their cancelled parts' cleanup steps
+# failed for want of what setup never started. A main run now finishes;
+# GitHub keeps the newest pending one in the group, which tests every
+# commit before it too, as cli-integration.yml's does.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
   # No job may reach Google Cloud. The compatibility harness also refuses these
@@ -2905,6 +2916,7 @@ jobs:
           for n in "${images[@]}"; do .github/scripts/test-image.sh load "$n" "$RUNNER_TEMP/test-images"; done
 
       - name: Block the instance's kind nodes' egress
+        id: kindblock
         if: steps.part.outputs.instance == 'true'
         env:
           # The run's node-images-<group> artifacts, which the watch
@@ -3703,8 +3715,12 @@ jobs:
       # kind nodes made to leave the machine, refused and logged; a Google
       # host among them, a node whose block failed or a watch that died
       # fails the job. After the browser step, whose instance is the same.
+      # Only once the block's step ran: a part cancelled or failed before it
+      # has no block to check, and the check's "no state" failure only
+      # buried the job's real cause (main run 49135698956: 14 cancelled
+      # parts each showed a failed check besides; #2620).
       - name: Check the kind nodes' egress block
-        if: always() && steps.part.outputs.instance == 'true'
+        if: always() && steps.part.outputs.instance == 'true' && (steps.kindblock.outcome == 'success' || steps.kindblock.outcome == 'failure')
         # pipefail: with tee's status alone, a failed check passed the job
         # (#2641). And `up` only warns when it could not give the cluster's
         # pods the metadata server at metadata.google.internal and

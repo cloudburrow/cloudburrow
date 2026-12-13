@@ -6,6 +6,8 @@ import (
 	"io"
 	"os/exec"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/cloudburrow/cloudburrow/internal/images"
 )
@@ -24,16 +26,59 @@ type Loader struct {
 
 // LoadHost loads each cached host image the daemon lacks, less the
 // optional ones, which LoadHostOptional loads when something asks.
+// They load loadWidth at a time (#2620).
 func (l *Loader) LoadHost(ctx context.Context, arts []Artifact) error {
+	var todo []Artifact
 	for _, a := range arts {
 		if a.Kind != HostImage || a.Optional || !l.Cache.Has(a) {
 			continue
 		}
-		if err := l.loadHost(ctx, a); err != nil {
+		todo = append(todo, a)
+	}
+	return inParallel(ctx, todo, func(ctx context.Context, a Artifact) error { return l.loadHost(ctx, a) })
+}
+
+// loadWidth is how many cached images LoadHost and LoadNodes load at once.
+// One at a time, the run shard's `up` on a slow CI runner spent 1m11s
+// loading three host images and 1m45s importing 15 node images (main run
+// 49123174743's run 4/22: ready in 4m40s, of which those two were 2m56s),
+// time its part's tests then lacked. Each docker load or ctr import is
+// mostly one stream's decompression and writes, so a few at once use the
+// runner's other cores; images.Loader's imports are safe side by side
+// (importPath). More than this only contend for the disk.
+const loadWidth = 3
+
+// inParallel runs do for each artifact, loadWidth at a time, in arts'
+// order. It returns the error of the first artifact, in that order, that
+// failed; the ones already started finish, and none starts after a failure.
+func inParallel(ctx context.Context, arts []Artifact, do func(context.Context, Artifact) error) error {
+	errs := make([]error, len(arts))
+	sem := make(chan struct{}, loadWidth)
+	var wg sync.WaitGroup
+	var failed atomic.Bool
+	for i, a := range arts {
+		sem <- struct{}{}
+		if failed.Load() || ctx.Err() != nil {
+			<-sem
+			break
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if err := do(ctx, a); err != nil {
+				errs[i] = err
+				failed.Store(true)
+			}
+		}()
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
 			return err
 		}
 	}
-	return nil
+	return ctx.Err()
 }
 
 // LoadHostOptional loads one cached optional host image into Docker
@@ -63,18 +108,23 @@ func (l *Loader) loadHost(ctx context.Context, a Artifact) error {
 }
 
 // LoadNodes imports each cached node image into the cluster's nodes, less
-// the optional ones, which LoadOptional imports.
+// the optional ones, which LoadOptional imports; loadWidth at a time
+// (#2620).
 func (l *Loader) LoadNodes(ctx context.Context, arts []Artifact) error {
+	var todo []Artifact
 	for _, a := range arts {
 		if a.Kind != NodeImage || a.Optional || !l.Cache.Has(a) {
 			continue
 		}
+		todo = append(todo, a)
+	}
+	return inParallel(ctx, todo, func(ctx context.Context, a Artifact) error {
 		l.logf("  offline cache: %s\n", a.Ref)
 		if err := l.Nodes.ImportArchive(ctx, l.Cache.Path(a), a.Ref); err != nil {
 			return fmt.Errorf("%s: %w", a.What, err)
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 // LoadOptional imports one cached optional node image into the cluster's
@@ -90,8 +140,13 @@ func (l *Loader) LoadOptional(ctx context.Context, a Artifact) (bool, error) {
 	return true, nil
 }
 
+// logMu keeps the lines of loads running side by side (inParallel) whole.
+var logMu sync.Mutex
+
 func (l *Loader) logf(format string, a ...any) {
 	if l.Out != nil {
+		logMu.Lock()
+		defer logMu.Unlock()
 		fmt.Fprintf(l.Out, format, a...)
 	}
 }
