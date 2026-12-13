@@ -797,20 +797,21 @@ What this is tested to do, and what it is not:
 
 ## Upgrading
 
-**The upgrade promise (#1605, #1807, #2624).** State written by `v0.15.0`, the latest release,
-and by `v0.14.0` before it, loads in this one. What is checked: a persistent instance's state
+**The upgrade promise (#1605, #1807, #2624).** State written by `v0.16.0`, the latest release,
+and by `v0.15.0` and `v0.14.0` before it, loads in this one. What is checked: a persistent instance's state
 directory and cluster, brought up again by the new `cloudburrow up` with the same `--name` and
 `--state-dir`, and a `cloudburrow state save` archive, loaded with the new `cloudburrow state
 load`. What that release kept is read back as it was written, with these exceptions:
 
-- **What the older release never kept.** In `v0.15.0`, `v0.14.0` and every release since
+- **What the older release never kept.** In `v0.16.0`, `v0.15.0`, `v0.14.0` and every release since
   `v0.2.0`, Pub/Sub, Spanner, BigQuery, Bigtable and Cloud Logging's entries are not kept across a
   `stop` (see [What survives a restart](#what-survives-a-restart)): those emulators hold their
   data in memory, so a `stop` loses it in the older release itself, and there is nothing of it to
   upgrade. Pub/Sub's topics and subscriptions are in a `state save` archive and come back from it;
   Spanner's, BigQuery's and Bigtable's data is not in one either. In `v0.1.0`, Firestore was not
   kept. Cloud Run services are Knative objects in the cluster, which `up` keeps; the upgrade test
-  deploys none, and none of AlloyDB, Kubernetes Engine clusters or Compute Engine VMs.
+  deploys none. AlloyDB clusters with their rows, Kubernetes Engine clusters with their workloads
+  and Compute Engine VMs with their boot disks are seeded and read back (#2624).
 - **Cloud Storage on the volume, from before the builtin server (#519)** is migrated by `up`
   (#1606, below): `v0.1.0` kept its buckets in the layout of the server it ran then, which the
   builtin server cannot read. Every bucket keeps its location and storage class and every object
@@ -834,16 +835,17 @@ load`. What that release kept is read back as it was written, with these excepti
   Cloud SQL for PostgreSQL); its manifest names the rest and why.
 
 Checked against real instances by `test/upgrade` (`go test -tags upgrade ./test/upgrade/`, which
-builds `v0.15.0`, or takes its published binary from `CLOUDBURROW_UPGRADE_OLD_BIN`, seeds every
+builds `v0.16.0`, or takes its published binary from `CLOUDBURROW_UPGRADE_OLD_BIN`, seeds every
 service through the official clients, stops it, and reads everything back with this release, from
 the state directory and from the archive; `CLOUDBURROW_UPGRADE_OLDER=v0.14.0` runs it from
-`v0.14.0`, and `v0.2.0` and `v0.1.0` are still listed), nightly in CI by the Upgrade test workflow,
-once from `v0.15.0` and once from `v0.14.0` ([CI](ci.md#the-upgrade-test)), and in every CI run by
+`v0.14.0`, and `v0.2.0` and `v0.1.0` are still listed; `CLOUDBURROW_UPGRADE_PART=infra` runs its
+Kubernetes Engine and Compute Engine part), nightly in CI by the Upgrade test workflow, once from
+each of `v0.16.0`, `v0.15.0` and `v0.14.0` per part ([CI](ci.md#the-upgrade-test)), and in every CI run by
 `TestStateDirFromV020Loads`, `TestStateArchiveFromV020Loads`, `TestStateDirFromV010Loads`,
 `TestStateArchiveFromV010Loads` and `TestEarlierStorageSpoolLoads` against what each release
 wrote, kept in `cmd/cloudburrow/testdata/state-v0.2.0` and `state-v0.1.0`. A release that changes a
 stored layout reads the earlier one, through a state format migration (below); each release moves
-the promise to the two latest tags.
+the promise to the latest tags.
 
 Before 1.0 the promise covers two releases back: upgrading across more goes through each, or
 through `state save` and `state load`.
