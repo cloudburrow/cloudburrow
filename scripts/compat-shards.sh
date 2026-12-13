@@ -2269,3 +2269,31 @@ compat_part_seconds() {
 # Monitoring whatever endpoint they dial unless this is "true" (ci.yml sets
 # it for every job too; scripts/compat-env.sh prints it).
 export SPANNER_DISABLE_BUILTIN_METRICS=true
+
+# compat_part_cloudsql_majors <items>: the PostgreSQL major versions (12 to
+# 18) whose google_ml_integration image a part whose instance serves Cloud
+# SQL loads (#2556: every PostgreSQL 12+ server runs its version's image,
+# which the cloudsql-ml-images job builds once a run): 17, the version the
+# suites' helpers start, and every POSTGRES_<major> the part's compat and
+# browser tests' own functions name (compat_part_items' "<kind>\t<name>"
+# lines), ascending and space-separated. A version a test reaches through
+# a helper alone is built by the instance on its first server, about a
+# minute on a runner, not missed.
+compat_part_cloudsql_majors() {
+  local items=$1 root
+  root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+  LC_ALL=C awk -F '\t' '
+    FNR == NR { if (($1 == "c" || $1 == "b") && NF >= 2) want["func " $2 "("] = 1; next }
+    /^func Test/ { name = $0; sub(/\(.*/, "(", name); in_ = (name in want); next }
+    /^}/ { in_ = 0 }
+    in_ {
+      s = $0
+      while (match(s, /POSTGRES_1[2-8]/)) { m[substr(s, RSTART + 9, 2)] = 1; s = substr(s, RSTART + RLENGTH) }
+    }
+    END {
+      m["17"] = 1
+      out = ""
+      for (x = 12; x <= 18; x++) if (m[x ""]) out = out (out == "" ? "" : " ") x
+      print out
+    }' "$items" "$root"/test/compat/*_test.go "$root"/test/browser/*_test.go
+}

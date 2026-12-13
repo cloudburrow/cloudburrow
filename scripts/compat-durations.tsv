@@ -2476,6 +2476,7 @@ sql	b	TestCloudSQLStudioSQLServerThroughThePage	12
 sql	b	TestCloudSQLStudioThroughThePage	79
 sql	b	TestCloudSQLZonesNetworkingBackupsAndCharts	59
 sql	b	TestCloudSQLPSCDNSAutomationFields2348	40
+sql	b	TestCloudSQLVertexAIIntegrationField2556	20
 sql	b	TestConnectionPoliciesThroughTheBrowser	21
 sql	b	TestDataMigrationExistingDestinationThroughThePage	102
 sql	b	TestDataMigrationHeterogeneousThroughThePage	40
