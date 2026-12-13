@@ -127,8 +127,12 @@ func (s *Server) runOpLocked(project, scope, opType, target string, work func(co
 			}
 		}
 		delete(s.waiters, rel)
-		close(done)
+		// The outcome is on disk before anyone waiting is told it is done:
+		// a waiter (zoneOperations.wait, a test returning, `cloudburrow
+		// stop`) may remove or reread the state file the moment done
+		// closes (#2843: a test's TempDir cleanup raced the .tmp write).
 		_ = s.saveLocked()
+		close(done)
 	}()
 	return out, nil
 }
