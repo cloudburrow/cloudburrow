@@ -146,13 +146,15 @@ func TestNightlySQLEphemeralIsPinnedAndReadOnly(t *testing.T) {
 		// job-durations reads the run's jobs; sql-ephemeral's kindblock
 		// watch downloads the run's node-images-<group> artifacts (#2390);
 		// the prebuild jobs fetch an earlier night's artifact
-		// (fetch-artifact.sh --from-main).
-		case name == "job-durations" || name == "sql-ephemeral" || nightlyCarried[name]:
+		// (fetch-artifact.sh --from-main); the dataflow parts fetch their
+		// modules' template builds with fetch-artifact.sh while the
+		// instance starts (#2276).
+		case name == "job-durations" || name == "sql-ephemeral" || name == "dataflow" || nightlyCarried[name]:
 			if n != 1 || !strings.Contains(j, "    permissions:\n      contents: read\n      actions: read\n") {
 				t.Errorf("%s's %s does not ask for exactly contents: read and actions: read", nightlySQLWorkflow, name)
 			}
 		case n != 0:
-			t.Errorf("%s's %s job sets permissions; only job-durations, sql-ephemeral and the prebuild jobs read more than the repository", nightlySQLWorkflow, name)
+			t.Errorf("%s's %s job sets permissions; only job-durations, sql-ephemeral, dataflow and the prebuild jobs read more than the repository", nightlySQLWorkflow, name)
 		}
 	}
 	if strings.Contains(body, "secrets.") {
@@ -347,8 +349,8 @@ func TestNightlyPrebuildsAreCachedAndShared(t *testing.T) {
 		t.Errorf("%s's dataflow-templates job stops early; as the last stage it must finish the build", nightlySQLWorkflow)
 	}
 	if !strings.Contains(jobs["dataflow"], "needs: [matrix, build, test-binaries, dataflow-templates]") ||
-		!strings.Contains(jobs["dataflow"], "pattern: dataflow-templates-*") ||
-		!strings.Contains(jobs["dataflow"], `grep -qE "$COMPAT_DATAFLOW_TEMPLATE_TESTS" "$d/c"`) {
+		!strings.Contains(jobs["dataflow"], `compat_dataflow_modules "$d/c"`) ||
+		!strings.Contains(jobs["dataflow"], "bash .github/scripts/dataflow-part-templates.sh") {
 		t.Errorf("%s's dataflow parts are not given the dataflow-templates jobs' builds", nightlySQLWorkflow)
 	}
 	ri := jobs["ranger-image"]

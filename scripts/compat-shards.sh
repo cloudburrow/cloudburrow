@@ -949,7 +949,13 @@ COMPAT_SHARD_PARTS="storage:13 served:28 gke:32 gkeupgrade:8 computevms:12 vpcvm
 # keeps gke at 28 parts, its fullest part planning 480 s (472 without
 # it; compat_part_items and compat_part_seconds, each part checked).
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
-COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:43"
+# #2276 (2026-12-12): at 43 parts every dataflow part planned 421 to 480 s
+# (19,444 s in all), but a part's instance and tools take about 5.5
+# minutes of its 13 before its tests, even with the templates' builds
+# fetched alongside: at 50 every part but the two that hold
+# TestGcloudDataflowYAMLRun or TestGcloudDataflowYAMLRunJavaProvider (480
+# s each, alone) plans at most 420 s.
+COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:50"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
 # w a browser test on an instance of its own, x a step of the shard's), that
 # compat_part_items balances the parts by; scripts/compat-durations.sh
@@ -958,6 +964,40 @@ COMPAT_DURATIONS=${COMPAT_DURATIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pw
 # The AlloyDB server versions each test starts (#2621), which
 # compat_part_alloydb_majors reads.
 ALLOYDB_VERSIONS=${ALLOYDB_VERSIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/test/alloydb-versions.tsv}
+
+# The DataflowTemplates modules each test COMPAT_DATAFLOW_TEMPLATE_TESTS
+# selects launches templates from (#2276), which a nightly dataflow part
+# fetches the builds of, rather than all 22 modules' (23.7 GB, 4 to 6
+# minutes of the part's 13 in run 49036253171). test/repo holds the file
+# to the tests' sources.
+COMPAT_DATAFLOW_MODULES=${COMPAT_DATAFLOW_MODULES:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/compat-dataflow-modules.tsv}
+
+# compat_dataflow_modules <c-file>: the slugs (the module with / as -) of
+# the modules the tests in <c-file> (one a line) need, sorted, once each;
+# nothing when none launches a provided template. It fails on a template
+# test with no row, which a part would otherwise build with Maven for
+# longer than it may run.
+compat_dataflow_modules() {
+  [ -r "$COMPAT_DATAFLOW_MODULES" ] || { echo "compat_dataflow_modules: no $COMPAT_DATAFLOW_MODULES" >&2; return 1; }
+  LC_ALL=C awk -F '\t' -v tmpl="$COMPAT_DATAFLOW_TEMPLATE_TESTS" -v modfile="$COMPAT_DATAFLOW_MODULES" '
+    BEGIN {
+      while ((getline line < modfile) > 0) {
+        if (line ~ /^#/ || line == "") continue
+        split(line, f, "\t")
+        row[f[1]] = f[2]
+      }
+    }
+    $1 ~ tmpl {
+      if (!($1 in row)) { print "compat_dataflow_modules: " $1 " launches provided templates but has no row in " modfile > "/dev/stderr"; bad = 1; next }
+      n = split(row[$1], m, " ")
+      for (i = 1; i <= n; i++) { s = m[i]; gsub("/", "-", s); want[s] = 1 }
+    }
+    END {
+      if (bad) exit 1
+      for (s in want) print s
+    }' "$1" | LC_ALL=C sort
+  return "${PIPESTATUS[0]}"
+}
 
 # The crossservice shard's tests (COMPAT_CROSSSERVICE_TESTS), which the run shard skips:
 # Eventarc's, whose triggers route events from Cloud Storage, Pub/Sub,
