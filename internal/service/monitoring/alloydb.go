@@ -557,9 +557,22 @@ func (b *AlloyDBBuiltin) sampleOneLocked(in AlloyDBInstance, key string, primari
 	}
 	// Managed connection pooling (#2261).
 	b.poolsLocked(in, at)
-	if withPrev {
+	switch {
+	case withPrev && prev.HasTelemetry:
 		b.telemetryLocked(in, prev, res, span)
 		in.Executions = b.executionsLocked(in, prev, span)
+	case in.HasTelemetry && ownCounting:
+		// The collector's first reading of this server (#2723): its
+		// latencies, lock waits, wait events and executions start at zero
+		// with it, which began after the last sample (or with this
+		// process, at the first), reading a server started since from its
+		// start and one found running from then on. They are all this
+		// span's, not a baseline, which lost up to a minute of every new
+		// instance's queries. CloudBurrow's own statements (its set-up's,
+		// on the server's socket, and the collector's) are never in them.
+		base := AlloyDBInstance{HasTelemetry: true, HasExecutions: in.HasExecutions}
+		b.telemetryLocked(in, base, res, ownSpan)
+		in.Executions = b.executionsLocked(in, base, ownSpan)
 	}
 	b.mirror = nil
 	b.prev[key] = in

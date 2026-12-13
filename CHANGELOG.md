@@ -571,6 +571,11 @@ section and add its link at the bottom.
   the first `ai.initialize_embeddings` and `ai.refresh_embeddings` calls were never counted.
   pgAudit's `node/database/logging/audit/processed_bytes_count` and `processed_entries_count`
   likewise now include the records processed before that first sample (#2697).
+- AlloyDB query insights: a new instance's first minute of queries now appears in its insights
+  metrics (the aggregate, per-query and per-tag latencies, execution, IO and lock time, rows and
+  blocks, and the instance's wait events). The collector's first reading of a server had been
+  taken as a baseline, so everything it counted before the next sample was never published.
+  CloudBurrow's own set-up statements are still left out (#2723).
 - Console: the list filter's property menu is a listbox again, as Google Cloud console's is. Its
   options are reached with the arrow keys while it is open and are never Tab stops, and the menu
   closes as soon as focus leaves the filter box. Tab from the box had moved into the menu, which
