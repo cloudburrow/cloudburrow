@@ -1174,19 +1174,40 @@ re-read 2026-12-03: the `SqlBackupKind`, `backupRuns` and backups pages):
   server did not have it. The clone plugin copies InnoDB data only, as
   MySQL documents. MySQL 5.6 and 5.7 have no clone plugin: `PHYSICAL` is
   501 there, and on SQL Server, whose backups are `BACKUP DATABASE` files.
-- **Restore** (`restoreBackup`, a restore to a new instance, a Backup and DR
-  restore): the copy is unpacked beside the target's data directory and
-  started as a scratch server, on a socket only, with the target's own
-  binaries; its databases (and, on a created MySQL instance, its accounts)
-  replace the target's, as any restore's do. So a physical backup restores
-  only into an instance of the same `databaseVersion` (400 otherwise), as
-  Cloud SQL's backups page says of every backup.
-- **Point-in-time recovery** is unchanged: each backup, of either kind,
-  also takes the instance's recovery base.
+- **Restore into a created instance's lone server** (#2445: `restoreBackup`,
+  a restore to a new instance, a Backup and DR restore): the target's data
+  directory is swapped for the copy, as a physical restore does. The copy
+  is unpacked beside the data directory on the server's volume, with the
+  server's own configuration and identity (PostgreSQL's `postgresql.conf`,
+  `postgresql.auto.conf`, `pg_hba.conf`, `pg_ident.conf`; MySQL's
+  `auto.cnf`, `mysqld-auto.cnf` and TLS files); the server's Deployment is
+  scaled to none; a Job of the server's own image, with its volume,
+  replaces the data directory by the copy; and the server starts on it,
+  replaying the log the copy holds. The copy's databases, users and
+  passwords are then the instance's, as "Restoring from a backup ...
+  overwrites all of the current data on the instance". The server is
+  started again whether or not the swap went through.
+- **Restore into any other server** (a high-availability instance, whose
+  standby replicates the server's data directory; a primary with read
+  replicas; a replica; the servers `up` runs): the copy is started as a
+  scratch server, on a socket only, with the target's own binaries, and
+  its databases (and, on a created MySQL instance, its accounts) are loaded
+  into the target, which its standby and replicas then replicate.
+- Either way a physical backup restores only into an instance of the same
+  `databaseVersion` (400 otherwise), as Cloud SQL's backups page says of
+  every backup.
+- **Point-in-time recovery**: each backup, of either kind, also takes the
+  instance's recovery base. A restore into an existing PostgreSQL or MySQL
+  instance, of either kind of backup, drops its recovery bases and archived
+  log (on its volume and in the backup store) and takes a new base, as
+  "When you restore an existing instance using a backup, these archive logs
+  are deleted and won't be available to perform a PITR. Only new logs
+  generated after the restore is complete can be used for PITR"
+  (backup-recovery/restore, re-read 2026-12-12).
 
 Tested by `TestCloudSQLPhysicalBackups2418` (official Go client and
-connector: the servers `up` runs, both engines, and a created MySQL
-instance) and `TestGcloudSQLPhysicalBackups2418` (`gcloud sql backups
+connector: the servers `up` runs, both engines, created PostgreSQL and
+MySQL instances restored in place by the swap, and to a new instance) and `TestGcloudSQLPhysicalBackups2418` (`gcloud sql backups
 create`, `describe` showing `backupKind`, `restore`).
 
 ### Point-in-time recovery (#1330)
