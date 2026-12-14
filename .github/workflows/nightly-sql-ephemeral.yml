@@ -821,6 +821,11 @@ jobs:
         shard: [sql, sqlreplicas, alloydb, spark, dataflow]
     env:
       SHARD: ${{ matrix.shard }}
+    # actions: read, for an earlier main run's Kafka Connect plugin
+    # downloads (.github/scripts/kafka-connect-downloads.sh).
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -831,6 +836,16 @@ jobs:
         with:
           install_only: true
           version: v0.33.0
+      # Managed Kafka Connect's plugin downloads, for a shard that serves
+      # managedkafka: an earlier main run's copy (#2907), so prefetch
+      # fetches only what changed rather than ask Maven Central for every
+      # jar each run (main run 49198198654's iam: no answer, and two
+      # 6-minute timeouts).
+      - name: Fetch Managed Kafka Connect's plugin downloads
+        id: kafka
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/kafka-connect-downloads.sh "$SHARD" "$RUNNER_TEMP/cb/cache/kafka-connect-plugins" | tee -a "$GITHUB_OUTPUT"
       - name: Prefetch the shard's instance images
         run: |
           chmod +x bin/cloudburrow
@@ -877,13 +892,28 @@ jobs:
       fail-fast: false
       matrix:
         image: [sqlpscconnectors, alloydbconnectors, egress, envdns]
+    # actions: read, for an earlier main run's Maven downloads
+    # (.github/actions/maven-downloads).
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
+            .github/actions/maven-downloads
+            .github/scripts/fetch-artifact.sh
+            .github/scripts/maven-downloads.sh
             .github/scripts/test-image.sh
             test/compat/testdata/${{ matrix.image }}
           sparse-checkout-cone-mode: false
+      # What the image's build would fetch from Maven Central, fetched once
+      # a pin and carried from run to run (#2907): main run 49198198654's
+      # alloydbconnectors build got 429 for the Maven release in all three
+      # tries. MAVEN_DOWNLOADS, for the build.
+      - uses: ./.github/actions/maven-downloads
+        with:
+          image: ${{ matrix.image }}
       - name: Build the image
         env:
           IMAGE: ${{ matrix.image }}
