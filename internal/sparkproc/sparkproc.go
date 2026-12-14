@@ -35,6 +35,7 @@ package sparkproc
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // Job is one CALL of a stored procedure for Apache Spark.
@@ -210,6 +211,28 @@ const MaxDriverOutput = 4 << 20
 type Unavailable struct{ Msg string }
 
 func (u *Unavailable) Error() string { return u.Msg }
+
+// offlinePrefix begins every refusal of `up --offline` to fetch what its
+// cache lacks (#2759): prefetch.MissingError's, fetchPinned's, a build
+// base's.
+const offlinePrefix = "up --offline: "
+
+// OfflineRefusal is the refusal of `up --offline` to fetch something its
+// cache lacks, when err is or carries one (#2913): from its "up
+// --offline: " on, without what wrapped it on the way (a runner's "the
+// BigQuery connector for Spark is not available: "). It reads err's text,
+// since an engine's error crosses the runner's HTTP answer as text.
+func OfflineRefusal(err error) (string, bool) {
+	if err == nil {
+		return "", false
+	}
+	msg := err.Error()
+	i := strings.Index(msg, offlinePrefix)
+	if i < 0 || !strings.Contains(msg[i:], "not in the offline cache") {
+		return "", false
+	}
+	return msg[i:], true
+}
 
 // MaxJobBytes bounds a job's request: the code and every file.
 const MaxJobBytes = 512 << 20
