@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
@@ -42,6 +45,8 @@ func describeClusterError(err error) error {
 		return fmt.Errorf("%w\n\nRun `cloudburrow up` to create it.", err)
 	case errors.Is(err, cluster.ErrNotOwned):
 		return fmt.Errorf("%w\n\nCloudBurrow only manages clusters it created.", err)
+	case errors.As(err, new(*cluster.StopInterruptedError)):
+		return fmt.Errorf("%w\n\nRun `cloudburrow stop` again to stop what is left running.", err)
 	default:
 		return err
 	}
@@ -75,7 +80,12 @@ func runStop(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return describeClusterError(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(cfg.ShutdownTimeout))
+	// From here the user's Ctrl-C (or a SIGTERM) interrupts the stop, which
+	// then says what it left running, rather than killing it mid-way or
+	// being ignored (#2940).
+	intr, stopSignals := interruptContext()
+	defer stopSignals()
+	ctx, cancel := context.WithTimeout(intr, time.Duration(cfg.ShutdownTimeout))
 	defer cancel()
 	compute, err := connectCompute(ctx, cfg, stderr, false)
 	if err != nil {
@@ -95,11 +105,12 @@ func runStop(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stderr, "warning: releasing Compute Engine's encrypted disks: %v\n", err)
 	}
 	used := instanceNodeImages(ctx, cfg.Name)
-	// The nodes' stop is bounded by the cluster package, a node at a
-	// time, not by the services' shutdown timeout: Docker's own stop of a
-	// node takes up to 20 s, and asking again for an exit Docker missed
-	// (#2897) needs more than the 30 s (main run 49221467433).
-	if err := c.Stop(context.WithoutCancel(ctx)); err != nil {
+	// The nodes' stop is bounded by the cluster package, its listing and
+	// then a node at a time, not by the services' shutdown timeout:
+	// Docker's own stop of a node takes up to 20 s, and asking again for
+	// an exit Docker missed (#2897) needs more than the 30 s (main run
+	// 49221467433). Only the user's interrupt ends it early (#2940).
+	if err := c.Stop(intr); err != nil {
 		return describeClusterError(err)
 	}
 	fmt.Fprintf(stdout, "stopped cluster %s\n", c.Name())
@@ -109,6 +120,13 @@ func runStop(args []string, stdout, stderr io.Writer) error {
 	// rebuilds the rest (#2152).
 	cleanInstanceDocker(cfg.Name, cfg.InstanceDir(), used, stdout)
 	return nil
+}
+
+// interruptContext is the context `cloudburrow stop` stops the nodes on:
+// only SIGINT (Ctrl-C) or SIGTERM ends it. While it is in use those
+// signals end it instead of the process; stop restores their default.
+func interruptContext() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 }
 
 // runDelete destroys the cluster CloudBurrow created.

@@ -277,6 +277,12 @@ type watcher struct {
 	relayLog *os.File
 	nodes    map[string]context.CancelFunc
 	wg       sync.WaitGroup
+
+	// Tests' replacements in awaitRestart, when set: for start, for
+	// nodeState, and for restartPoll.
+	reblock     func(ctx context.Context, node, kind string)
+	state       func(ctx context.Context, node string) (string, error)
+	restartPoll time.Duration
 }
 
 func (w *watcher) logf(format string, args ...any) {
@@ -436,17 +442,21 @@ func (w *watcher) start(ctx context.Context, node, kind string, done *sync.WaitG
 		}
 		if err != nil {
 			switch {
-			case nctx.Err() != nil || !n.alive(ctx):
+			case nctx.Err() != nil:
+				return
+			case !n.alive(ctx):
 			case n.startedAt(ctx) != started:
 				// Stopped and started again while being blocked (an
 				// instance's stop and up: the stop's SIGTERM ended the
 				// docker exec, "exit status 143", main run 47715140373,
 				// run 1): the new start's event blocks it again, and
-				// check finds it unblocked if that fails too.
+				// awaitRestart does if that event does not come.
 				w.logf("node %s (%s) restarted while being blocked (%v); its start blocks it again", node, kind, err)
 			default:
 				w.logf("ERROR node %s (%s): %v", node, kind, err)
+				return
 			}
+			w.awaitRestart(ctx, nctx, node, kind, started)
 			return
 		}
 		if len(w.images) > 0 {
@@ -464,7 +474,89 @@ func (w *watcher) start(ctx context.Context, node, kind string, done *sync.WaitG
 			n.followPulls(nctx)
 		}()
 		n.keep(nctx)
+		// keep lets a node go once Docker says it stopped: followed
+		// until Docker starts it again or forgets it (#2940).
+		w.awaitRestart(ctx, nctx, node, kind, started)
 	}()
+}
+
+// restartPoll is how often awaitRestart asks Docker about a stopped node.
+const restartPoll = 3 * time.Second
+
+// nodeState is Docker's "{{.State.Running}} {{.State.StartedAt}}" of a
+// node.
+func nodeState(ctx context.Context, name string) (string, error) {
+	return docker(ctx, "inspect", "-f", "{{.State.Running}} {{.State.StartedAt}}", name)
+}
+
+// awaitRestart follows a node whose block keep (or start) let go because
+// Docker said it stopped, or it was stopping, until Docker runs it again
+// from a start other than started, and then blocks it again: start's
+// apply, and keep's check of the jumps every few seconds after it. Docker's
+// start event does the same, and replacing this run ends awaitRestart
+// (nctx); but a node Docker restarted without that event reaching the
+// watch was left unblocked until check (#2940). A block that cannot be
+// applied again is an ERROR, as at any start. awaitRestart ends when
+// Docker no longer knows the node, or the watch or a newer run of the
+// node's block ends nctx.
+func (w *watcher) awaitRestart(ctx, nctx context.Context, node, kind, started string) {
+	poll, state := restartPoll, nodeState
+	if w.restartPoll > 0 {
+		poll = w.restartPoll
+	}
+	if w.state != nil {
+		state = w.state
+	}
+	asked, seen := false, ""
+	for {
+		select {
+		case <-nctx.Done():
+			return
+		case <-time.After(poll):
+		}
+		s, err := state(nctx, node)
+		if err != nil {
+			if nctx.Err() != nil {
+				return
+			}
+			if noSuchContainer(err) {
+				return // removed; a node of that name again is a new start
+			}
+			if !asked {
+				w.logf("node %s (%s): asking Docker whether it started again: %v", node, kind, err)
+				asked = true
+			}
+			continue
+		}
+		running, at, _ := strings.Cut(s, " ")
+		if started == "" {
+			// start could not read when the node started: this is the
+			// start keep let go of.
+			started = at
+			continue
+		}
+		if running != "true" || at == started {
+			seen = ""
+			continue
+		}
+		if seen != at {
+			// Its start event, which replaces this run, comes in well
+			// under a poll: one more is left to it, so the node is not
+			// blocked twice at once.
+			seen = at
+			continue
+		}
+		if nctx.Err() != nil {
+			return // its start event got there first
+		}
+		w.logf("node %s (%s) started again (at %s, after %s) and no start event blocked it within %s: blocking it again", node, kind, at, started, poll)
+		if w.reblock != nil {
+			w.reblock(ctx, node, kind)
+		} else {
+			w.start(ctx, node, kind, nil)
+		}
+		return
+	}
 }
 
 // importWorkloads imports each of test/sampleimage.Workloads that
