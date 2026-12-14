@@ -41,6 +41,9 @@ func TestPoolMachineTypesByRegion(t *testing.T) {
 func TestWorkerPoolMachineTypeIsChecked(t *testing.T) {
 	s := NewServer(&Knative{}, "t", time.Minute)
 	cb := s.Builds(fakeFetcher{}, &fakeBuilder{got: make(chan BuildSpec, 1)}).CloudBuild()
+	// Worker pools are process-wide: forget this test's, so a second run
+	// (-count) creates them afresh.
+	t.Cleanup(func() { resetCloudBuildProject(projectPrefixes("proj-pool")) })
 	ctx := context.Background()
 	pool := func(mt string) *cbpb.WorkerPool {
 		return &cbpb.WorkerPool{Config: &cbpb.WorkerPool_PrivatePoolV1Config{PrivatePoolV1Config: &cbpb.PrivatePoolV1Config{

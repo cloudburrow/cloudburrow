@@ -30,6 +30,13 @@ func TestConsoleArtifactRegistryPackageFormats(t *testing.T) {
 	}
 	runadapter.UseRegistry(st)
 	t.Cleanup(func() { runadapter.UseRegistry(nil) })
+	// Repositories are process-wide: delete this test's (before the
+	// registry above is let go), so a second run (-count) creates them afresh.
+	t.Cleanup(func() {
+		if err := runadapter.ResetArtifactRegistry("console-pkg"); err != nil {
+			t.Error(err)
+		}
+	})
 	s := runadapter.NewServer(&runadapter.Knative{}, "t", time.Minute)
 	parent := "projects/console-pkg/locations/us-central1"
 	for id, f := range map[string]arpb.Repository_Format{"py": arpb.Repository_PYTHON, "js": arpb.Repository_NPM,

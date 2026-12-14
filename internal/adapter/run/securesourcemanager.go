@@ -75,6 +75,8 @@ func (m *SecureSourceManagerServer) Register(g grpc.ServiceRegistrar) {
 	ssmpb.RegisterSecureSourceManagerServer(g, m)
 }
 
+// ssmState holds the instances, repositories and their children of the
+// directory UseSourceManagerRoot last chose; resetSSMStateLocked empties it.
 var ssmState = struct {
 	mu        sync.Mutex
 	root      string // "" keeps repositories in a temporary directory
@@ -110,6 +112,29 @@ var ssmState = struct {
 	rules: map[string]*ssmpb.BranchRule{}, counters: map[string]int{}, prComments: map[string]*ssmpb.PullRequestComment{},
 	hooks: map[string]*ssmpb.Hook{}, authors: map[string]string{}, hookSecrets: map[string]string{}, prBuilds: map[string][]ssmPullBuild{}}
 
+// resetSSMStateLocked forgets every instance, repository and child held in
+// memory, so a newly chosen root holds only what was saved in it.
+func resetSSMStateLocked() {
+	ssmState.instances = map[string]*ssmpb.Instance{}
+	ssmState.repos = map[string]*ssmpb.Repository{}
+	ssmState.policies = map[string]iampolicy.Stored{}
+	ssmState.issues = map[string]*ssmpb.Issue{}
+	ssmState.issueComments = map[string]*ssmpb.IssueComment{}
+	ssmState.pulls = map[string]*ssmpb.PullRequest{}
+	ssmState.rules = map[string]*ssmpb.BranchRule{}
+	ssmState.counters = map[string]int{}
+	ssmState.prComments = map[string]*ssmpb.PullRequestComment{}
+	ssmState.hooks = map[string]*ssmpb.Hook{}
+	ssmState.authors = map[string]string{}
+	ssmState.hookSecrets = map[string]string{}
+	ssmState.prBuilds = map[string][]ssmPullBuild{}
+	ssmExtra = ssmSavedExtras{Labels: map[string][]SourceManagerLabel{}, Milestones: map[string][]SourceManagerMilestone{},
+		IssueMeta: map[string]SourceManagerIssueMeta{}, Pending: map[string][]SourceManagerPendingComment{}, HookAuth: map[string]bool{}}
+	// Cloud Build's 2nd-gen and Developer Connect's state is saved beside
+	// the repositories: it is read again from the root on next use.
+	cb2State.loaded, dcState.loaded = "", ""
+}
+
 // ssmIDRE is the instance and repository ID shape Google documents: lower
 // case letters, digits and hyphens, starting with a letter, at most 63.
 var ssmIDRE = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -117,7 +142,10 @@ var ssmIDRE = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
 const ssmStateFile = "state.json"
 
 // UseSourceManagerRoot sets the directory that holds the repositories and
-// their metadata, and loads what a previous run saved there.
+// their metadata, and loads what a previous run saved there. What memory
+// held for an earlier root is dropped: the state is exactly the
+// directory's, so a second call (a restart, or another test's directory)
+// never sees the first root's instances.
 func UseSourceManagerRoot(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -125,6 +153,7 @@ func UseSourceManagerRoot(dir string) error {
 	ssmState.mu.Lock()
 	defer ssmState.mu.Unlock()
 	ssmState.root = dir
+	resetSSMStateLocked()
 	b, err := os.ReadFile(filepath.Join(dir, ssmStateFile))
 	if err != nil {
 		return nil
