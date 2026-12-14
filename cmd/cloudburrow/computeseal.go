@@ -109,18 +109,44 @@ func nodeSh(ctx context.Context, node string, stdin io.Reader, script string, ar
 	return out.String(), nil
 }
 
+// nodeLoopAttachFn defines loop_attach IMG, which puts the image IMG on a
+// free loop device of the node and prints the device. A kind node's /dev
+// is a copy made when the node started: a loop device the kernel adds
+// later (the Docker VM's loop devices are shared by every instance's nodes
+// and servers) has no node there, and `losetup -f --show` then fails with
+// "device node /dev/loopN (7:N) is lost" (main run 49198198654,
+// TestManagedKafkaSchemaRegistrySerde, on /dev/loop8). loop_attach makes the
+// missing node, as Filestore's server does (internal/filestoreserver/image/
+// entrypoint.sh), and tries again when another node takes the device first.
+const nodeLoopAttachFn = `loop_attach() {
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    # losetup -f names the device even when it fails for want of its node.
+    d=$(losetup -f 2>&1 | grep -o '/dev/loop[0-9][0-9]*' | head -n 1) || true
+    if [ -n "$d" ]; then
+      [ -b "$d" ] || mknod "$d" b 7 "${d#/dev/loop}" 2>/dev/null || true
+      if losetup "$d" "$1" 2>/dev/null; then
+        echo "$d"
+        return 0
+      fi
+    fi
+    sleep 1
+  done
+  losetup -f --show "$1"
+}
+`
+
 // The node scripts. Each reads the hex dm-crypt key (and a header) from
 // standard input with the shell's read: printf is a built-in, so the key
 // is in no process's arguments.
 const (
 	// cryptOpenSh maps $2 (an image) as $1 and mounts it at $3.
-	cryptOpenSh = `set -e
+	cryptOpenSh = nodeLoopAttachFn + `set -e
 name=$1; img=$2; mnt=$3
 IFS= read -r key
 if ! dmsetup info "$name" >/dev/null 2>&1; then
   size=$(stat -c %s "$img")
   sectors=$(( (size - 4096) / 512 ))
-  loop=$(losetup -f --show "$img")
+  loop=$(loop_attach "$img")
   if ! printf '0 %s crypt aes-xts-plain64 %s 0 %s 8\n' "$sectors" "$key" "$loop" | dmsetup create "$name" --noudevsync; then
     losetup -d "$loop"; exit 1
   fi
@@ -134,13 +160,13 @@ mountpoint -q "$mnt" || mount /dev/mapper/"$name" "$mnt"
 	// cryptFormatSh makes $2 a new image of $4 bytes, its header the second
 	// line of standard input, with an empty ext4 file system, mapped as $1
 	// and mounted at $3.
-	cryptFormatSh = `set -e
+	cryptFormatSh = nodeLoopAttachFn + `set -e
 name=$1; img=$2; mnt=$3; size=$4
 IFS= read -r key; IFS= read -r header
 rm -f "$img"
 printf '%s\n' "$header" > "$img"
 truncate -s $((4096 + size)) "$img"
-loop=$(losetup -f --show "$img")
+loop=$(loop_attach "$img")
 if ! printf '0 %s crypt aes-xts-plain64 %s 0 %s 8\n' "$((size / 512))" "$key" "$loop" | dmsetup create "$name" --noudevsync; then
   losetup -d "$loop"; exit 1
 fi

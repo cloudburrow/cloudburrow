@@ -672,6 +672,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- Managed Service for Apache Kafka brokers' disks, Compute Engine's sealed disks and AlloyDB's
+  encrypted volumes attach to a loop device the kind node has no device node for again (main
+  run 49198198654, `TestManagedKafkaSchemaRegistrySerde`: "device node /dev/loop8 (7:8) is
+  lost"). The node's `/dev` is a copy made when it started, so a loop device the Docker VM's
+  kernel added later had no node there. The node scripts now attach through one `loop_attach`,
+  which makes the missing node (as Filestore's server does) and asks again when another node
+  takes the device first.
 - Cloud Logging keeps a burst's earlier entries again (#2875, main run 49172733506):
   `TestAlloyDBExtensions2311` failed on all five PostgreSQL versions with "no auto_explain plan
   line for ae2311-on-… in postgres.log", as the store's 1 GiB bound (Landing 213) dropped the plan
