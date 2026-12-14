@@ -411,13 +411,258 @@ jobs:
         run: |
           for c in $(kind get clusters 2>/dev/null); do kind delete cluster --name "$c" || true; done
 
+  # The compat test binary, the tools shim and sink (CLOUDBURROW_TEST_TOOLS_
+  # PREBUILT) and the cage test_bin runs it in, as functions.yml's
+  # test-binaries job builds them, for the functions job.
+  compat-binary:
+    name: build the compat test binary
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      - name: go test -c -tags=compat ./test/compat
+        run: |
+          mkdir -p "$RUNNER_TEMP/test-binaries"
+          go test -c -tags=compat -o "$RUNNER_TEMP/test-binaries/compat.test" ./test/compat
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/test-binaries/toolshim" ./test/compat/testdata/tools/shim
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "$RUNNER_TEMP/test-binaries/sink" ./test/compat/testdata/egress/sink
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/test-binaries/gocage" ./test/tools/gocage
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: offline-compat-binary
+          path: ${{ runner.temp }}/test-binaries
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  # Go, Node.js and Python functions built from source and deployed on
+  # amd64 kind nodes under `up --offline` (#2759): the buildpacks group's
+  # last proof. The arm64 hosts that proved every other offline group can
+  # build these sources but not run them: Google's builder makes
+  # linux/amd64 images only. `prefetch --on-demand=buildpacks` stores the
+  # builder, its run images, the lifecycle, the build's registry and the
+  # language runtimes, and drops what it pulled from Docker (#2868); `up
+  # --offline` then starts behind the kind nodes' egress block with no
+  # image cache of the block's own, and TestFunctionsSubmitBuildRuntimes2696
+  # builds each source through SubmitBuild, deploys it and reads its
+  # answer. The job fails unless all three subtests pass, the block's check
+  # shows no GOOGLE, BLOCKED, LOCALNAME or UNPREFETCHED line and no
+  # registry.k8s.io, and Docker pulled nothing from `up` to the end of the
+  # tests but the built images, from the build's own registry on
+  # 127.0.0.1 (the kind block watches the nodes only; Docker's image events
+  # cover the host: #2904 found an offline `up` that pulled from Docker
+  # Hub there).
+  functions:
+    name: Go, Node.js and Python functions, up --offline on amd64
+    runs-on: ubuntu-latest
+    # As functions.yml's parts: the deadlines from the job's start
+    # (.github/scripts/watchdog.sh, #2620).
+    timeout-minutes: 15
+    needs: [cli, compat-binary]
+    steps:
+      - name: Set the job's deadlines
+        run: |
+          {
+            echo "JOB_START=$(date +%s)"
+            echo "STEP_DEADLINE=$(( $(date +%s) + 810 ))"
+            echo "JOB_DEADLINE=$(( $(date +%s) + 780 ))"
+          } >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Go, for the egress block's watch, which kind-egress-block.sh start
+      # builds.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: offline-cli
+          path: bin
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: offline-compat-binary
+          path: ${{ runner.temp }}/test-binaries
+      - name: Put the binaries in place
+        run: |
+          chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test "$RUNNER_TEMP/test-binaries/gocage" "$RUNNER_TEMP/test-binaries/sink"
+          ./bin/cloudburrow version
+          {
+            echo "COMPAT_TEST=$RUNNER_TEMP/test-binaries/compat.test"
+            echo "GOCAGE=$RUNNER_TEMP/test-binaries/gocage"
+            echo "CLOUDBURROW_TEST_TOOLS_PREBUILT=$RUNNER_TEMP/test-binaries"
+          } >> "$GITHUB_ENV"
+
+      - name: Install kubectl
+        run: |
+          .github/scripts/fetch-url.sh -m 180 "kubectl v1.36.4" "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl" kubectl
+          chmod +x kubectl && sudo mv kubectl /usr/local/bin/
+
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          install_only: true
+          version: v0.33.0
+
+      # pack at the version dependencies.json pins, checked as in
+      # functions.yml: the test requires it on PATH.
+      - name: Install pack
+        run: |
+          .github/scripts/fetch-url.sh -m 180 "pack v0.40.9" https://github.com/buildpacks/pack/releases/download/v0.40.9/pack-v0.40.9-linux.tgz "$RUNNER_TEMP/pack.tgz"
+          echo "dc0ee1e931cf8a106d7555a01a214864f9acb60b77adf15d69b74df4404758e9  $RUNNER_TEMP/pack.tgz" | sha256sum -c -
+          sudo tar -xzf "$RUNNER_TEMP/pack.tgz" -C /usr/local/bin pack
+          pack version
+
+      # The network-layer egress block round the instance's kind nodes
+      # (#2390), with no image cache of its own: every image a node runs
+      # comes from the instance's offline cache, through its mirror.
+      - name: Block the instance's kind nodes' egress
+        run: |
+          scripts/kind-egress-block.sh start "$RUNNER_TEMP/kindblock" cloudburrow-ci
+          echo "CLOUDBURROW_TEST_KIND_EGRESS=$RUNNER_TEMP/kindblock" >> "$GITHUB_ENV"
+          echo "CLOUDBURROW_LOCAL_IMAGE_PULLS=true" >> "$GITHUB_ENV"
+
+      - name: Prefetch, up --offline, and deploy Go, Node.js and Python functions
+        run: |
+          # shellcheck source=.github/scripts/test-bin.sh
+          . .github/scripts/test-bin.sh
+          # shellcheck source=.github/scripts/watchdog.sh
+          . .github/scripts/watchdog.sh
+          watchdog_start functions.log
+          SERVICES=storage,run
+          CB=(--name ci --state-dir "$RUNNER_TEMP/cb" --services "$SERVICES"
+            --port-control 0 --port-storage 0 --port-run 0)
+
+          # Online: the instance's images and the buildpacks group, into the
+          # state directory's cache. Prefetch removes from Docker, by ID,
+          # every image it pulled once it is archived (#2868), so `up` loads
+          # them from the cache.
+          ./bin/cloudburrow prefetch "${CB[@]}" --on-demand=buildpacks > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }
+          tail -5 prefetch.log
+          df -h / | tail -1
+
+          # From here on Docker may pull nothing from off the machine.
+          docker events --filter type=image --format '{{.Action}} {{.Actor.ID}}' > docker-events.log 2>&1 &
+          events=$!
+          ./bin/cloudburrow up --offline --detach --detach-timeout 6m "${CB[@]}"
+          ./bin/cloudburrow wait --timeout 1m "${CB[@]}"
+          kubectl --kubeconfig "$RUNNER_TEMP/cb/ci/kubeconfig" get nodes -o jsonpath='{range .items[*]}{.status.nodeInfo.architecture}{"\n"}{end}' | tee arch.txt
+          if [ ! -s arch.txt ] || grep -vqx amd64 arch.txt; then echo "the cluster's nodes are not all amd64"; exit 1; fi
+
+          # Only the variables the test reads, each required (--strict): no
+          # gcloud, no tools container.
+          ./bin/cloudburrow env "${CB[@]}" --format json > env.json
+          COMPAT_ENV=$(scripts/compat-env.sh --strict --only RUN,STORAGE,KUBECONFIG,ADMIN_TOKEN --env-json env.json \
+            --cli "$PWD/bin/cloudburrow" -- "${CB[@]}")
+          eval "$COMPAT_ENV"
+
+          set -o pipefail
+          rc=0
+          CLOUDBURROW_TEST_FUNCTIONS=1 test_bin "$COMPAT_TEST" test/compat -count=1 -timeout "$(left)" -v -run '^TestFunctionsSubmitBuildRuntimes2696$' | tee functions.log || rc=1
+          kill "$events" 2>/dev/null || true
+          # go test exits 0 when a test skips, and on nodes that are not
+          # amd64 the test only builds: every language must have passed,
+          # deployed.
+          bad=
+          for t in TestFunctionsSubmitBuildRuntimes2696 TestFunctionsSubmitBuildRuntimes2696/go TestFunctionsSubmitBuildRuntimes2696/nodejs TestFunctionsSubmitBuildRuntimes2696/python; do
+            grep -qE -- "^ *--- PASS: $t \(" functions.log ||
+              { echo "$t did not pass: $(grep -E -- "^ *--- [A-Z]+: $t \(" functions.log || echo 'no result')"; bad=1; }
+          done
+          if grep -q 'built; not deployed' functions.log; then echo "a function was built but not deployed"; bad=1; fi
+          # Docker's pulls since `up`: only the built images, from the
+          # build's registry on the loopback.
+          echo "== Docker image events since up: $(cut -d' ' -f1 docker-events.log | sort | uniq -c | paste -sd' ' -)"
+          if grep '^pull ' docker-events.log | grep -vE '^pull (127\.0\.0\.1|localhost):[0-9]+/'; then
+            echo "Docker pulled the images above from off the machine under up --offline"; bad=1
+          fi
+          [ "$rc" = 0 ] && [ -z "$bad" ] || { echo "the offline Functions deploys did not pass"; exit 1; }
+          {
+            echo "## Functions, up --offline on amd64"
+            echo
+            grep -E -- '^ *--- PASS: TestFunctionsSubmitBuildRuntimes2696' functions.log | sed 's/^ */- /'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          ./bin/cloudburrow stop "${CB[@]}"
+
+      - name: Check the kind nodes' egress block
+        if: always()
+        # The check fails on a Google host; offline, nothing else may be
+        # tried either: no blocked attempt, no local name, no image a node
+        # asked for that the cache did not hold, and no registry.k8s.io.
+        run: |
+          set -o pipefail
+          scripts/kind-egress-block.sh check "$RUNNER_TEMP/kindblock" cloudburrow-ci | tee kindblock-check.log
+          for k in GOOGLE BLOCKED LOCALNAME UNPREFETCHED; do echo "$k $(grep -c "^$k " kindblock-check.log || true)"; done
+          if grep -E '^(GOOGLE|BLOCKED|LOCALNAME|UNPREFETCHED) ' kindblock-check.log || grep -F registry.k8s.io kindblock-check.log; then
+            echo "::error title=offline::the offline instance's nodes tried to reach off the machine"; exit 1
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: offline-functions-logs
+          path: |
+            functions.log
+            prefetch.log
+            docker-events.log
+            kindblock-check.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Collect diagnostics
+        if: failure()
+        run: |
+          mkdir -p diagnostics
+          ./bin/cloudburrow diagnose -o diagnostics/bundle.tar.gz --name ci --state-dir "$RUNNER_TEMP/cb" || true
+          kind get clusters > diagnostics/clusters.txt 2>&1 || true
+          docker ps -a > diagnostics/containers.txt 2>&1 || true
+          df -h > diagnostics/df.txt 2>&1 || true
+          for c in $(kind get clusters 2>/dev/null); do
+            kind export logs "diagnostics/$c" --name "$c" 2>&1 | tail -50 || true
+          done
+          # Bounded on purpose: a multi-megabyte dump helps nobody.
+          find diagnostics -type f -size +1M ! -name bundle.tar.gz -delete || true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: offline-functions-diagnostics
+          path: diagnostics
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Tear down
+        if: always()
+        run: |
+          PID=$(jq -r .pid "$RUNNER_TEMP/cb/ci/up.json" 2>/dev/null || true)
+          [ -n "$PID" ] && kill "$PID" 2>/dev/null || true
+          for c in $(kind get clusters 2>/dev/null); do kind delete cluster --name "$c" || true; done
+
   # Fails the run when any job of it took longer than 15 minutes, as
   # ci.yml's ci-green does (docs/ci.md, "No job over 15 minutes").
   durations:
     name: no job over 15 minutes
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [storage-server, bigquery-emulator, test-binary, cli, egress-cli, offline, egress]
+    needs: [storage-server, bigquery-emulator, test-binary, cli, egress-cli, offline, egress, compat-binary, functions]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:
