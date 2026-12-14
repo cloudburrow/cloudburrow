@@ -97,6 +97,9 @@ metadata:
 		secs := int64(t.AsDuration().Seconds())
 		fmt.Fprintf(&b, "      activeDeadlineSeconds: %d\n", max(secs, 1))
 	}
+	// A task past its timeout gets SIGTERM and, 10 s later, SIGKILL
+	// (instanceshutdown.go), as does one whose execution is cancelled.
+	fmt.Fprintf(&b, "      terminationGracePeriodSeconds: %d\n", shutdownGrace)
 	// Cloud Run's task environment. CLOUD_RUN_TASK_ATTEMPT (#1448) is how
 	// many times the task has been retried, 0 on its first attempt: the
 	// count of failures of its index that the Job controller writes on each

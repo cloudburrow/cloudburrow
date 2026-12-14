@@ -30,7 +30,9 @@ func TestWorkerPoolRendersADeployment(t *testing.T) {
 		t.Fatalf("renderWorkerPool: %v", err)
 	}
 	for _, want := range []string{"kind: Deployment", "replicas: 3", labelRevision + ": pool-00001-abc",
-		"image: docker.io/library/busybox:1.36", "name: A", labelWorkload + ": worker-pool-pool"} {
+		"image: docker.io/library/busybox:1.36", "name: A", labelWorkload + ": worker-pool-pool",
+		// Cloud Run's 10 s from SIGTERM to SIGKILL (#2945).
+		"    spec:\n      terminationGracePeriodSeconds: 10\n"} {
 		if !strings.Contains(dep, want) {
 			t.Errorf("Deployment lacks %q:\n%s", want, dep)
 		}
