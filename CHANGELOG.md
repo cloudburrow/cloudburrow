@@ -688,6 +688,11 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   only whether the panel was drawn open, which it is a frame after it is shown, so a quick
   keyboard user (main run 49172733506, `TestCloudSQLCommunicationPageOptIn2480`) was left with
   the panel open over the page; they now use `closeSettingsPanel`, which reads its button too.
+- `cloudburrow stop` no longer fails when Docker kills a kind node but misses its exit event
+  ("tried to kill container, but did not receive an exit event", main run 49172733506, run
+  4/29): it asks Docker again, up to six times five seconds apart, until Docker reports the
+  node stopped. Before, the stop failed and left a node Docker listed as running with no
+  processes, which the kind egress block's check then reported as a node it could not reach.
 - A new Standard GKE cluster is RUNNING only once kube-dns has left its control plane node for
   its nodes again (#2546, #2575): the CLI's Kubernetes Engine backend lacked `SettleSystemPods`,
   so the wait never ran and kube-dns pods kept the control plane's address (main run
