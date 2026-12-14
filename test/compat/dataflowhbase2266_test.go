@@ -4,13 +4,9 @@ package compat
 
 import (
 	"context"
-	"crypto/sha512"
-	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -35,62 +31,27 @@ import (
 // through its REST server (on 18080: the ZooKeeper HBase runs serves its
 // AdminServer on 8080, REST's default) over an SSH tunnel.
 
-// HBase's binary release and its SHA-512, as Apache publishes them
-// (archive.apache.org/dist/hbase/2.6.7/, the .sha512 beside it): the
-// version of the template's HBase client (hbase.client.version
-// 2.6.7-hadoop3 in DataflowTemplates' pom).
+// HBase's binary release, by its path under Apache's dist trees
+// (apacheMirrors: dlcdn.apache.org/hbase/2.6.7/, and
+// archive.apache.org/dist/hbase/2.6.7/), and its SHA-512, as Apache
+// publishes it (the .sha512 beside it): the version of the template's
+// HBase client (hbase.client.version 2.6.7-hadoop3 in DataflowTemplates'
+// pom). CI fetches it once a pin and hands it to the test (#2922,
+// apacheDownload); apachePins and .github/scripts/apache-downloads.sh hold
+// the same pin.
 const (
-	hbaseURL    = "https://archive.apache.org/dist/hbase/2.6.7/hbase-2.6.7-hadoop3-bin.tar.gz"
-	hbaseSHA512 = "2e0835a3ed8e5a9114f5d878deafb2f7a6b1c8386ba422d1a307fcc5551d452dc7da468729a43acf75dcfe0b20424cb48f72ed424dfd15f81b1b3624454ed82d"
-	hbaseDir    = "hbase-2.6.7-hadoop3"
+	hbaseRelease = "hbase/2.6.7/hbase-2.6.7-hadoop3-bin.tar.gz"
+	hbaseSHA512  = "2e0835a3ed8e5a9114f5d878deafb2f7a6b1c8386ba422d1a307fcc5551d452dc7da468729a43acf75dcfe0b20424cb48f72ed424dfd15f81b1b3624454ed82d"
+	hbaseDir     = "hbase-2.6.7-hadoop3"
 )
 
-// hbaseArchive downloads HBase's release once (kept under the temporary
-// directory, which gcloud's tools container mounts, like imageArchive's),
-// checked against hbaseSHA512, and answers its path.
+// hbaseArchive is HBase's release (kept under the temporary directory,
+// which gcloud's tools container mounts, like imageArchive's), checked
+// against hbaseSHA512: CI's copy (APACHE_DOWNLOADS), or else downloaded
+// once (apacheDownload).
 func hbaseArchive(t *testing.T) string {
 	t.Helper()
-	imageArchiveMu.Lock()
-	defer imageArchiveMu.Unlock()
-	dir := filepath.Join(os.TempDir(), "cloudburrow-compat-images", "hbase-"+hbaseSHA512[:12])
-	p := filepath.Join(dir, hbaseDir+"-bin.tar.gz")
-	if _, err := os.Stat(p); err == nil {
-		return p
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
-	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, hbaseURL, nil)
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("download HBase: %v", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("download HBase: %s", resp.Status)
-	}
-	tmp := p + ".tmp"
-	f, err := os.Create(tmp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.Remove(tmp)
-	h := sha512.New()
-	if _, err := io.Copy(io.MultiWriter(f, h), resp.Body); err != nil {
-		t.Fatalf("download HBase: %v", err)
-	}
-	if err := f.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != hbaseSHA512 {
-		t.Fatalf("HBase's release has SHA-512 %s; want %s", got, hbaseSHA512)
-	}
-	if err := os.Rename(tmp, p); err != nil {
-		t.Fatal(err)
-	}
-	return p
+	return apacheDownload(t, hbaseRelease)
 }
 
 // hbaseServer is a running HBase on a VM.

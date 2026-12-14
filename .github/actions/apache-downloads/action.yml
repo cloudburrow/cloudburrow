@@ -1,0 +1,75 @@
+name: Apache releases compat tests download
+description: >-
+  The Apache releases compat tests download themselves (#2922: HBase's
+  binary release, for the nightly's
+  TestDataflowProvidedBigtableChangeStreamsToHBase), fetched once a pin
+  rather than once a run, and never by the test binary, which CI runs
+  behind gocage: nightly run 49085529600 lost the test when the cage
+  refused its download from archive.apache.org. The files go from run to
+  run as an artifact named by their pins (apache-downloads-<hash>), as the
+  Maven downloads do (.github/actions/maven-downloads): the newest one an
+  earlier run on main kept is fetched (.github/scripts/fetch-artifact.sh
+  --from-main), what it lacks is fetched from Apache's CDN or its archive
+  (.github/scripts/apache-downloads.sh, waiting out a 429's Retry-After),
+  and every file is checked against its SHA-512 either way. Then
+  APACHE_DOWNLOADS names the directory, where test/compat's apacheDownload
+  finds each file and checks it again. A run on main uploads the set
+  again, whole, so the next runs find it (unless keep is false); nothing
+  fails here. The caller checks out .github/actions/apache-downloads,
+  .github/scripts/apache-downloads.sh, .github/scripts/fetch-artifact.sh
+  and the gh-api.sh it sources, and its job has actions: read.
+inputs:
+  budget:
+    description: seconds apache-downloads.sh may spend fetching what the earlier run's copy lacks
+    required: false
+    default: "600"
+  keep:
+    description: >-
+      "false": never upload the set, even on main (a compat part, of which
+      several may fetch it; the nightly's apache-downloads job keeps it)
+    required: false
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - name: Key the Apache downloads by their pins
+      id: key
+      shell: bash
+      run: |
+        h=$(bash .github/scripts/apache-downloads.sh pins | sha256sum | cut -c1-32)
+        echo "name=apache-downloads-$h" >> "$GITHUB_OUTPUT"
+    - name: Fetch the Apache downloads
+      id: fetch
+      shell: bash
+      env:
+        NAME: ${{ steps.key.outputs.name }}
+        GH_TOKEN: ${{ github.token }}
+        FETCH_ARTIFACT_SECONDS: "180"
+        FETCH_BUDGET: ${{ inputs.budget }}
+      run: |
+        dir=$RUNNER_TEMP/apache-downloads
+        if bash .github/scripts/fetch-artifact.sh --from-main "$dir" "$NAME"; then
+          echo "== $NAME: an earlier run's copy"
+        elif [ $? -eq 3 ]; then
+          echo "== $NAME: no earlier run on main kept one; fetching from Apache"
+        else
+          echo "::warning title=apache-downloads::$NAME: the earlier run's artifact did not download; fetching from Apache"
+        fi
+        if bash .github/scripts/apache-downloads.sh fetch "$dir"; then
+          echo "complete=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "::warning title=apache-downloads::some Apache downloads did not come (named above); a test that needs one fetches it itself"
+        fi
+        echo "APACHE_DOWNLOADS=$dir" >> "$GITHUB_ENV"
+    # Only main's runs keep a copy, each run's afresh (four days), so the
+    # newest is never older than main's last run.
+    - if: inputs.keep == 'true' && steps.fetch.outputs.complete == 'true' && github.ref == 'refs/heads/main'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.key.outputs.name }}
+        path: ${{ runner.temp }}/apache-downloads
+        retention-days: 4
+        if-no-files-found: error
+        overwrite: true
+        # tar.gz files: compressed already.
+        compression-level: 0

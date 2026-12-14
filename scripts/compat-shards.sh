@@ -1120,6 +1120,15 @@ COMPAT_MAVEN_FIXTURE_TESTS_pkgtools='^TestCloudAsset2366Packages$'
 COMPAT_MAVEN_FIXTURE_TESTS_dataflowjava='^TestJavaDataflow'
 COMPAT_MAVEN_FIXTURE_TESTS_dataflowexpansion='^Test(PythonDataflow(BigtableRead|BeamYAMLJavaProvider)|GoDataflowBigQuery(Read)?)$'
 COMPAT_MAVEN_FIXTURE_TESTS_dataflowjdbc='^TestDataflowProvidedJdbcToBigQuery$'
+# The compat tests that download a pinned Apache release (#2922, test/compat's
+# apacheDownload: HBase's, for the Bigtable change streams to HBase
+# template): a part with one fetches the Apache downloads first
+# (compat_part_apache_downloads, .github/actions/apache-downloads), once a
+# pin, into APACHE_DOWNLOADS, where the test finds them; the test binary,
+# behind gocage, cannot reach Apache. test/repo's
+# TestNoJobFetchesFromApacheBeyondItsCache holds the list to the tests
+# that reach apacheDownload, transitively.
+COMPAT_APACHE_DOWNLOAD_TESTS='^TestDataflowProvidedBigtableChangeStreamsToHBase$'
 # The AlloyDB server versions each test starts (#2621), which
 # compat_part_alloydb_majors reads.
 ALLOYDB_VERSIONS=${ALLOYDB_VERSIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/test/alloydb-versions.tsv}
@@ -2596,6 +2605,13 @@ compat_part_maven_fixtures() {
     if cut -f2 "$1" | grep -Eq "${!v}"; then out="$out${out:+ }$n"; fi
   done
   echo "$out"
+}
+
+# compat_part_apache_downloads <items>: "true" when a part with those items
+# runs a test of COMPAT_APACHE_DOWNLOAD_TESTS, which needs the Apache
+# downloads (.github/actions/apache-downloads), else "false".
+compat_part_apache_downloads() {
+  if cut -f2 "$1" | grep -Eq "$COMPAT_APACHE_DOWNLOAD_TESTS"; then echo true; else echo false; fi
 }
 
 # compat_part_alloydb_majors <items>: the PostgreSQL major versions of the

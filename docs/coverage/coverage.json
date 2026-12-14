@@ -31454,7 +31454,7 @@
           "test/compat/dataflowflex2215_test.go:142 TestPythonDataflowFlexTemplate",
           "test/compat/dataflowflexpkg2215_test.go:183 TestPythonDataflowFlexTemplatePackages",
           "test/compat/dataflowflexpkg2215_test.go:275 TestJavaDataflowFlexTemplate",
-          "test/compat/dataflowhbase2266_test.go:192 TestDataflowProvidedBigtableChangeStreamsToHBase",
+          "test/compat/dataflowhbase2266_test.go:153 TestDataflowProvidedBigtableChangeStreamsToHBase",
           "test/compat/dataflowiceberg2408_test.go:111 TestDataflowProvidedPostgreSQLIcebergYaml",
           "test/compat/dataflowiceberg2408_test.go:140 TestDataflowProvidedKafkaToIcebergYaml",
           "test/compat/dataflowiceberg2408_test.go:77 TestDataflowProvidedMySQLIcebergYaml",
