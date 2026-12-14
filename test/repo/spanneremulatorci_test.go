@@ -8,13 +8,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
-	"time"
 )
 
 // The patched Spanner emulator CI embeds (#2263, #2336): ci.yml's build job
@@ -97,10 +99,14 @@ func TestCIEmbedsThePatchedSpannerEmulator(t *testing.T) {
 	}
 }
 
-// scripts/spanner-emulator-fetch.sh against a fake gh: it fetches and checks
-// the pinned archive, answers 3 when no build is pinned for this checkout's
-// patches (an empty sum, or another version), and 1, leaving no archive,
-// when the release lacks it or its sum or contents differ from the pin.
+// scripts/spanner-emulator-fetch.sh against a fake of the release download
+// URLs (github.com/<repo>/releases/download/<tag>/<file>): it fetches and
+// checks the pinned archive, answers 3 when no build is pinned for this
+// checkout's patches (an empty sum, or another version), and 1, leaving no
+// archive, when the release lacks it or its sum or contents differ from the
+// pin. It never runs gh, so never calls the REST API (main run 49198198654
+// spent GITHUB_TOKEN's 1,000 requests an hour; the Landing 217 PR run's
+// build job failed this fetch on it).
 func TestSpannerEmulatorFetch(t *testing.T) {
 	repoRoot, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
@@ -166,38 +172,34 @@ func TestSpannerEmulatorFetch(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// A gh that records any call: the fetch must make none.
 	bin := t.TempDir()
-	// With $FAKE_RELEASES/.limited, the next download says "release not
-	// found", as gh did of a release that was there when the rate limit
-	// refused its lookup (main run 49109352314), and rate_limit gives the
-	// core resource spent until 2 s from then; otherwise none is spent.
-	gh := `#!/bin/sh
-if [ "$1 $2" = "api rate_limit" ]; then
-  if [ -f "$FAKE_RELEASES/.reset" ]; then
-    printf '{"resources":{"core":{"remaining":0,"reset":%s}}}' "$(cat "$FAKE_RELEASES/.reset")" | jq -r "$4"
-  else
-    printf '{"resources":{"core":{"remaining":10,"reset":0}}}' | jq -r "$4"
-  fi
-  exit 0
-fi
-# gh release download <tag> --repo <repo> --pattern <file>
-[ "$1 $2" = "release download" ] || { echo "fake gh: $*" >&2; exit 2; }
-echo "$*" >>"$FAKE_RELEASES/.calls"
-if [ -f "$FAKE_RELEASES/.limited" ]; then
-  rm -f "$FAKE_RELEASES/.limited"
-  echo $(($(date +%s) + 2)) >"$FAKE_RELEASES/.reset"
-  echo "release not found" >&2
-  exit 1
-fi
-rm -f "$FAKE_RELEASES/.reset"
-[ "$4 $5" = "--repo cloudburrow/cloudburrow" ] || { echo "fake gh: repo $5" >&2; exit 2; }
-f="$FAKE_RELEASES/$3/$7"
-[ -f "$f" ] || { echo "release not found or no asset $7" >&2; exit 1; }
-cp "$f" .
-`
-	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(gh), 0o755); err != nil {
+	ghCalls := filepath.Join(bin, "gh.calls")
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\necho \"$*\" >>"+ghCalls+"\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// The release download URLs, which answer 503 to the next
+	// $FAKE_RELEASES/.unavailable requests (a transient failure curl
+	// retries), and 404 for a file the release lacks.
+	var downloads atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		downloads.Add(1)
+		const prefix = "/cloudburrow/cloudburrow/releases/download/"
+		if r.Header.Get("Authorization") != "" {
+			t.Errorf("the release download sent an Authorization header")
+		}
+		if !strings.HasPrefix(r.URL.Path, prefix) {
+			http.NotFound(w, r)
+			return
+		}
+		if b, err := os.ReadFile(filepath.Join(releases, ".unavailable")); err == nil && len(b) > 0 {
+			os.WriteFile(filepath.Join(releases, ".unavailable"), b[1:], 0o644)
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		http.ServeFile(w, r, filepath.Join(releases, filepath.FromSlash(strings.TrimPrefix(r.URL.Path, prefix))))
+	}))
+	t.Cleanup(srv.Close)
 
 	pin := func(v string, sums map[string]string) {
 		raw, err := json.Marshal(map[string]any{"version": v, "release": "spanner-emulator-" + v, "sha256": sums})
@@ -211,7 +213,7 @@ cp "$f" .
 		dir := t.TempDir()
 		cmd := exec.Command("sh", filepath.Join(root, "scripts", "spanner-emulator-fetch.sh"), "-arch", arch, "-out", dir)
 		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
-			"FAKE_RELEASES="+releases, "GITHUB_REPOSITORY=cloudburrow/cloudburrow")
+			"SPANNER_RELEASE_BASE="+srv.URL, "GITHUB_REPOSITORY=cloudburrow/cloudburrow")
 		b, err := cmd.CombinedOutput()
 		code := 0
 		var ee *exec.ExitError
@@ -254,20 +256,14 @@ cp "$f" .
 	if b, err := os.ReadFile(filepath.Join(dir, "spanner-emulator-"+version+"-linux-amd64.tar.gz")); err != nil || !bytes.Equal(b, good) {
 		t.Errorf("the fetched archive is not the release's (%v)", err)
 	}
-	// A "release not found" while the rate limit is spent is no answer:
-	// the download is asked again after the reset, and the archive comes.
-	if err := os.WriteFile(filepath.Join(releases, ".limited"), nil, 0o644); err != nil {
+	// A transient failure (two 503s) is retried, and the archive comes.
+	if err := os.WriteFile(filepath.Join(releases, ".unavailable"), []byte("xx"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	os.Remove(filepath.Join(releases, ".calls"))
-	start := time.Now()
-	_, limitedOut, _ := run("amd64")
-	expect("the pinned archive after a rate-limited lookup", "amd64", 0, "OK")
-	if calls, _ := os.ReadFile(filepath.Join(releases, ".calls")); strings.Count(string(calls), "release download") != 3 {
-		t.Errorf("a rate-limited lookup then a plain fetch made %d downloads, want 2 then 1:\n%s\n%s", strings.Count(string(calls), "release download"), calls, limitedOut)
-	}
-	if took := time.Since(start); took < 2*time.Second || !strings.Contains(limitedOut, "waiting ") || !strings.Contains(limitedOut, "GitHub's rate limit") {
-		t.Errorf("a rate-limited \"release not found\" was not waited out (%s):\n%s", took, limitedOut)
+	downloads.Store(0)
+	expect("the pinned archive after two 503s", "amd64", 0, "OK")
+	if n := downloads.Load(); n != 3 {
+		t.Errorf("two 503s then the archive took %d requests, want 3", n)
 	}
 
 	expect("an archive with more than the build", "arm64", 1, "holds emulator_main gateway_main licenses.txt.gz other, want emulator_main gateway_main licenses.txt.gz")
@@ -281,6 +277,10 @@ cp "$f" .
 	expect("an archive missing from the release", "arm64", 1, "::error title=Spanner emulator missing::spanner-emulator-"+version+"-linux-arm64.tar.gz is not in the release "+tag)
 
 	expect("no architecture", "", 2, "-arch amd64 or -arch arm64 is required")
+
+	if calls, err := os.ReadFile(ghCalls); err == nil {
+		t.Errorf("spanner-emulator-fetch.sh ran gh, which calls the REST API:\n%s", calls)
+	}
 }
 
 func copyFile(t *testing.T, from, to string) {

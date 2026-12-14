@@ -919,8 +919,9 @@ parts then fetched the model from Hugging Face inside their deadline and timed o
 A compat part downloads its artifacts (the CLI, the test binaries, the VM images, the shard's
 instance images, the generation model, the stand-in binaries, and kindblock's on-demand
 `node-images-<group>`) with `.github/scripts/fetch-artifact.sh`, not `actions/download-artifact`.
-The script asks the API for each artifact's signed blob URL and fetches it in HTTP ranges, 16 at
-once, then checks the zip against the API's digest and extracts it. The artifact store's rate is
+The script asks for each artifact's signed blob URL (of the Actions results service, as
+`download-artifact` does: "Artifacts without the REST API") and fetches it in HTTP ranges, 16 at
+once, then checks the zip against the service's digest and extracts it. The artifact store's rate is
 per stream: with 60 jobs at once (PR #2456's run 47197909045), `download-artifact`'s one stream ran
 at 3 to 16 MB/s, and a 2 GB `instance-images-storage` took 146 to 619 s. In the same jobs,
 `actions/cache`'s segmented restores ran at 63 to 265 MB/s, and eight ranges of one artifact moved
@@ -1019,6 +1020,43 @@ outlive setup. `test/repo/networkbounds_test.go` fails on a `curl` without `--ma
 outside `bounded.sh` or `timeout`; `test/repo/fetchstall_test.go` runs the three scripts against a
 server that accepts a connection and never answers, and against one that trickles.
 
+### Maven Central, once a pin
+
+Maven Central answers a burst of requests with 429 Too Many Requests, and now and then not at all:
+main run 49198198654 lost the `alloydbconnectors` test image (and six compat parts with it) when
+it answered the image's Maven download with 429 for longer than curl's 31 s of backoff, and the
+`iam` shard's instance images when it answered none of the Kafka Connect jar requests until
+`cloudburrow prefetch`'s 6 minutes ran out (#2907). So no job asks it for a pinned file more than
+once a pin:
+
+- **The test images' Maven downloads.** Each test image that runs Maven (`sqlpscconnectors`,
+  `alloydbconnectors`, `envdns`) has an empty `maven-downloads` stage (`FROM scratch AS
+  maven-downloads`), which its Maven steps mount: the Maven release archive is taken from there
+  when it is there, and the local repository is seeded from its `m2`. The `test-images` jobs fill
+  it with `.github/actions/maven-downloads`: the newest `maven-downloads-<image>-<pins>` artifact
+  an earlier run on main kept (`fetch-artifact.sh --from-main`), then
+  `.github/scripts/maven-downloads.sh fetch`, which checks every file against the Dockerfile's
+  pins and the image's `maven-checksums.sha256` and fetches only what is missing, waiting out a
+  429's `Retry-After` within 300 s, with Apache's archive as the release's second source.
+  `test-image.sh build` passes the directory as the build's `maven-downloads` context
+  (`MAVEN_DOWNLOADS`), and Maven's trusted-checksums still check every jar it reads. A run on
+  main uploads the set again, whole, kept four days. A build without the context (a developer's,
+  or a CI run whose fetch fell short) fetches from Maven Central as before, curl now honouring
+  `Retry-After` and falling back to Apache's archive.
+- **The Kafka Connect plugins.** Before its prefetch each `instance-images` job of a shard that
+  serves `managedkafka` fetches the newest `kafka-connect-plugins-<hash of
+  internal/kafkaconnectimage/kafkaconnectimage.go>` artifact an earlier main run kept into the
+  cache's `kafka-connect-plugins` (`.github/scripts/kafka-connect-downloads.sh`); prefetch checks
+  each file against its pin and fetches only the rest. Main's `managedkafka` shard uploads the
+  directory again after its prefetch. `httpfetch.File` now bounds an attempt's wait for the
+  response by its stall bound (60 s), so an unanswered request is retried rather than held.
+- These are artifacts, not Actions caches, which have no room for them ("The Actions cache
+  budget"). `TestNoJobFetchesFromMavenCentralBeyondItsCache` (test/repo) fails when a test image's
+  Maven step does not mount `maven-downloads`, when a workflow builds a test image without the
+  action or runs an instance-images prefetch without the plugins' fetch, or when any other
+  workflow step names a Maven Central or Apache archive host (the nightly's `spark-jars`, which
+  carries its jars the same way, excepted).
+
 ### GitHub's rate limit
 
 A refusal by GitHub's rate limit is not an answer, and a fixed few retries seconds apart do not
@@ -1064,7 +1102,8 @@ script and workflow step that calls the GitHub API waits it out, within a bound 
   tried once but for a refusal by the limit, which created nothing, then after the reset `gh api
   rate_limit` gives, else 15 s doubling, up to 10 tries and no wait past 220 s;
   `TestTagJobWaitsOutTheRateLimitInline`). `scripts/spanner-emulator-fetch.sh` (ci.yml's build job,
-  release.yml) downloads the pinned archive through it (300 s a try, `SPANNER_FETCH_SECONDS`), and
+  release.yml) downloads the pinned archive through it with `curl` from the release's plain download
+  URL, no API call (300 s a try, `SPANNER_FETCH_SECONDS`; "Artifacts without the REST API" below), and
   `scripts/osv-mirror.sh` makes each of its `gh` calls through it: reads and the `--clobber`
   upload 3 tries, a pull request, issue or comment one.
 - `compat-coverage` (ci.yml) and `nightly-coverage` (nightly-sql-ephemeral.yml) keep
@@ -1074,8 +1113,9 @@ script and workflow step that calls the GitHub API waits it out, within a bound 
 - `tools/depcheck` (the Dependencies nightly) waits a refusal of `releases/latest` out the same
   way, within `-rate-wait` (5 minutes) for the whole run; past it the component is reported
   unreachable, saying it was the rate limit.
-- `.github/scripts/wait-artifact.sh` is left as it is: a failed poll is no answer there, it asks
-  again 10 s later, and at its deadline the job builds what it waited for.
+- `.github/scripts/wait-artifact.sh`: a failed poll is no answer there, it asks again 10 s later,
+  and at its deadline the job builds what it waited for. It asks the results service, not the REST
+  API (below).
 
 The durations jobs' sparse checkouts take `.github/scripts/gh-api.sh` with
 `scripts/ci-job-durations.sh`. `test/repo/ghratelimitrest_test.go` fails on a `gh` call in CI's
@@ -1087,6 +1127,81 @@ other action, and `actions: read`, `contents: read` and `issues: write` alone. `
 whose reset is 2 s or an hour away, and `fetch-artifact.sh` against a server answering 403 with
 `X-RateLimit-Reset`: the first pass after the reset, asking a refused page alone again; the second
 fail at once with the `::error` and pass nothing.
+
+### Artifacts without the REST API
+
+Waiting out the rate limit is no fix when a run's own jobs spend it. `GITHUB_TOKEN` has 1,000 REST
+requests an hour for the repository (15,000 only for an Enterprise Cloud account's; this
+repository's organisation is on the Team plan), shared by every run and job of the repository
+([docs](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)). Each
+compat part made about ten of them in `fetch-artifact.sh`, two an artifact (the lookup by name,
+then the download URL): the CLI, the test binaries, the shard's instance images, the tools image,
+each test image, the AlloyDB and Cloud SQL ML images, the VM images and kindblock's on-demand
+`node-images-<group>`. With some 360 parts a run, about 4,000 calls, main run 49198198654 (Landing
+216) failed 42 parts in setup on `X-RateLimit-Remaining: 0` with the reset 14 minutes away, and the
+Landing 217 pull request's build job failed "Fetch the pinned Spanner emulator" on `gh release
+download`'s lookups.
+
+So a CI job's own downloads make no REST call:
+
+- **The run's artifacts come through the Actions results service**, as `actions/download-artifact`
+  gets them: `ListArtifacts` and `GetSignedArtifactURL` of
+  `github.actions.results.api.v1.ArtifactService`, with the job's runtime token, which counts
+  against no REST limit. The runner gives that token to JavaScript actions only, so
+  `.github/actions/results-token` (a few lines of Node, no dependencies) writes it to
+  `$RUNNER_TEMP/.results-token/token` (mode 0600 in a 0700 directory, masked in the log, printed
+  nowhere) and sets
+  `FETCH_RESULTS_URL`, `FETCH_RESULTS_TOKEN_FILE` and the run's and job's backend IDs from its
+  `scp` claim (`FETCH_RESULTS_RUN`, `FETCH_RESULTS_JOB`) for the rest of the job.
+  `fetch-artifact.sh` then lists by name (one call), or the whole run at once for a glob (one call,
+  no pages, so none of the paging races above), and asks for each blob's signed URL (one call); the
+  parallel ranges, the bounds, the rate-limit waits and the zip's SHA-256 against the service's
+  digest are as before. `wait-artifact.sh` makes one `ListArtifacts` call a poll.
+- **In GitHub Actions both scripts refuse to run without it** (an `::error` naming the step to add),
+  so a new job cannot quietly go back to the REST API. Only `fetch-artifact.sh --from-main` (an
+  earlier run's artifacts, which only the REST API lists: the nightly's builds, and each run's
+  `test-images` Maven downloads and `instance-images` Kafka Connect plugins ("Maven Central, once a
+  pin"), a few calls a job in a handful of jobs, never in a compat part) and the repository
+  tests, outside Actions, still use the REST API with `GH_TOKEN`.
+- **The pinned Spanner emulator comes from the release's plain URL**,
+  `https://github.com/<repo>/releases/download/<tag>/<archive>` (the repository is public), with
+  `curl`, no token; the pinned SHA-256 and the archive's contents are checked as before. The
+  compat parts' LiteRT-LM fallback reads the latest release's tag from the
+  `/releases/latest` page's redirect, not `gh release view`.
+
+**The token lives only for a job's downloads.** It can write the run's artifacts and the Actions
+cache, and a compat part's tests run official SDKs, third-party clients and containers, so a push
+to main could otherwise poison a cache. Each job that runs `results-token` then runs "Drop the
+artifact service token" (`if: always()`) once its downloads are done and before any test: the file
+and its directory are deleted, `FETCH_RESULTS_*` are emptied for the later steps (so the scripts
+refuse to run there), and the step fails if the file is still there. The scripts read the token
+once, into a shell variable no child inherits, and hand it to `curl` as a header read from a pipe
+(`-H @<(printf ...)`), so it is on no command line. kindblock's watch, started in setup, reads it
+then and keeps it in memory for its on-demand `node-images-<group>` fetches (several gigabytes in
+all, so not fetched up front), passing it to each `fetch-artifact.sh` on a pipe
+(`FETCH_RESULTS_TOKEN_FILE=/dev/fd/3`). The nightly's dataflow parts start their templates'
+download in a setup step before the drop, in the background, and the test step waits for it.
+Nothing mounts `$RUNNER_TEMP`, `$HOME` or `/home/runner` themselves into a container (the tests
+mount their own subdirectories). The windows: ci.yml's `build` and `build-onnx` around "The
+embedded job's storage server and logging agent"; `instance-images` from its checkout to its VM
+images; the compat parts (`compat`, `compat-b`, any job on `*compat-steps`) from their checkout
+to the egress block (the localai parts' ISO conformance fetch, a `go test`, now comes after the
+drop); nightly-sql-ephemeral.yml's `sql-ephemeral`, `spark` and `dataflow` from their checkout
+to the egress block.
+`TestCIJobsFetchArtifactsWithoutTheRESTAPI` (`test/repo/restapibudget_test.go`) fails when a
+job, or a local action it uses, runs `fetch-artifact.sh` (but `--from-main`), `wait-artifact.sh`,
+`dataflow-part-templates.sh` or kindblock's on-demand fetch outside the token's window, and
+when a compat or matrix job's steps call the REST API for release assets or artifacts (`gh
+release`, `gh run download`, `gh api`, `api.github.com`, `/actions/artifacts`);
+`TestResultsTokenIsDroppedBeforeTests` fails on a job whose token is never dropped, a drop that
+is not `always()` or does not delete and check the file, a step that runs tests (`go test`,
+`test_bin`, the test binaries, `make test*`) while the token is there, a mount of `$RUNNER_TEMP`
+or a directory above it, and any other file naming `.results-token`; kindblock's
+`TestFetcherHandsTheResultsTokenOnAPipe` checks its pipe. `TestFetchArtifactThroughTheResultsService` runs `fetch-artifact.sh` and `wait-artifact.sh`
+against a fake results service whose REST side fails the test if called. A run's REST calls from
+these downloads went from about 4,000 (two an artifact a part, plus up to 42 a poll pair in the
+build jobs) to none; what is left is the run's few single-job calls (`ci-green`'s job listing, the
+report jobs).
 
 ### The kind nodes' egress block
 

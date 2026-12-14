@@ -1,0 +1,79 @@
+name: Maven downloads of a compat test image
+description: >-
+  What a compat test image's Docker build would fetch from Maven Central (the
+  Maven release archive and every jar and POM of its maven-checksums.sha256),
+  fetched once a pin rather than once a run (#2907): main run 49198198654
+  lost the alloydbconnectors image, and six compat parts with it, when Maven
+  Central answered the Maven download with 429 for longer than curl's
+  backoff. The files go from run to run as an artifact named by the image and
+  its pins (maven-downloads-<image>-<hash>), as the nightly's Spark jars do,
+  not in the Actions cache, which has no room for them (docs/ci.md, "The
+  Actions cache budget"): the newest one an earlier run on main kept is
+  fetched (.github/scripts/fetch-artifact.sh --from-main), what it lacks is
+  fetched from Maven Central (.github/scripts/maven-downloads.sh, waiting out
+  a 429's Retry-After; Apache's archive for the Maven release), and every
+  file is checked against its pin either way. Then MAVEN_DOWNLOADS names the
+  directory for test-image.sh build, which gives it to the build as its
+  maven-downloads context. A run on main uploads the set again, whole, so
+  the next runs find it; nothing fails here: what is missing the build
+  fetches itself. The caller checks out .github/actions/maven-downloads,
+  .github/scripts/maven-downloads.sh, .github/scripts/fetch-artifact.sh, the
+  gh-api.sh it sources and the image's directory, and its job has actions:
+  read.
+inputs:
+  image:
+    description: the test image (test-image.sh names)
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Key the image's Maven downloads by their pins
+      id: key
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+      run: |
+        lock=test/compat/testdata/$IMAGE/maven-checksums.sha256
+        if [ ! -f "$lock" ]; then
+          echo "the $IMAGE image fetches nothing from Maven Central"
+          echo "maven=false" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        h=$( { bash .github/scripts/maven-downloads.sh pins; cat "$lock"; } | sha256sum | cut -c1-32)
+        { echo "maven=true"; echo "name=maven-downloads-$IMAGE-$h"; } >> "$GITHUB_OUTPUT"
+    - name: Fetch the image's Maven downloads
+      id: fetch
+      if: steps.key.outputs.maven == 'true'
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        NAME: ${{ steps.key.outputs.name }}
+        GH_TOKEN: ${{ github.token }}
+        FETCH_ARTIFACT_SECONDS: "120"
+      run: |
+        dir=$RUNNER_TEMP/maven-downloads
+        if bash .github/scripts/fetch-artifact.sh --from-main "$dir" "$NAME"; then
+          echo "== $NAME: an earlier run's copy"
+        elif [ $? -eq 3 ]; then
+          echo "== $NAME: no earlier run on main kept one; fetching from Maven Central"
+        else
+          echo "::warning title=maven-downloads::$NAME: the earlier run's artifact did not download; fetching from Maven Central"
+        fi
+        if bash .github/scripts/maven-downloads.sh fetch "$IMAGE" "$dir"; then
+          echo "complete=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "::warning title=maven-downloads::$IMAGE: some Maven downloads did not come (named above); the image's build fetches them itself"
+        fi
+        echo "MAVEN_DOWNLOADS=$dir" >> "$GITHUB_ENV"
+    # Only main's runs keep a copy, each run's afresh (four days), so the
+    # newest is never older than main's last run.
+    - if: steps.fetch.outputs.complete == 'true' && github.ref == 'refs/heads/main'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.key.outputs.name }}
+        path: ${{ runner.temp }}/maven-downloads
+        retention-days: 4
+        if-no-files-found: error
+        overwrite: true
+        # Jars and a tar.gz: compressed already.
+        compression-level: 0

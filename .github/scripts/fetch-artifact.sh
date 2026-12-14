@@ -31,14 +31,27 @@
 # HTTP range requests, and its rate is per stream: 8 ranges moved 5.8 times
 # a single stream's bytes in the same 15 s.
 #
-# Needs GH_TOKEN (actions: read), GITHUB_REPOSITORY and GITHUB_RUN_ID, and
-# curl, jq, unzip and sha256sum. An artifact comes in chunks of
+# Needs GITHUB_REPOSITORY and GITHUB_RUN_ID; the results-token action's
+# FETCH_RESULTS_* variables in GitHub Actions (but --from-main), else
+# GH_TOKEN (actions: read); and curl, jq, unzip and sha256sum. An artifact comes in chunks of
 # FETCH_CHUNK_MB (32) MB, FETCH_STREAMS (16) at once; a chunk on its way
 # over FETCH_HEDGE_SECONDS (20) when no stream has another to take is
 # requested again, and the first whole copy wins (fetch, worker). With
 # FETCH_ARTIFACT_LOG, a line
 # "<artifact>\t<seconds>" is appended there for each artifact, which the
 # compat job's setup check names when setup ran long.
+#
+# In a job that ran .github/actions/results-token first
+# (FETCH_RESULTS_TOKEN_FILE set), the run's artifacts are listed, and their
+# download URLs asked for, of the Actions results service with this job's
+# runtime token, as actions/download-artifact does, and no GitHub REST API
+# call is made: GITHUB_TOKEN has 1,000 REST requests an hour for the
+# repository, and main run 49198198654 (Landing 216) failed 42 compat
+# parts on it when some 360 parts each made about ten of them here
+# (docs/ci.md, "Artifacts without the REST API"). Elsewhere in GitHub
+# Actions the script refuses to run but with --from-main (an earlier run's
+# artifacts, which only the REST API lists); outside Actions (the tests)
+# it uses the REST API with GH_TOKEN.
 #
 # Every call is bounded, and the script gives up with an ::error naming
 # what it was fetching and why, rather than wait on a stalled connection
@@ -69,7 +82,26 @@ fi
 [ $# -ge 2 ] || { echo "$usage" >&2; exit 2; }
 dest=$1
 shift
-: "${GH_TOKEN:?fetch-artifact.sh needs GH_TOKEN}" "${GITHUB_REPOSITORY:?}" "${GITHUB_RUN_ID:?}"
+# results: 1 when the run's artifacts come through the results service
+# (.github/actions/results-token), 0 through the REST API.
+results=0
+if [ "$from_main" = 0 ] && [ -n "${FETCH_RESULTS_TOKEN_FILE:-}" ]; then
+  : "${FETCH_RESULTS_URL:?fetch-artifact.sh: FETCH_RESULTS_TOKEN_FILE is set but not FETCH_RESULTS_URL}" \
+    "${FETCH_RESULTS_RUN:?fetch-artifact.sh: FETCH_RESULTS_RUN is not set}" "${FETCH_RESULTS_JOB:?fetch-artifact.sh: FETCH_RESULTS_JOB is not set}"
+  # Read once, into a variable no child inherits: the job drops the file
+  # before its tests ("Drop the artifact service token"), and kindblock
+  # hands its on-demand fetches the token on a pipe (/dev/fd/3), which
+  # can be read once.
+  results_token=$(cat "$FETCH_RESULTS_TOKEN_FILE" 2>/dev/null) || results_token=""
+  [ -n "$results_token" ] || { echo "::error title=fetch-artifact.sh::the results service token file $FETCH_RESULTS_TOKEN_FILE cannot be read" >&2; exit 1; }
+  results=1
+elif [ "$from_main" = 0 ] && [ "${GITHUB_ACTIONS:-}" = true ]; then
+  echo "::error title=fetch-artifact.sh::this job did not run .github/actions/results-token before fetch-artifact.sh: without it every artifact costs GitHub REST API calls, and a run's parts spend GITHUB_TOKEN's 1,000 requests an hour (main run 49198198654); add \"- uses: ./.github/actions/results-token\" after the job's checkout" >&2
+  exit 1
+else
+  : "${GH_TOKEN:?fetch-artifact.sh needs GH_TOKEN}"
+fi
+: "${GITHUB_REPOSITORY:?}" "${GITHUB_RUN_ID:?}"
 streams=${FETCH_STREAMS:-16}
 api=${GITHUB_API_URL:-https://api.github.com}/repos/$GITHUB_REPOSITORY
 api_secs=${FETCH_API_SECONDS:-30}
@@ -107,15 +139,55 @@ get() {
   call "GitHub API ${1#"$api"}" -L -H "Accept: application/vnd.github+json" "$1"
 }
 
-# rows: an answer's unexpired artifacts, "<id>\t<name>\t<size>\t<digest>".
+# rows: an answer's unexpired artifacts,
+# "<id>\t<name>\t<size>\t<digest>\t<job>" (<job> the uploading job's
+# backend ID, the results service's alone: empty here).
 rows() {
-  jq -r '.artifacts[] | select(.expired | not) | [.id, .name, .size_in_bytes, (.digest // "")] | @tsv'
+  jq -r '.artifacts[] | select(.expired | not) | [.id, .name, .size_in_bytes, (.digest // ""), ""] | @tsv'
+}
+
+# rpc <what> <method> <json>: one bounded call of the results service's
+# ArtifactService, with this job's runtime token, tried as call's are.
+# The token reaches curl as a header read from a pipe (-H @<(...), printf
+# being a builtin), so it is on no command line and in no file or
+# environment another process can read.
+rpc() {
+  gh_api_try "$1" 0 _rpc_curl1 -X POST -H "Content-Type: application/json" --data "$3" \
+    "${FETCH_RESULTS_URL%/}/twirp/github.actions.results.api.v1.ArtifactService/$2"
+}
+
+# _rpc_curl1 <curl args>...: one try of rpc's call, as gh-api.sh's
+# _gh_api_curl1 but with the runtime token for its Authorization.
+_rpc_curl1() {
+  curl -sS --fail-with-body --connect-timeout 10 --max-time "$_ga_secs" -D "$_ga_hdrs" \
+    -H @<(printf 'Authorization: Bearer %s\n' "$results_token") "$@"
+}
+
+# results_list [<name>]: the run's artifacts (of that name), as rows gives
+# them, from one ListArtifacts call of the results service: no pages, so
+# no row can move past one. Its fields are snake_case, as the service's
+# clients send them; either spelling of an answer is read. The newest of
+# a name (the highest id) first.
+results_list() {
+  local req out
+  req=$(jq -cn --arg r "$FETCH_RESULTS_RUN" --arg j "$FETCH_RESULTS_JOB" --arg n "${1:-}" \
+    '{workflow_run_backend_id: $r, workflow_job_run_backend_id: $j} + (if $n == "" then {} else {name_filter: $n} end)')
+  out=$(rpc "the results service's artifacts of run $GITHUB_RUN_ID${1:+ named $1}" ListArtifacts "$req") || return 1
+  jq -r '(.artifacts // [])[]
+    | [(.database_id // .databaseId), .name, (.size // 0),
+       ((.digest // "") | if type == "object" then (.value // "") else . end),
+       (.workflow_job_run_backend_id // .workflowJobRunBackendId // "")] | @tsv' <<<"$out" |
+    sort -t$'\t' -k1,1nr
 }
 
 # named <name>: the run's artifact of exactly that name, filtered by the
 # API, so no paging can skip it.
 named() {
   local out
+  if [ "$results" = 1 ]; then
+    results_list "$1" | awk -F'\t' -v n="$1" '$2 == n' | head -n 1
+    return "${PIPESTATUS[0]}"
+  fi
   out=$(get "$api/actions/runs/$GITHUB_RUN_ID/artifacts?name=$1&per_page=100") || return 1
   rows <<<"$out" | sort -t$'\t' -k1,1nr | head -n 1
 }
@@ -141,6 +213,13 @@ named() {
 # pages through again, and after 8 passes it fails.
 list() {
   local pass page out total totals n got all ids prev=""
+  # The results service answers with the whole list at once; the newest
+  # artifact of each name, as download-artifact takes it.
+  if [ "$results" = 1 ]; then
+    out=$(results_list) || return 1
+    awk -F'\t' '$1 != "" && !seen[$2]++' <<<"$out"
+    return 0
+  fi
   for pass in 1 2 3 4 5 6 7 8; do
     all="" totals="" page=1
     while :; do
@@ -156,7 +235,7 @@ list() {
     ids=$(cut -f1 <<<"$all" | grep . | sort -u)
     if [ "$totals" = " $total" ] && [ "$got" -eq "$total" ] && [ "$(grep -c . <<<"$ids")" -eq "$got" ]; then
       if [ "$ids" = "$prev" ]; then
-        awk -F'\t' '$5 == "false" { print $1 "\t" $2 "\t" $3 "\t" $4 }' <<<"$all"
+        awk -F'\t' '$5 == "false" { print $1 "\t" $2 "\t" $3 "\t" $4 "\t" }' <<<"$all"
         return 0
       fi
       [ -z "$prev" ] || echo "fetch-artifact.sh: pass $pass saw other artifacts than the pass before it ($got rows); paging again" >&2
@@ -182,7 +261,7 @@ previous() {
     | select((.expired | not) and .name == $name and .workflow_run.head_branch == "main"
         and .workflow_run.head_repository_id == .workflow_run.repository_id and .workflow_run.id != $run)]
     | sort_by(.created_at) | last // empty
-    | [.id, .name, .size_in_bytes, (.digest // "")] | @tsv' <<<"$out"
+    | [.id, .name, .size_in_bytes, (.digest // ""), ""] | @tsv' <<<"$out"
 }
 
 # range <url> <first> <last> <file> <name> [<tries> <tag>]: one chunk, to
@@ -342,12 +421,21 @@ worker() {
   return 1
 }
 
-# fetch <id> <name> <size> <digest>
+# fetch <id> <name> <size> <digest> [<job>]
 fetch() {
-  local id=$1 name=$2 size=$3 digest=$4 start url work chunk n w pids=() p ok=1 got ticker i root
+  local id=$1 name=$2 size=$3 digest=$4 job=${5:-} start url work chunk n w pids=() p ok=1 got ticker i root req
   start=$(date +%s)
-  # The API answers with a redirect to the blob's short-lived signed URL.
-  url=$(call "the download URL of $name" -o /dev/null -w '%{redirect_url}' "$api/actions/artifacts/$id/zip") || return 1
+  if [ "$results" = 1 ]; then
+    # The results service gives the blob's short-lived signed URL, asked
+    # for by the run, the uploading job and the name, as download-artifact
+    # asks for it.
+    [ -n "$job" ] || { echo "::error title=fetch-artifact.sh::$name: the results service named no job that uploaded it" >&2; return 1; }
+    req=$(jq -cn --arg r "$FETCH_RESULTS_RUN" --arg j "$job" --arg n "$name" '{workflow_run_backend_id: $r, workflow_job_run_backend_id: $j, name: $n}')
+    url=$(rpc "the download URL of $name" GetSignedArtifactURL "$req" | jq -r '.signed_url // .signedUrl // empty') || return 1
+  else
+    # The API answers with a redirect to the blob's short-lived signed URL.
+    url=$(call "the download URL of $name" -o /dev/null -w '%{redirect_url}' "$api/actions/artifacts/$id/zip") || return 1
+  fi
   [ -n "$url" ] || { echo "::error title=fetch-artifact.sh::$name: the GitHub API gave no download URL" >&2; return 1; }
   root=$(workroot "$size")
   work=$(mktemp -d "$root/fetch-artifact.XXXXXX") || return 1
@@ -397,6 +485,7 @@ fetch() {
     rm -- "$p"
   done
   if [ -n "$digest" ]; then
+    digest=sha256:${digest#sha256:}
     got=sha256:$(sha256sum "$work/a.zip" | cut -d' ' -f1)
     [ "$got" = "$digest" ] || { echo "fetch-artifact.sh: $name: digest $got, the API's $digest" >&2; clean "$work"; return 1; }
   fi
@@ -418,8 +507,8 @@ if [ "$from_main" = 1 ]; then
       exit 0
     fi
     [ -n "$found" ] || { echo "fetch-artifact.sh: no earlier run on main kept an artifact $want" >&2; exit 3; }
-    IFS=$'\t' read -r id name size digest <<<"$found"
-    fetch "$id" "$name" "$size" "$digest" </dev/null
+    IFS=$'\t' read -r id name size digest job <<<"$found"
+    fetch "$id" "$name" "$size" "$digest" "$job" </dev/null
   done
   exit 0
 fi
@@ -439,10 +528,10 @@ for want in "$@"; do
   case $want in
   *[*?]*)
     matches=""
-    while IFS=$'\t' read -r id name size digest; do
+    while IFS=$'\t' read -r id name size digest job; do
       # shellcheck disable=SC2053 # want is a glob on purpose
       if [ -n "$id" ] && [[ $name == $want ]]; then
-        matches+="$id"$'\t'"$name"$'\t'"$size"$'\t'"$digest"$'\n'
+        matches+="$id"$'\t'"$name"$'\t'"$size"$'\t'"$digest"$'\t'"$job"$'\n'
       fi
     done <<<"$all"
     ;;
@@ -456,10 +545,10 @@ for want in "$@"; do
     exit 1
   fi
   fetched=0
-  while IFS=$'\t' read -r id name size digest; do
+  while IFS=$'\t' read -r id name size digest job; do
     [ -n "$id" ] || continue
     # Its stdin is not the list: nothing it runs may read the rows away.
-    fetch "$id" "$name" "$size" "$digest" </dev/null || exit 1
+    fetch "$id" "$name" "$size" "$digest" "$job" </dev/null || exit 1
     fetched=$((fetched + 1))
   done <<<"$matches"
   if [ "$fetched" -ne "$wanted" ]; then

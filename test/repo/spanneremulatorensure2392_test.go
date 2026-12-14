@@ -77,7 +77,8 @@ func TestMakeBuildEnsuresTheSpannerEmulator(t *testing.T) {
 }
 
 // ensure runs scripts/spanner-emulator-ensure.sh with a gh on PATH that
-// fails every call, so no test reaches GitHub.
+// fails every call, and the release downloads pointed at a closed local
+// port (SPANNER_RELEASE_BASE), so no test reaches GitHub.
 func ensure(t *testing.T, out string, args ...string) (string, int) {
 	t.Helper()
 	bin := t.TempDir()
@@ -85,7 +86,8 @@ func ensure(t *testing.T, out string, args ...string) (string, int) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command("sh", append([]string{filepath.Join("..", "..", "scripts", "spanner-emulator-ensure.sh"), "-out", out}, args...)...)
-	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "GITHUB_REPOSITORY=")
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "GITHUB_REPOSITORY=",
+		"SPANNER_RELEASE_BASE=http://127.0.0.1:1")
 	var b bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &b, &b
 	err := cmd.Run()

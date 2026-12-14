@@ -281,8 +281,29 @@ func (r *Runner) Apply(ctx context.Context, manifest string, opts ApplyOptions) 
 	if opts.FieldManager != "" {
 		args = append(args, "--field-manager", opts.FieldManager)
 	}
-	_, err := r.run(ctx, manifest, append(args, "-f", "-")...)
+	args = append(args, "-f", "-")
+	var err error
+	for try := 0; try < applyCreateRaceTries; try++ {
+		if _, err = r.run(ctx, manifest, args...); err == nil || !lostCreateRace(err) || ctx.Err() != nil {
+			return err
+		}
+	}
 	return err
+}
+
+// applyCreateRaceTries bounds Apply's runs when each loses a create race.
+const applyCreateRaceTries = 3
+
+// lostCreateRace reports whether kubectl apply failed only because an
+// object it was creating appeared between its read and its create: two
+// applies of the same object at once (main run 49198198654: three
+// concurrent CreateService calls on a new instance each applied the shared
+// cloudburrow-run-k-env MutatingAdmissionPolicy, and one got
+// "Error from server (AlreadyExists): error when creating"). Apply is
+// idempotent, so running it again patches the object the other made.
+func lostCreateRace(err error) bool {
+	msg := err.Error()
+	return strings.Contains(msg, "(AlreadyExists)") && strings.Contains(msg, "error when creating")
 }
 
 // Create creates the object in manifest, failing if it exists:

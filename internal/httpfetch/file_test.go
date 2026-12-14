@@ -323,6 +323,66 @@ func TestFileStallIsRetried(t *testing.T) {
 	}
 }
 
+// A server that never answers is given up on after Stall too, and
+// retried: the wait for the response's headers is bounded, not only the
+// body's gaps (#2907, main run 49198198654's Kafka Connect jars).
+func TestFileNoResponseIsRetried(t *testing.T) {
+	t.Parallel()
+	var hits atomic.Int32
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) == 1 {
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+			return
+		}
+		_, _ = w.Write([]byte("ok"))
+	}))
+	t.Cleanup(srv.Close)
+	o := FileOptions{Options: fast, SHA256: sum([]byte("ok")), Stall: 200 * time.Millisecond}
+	dst := filepath.Join(t.TempDir(), "f")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := File(ctx, srv.URL, dst, o); err != nil {
+		t.Fatalf("File = %v", err)
+	}
+	if b, _ := os.ReadFile(dst); string(b) != "ok" || hits.Load() != 2 {
+		t.Errorf("file %q after %d requests", b, hits.Load())
+	}
+}
+
+// A server that never answers any request fails File once its attempts
+// run out, as a transient Error that says so, well before the caller's
+// deadline.
+func TestFileNoResponseEndsTransient(t *testing.T) {
+	t.Parallel()
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(srv.Close)
+	o := FileOptions{Options: Options{BaseDelay: time.Millisecond, Budget: 10 * time.Second, Attempts: 2},
+		SHA256: sum([]byte("ok")), Stall: 100 * time.Millisecond}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	start := time.Now()
+	_, err := File(ctx, srv.URL, filepath.Join(t.TempDir(), "f"), o)
+	var he *Error
+	if !errors.As(err, &he) || !he.Transient || he.Attempts != 2 || !strings.Contains(err.Error(), "no response") {
+		t.Fatalf("File = %v; want a transient Error after 2 attempts saying no response came", err)
+	}
+	if d := time.Since(start); d > 5*time.Second {
+		t.Errorf("File took %s; want about two stalls of 100 ms", d)
+	}
+}
+
 // Progress resets the count of attempts: a server that drops every
 // response after a further slice still delivers the file.
 func TestFileProgressRenewsTheAttempts(t *testing.T) {

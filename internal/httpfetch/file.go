@@ -38,8 +38,8 @@ type FileOptions struct {
 	// Header is added to every request (an Authorization a host needs); a
 	// User-Agent here replaces UserAgent.
 	Header http.Header
-	// Stall ends an attempt that receives no byte for this long; 0 is
-	// 60 s.
+	// Stall ends an attempt that receives no response, or no byte of its
+	// body, for this long; 0 is 60 s.
 	Stall time.Duration
 	// Progress, when set, is told of the bytes each write adds, and of a
 	// negative count when a server that cannot resume makes File start
@@ -239,8 +239,22 @@ func (d *download) attempt(ctx context.Context) error {
 	if c == nil {
 		c = http.DefaultClient
 	}
+	// Stall bounds the wait for the response's headers too, not only the
+	// gaps in its body: main run 49198198654's prefetch sent every Kafka
+	// Connect jar's request to Maven Central, got no answer to any, and
+	// waited until its own 6-minute timeout ended them all (#2907).
+	stall := d.o.Stall
+	if stall <= 0 {
+		stall = DefaultStall
+	}
+	var stalled atomic.Bool
+	timer := time.AfterFunc(stall, func() { stalled.Store(true); cancel() })
+	defer timer.Stop()
 	resp, err := c.Do(req)
 	if err != nil {
+		if stalled.Load() && ctx.Err() != nil {
+			return fmt.Errorf("GET %s: no response: %w", d.url, errStalled)
+		}
 		return err
 	}
 	defer resp.Body.Close()
@@ -289,13 +303,7 @@ func (d *download) attempt(ctx context.Context) error {
 			retryAfter: parseRetryAfter(resp.Header.Get("Retry-After"))}
 	}
 
-	stall := d.o.Stall
-	if stall <= 0 {
-		stall = DefaultStall
-	}
-	var stalled atomic.Bool
-	timer := time.AfterFunc(stall, func() { stalled.Store(true); cancel() })
-	defer timer.Stop()
+	timer.Reset(stall)
 	buf := make([]byte, 256<<10)
 	var got int64
 	for {

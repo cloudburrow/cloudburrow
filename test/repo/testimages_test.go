@@ -518,7 +518,14 @@ func checkTestImageMavenLock(t *testing.T, dir, name, dockerfile string, want bo
 	if aptMaven.MatchString(dockerfile) {
 		t.Errorf("%s's Dockerfile installs bookworm's maven package (3.8, which has no trusted checksums)", name)
 	}
-	fetch := regexp.MustCompile(`https://repo\.maven\.apache\.org/maven2/org/apache/maven/apache-maven/(3\.9\.[0-9]+)/apache-maven-3\.9\.[0-9]+-bin\.tar\.gz \\\n && echo "[0-9a-f]{128}  /tmp/maven\.tar\.gz" \| sha512sum -c - \\\n`)
+	// CI's copy from the maven-downloads context (#2907), otherwise Maven
+	// Central and then Apache's archive; whichever came is checked against
+	// the SHA-512 at once.
+	fetch := regexp.MustCompile(`if \[ -f /downloads/(apache-maven-3\.9\.[0-9]+-bin\.tar\.gz) \]; then cp /downloads/apache-maven-3\.9\.[0-9]+-bin\.tar\.gz /tmp/maven\.tar\.gz; \\\n` +
+		`    else for u in https://repo\.maven\.apache\.org/maven2/org/apache/maven/apache-maven/3\.9\.[0-9]+ \\\n` +
+		`        https://archive\.apache\.org/dist/maven/maven-3/3\.9\.[0-9]+/binaries; do \\\n` +
+		`      curl [^\n]*\\\n        -fsSLo /tmp/maven\.tar\.gz "\$u/apache-maven-3\.9\.[0-9]+-bin\.tar\.gz" && break; \\\n` +
+		`    done; fi \\\n && echo "[0-9a-f]{128}  /tmp/maven\.tar\.gz" \| sha512sum -c - \\\n`)
 	if !fetch.MatchString(dockerfile) {
 		t.Errorf("%s's Dockerfile does not fetch Apache Maven 3.9 and check its SHA-512", name)
 	}
@@ -531,7 +538,7 @@ func checkTestImageMavenLock(t *testing.T, dir, name, dockerfile string, want bo
 			t.Errorf("%s's Dockerfile does not %q before it runs Maven", name, strings.TrimSpace(c))
 		}
 	}
-	if len(regexp.MustCompile(`\bmvn\s+-`).FindAllString(dockerfile, -1)) != 1 || !strings.Contains(dockerfile, "RUN cd /java && for i in 1 2 3; do \\\n      timeout 120 mvn -B ") {
+	if len(regexp.MustCompile(`\bmvn\s+-`).FindAllString(dockerfile, -1)) != 1 || !strings.Contains(dockerfile, " && cd /java && for i in 1 2 3; do \\\n      timeout 120 mvn -B ") {
 		t.Errorf("%s's Dockerfile runs Maven other than once, in /java (where .mvn/maven.config is)", name)
 	}
 	conf, err := os.ReadFile(filepath.Join(dir, "maven.config"))
