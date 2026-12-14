@@ -27,6 +27,10 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 ## [Unreleased]
 
 ### Testing
+- The BYOC walk-through (TestByocWalkThroughCarriesAServiceAcrossClouds) requests the moved Cloud Run service on the
+  Azure VM's node while no container of its revision runs there, rather than only looking: Cloud Run scales an idle
+  revision to zero, as Google's does, and in main run 49301631734 (remotehosts 4/6) Knative did so 20 s after the
+  node started it, so the walk-through waited out its timeout. The request starts the revision on that node.
 - The kind egress block (test/tools/kindblock) no longer reports a node whose processes are all gone as
   unblocked while Docker, which has not had its exit event yet, still lists it running (main runs
   49221467433 and 49268166348). It excuses such a node only on proof read from the host's /proc: its
