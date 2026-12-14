@@ -762,7 +762,7 @@
           "test/compat/runsecretcmek_test.go:28 TestRunMountsASecretUnderACustomerManagedKey",
           "test/compat/runserviceaccount_test.go:42 TestCloudRunWorkloadIsToldItsServiceAccount",
           "test/compat/runsettings_test.go:37 TestRunServiceStoredSettingsAndSubPath",
-          "test/compat/runshutdown2945_test.go:35 TestRunRetiredInstanceStopsTenSecondsAfterItsDrain",
+          "test/compat/runshutdown2945_test.go:36 TestRunRetiredInstanceStopsTenSecondsAfterItsDrain",
           "test/compat/runvolumegc_test.go:125 TestRunCloudStorageVolumeObjectsGoWithTheirLastWorkload",
           "test/compat/runvolumegc_test.go:204 TestRunNFSVolumeObjectsGoWithTheirLastService",
           "test/compat/runvolumes_test.go:115 TestRunServiceVolumesAndServiceAccount",
@@ -861,7 +861,7 @@
           "test/compat/runscalinggaps_test.go:184 TestRunServiceManualSplitLeavesOneAtZero",
           "test/compat/runscalinggaps_test.go:343 TestTerraformRunServiceScalingControls",
           "test/compat/runservicescaling_test.go:54 TestRunServiceLevelScaling",
-          "test/compat/runshutdown2945_test.go:35 TestRunRetiredInstanceStopsTenSecondsAfterItsDrain",
+          "test/compat/runshutdown2945_test.go:36 TestRunRetiredInstanceStopsTenSecondsAfterItsDrain",
           "test/compat/runtraffic_test.go:26 TestRunTrafficSplitAndTags",
           "test/compat/terraform_cicd_test.go:218 TestTerraformRunServiceCloudSQLVolume",
           "test/compat/terraform_run_more_test.go:28 TestTerraformRunVolumesAndServiceAccount"

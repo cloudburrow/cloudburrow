@@ -4,6 +4,7 @@ package compat
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -103,12 +104,21 @@ chmod +x /www/cgi-bin/slow && exec httpd -f -p 8080 -h /www`
 
 	// Follow the old pods until they are gone: when each began to stop,
 	// when its queue-proxy stopped (its drain was over), and when it went.
+	// The wait ends short of go test's own deadline, so a pod that never
+	// goes fails the test with what was seen of it, not a panic's stacks
+	// (main run 49362052346's crossservice 26/36 waited 7m18s, then
+	// panicked with no word of the pod).
 	type times struct{ deleting, drained, gone time.Time }
 	seen := map[string]*times{}
 	for _, p := range old {
 		seen[p.name] = &times{}
 	}
-	for deadline := time.Now().Add(12 * time.Minute); ; time.Sleep(time.Second) {
+	retired := time.Now()
+	deadline := retired.Add(12 * time.Minute)
+	if d, ok := t.Deadline(); ok && d.Add(-30*time.Second).Before(deadline) {
+		deadline = d.Add(-30 * time.Second)
+	}
+	for ; ; time.Sleep(time.Second) {
 		now := time.Now()
 		pods := map[string]shutdownPodState{}
 		for _, p := range shutdownPods(t, kubeconfig, id, "1") {
@@ -135,7 +145,13 @@ chmod +x /www/cgi-bin/slow && exec httpd -f -p 8080 -h /www`
 			break
 		}
 		if now.After(deadline) {
-			t.Fatalf("the first revision's pods are still there 12 minutes after it was retired: %v", pods)
+			var at []string
+			for n, ts := range seen {
+				at = append(at, fmt.Sprintf("%s: stopping %s, drained %s, gone %s", n,
+					sinceRetired(retired, ts.deleting), sinceRetired(retired, ts.drained), sinceRetired(retired, ts.gone)))
+			}
+			t.Fatalf("the first revision's pods are still there %s after it was retired: %v (%s)",
+				now.Sub(retired).Round(time.Second), pods, strings.Join(at, "; "))
 		}
 	}
 
@@ -157,6 +173,15 @@ chmod +x /www/cgi-bin/slow && exec httpd -f -p 8080 -h /www`
 			}
 		}
 	}
+}
+
+// sinceRetired is when at was, after the revision was retired, or
+// "never" when it has not happened.
+func sinceRetired(retired, at time.Time) string {
+	if at.IsZero() {
+		return "never"
+	}
+	return "at " + at.Sub(retired).Round(time.Second).String()
 }
 
 // shutdownPodState is a revision pod the test follows.

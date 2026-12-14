@@ -33,6 +33,9 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   (main run 49301631734, memorystore 3/18, TestValkeyMaintenanceV1Beta2467).
 
 ### Testing
+- TestRunRetiredInstanceStopsTenSecondsAfterItsDrain stops following the retired revision's pods 30 s short of
+  go test's deadline, and fails with when each pod began to stop, drained and went. In main run 49362052346's
+  crossservice 26/36 it waited 7m18s for a pod that never went and ended in a timeout panic that named neither.
 - CI plans TestCloudSQLIAMGroupDatabaseRoles1524 at 110 s (it took 100.2 s in main run 49342179737, against a 56 s
   row) and the Backup and DR Compute Engine page test (TestBackupDRComputeRestoresThroughThePages) at 300 s (its
   body took 255 s in that run and its VM cleanup was still running when the 260 s it had left ran out, against a
