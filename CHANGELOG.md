@@ -38,7 +38,8 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   root now replaces what memory held for the previous root (instances, repositories and their children, and Cloud
   Build 2nd-gen and Developer Connect connections saved beside them) instead of merging the new root's saved state
   into it; the worker-pool test forgets its pools when it ends, and the Firestore-event test's document carries an
-  update time, as Firestore's always do.
+  update time, as Firestore's always do. TestConsoleArtifactRegistryPackageFormats (cmd/cloudburrow) deletes its
+  process-wide repositories when it ends, so `-count=2 ./cmd/cloudburrow` passes too.
 - The BYOC walk-through (TestByocWalkThroughCarriesAServiceAcrossClouds) requests the moved Cloud Run service on the
   Azure VM's node while no container of its revision runs there, rather than only looking: Cloud Run scales an idle
   revision to zero, as Google's does, and in main run 49301631734 (remotehosts 4/6) Knative did so 20 s after the
