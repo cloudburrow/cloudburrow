@@ -270,8 +270,9 @@ func TestDataflowPartModulesShell(t *testing.T) {
 
 // TestDataflowPartsFetchOnlyTheirModules: the dataflow job fetches the
 // part's modules' builds (fetch-artifact.sh, by the build's artifact name)
-// while the instance starts, not every module's with download-artifact,
-// and waits for them before its tests; the tools image builds meanwhile
+// while the instance starts (started before the artifact service token is
+// dropped), not every module's with download-artifact, and waits for them
+// before its tests; the tools image builds meanwhile
 // too, as in ci.yml's compat job.
 func TestDataflowPartsFetchOnlyTheirModules(t *testing.T) {
 	_, jobs := workflowJobs(t, nightlySQLWorkflow)
@@ -279,8 +280,11 @@ func TestDataflowPartsFetchOnlyTheirModules(t *testing.T) {
 	for _, want := range []string{
 		`compat_dataflow_modules "$d/c"`,
 		"actions: read",
-		`bash .github/scripts/dataflow-part-templates.sh "$RUNNER_TEMP/cb/dataflow-templates" $MODULES > templates.log 2>&1 &`,
-		`wait "$templates"`,
+		// Started in a setup step before the artifact service token is
+		// dropped (#2908), in the background; the test step waits for its
+		// status.
+		`nohup bash -c 'bash .github/scripts/dataflow-part-templates.sh "$RUNNER_TEMP/cb/dataflow-templates" $MODULES; echo $? > templates.status' > templates.log 2>&1 < /dev/null &`,
+		`[ "$(cat templates.status)" != 0 ]`,
 		`docker build -q --platform linux/amd64 -t "$tools_image"`,
 		`wait "$tools_build"`,
 	} {

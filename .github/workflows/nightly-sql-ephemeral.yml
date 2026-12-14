@@ -971,6 +971,12 @@ jobs:
           echo "::error title=alloydb-images::the alloydb-images job ($RESULT) built no AlloyDB server images, which the $SHARD parts load instead of building them; re-run alloydb-images (AlloyDB server images (PostgreSQL N)) and this part"
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The run's artifacts through the Actions results service, as
+      # actions/download-artifact gets them, not the REST API, whose
+      # 1,000 GITHUB_TOKEN requests an hour a run's parts spent (main run
+      # 49198198654): fetch-artifact.sh and wait-artifact.sh refuse to run
+      # without it (docs/ci.md, "Artifacts without the REST API").
+      - uses: ./.github/actions/results-token
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
@@ -1143,6 +1149,19 @@ jobs:
           # Behind the block, every node pulls from the instance's image mirror
           # alone, never a registry outside the machine (#2754).
           echo "CLOUDBURROW_LOCAL_IMAGE_PULLS=true" >> "$GITHUB_ENV"
+      # The artifact service token (.github/actions/results-token) can
+      # write the run's artifacts and the Actions cache: dropped once this
+      # job's downloads are done and before any test or other code it does
+      # not control runs, whatever happened before (docs/ci.md, "Artifacts
+      # without the REST API"). kindblock's watch keeps its own copy in
+      # memory for its on-demand node-images fetches.
+      - name: Drop the artifact service token
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/.results-token/token"
+          rmdir "$RUNNER_TEMP/.results-token" 2>/dev/null || true
+          printf '%s\n' FETCH_RESULTS_TOKEN_FILE= FETCH_RESULTS_URL= FETCH_RESULTS_RUN= FETCH_RESULTS_JOB= >> "$GITHUB_ENV"
+          [ ! -e "$RUNNER_TEMP/.results-token" ]
 
       - name: Start an ephemeral instance and run the part's Cloud SQL tests
         run: |
@@ -1342,6 +1361,12 @@ jobs:
             echo "JOB_DEADLINE=$(( $(date +%s) + 780 ))"
           } >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The run's artifacts through the Actions results service, as
+      # actions/download-artifact gets them, not the REST API, whose
+      # 1,000 GITHUB_TOKEN requests an hour a run's parts spent (main run
+      # 49198198654): fetch-artifact.sh and wait-artifact.sh refuse to run
+      # without it (docs/ci.md, "Artifacts without the REST API").
+      - uses: ./.github/actions/results-token
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
@@ -1495,6 +1520,19 @@ jobs:
           # Behind the block, every node pulls from the instance's image mirror
           # alone, never a registry outside the machine (#2754).
           echo "CLOUDBURROW_LOCAL_IMAGE_PULLS=true" >> "$GITHUB_ENV"
+      # The artifact service token (.github/actions/results-token) can
+      # write the run's artifacts and the Actions cache: dropped once this
+      # job's downloads are done and before any test or other code it does
+      # not control runs, whatever happened before (docs/ci.md, "Artifacts
+      # without the REST API"). kindblock's watch keeps its own copy in
+      # memory for its on-demand node-images fetches.
+      - name: Drop the artifact service token
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/.results-token/token"
+          rmdir "$RUNNER_TEMP/.results-token" 2>/dev/null || true
+          printf '%s\n' FETCH_RESULTS_TOKEN_FILE= FETCH_RESULTS_URL= FETCH_RESULTS_RUN= FETCH_RESULTS_JOB= >> "$GITHUB_ENV"
+          [ ! -e "$RUNNER_TEMP/.results-token" ]
 
       - name: Start an instance and run the part's Spark tests
         env:
@@ -1764,6 +1802,12 @@ jobs:
             echo "JOB_DEADLINE=$(( $(date +%s) + 780 ))"
           } >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The run's artifacts through the Actions results service, as
+      # actions/download-artifact gets them, not the REST API, whose
+      # 1,000 GITHUB_TOKEN requests an hour a run's parts spent (main run
+      # 49198198654): fetch-artifact.sh and wait-artifact.sh refuse to run
+      # without it (docs/ci.md, "Artifacts without the REST API").
+      - uses: ./.github/actions/results-token
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
@@ -1851,6 +1895,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/cb/cache" "instance-images-$SHARD"
 
+      # The builds of Google's DataflowTemplates modules the part's tests
+      # launch templates from (dataflow-part-templates.sh, #2276), started
+      # here, in the background, while the token is still there
+      # (fetch-artifact.sh reads it once, at its start): the test step
+      # starts the instance meanwhile and waits for templates.status.
+      - name: Start the download of the part's templates
+        env:
+          MODULES: ${{ steps.part.outputs.modules }}
+        run: |
+          if [ -n "$MODULES" ]; then
+            # shellcheck disable=SC2016,SC2086 # one argument a module, expanded by the inner bash
+            nohup bash -c 'bash .github/scripts/dataflow-part-templates.sh "$RUNNER_TEMP/cb/dataflow-templates" $MODULES; echo $? > templates.status' > templates.log 2>&1 < /dev/null &
+          fi
+
       # The network-layer egress block round the instance's kind nodes
       # (#2390, test/tools/kindblock), as in ci.yml's compat job: started
       # before `up`, checked after the suite; it fails the job on any
@@ -1862,6 +1920,19 @@ jobs:
           # Behind the block, every node pulls from the instance's image mirror
           # alone, never a registry outside the machine (#2754).
           echo "CLOUDBURROW_LOCAL_IMAGE_PULLS=true" >> "$GITHUB_ENV"
+      # The artifact service token (.github/actions/results-token) can
+      # write the run's artifacts and the Actions cache: dropped once this
+      # job's downloads are done and before any test or other code it does
+      # not control runs, whatever happened before (docs/ci.md, "Artifacts
+      # without the REST API"). kindblock's watch keeps its own copy in
+      # memory for its on-demand node-images fetches.
+      - name: Drop the artifact service token
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/.results-token/token"
+          rmdir "$RUNNER_TEMP/.results-token" 2>/dev/null || true
+          printf '%s\n' FETCH_RESULTS_TOKEN_FILE= FETCH_RESULTS_URL= FETCH_RESULTS_RUN= FETCH_RESULTS_JOB= >> "$GITHUB_ENV"
+          [ ! -e "$RUNNER_TEMP/.results-token" ]
 
       - name: Start an instance and run the part's Dataflow tests
         env:
@@ -1891,12 +1962,8 @@ jobs:
           # Dockerfile's hash), which compat.test otherwise builds after
           # `up`, in 59 to 65 s of the part's test time, as ci.yml's
           # compat job does.
-          templates=""
-          if [ -n "$MODULES" ]; then
-            # shellcheck disable=SC2086 # one argument a module
-            bash .github/scripts/dataflow-part-templates.sh "$RUNNER_TEMP/cb/dataflow-templates" $MODULES > templates.log 2>&1 &
-            templates=$!
-          fi
+          # (Started by "Start the download of the part's templates", before
+          # the artifact service token was dropped.)
           tools_image=cloudburrow-compat-tools:$(sha256sum test/compat/testdata/tools/Dockerfile | cut -c1-12)
           docker build -q --platform linux/amd64 -t "$tools_image" -f test/compat/testdata/tools/Dockerfile test/compat/testdata/tools > tools-build.log 2>&1 &
           tools_build=$!
@@ -1911,8 +1978,12 @@ jobs:
             --cli "$PWD/bin/cloudburrow" --gcloud tools-container --tofu tools-container -- "${CB[@]}")
           eval "$COMPAT_ENV"
 
-          if [ -n "$templates" ]; then
-            if ! wait "$templates"; then
+          if [ -n "$MODULES" ]; then
+            # Its own bound is fetch-artifact.sh's (480 s); this waits for
+            # it, and no longer than 600 s.
+            for _ in $(seq 1 300); do [ ! -s templates.status ] || break; sleep 2; done
+            [ -s templates.status ] || { tail -40 templates.log; echo "the templates' download ($MODULES) never ended"; exit 1; }
+            if [ "$(cat templates.status)" != 0 ]; then
               tail -40 templates.log; echo "the templates' builds ($MODULES) are not in place"; exit 1
             fi
             tail -2 templates.log
