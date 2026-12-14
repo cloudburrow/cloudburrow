@@ -26,6 +26,14 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ## [Unreleased]
 
+### Cloud Run
+- A Cloud Run instance that ignores SIGTERM (busybox httpd as PID 1, say) is now stopped 10 s after it, once its
+  requests are drained, as Google's container contract says, when its service or revision is deleted or it is scaled
+  in. Deleting the pod again with a 10 s grace (#2944, #2948) was not enough: the kubelet keeps the grace a stop began
+  with, Knative's request timeout (300 s by default), so the container ran on with its volumes mounted. The instance
+  now stops what still runs of the pod at its node's container runtime (main run 49342179737, crossservice 25/36,
+  TestRunNFSVolumesAndCloudRunEnv).
+
 ### Memorystore
 - A maintenance event (or a maintenance version update) on a Memorystore for Valkey instance no longer reports the
   ACTIVE instance with no endpoints while its primary is replaced: the new node becomes the instance's primary, and

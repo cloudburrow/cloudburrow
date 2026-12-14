@@ -42,10 +42,37 @@ import (
 // So the instance watches its revision pods, and once a terminating pod's
 // queue-proxy has stopped (its drain is over and the user container has had
 // its SIGTERM), deletes the pod again with Cloud Run's 10 s grace: the API
-// server shortens a pending deletion's grace, never lengthens it, and the
-// kubelet then stops the containers with SIGTERM and SIGKILL 10 s later. In
-// a worker pool, an instance or a job's task the pod spec carries the 10 s
-// itself (terminationGracePeriodSeconds), as they have nothing to drain.
+// server shortens a pending deletion's grace, never lengthens it. That alone
+// does not end the container: the kubelet (v1.36.4, kind's node) stops a
+// container with the grace it began the stop with, and a later, shorter
+// deletionGracePeriodSeconds changes the API object but not that stop.
+// Main run 49342179737's crossservice 25/36 (Landing 223) and a local run
+// of TestRunNFSVolumesAndCloudRunEnv on dc4eb2ca8 each found the deleted
+// service's busybox httpd (PID 1, which ignores SIGTERM) running three
+// minutes on, its pod at a 10 s grace, one Killing event per container, and
+// its NFS volume still mounted. So 10 s after it sees the drain end, the
+// instance stops whatever of the pod still runs on its node, at the
+// container runtime, at once (NodeStop: SIGKILL), as Cloud Run does; the
+// kubelet's stop then returns, and it unmounts the pod's volumes and
+// finishes the deletion. In a worker pool, an instance or a job's task the
+// pod spec carries the 10 s itself (terminationGracePeriodSeconds), as they
+// have nothing to drain.
+
+// NodeStop stops, at once, every container of pod (in namespace) still
+// running on node, the cluster's node the pod was scheduled to; it does
+// nothing where none runs.
+type NodeStop func(ctx context.Context, node, namespace, pod string) error
+
+// WithNodeStop ends a drained revision pod's containers 10 s after their
+// SIGTERM: without it they run on for the rest of Knative's grace.
+func (s *Server) WithNodeStop(f NodeStop) *Server {
+	s.nodeStop = f
+	return s
+}
+
+// shutdownKill is how long after a pod's drain ends (its user container's
+// SIGTERM) its containers are stopped: Cloud Run's 10 s.
+var shutdownKill = shutdownGrace * time.Second
 
 // shutdownGrace is Cloud Run's 10 s from SIGTERM to SIGKILL.
 const shutdownGrace = 10
@@ -72,9 +99,14 @@ var (
 type shutdownPod struct {
 	Metadata struct {
 		Name                       string     `json:"name"`
+		Namespace                  string     `json:"namespace"`
+		UID                        string     `json:"uid"`
 		DeletionTimestamp          *time.Time `json:"deletionTimestamp"`
 		DeletionGracePeriodSeconds *int64     `json:"deletionGracePeriodSeconds"`
 	} `json:"metadata"`
+	Spec struct {
+		NodeName string `json:"nodeName"`
+	} `json:"spec"`
 	Status struct {
 		ContainerStatuses []struct {
 			Name  string `json:"name"`
@@ -91,10 +123,18 @@ type shutdownPod struct {
 // and a pod that never started one had none).
 func (p *shutdownPod) drainedLongShutdown() bool {
 	m := p.Metadata
-	if m.Name == "" || m.DeletionTimestamp == nil {
+	if m.DeletionGracePeriodSeconds != nil && *m.DeletionGracePeriodSeconds <= shutdownGrace {
 		return false
 	}
-	if m.DeletionGracePeriodSeconds != nil && *m.DeletionGracePeriodSeconds <= shutdownGrace {
+	return p.drained()
+}
+
+// drained reports whether p is a revision pod being deleted whose requests
+// are drained (its queue-proxy is not running), whatever its grace: its
+// user container has had its SIGTERM.
+func (p *shutdownPod) drained() bool {
+	m := p.Metadata
+	if m.Name == "" || m.DeletionTimestamp == nil {
 		return false
 	}
 	for _, c := range p.Status.ContainerStatuses {
@@ -103,6 +143,41 @@ func (p *shutdownPod) drainedLongShutdown() bool {
 		}
 	}
 	return true
+}
+
+// stopAfterGrace stops what still runs of drained pod p on its node
+// shutdownKill from now, once per pod however often the watch prints it.
+// It runs apart from the watch, which it does not hold up.
+func (s *Server) stopAfterGrace(ctx context.Context, p *shutdownPod) {
+	m := p.Metadata
+	if s.nodeStop == nil || p.Spec.NodeName == "" {
+		return
+	}
+	ns := m.Namespace
+	if ns == "" {
+		ns = WorkloadNamespace
+	}
+	key := ns + "/" + m.Name + "/" + m.UID
+	if _, scheduled := s.stopping.LoadOrStore(key, true); scheduled {
+		return
+	}
+	node, name := p.Spec.NodeName, m.Name
+	go func() {
+		select {
+		case <-ctx.Done():
+			s.stopping.Delete(key)
+			return
+		case <-time.After(shutdownKill):
+		}
+		sctx, cancel := context.WithTimeout(ctx, shutdownCall)
+		err := s.nodeStop(sctx, node, ns, name)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			slog.Warn("Cloud Run could not stop a shut-down instance's containers", "pod", name, "node", node, "err", err)
+		}
+		// The pod is gone, or going, by now; its UID is never reused.
+		time.AfterFunc(shutdownRound, func() { s.stopping.Delete(key) })
+	}()
 }
 
 // StartInstanceShutdown runs the revision pods' shutdown watch until ctx
@@ -164,6 +239,9 @@ func (s *Server) shortenDrained(ctx context.Context, pods io.Reader) error {
 				return nil
 			}
 			return err
+		}
+		if p.drained() {
+			s.stopAfterGrace(ctx, &p)
 		}
 		if !p.drainedLongShutdown() {
 			continue

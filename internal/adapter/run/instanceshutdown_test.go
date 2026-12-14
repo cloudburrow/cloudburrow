@@ -243,3 +243,89 @@ func TestShortenShutdownBoundsItsKubectl(t *testing.T) {
 		t.Errorf("%d kubectl calls, %d without a deadline; want at least one, all with one", calls, n)
 	}
 }
+
+// scheduledPod is revisionPod with the namespace, UID and node a pod's
+// stop names.
+func scheduledPod(name, grace, qp string) string {
+	return strings.Replace(revisionPod(name, grace, qp), `{"metadata":{"name":"`+name+`"`,
+		`{"spec":{"nodeName":"node-1"},"metadata":{"name":"`+name+`","namespace":"default","uid":"uid-`+name+`"`, 1)
+}
+
+// TestInstanceShutdownStopsDrainedPodsAfterTenSeconds: the kubelet keeps the
+// grace a stop began with, so a re-delete with 10 s does not end a
+// container that ignores SIGTERM (main run 49342179737, crossservice
+// 25/36). Each drained pod's containers are stopped on its node
+// shutdownKill after the watch sees its drain end, once however often the
+// watch prints it, at any grace (the re-delete's 10 s included); a pod
+// still draining and a live one are not.
+func TestInstanceShutdownStopsDrainedPodsAfterTenSeconds(t *testing.T) {
+	savedKill := shutdownKill
+	shutdownKill = 50 * time.Millisecond
+	defer func() { shutdownKill = savedKill }()
+	k := &shutdownKube{}
+	var (
+		mu      sync.Mutex
+		stopped []string
+		at      []time.Time
+	)
+	s := NewServer(&Knative{Kube: k8s.NewWith(k, "k", "", "default")}, "inst", time.Second).
+		WithNodeStop(func(_ context.Context, node, ns, pod string) error {
+			mu.Lock()
+			defer mu.Unlock()
+			stopped = append(stopped, node+" "+ns+"/"+pod)
+			at = append(at, time.Now())
+			return nil
+		})
+	start := time.Now()
+	stream := scheduledPod("live", "", "running") +
+		scheduledPod("in-flight", "300", "running") +
+		scheduledPod("drained", "300", "terminated") +
+		scheduledPod("drained", "10", "terminated") +
+		scheduledPod("retired", "10", "terminated") +
+		scheduledPod("drained", "10", "terminated")
+	if err := s.shortenDrained(context.Background(), strings.NewReader(stream)); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		mu.Lock()
+		n := len(stopped)
+		mu.Unlock()
+		if n >= 2 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(100 * time.Millisecond) // a third stop, if any, would be in by now
+	mu.Lock()
+	defer mu.Unlock()
+	got := strings.Join(stopped, ",")
+	if got != "node-1 default/drained,node-1 default/retired" && got != "node-1 default/retired,node-1 default/drained" {
+		t.Errorf("stopped %q; want the two drained pods, each once", got)
+	}
+	for _, a := range at {
+		if a.Sub(start) < shutdownKill {
+			t.Errorf("a pod was stopped %v after its drain was seen; want %v (Cloud Run's SIGTERM to SIGKILL)", a.Sub(start), shutdownKill)
+		}
+	}
+	// The re-delete still runs once for the pod at Knative's grace.
+	_, calls, _ := k.snapshot()
+	if n := len(calls); n != 1 || !strings.Contains(calls[0], "delete pod drained ") {
+		t.Errorf("kubectl calls %q; want the one re-delete of the pod at 300 s", calls)
+	}
+}
+
+// TestInstanceShutdownWithoutNodeStop: with no NodeStop (no kind node to
+// reach) the watch only re-deletes, as before.
+func TestInstanceShutdownWithoutNodeStop(t *testing.T) {
+	k := &shutdownKube{}
+	s := NewServer(&Knative{Kube: k8s.NewWith(k, "k", "", "default")}, "inst", time.Second)
+	if err := s.shortenDrained(context.Background(), strings.NewReader(scheduledPod("drained", "300", "terminated"))); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	s.stopping.Range(func(any, any) bool { n++; return true })
+	if n != 0 {
+		t.Errorf("%d stops scheduled with no NodeStop", n)
+	}
+}

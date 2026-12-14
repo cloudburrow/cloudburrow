@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -235,6 +236,36 @@ const unmountScript = `for i in 1 2 3 4 5 6 7 8; do
   umount -l "$1" || exit 1
 done
 exit 1`
+
+// StopPodContainers stops at once (SIGKILL, crictl's --timeout 0) every
+// container of pod, in namespace, still running on node, which must be one
+// of the cluster's nodes; it does nothing where none runs. Cloud Run's
+// instance shutdown ends a container 10 s after its SIGTERM, which the
+// kubelet, mid-way through a stop begun with a longer grace, does not
+// (internal/adapter/run's instanceshutdown.go).
+func (c *Cluster) StopPodContainers(ctx context.Context, node, namespace, pod string) error {
+	for _, v := range []string{namespace, pod} {
+		if v == "" || strings.ContainsAny(v, " \t\n\\'\"$`;|&=,") {
+			return fmt.Errorf("stop pod %s/%s: not a plain name", namespace, pod)
+		}
+	}
+	nodes, err := c.nodes(ctx)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(nodes, node) {
+		return fmt.Errorf("stop pod %s/%s: %q is not a node of cluster %s", namespace, pod, node, c.opts.Name)
+	}
+	if out, err := c.runner.Run(ctx, "docker", "exec", node, "sh", "-c", stopPodScript, "sh", namespace, pod); err != nil {
+		return fmt.Errorf("stop pod %s/%s on %s: %w: %s", namespace, pod, node, err, strings.TrimSpace(out))
+	}
+	return nil
+}
+
+// stopPodScript stops at once the running containers of pod $2 in
+// namespace $1.
+const stopPodScript = `ids=$(crictl ps -q --state running --label "io.kubernetes.pod.namespace=$1" --label "io.kubernetes.pod.name=$2") || exit 1
+[ -z "$ids" ] || crictl stop --timeout 0 $ids >/dev/null`
 
 // Status reports whether the cluster is absent, stopped or running.
 func (c *Cluster) Status(ctx context.Context) (Status, error) {

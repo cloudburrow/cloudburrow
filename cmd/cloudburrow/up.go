@@ -2465,6 +2465,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			}
 			return c.UnmountNodePath(ctx, path)
 		})
+		// A drained instance that ignores its SIGTERM is stopped 10 s
+		// later on its node, which the kubelet, keeping Knative's longer
+		// grace, does not do (#2945, main run 49342179737).
+		runSvc.useNodeStop(c.StopPodContainers)
 	}
 	if sqlAdminSrv != nil && hostComp != nil && (runEnabled || computeSvc != nil || managedKafkaSvc != nil) {
 		sqlAdminSrv.ServeConnectorToPods(net.JoinHostPort(cfg.BindAddress, "0"), hostComp.ClusterIP)

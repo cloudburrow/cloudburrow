@@ -85,6 +85,9 @@ type runService struct {
 	// nodeUnmount clears a replaced Cloud Storage FUSE mounter's dead
 	// mount from the kind node (#2620).
 	nodeUnmount runadapter.NodeUnmount
+	// nodeStop ends a drained revision pod's containers on its kind node
+	// 10 s after their SIGTERM (#2945, main run 49342179737).
+	nodeStop runadapter.NodeStop
 	// events serves functions' event triggers (#1414); nil without
 	// Pub/Sub, which refuses them.
 	events *eventsConfig
@@ -127,6 +130,15 @@ func (r *runService) useTraceRelay(f runadapter.TraceRelay) {
 		return
 	}
 	r.traceRelay = f
+}
+
+// useNodeStop lets a drained Cloud Run instance be stopped 10 s after its
+// SIGTERM, as Google's are, rather than at the end of Knative's grace.
+func (r *runService) useNodeStop(f runadapter.NodeStop) {
+	if r == nil {
+		return
+	}
+	r.nodeStop = f
 }
 
 // useNodeUnmount lets a Cloud Storage FUSE mounter's pod be replaced, its
@@ -204,7 +216,12 @@ func (r *runService) Start(ctx context.Context) error {
 	r.stopCPU = stopCPU
 	adapter.StartCPUScaling(cpuCtx)
 	// Cloud Run's 10 s from SIGTERM to SIGKILL for a revision's drained
-	// instances (#2945), for as long.
+	// instances (#2945), for as long; the node stop, which ends them when
+	// the kubelet keeps Knative's longer grace, is set before the watch
+	// starts, which reads it.
+	if r.nodeStop != nil {
+		adapter = adapter.WithNodeStop(r.nodeStop)
+	}
 	adapter.StartInstanceShutdown(cpuCtx)
 	if r.secrets != nil {
 		adapter = adapter.WithSecrets(r.secrets)

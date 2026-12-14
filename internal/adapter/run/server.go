@@ -53,6 +53,12 @@ type Server struct {
 	// nodeUnmount clears a replaced mounter's dead mount from the node
 	// (gcsfusereplace.go); nil leaves it.
 	nodeUnmount NodeUnmount
+	// nodeStop ends a drained revision pod's containers on its node 10 s
+	// after their SIGTERM (instanceshutdown.go); nil leaves them to the
+	// kubelet's grace. stopping holds the pods (namespace/name/uid) whose
+	// stop is scheduled, so a pod the watch prints again is stopped once.
+	nodeStop NodeStop
+	stopping sync.Map
 	// gcsMu orders the reads and replacements of mounters' pods.
 	gcsMu sync.Mutex
 	// aliases are the metadata server's names for each workload account
