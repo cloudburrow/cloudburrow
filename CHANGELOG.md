@@ -686,6 +686,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- Memorystore for Redis: an import, a version upgrade or a self-service maintenance move no longer
+  hangs for up to 30 minutes when one step in the server's pod stalls (main run 49234822310: a
+  move's operation stayed not done for 8 minutes, its new server up and never told to load the
+  data). Each exec in the pod is bounded; a copy of the RDB file that hangs is made once more, as a
+  short one is, and a stalled check, start or PING of the server that serves the file fails the
+  operation and says which step stalled. A server that is still loading a large file is waited for.
+
 - Cloud Run creates several services at once on a new instance again (main run 49198198654):
   each CreateService applies the shared `cloudburrow-run-k-env` MutatingAdmissionPolicy, and
   when two applied it together one failed with "Error from server (AlreadyExists): error when
