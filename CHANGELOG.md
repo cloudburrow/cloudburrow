@@ -37,6 +37,11 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   port N ..."), which Start reads to move kubectl to another port. Its own wording ("unable to listen: ...") made
   Start give up on a kubectl port another process had taken meanwhile (main run 49362052346, unit tests rest-1,
   TestStartWaitsBrieflyForAReadyPod); a new test holds the kubectl port and checks Start moves off it.
+- The Go escape probe (TestGoClientsBlockedAtTheNetworkLayer2389) makes the metadata library's lookup of
+  metadata.google.internal to the end itself. The library's GCE check cancels that lookup as soon as its request to
+  169.254.169.254 is answered, which the cage's sink does at once, so its A query was sometimes never sent and the
+  probe's count of it failed (main run 49362052346, storage 4/13). Nothing left the machine: every client failed, and
+  every attempt sent was counted.
 - CI plans TestCloudSQLIAMGroupDatabaseRoles1524 at 110 s (it took 100.2 s in main run 49342179737, against a 56 s
   row) and the Backup and DR Compute Engine page test (TestBackupDRComputeRestoresThroughThePages) at 300 s (its
   body took 255 s in that run and its VM cleanup was still running when the 260 s it had left ran out, against a

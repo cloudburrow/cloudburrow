@@ -124,6 +124,14 @@ func TestGoClientsBlockedAtTheNetworkLayer2389(t *testing.T) {
 		if onGCE {
 			return nil
 		}
+		// The GCE check's own lookup of the name, made to the end: the
+		// check runs it beside its request to 169.254.169.254 and cancels
+		// it on the first answer, and the sink answers that request at
+		// once, so its A query may never be sent (main CI run 49362052346,
+		// storage 4: only type 28 was counted, and the count below
+		// failed). The same resolver, without that cancel, sends both;
+		// what the sink answers (198.18.0.1, routed nowhere) is not used.
+		_, _ = (&net.Resolver{}).LookupHost(ctx, "metadata.google.internal.")
 		_, err = md.ProjectIDWithContext(ctx)
 		return err
 	})
