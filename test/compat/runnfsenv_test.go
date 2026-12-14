@@ -3,6 +3,7 @@
 package compat
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -164,11 +165,11 @@ func killNFSClients(t *testing.T, kubeconfig, server string, pods []string) {
 		if !ok {
 			continue
 		}
-		raw, err := exec.Command("kubectl", "--kubeconfig", kubeconfig, "-n", ns, "get", "pod", name,
-			"-o", "jsonpath={.spec.nodeName} {.metadata.uid}").Output()
+		raw, err := nfsCall(false, "kubectl", "--kubeconfig", kubeconfig, "-n", ns, "get", "pod", name,
+			"-o", "jsonpath={.spec.nodeName} {.metadata.uid}")
 		node, uid, _ := strings.Cut(strings.TrimSpace(string(raw)), " ")
-		if out, derr := exec.Command("kubectl", "--kubeconfig", kubeconfig, "-n", ns, "delete", "pod", name,
-			"--force", "--grace-period=0", "--wait=false", "--ignore-not-found").CombinedOutput(); derr != nil {
+		if out, derr := nfsCall(true, "kubectl", "--kubeconfig", kubeconfig, "-n", ns, "delete", "pod", name,
+			"--force", "--grace-period=0", "--wait=false", "--ignore-not-found"); derr != nil {
 			t.Logf("force-deleting %s: %v\n%s", nn, derr, out)
 		}
 		if err != nil || node == "" || uid == "" || !strings.HasPrefix(node, "cloudburrow-") || strings.HasPrefix(node, "cloudburrow-demo-") {
@@ -176,15 +177,15 @@ func killNFSClients(t *testing.T, kubeconfig, server string, pods []string) {
 			continue
 		}
 		nodes[node] = true
-		if out, err := exec.Command("docker", "exec", node, "sh", "-c",
+		if out, err := nfsCall(true, "docker", "exec", node, "sh", "-c",
 			`for id in $(crictl ps -q --label "io.kubernetes.pod.uid=$1"); do crictl stop --timeout 0 "$id"; done`,
-			"sh", uid).CombinedOutput(); err != nil {
+			"sh", uid); err != nil {
 			t.Logf("killing %s's containers on %s: %v\n%s", nn, node, err, out)
 		}
 	}
 	for node := range nodes {
 		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
-			out, err := exec.Command("docker", "exec", node, "awk", "-v", "s="+server+":", `index($1, s) == 1`, "/proc/mounts").Output()
+			out, err := nfsCall(false, "docker", "exec", node, "awk", "-v", "s="+server+":", `index($1, s) == 1`, "/proc/mounts")
 			if err == nil && strings.TrimSpace(string(out)) == "" {
 				break
 			}
@@ -194,6 +195,23 @@ func killNFSClients(t *testing.T, kubeconfig, server string, pods []string) {
 			}
 		}
 	}
+}
+
+// nfsCallTimeout bounds each of killNFSClients' calls: a node wedged on a
+// dead mount must not hang the cleanup.
+const nfsCallTimeout = 30 * time.Second
+
+// nfsCall runs one of killNFSClients' commands within nfsCallTimeout,
+// returning its stdout, or its stdout and stderr when combined.
+func nfsCall(combined bool, name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), nfsCallTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.WaitDelay = 5 * time.Second
+	if combined {
+		return cmd.CombinedOutput()
+	}
+	return cmd.Output()
 }
 
 // nfsClients names the pods of a `kubectl get pods -A -o json` list that
