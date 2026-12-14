@@ -2,7 +2,6 @@ package dataproc
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"time"
 
@@ -267,16 +266,12 @@ func (s *Server) startSession(ctx context.Context, name, opName, endpoint string
 			return
 		}
 		if x != nil && !sessionDone(x.State) {
-			msg := "Session " + name + " was terminated"
+			msg, code := "Session "+name+" was terminated", codes.Unknown
 			if err != nil {
-				msg = err.Error()
-				var u *sparkproc.Unavailable
-				if errors.As(err, &u) {
-					msg = "Apache Spark is not available on this instance: " + u.Msg
-				}
+				msg, code = sparkFailure(err)
 			}
 			s.setSessionStateLocked(x, dataprocpb.Session_FAILED, msg)
-			s.finishOpLocked(opName, nil, status.Error(codes.Unknown, msg))
+			s.finishOpLocked(opName, nil, status.Error(code, msg))
 			s.save()
 		}
 		delete(s.cancels, name)

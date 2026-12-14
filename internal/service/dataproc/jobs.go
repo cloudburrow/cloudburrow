@@ -12,7 +12,6 @@ package dataproc
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -494,11 +493,7 @@ func (s *Server) runJob(ctx context.Context, name string) {
 		case err != nil || res.Failed:
 			msg := res.Message
 			if err != nil {
-				msg = err.Error()
-				var u *sparkproc.Unavailable
-				if errors.As(err, &u) {
-					msg = "Apache Spark is not available on this instance: " + u.Msg
-				}
+				msg, _ = sparkFailure(err)
 			}
 			now := s.now()
 			failures = append(failures, now)

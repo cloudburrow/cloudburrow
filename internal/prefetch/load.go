@@ -2,6 +2,7 @@ package prefetch
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os/exec"
@@ -9,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/cloudburrow/cloudburrow/internal/dockergc"
 	"github.com/cloudburrow/cloudburrow/internal/images"
 )
 
@@ -22,6 +24,10 @@ type Loader struct {
 	// Nodes imports into the cluster; needed only by LoadNodes.
 	Nodes *images.Loader
 	Out   io.Writer
+	// Record, when set, records each image loaded into Docker by its ID,
+	// and whether Docker held that ID before (#2913): the instance's
+	// stop and delete remove exactly those it did not.
+	Record *dockergc.Loads
 }
 
 // LoadHost loads each cached host image the daemon lacks, less the
@@ -95,16 +101,56 @@ func (l *Loader) loadHost(ctx context.Context, a Artifact) error {
 	if _, err := l.Runner.Run(ctx, "docker", "image", "inspect", a.Ref); err == nil {
 		return nil
 	}
+	if l.Record != nil {
+		// Written before the load, so a stop or delete after an up that
+		// died mid-load still tells what the load added (#2913).
+		before, err := dockergc.ImageIDs(ctx, l.Runner)
+		if err != nil {
+			return fmt.Errorf("load %s: %w", a.What, err)
+		}
+		if err := l.Record.Begin(a.Ref, before); err != nil {
+			return fmt.Errorf("load %s: recording it: %w", a.What, err)
+		}
+	}
 	l.logf("  offline cache: loading %s into docker\n", a.Ref)
 	if _, err := l.Runner.Run(ctx, "docker", "load", "--quiet", "--input", l.Cache.Path(a)); err != nil {
 		return fmt.Errorf("load %s from %s: %w", a.What, l.Cache.Path(a), err)
 	}
-	if _, err := l.Runner.Run(ctx, "docker", "image", "inspect", a.Ref); err != nil {
+	out, err := l.Runner.Run(ctx, "docker", "image", "inspect", "--format", "{{.Id}}\t{{json .RepoTags}}", a.Ref)
+	if err != nil {
 		return fmt.Errorf("loaded %s, but docker does not find %s: %w. The cache was written for Docker's "+
 			"containerd image store; the classic store does not keep a digest reference across save and load",
 			l.Cache.Path(a), a.Ref, err)
 	}
+	if l.Record != nil {
+		id, tags, err := idAndTags(out)
+		if err != nil {
+			return fmt.Errorf("loaded %s: %w", a.Ref, err)
+		}
+		if err := l.Record.Done(a.Ref, id, tags); err != nil {
+			return fmt.Errorf("loaded %s: recording it: %w", a.Ref, err)
+		}
+		l.logf("  offline cache: loaded %s into docker as %s\n", a.Ref, id)
+	}
 	return nil
+}
+
+// idAndTags reads docker image inspect's "{{.Id}}\t{{json .RepoTags}}".
+func idAndTags(out string) (string, []string, error) {
+	id, tagsJSON, _ := strings.Cut(strings.TrimSpace(out), "\t")
+	if !strings.HasPrefix(id, "sha256:") {
+		return "", nil, fmt.Errorf("docker image inspect answered %q, not an image ID", out)
+	}
+	var tags []string
+	if tagsJSON != "" {
+		if err := json.Unmarshal([]byte(tagsJSON), &tags); err != nil {
+			return "", nil, fmt.Errorf("docker image inspect's tags %q: %w", tagsJSON, err)
+		}
+	}
+	if tags == nil {
+		tags = []string{}
+	}
+	return id, tags, nil
 }
 
 // LoadNodes imports each cached node image into the cluster's nodes, less

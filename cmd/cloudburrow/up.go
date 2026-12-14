@@ -2555,6 +2555,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// imported into the node that asks for it as it asks, or into Docker
 	// by what makes a node from it (onDemandImports).
 	if od := newOnDemandImports(cached.cache, cached.plan, cfg.ClusterName(), cfg.KubeconfigPath(), cached.runner, stdout); !od.empty() {
+		od.loads = cached.loads
 		onDemandCurrent.Store(od)
 		prefetch.SetHostEnsure(od.ensure)
 		components.SetBeforeApply(od.beforeApply)

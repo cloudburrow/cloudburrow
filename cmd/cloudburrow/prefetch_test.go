@@ -15,6 +15,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/byoc"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/dockergc"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 	"github.com/cloudburrow/cloudburrow/internal/remotecompute"
 	"github.com/cloudburrow/cloudburrow/internal/terminal"
@@ -22,7 +23,8 @@ import (
 
 // fakeTools puts docker, kind and kubectl stand-ins first on PATH. Each
 // logs its arguments; docker answers `image inspect` and `crictl inspecti`
-// from files of present images, docker cp into node-1 keeps the file, and
+// from files of present images (an image's ID the SHA-256 of its
+// reference), docker cp into node-1 keeps the file, and
 // a load, or an import of a copied file, adds the image the archive names (a test archive's content is "archive:<ref>").
 func fakeTools(t *testing.T) (log string) {
 	t.Helper()
@@ -38,7 +40,9 @@ func fakeTools(t *testing.T) (log string) {
 echo "docker $*" >> "` + log + `"
 case "$*" in
   "version --format"*) echo arm64 ;;
+  "image inspect --format "*) grep -qxF "$5" "` + host + `" || exit 1; printf 'sha256:%s\t["%s"]\n' "$(printf %s "$5" | shasum -a 256 | cut -c1-64)" "$5" ;;
   "image inspect "*) grep -qxF "$3" "` + host + `" || exit 1 ;;
+  "image ls -a -q --no-trunc") while read -r r; do printf 'sha256:%s\n' "$(printf %s "$r" | shasum -a 256 | cut -c1-64)"; done < "` + host + `" ;;
   "load --quiet --input "*) sed 's/^archive://' "$4" >> "` + host + `" ;;
   *" crictl inspecti -q "*) for last; do :; done; grep -qxF "$last" "` + node + `" || exit 1 ;;
   "cp "*" node-1:"*) cp "$2" "` + dir + `/copied-${3##*/}" ;;
@@ -195,6 +199,12 @@ func TestUpOfflineNeverPullsOrDownloads(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in:\n%s", want, got)
 		}
+	}
+	// What it loaded into Docker is recorded by ID, for stop and delete
+	// (#2913).
+	loaded, err := dockergc.LoadsIn(cfg.InstanceDir()).Read()
+	if err != nil || len(loaded) != 1 || loaded[0].Ref != arts[0].Ref || !strings.HasPrefix(loaded[0].ID, "sha256:") || loaded[0].Existed {
+		t.Errorf("recorded loads = %+v, %v; want the node image's, by its new ID", loaded, err)
 	}
 }
 
