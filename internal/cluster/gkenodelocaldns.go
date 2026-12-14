@@ -261,6 +261,7 @@ func (g *GKE) SyncNodeLocalDNS(ctx context.Context, kind string) error {
 	if !strings.HasPrefix(kind, OwnerPrefix) {
 		return fmt.Errorf("%w: %q", ErrNotOwned, kind)
 	}
+	defer g.lockNodeDNS(kind)()
 	d, ok := g.nodeDNS(kind)
 	if !ok {
 		return nil

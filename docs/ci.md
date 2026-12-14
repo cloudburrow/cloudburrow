@@ -801,6 +801,46 @@ cache's host images and imports its node images three at a time (`offline-cache-
 that setup still leaves too little time fails as "setup ran long", before its tests start or
 once the instance is up, never as a go test timeout in whichever test was running (#2842).
 
+### Parts refused at setup
+
+A slow runner's network and disk, not the code, are what make a part refuse its tests: in main runs
+204, 211, 212 and 215 a part's artifact downloads, Go module restore, Cloud SQL ML image loads or
+`up`'s cluster create took 185 to 369 s of setup (under 36 s each step on a typical runner), and
+each run failed only on those parts (#2902). So such a part is retried once, automatically, on a
+new runner, in the same workflow run:
+
+1. Both "setup ran long" gates (`Check the time setup left`, before the instance starts, and the
+   one in the suite step once `up` is ready) call `scripts/compat-refusal.sh refuse`. If no test
+   of the job has started (no `=== RUN` or `--- PASS/FAIL/SKIP` line in the workspace's `*.log`,
+   so a `remotehosts` part whose stand-in tests ran is never retried) and the job is not already
+   the retry, it writes `compat-refused.tsv` (shard, part, parts, setup seconds and the gate's
+   message), sets `COMPAT_REFUSED=1`, prints a `::warning` with the setup time and slow downloads,
+   and the step passes. The part's test steps then skip; its logs, its refusal and its diagnostics
+   (`up.log`) upload, and a `compat-refused-<shard>-<part>` artifact asks for the retry. Otherwise
+   the gate fails the part as before.
+2. `compat-refused` ("compat parts refused at setup") needs both compat jobs, downloads only the
+   `compat-refused-*` artifacts, and writes `compat-retry`'s matrix, each part's entry with
+   `retry: "-retry"`, warning once a part. With none refused it downloads nothing, and
+   `compat-retry` is skipped.
+3. `compat-retry` ("official SDK compatibility retry (<shard> <part>/<parts>)") runs each of those
+   parts with the compat job's steps, environment and 15 minutes, by YAML alias. `COMPAT_RETRY`
+   (from `matrix.retry`) makes a second refusal fail the part, and its artifacts are named
+   `compat-log-<shard>-<part>-retry`, `compat-diagnostics-…-retry` and
+   `browser-screenshots-…-retry`.
+4. `every compat test ran in a shard` needs `compat-retry` too. A part whose log holds a refusal,
+   and no test line, counts by its `-retry` log instead: it fails if the retry left no log, or did
+   not reach every test of the part; a refusal beside a test line fails it too. `ci-green` needs
+   `compat-refused` and `compat-retry`, so a failed retry fails the run.
+
+Nothing else is retried: not a part in which any test started, ran or failed, nor a part refused
+again in its retry, nor any other failure. For #2620's count, a main run whose only refused parts
+passed on their retry counts as green on its first attempt: its run attempt is 1, every job passed,
+and no test ran a second time after a failure, since a refused part ran none. The retry adds a
+part's 15 minutes to such a run's wall time; a refused part's job shows green with its warning, and
+`compat-refused`'s warnings list every retried part, so slow runners stay visible.
+`TestCompatRetryTakesOnlyRefusedParts2902` and `TestCompatRefusalScript2902` (test/repo) keep the
+jobs and the script to this.
+
 ### The Actions cache budget
 
 A repository's Actions caches share 10 GB, and past it GitHub evicts the least recently used. On

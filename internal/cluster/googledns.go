@@ -701,19 +701,35 @@ func (g *GKE) SetGoogleAPIs(ctx context.Context, kind, address string, port int)
 			return "", err
 		}
 	}
-	if d, ok := g.nodeDNS(kind); ok && d.GoogleAPIs != ip {
-		d.GoogleAPIs = ip
-		b, _ := json.Marshal(d)
-		if err := os.WriteFile(g.nodeDNSFile(kind), b, 0o600); err != nil {
-			return "", err
-		}
-		if err := g.applyNodeDNSServer(ctx, kind, d); err != nil {
-			return "", err
-		}
-		// NodeLocal DNSCache answers them too (#2862).
-		if err := g.applyNodeLocalDNS(ctx, kind, d); err != nil {
-			return "", err
-		}
+	if err := g.setNodeDNSGoogleAPIs(ctx, kind, ip); err != nil {
+		return "", err
 	}
 	return ip, nil
+}
+
+// setNodeDNSGoogleAPIs gives cluster kind's node DNS server and NodeLocal
+// DNSCache (#2862) ip as every googleapis.com name's answer, and saves it
+// once both are applied. Both are applied on every call, the address
+// changed or not: a call that failed after the address was saved, its
+// cache's manifest overwritten by a concurrent apply ("no objects passed
+// to apply"), left the cache answering NXDOMAIN while the record said it
+// had the address, and the retry changed nothing (main run 49184785455,
+// TestGKEUpgradeMasterThenNodePool). The caller calls it again until it
+// succeeds. A cluster with no NodeDNS is left alone.
+func (g *GKE) setNodeDNSGoogleAPIs(ctx context.Context, kind, ip string) error {
+	defer g.lockNodeDNS(kind)()
+	d, ok := g.nodeDNS(kind)
+	if !ok {
+		return nil
+	}
+	d.GoogleAPIs = ip
+	if err := g.applyNodeDNSServer(ctx, kind, d); err != nil {
+		return err
+	}
+	// NodeLocal DNSCache answers them too (#2862).
+	if err := g.applyNodeLocalDNS(ctx, kind, d); err != nil {
+		return err
+	}
+	b, _ := json.Marshal(d)
+	return os.WriteFile(g.nodeDNSFile(kind), b, 0o600)
 }

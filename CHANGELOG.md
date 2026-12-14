@@ -608,6 +608,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   installer, and the 7 packages of the Functions Framework's lockfile. Under `up --offline` a Ruby
   or PHP build runs the mirror beside it: the build resolves those hosts to it, and trusts a CA
   made for that one build (`SSL_CERT_FILE`). Other gems still need the network or `vendor/cache`.
+- CI: a compat part that a slow runner's setup left too little time is retried once, on a new
+  runner, in the same run (#2902). Such a part refuses its tests ("setup ran long") before any
+  starts; when no test of its job had started it now passes with a warning, marked refused, and the
+  new `compat-refused` and `compat-retry` jobs run it again with the same steps and 15 minutes. A
+  part in which any test ran, or whose retry refuses again, still fails. `every compat test ran in
+  a shard` counts a refused part by its retry's logs, `ci-green` needs both jobs, and with nothing
+  refused the retry is skipped. Main runs 204, 211, 212 and 215 each failed only on such parts.
 - CI: the build jobs under 12 minutes (#2730). The storage server and logging agent the CLI embeds
   are built once a run, by a new `embedded` job (one job an architecture), instead of in `build`'s
   two rows and `build-onnx` (290 s of each job's 12 minutes). Those jobs compile the rest of the CLI
@@ -708,6 +715,26 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   TestPacketMirroringGKENodes2562, its cluster slow under load). `vpc0` is now made, down, before
   the ruleset loads, which also binds the rules to a `vpc0` remade for a new VNI. Mirror rules
   count what they copy, a failed load names nft's error, and the test's failure shows the node's side.
+- A pod of a GKE cluster with NodeLocal DNSCache (on by default since #2880) resolves
+  `*.googleapis.com` to the Google API relay again, not NXDOMAIN. Cloud DNS's target and the relay's
+  address rewrote the cluster's node DNS record and the cache's manifest at once ("no objects
+  passed to apply"); the relay's retry found its address already saved and skipped the cache, which
+  kept answering NXDOMAIN (main run 49184785455, `TestGKEUpgradeMasterThenNodePool`). The record's
+  writers now hold a lock per cluster, and the relay's address is saved only once the node DNS
+  server and the cache have it, and is applied again on every retry.
+- `TestGKEAsset2395KubernetesObjects` waits for a GKE node's relationships both ways. One
+  ListAssets reads Compute Engine's instances before the cluster's nodes, so the listing that first
+  had the node's `NODE_TO_COMPUTE_INSTANCE` could still lack the instance's
+  `COMPUTE_INSTANCE_TO_K8S_NODE`, made by the node joining its network in between (main run
+  49184785455, gke 14/38). Both are still required.
+- `up --offline` no longer reaches the network when a Dataproc workload asks for a version its cache
+  lacks (#2759). With a cache prefetched `--dataproc-versions=1.2,2.2,2.3`, a runtime 3.0 or 4.0
+  session fetched the BigQuery connector for Spark 4.0 and 4.2 from Maven Central, and Docker pulled
+  their `apache/spark` images from Docker Hub, on the host, where the kind egress block does not look.
+  Offline, a pinned Dataproc download (a connector, Spark Connect server, Python build, Pig, IPython or
+  table format jar) and an image of the Dataproc group (a Spark image, or a node, Jupyter, kernel or
+  Ranger image to be built) that the cache lacks are now refused, naming what is missing and how to
+  prefetch it, unless Docker already holds the image. Online nothing changes.
 - A new Standard GKE cluster is RUNNING only once kube-dns has left its control plane node for
   its nodes again (#2546, #2575): the CLI's Kubernetes Engine backend lacked `SettleSystemPods`,
   so the wait never ran and kube-dns pods kept the control plane's address (main run

@@ -249,14 +249,21 @@ func TestGKEAsset2395KubernetesObjects(t *testing.T) {
 	}
 
 	// RELATIONSHIP: every Kubernetes relationship type the objects have,
-	// each way. A node's instance takes a few seconds to join its network.
+	// each way. A node's instance takes a few seconds to join its network,
+	// and one listing reads Compute Engine's instances before the
+	// cluster's nodes: the listing that first has the node's
+	// NODE_TO_COMPUTE_INSTANCE can lack the instance's
+	// COMPUTE_INSTANCE_TO_K8S_NODE (main run 49184785455), as Cloud Asset
+	// Inventory's own relationships are eventually consistent. Wait for
+	// both ways.
 	var rels []*assetpb.Asset
 	deadline := time.Now().Add(90 * time.Second)
 	for {
 		rels = listAssets(t, c, &assetpb.ListAssetsRequest{Parent: scope, ContentType: assetpb.ContentType_RELATIONSHIP,
 			AssetTypes: []string{"k8s.io/Namespace", "k8s.io/Node", "k8s.io/Service", "extensions.k8s.io/Ingress",
 				"rbac.authorization.k8s.io/.*", "container.googleapis.com/Cluster", "compute.googleapis.com/Instance"}})
-		if len(relatedTo(rels, nodeName, "NODE_TO_COMPUTE_INSTANCE")) > 0 || time.Now().After(deadline) {
+		if (len(relatedTo(rels, nodeName, "NODE_TO_COMPUTE_INSTANCE")) > 0 && len(relatedTo(rels, instance, "COMPUTE_INSTANCE_TO_K8S_NODE")) > 0) ||
+			time.Now().After(deadline) {
 			break
 		}
 		time.Sleep(3 * time.Second)

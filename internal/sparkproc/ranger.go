@@ -116,7 +116,9 @@ func rangerImage(ctx context.Context, instance string, progress io.Writer) (stri
 	rangerMu.Lock()
 	defer rangerMu.Unlock()
 	tag := RangerTag()
-	ensureBuilt(ctx, tag)
+	if err := ensureBuilt(ctx, tag); err != nil {
+		return "", err
+	}
 	// The image is shared by every instance on the machine (its tag is
 	// its content's): the instance references it, so another instance's
 	// stop keeps it while this one uses it (#2597).
