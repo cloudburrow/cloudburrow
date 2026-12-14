@@ -442,6 +442,11 @@ func (c *clusters) moveNodeType(r *clusterRecord, op string, first func(ctx cont
 func (c *clusters) keepNodes(name string, snap *clusterRecord) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.keepNodesLocked(name, snap)
+}
+
+// keepNodesLocked is keepNodes with c.mu held.
+func (c *clusters) keepNodesLocked(name string, snap *clusterRecord) {
 	r, ok := c.byName[name]
 	if !ok {
 		return
@@ -529,8 +534,14 @@ func (c *clusters) handOver(ctx context.Context, snap *clusterRecord, old, m *cl
 	}); err != nil {
 		return err
 	}
+	// The roles move and the instance's nodes become snap's, m among
+	// them, at once: flipped alone, old (shared with the instance's
+	// nodes) is no longer the primary while m is not yet one of them, so
+	// until keepNodes the instance would have no primary, and report no
+	// primary endpoint, while ACTIVE (main221 memorystore 3/18).
 	c.mu.Lock()
 	old.Primary, m.Primary = false, true
+	c.keepNodesLocked(snap.Name, snap)
 	c.mu.Unlock()
 	return c.settle(ctx, snap, snap.Nodes)
 }

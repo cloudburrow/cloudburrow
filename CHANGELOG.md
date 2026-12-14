@@ -26,6 +26,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ## [Unreleased]
 
+### Memorystore
+- A maintenance event (or a maintenance version update) on a Memorystore for Valkey instance no longer reports the
+  ACTIVE instance with no endpoints while its primary is replaced: the new node becomes the instance's primary, and
+  its primary endpoint points at it, at the moment the old one hands over, rather than once the old node is gone
+  (main run 49301631734, memorystore 3/18, TestValkeyMaintenanceV1Beta2467).
+
 ### Testing
 - The kind egress block (test/tools/kindblock) no longer reports a node whose processes are all gone as
   unblocked while Docker, which has not had its exit event yet, still lists it running (main runs
