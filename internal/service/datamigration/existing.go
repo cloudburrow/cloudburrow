@@ -669,6 +669,31 @@ func (s *Server) FetchSourceObjects(name string) (*longrunningpb.Operation, erro
 	return s.fetchSourceObjects(name)
 }
 
+// LatestOperation is the newest operation of verb on target (a job's
+// fetchSourceObjects, for one), and false when it has none: the console
+// follows it to its end and shows its error (#2926), as Google's console
+// follows the operations it starts.
+func (s *Server) LatestOperation(target, verb string) (*longrunningpb.Operation, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var best *longrunningpb.Operation
+	var bestAt time.Time
+	for _, op := range s.ops {
+		var md dmspb.OperationMetadata
+		if op.GetMetadata() == nil || op.GetMetadata().UnmarshalTo(&md) != nil || md.GetTarget() != target || md.GetVerb() != verb {
+			continue
+		}
+		at := md.GetCreateTime().AsTime()
+		if best == nil || at.After(bestAt) || at.Equal(bestAt) && op.GetName() > best.GetName() {
+			best, bestAt = op, at
+		}
+	}
+	if best == nil {
+		return nil, false
+	}
+	return clone(best), true
+}
+
 // Demoted reports whether a job's existing destination is demoted.
 func (s *Server) Demoted(job string) bool {
 	s.mu.Lock()

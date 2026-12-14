@@ -147,8 +147,12 @@ IFS= read -r l; if [ -n "$l" ]; then (umask 077; printf '%s' "$l" | base64 -d > 
 `
 
 // tunnelRefusedRE is a client's refused or failed connection, which, to a
-// tunnel just made, is the Service's forwarding not yet in place.
-var tunnelRefusedRE = regexp.MustCompile(`Connection refused|Can't connect to MySQL server|Lost connection to MySQL server at 'reading initial`)
+// tunnel just made, is the Service's forwarding not yet in place, or the
+// tunnel's first sign-in to the SSH host failing: the tunnel accepts the
+// client, then closes it when its SSH leg fails (dmstunnel's carry),
+// which psql reports as "server closed the connection unexpectedly" and
+// MySQL as a connection lost while reading the initial packet (#2926).
+var tunnelRefusedRE = regexp.MustCompile(`Connection refused|server closed the connection unexpectedly|Can't connect to MySQL server|Lost connection to MySQL server at 'reading initial`)
 
 // tunnelRetry runs f, again while a tunnelled source's connection is
 // refused, for up to 30 seconds; a source with no tunnel runs once.
