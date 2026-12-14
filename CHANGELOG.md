@@ -33,6 +33,10 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   (main run 49301631734, memorystore 3/18, TestValkeyMaintenanceV1Beta2467).
 
 ### Testing
+- The tunnel tests' fake kubectl now refuses a port it cannot bind in kubectl's own words ("Unable to listen on
+  port N ..."), which Start reads to move kubectl to another port. Its own wording ("unable to listen: ...") made
+  Start give up on a kubectl port another process had taken meanwhile (main run 49362052346, unit tests rest-1,
+  TestStartWaitsBrieflyForAReadyPod); a new test holds the kubectl port and checks Start moves off it.
 - CI plans TestCloudSQLIAMGroupDatabaseRoles1524 at 110 s (it took 100.2 s in main run 49342179737, against a 56 s
   row) and the Backup and DR Compute Engine page test (TestBackupDRComputeRestoresThroughThePages) at 300 s (its
   body took 255 s in that run and its VM cleanup was still running when the 260 s it had left ran out, against a
