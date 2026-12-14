@@ -119,6 +119,9 @@ type Cluster struct {
 	lookPath func(string) (string, error)
 	// restarted says Ensure started stopped nodes (#1610).
 	restarted bool
+	// stopPause is how long stopNode waits before asking again about a
+	// node whose exit Docker missed.
+	stopPause time.Duration
 }
 
 // New validates options and returns a Cluster.
@@ -150,7 +153,7 @@ func New(opts Options) (*Cluster, error) {
 	if lp == nil {
 		lp = exec.LookPath
 	}
-	return &Cluster{opts: opts, runner: r, lookPath: lp}, nil
+	return &Cluster{opts: opts, runner: r, lookPath: lp, stopPause: 5 * time.Second}, nil
 }
 
 // Name returns the cluster name.
@@ -352,11 +355,51 @@ func (c *Cluster) Stop(ctx context.Context) error {
 		return err
 	}
 	for _, n := range nodes {
-		if _, err := c.runner.Run(ctx, "docker", "stop", n); err != nil {
+		if err := c.stopNode(ctx, n); err != nil {
 			return fmt.Errorf("stop node %s: %w", n, err)
 		}
 	}
 	return nil
+}
+
+// stopNodeTries is how many times stopNode asks Docker to stop a node whose
+// exit it missed.
+const stopNodeTries = 6
+
+// noExitEvent is Docker's error when it killed a container but containerd
+// had not yet reported the exit: "tried to kill container, but did not
+// receive an exit event".
+const noExitEvent = "did not receive an exit event"
+
+// stopNode stops one node container. Docker sometimes reports that it
+// killed a node but missed its exit (main run 49172733506, run 4/29: the
+// node's processes were gone, its namespaces too, and Docker still listed
+// it running, so stop failed and the kind egress block's check found a
+// running node it could not exec into). Docker records the exit when
+// containerd's event comes, so stopNode waits for that: it asks whether the
+// node still runs, and asks Docker to stop it again (a no-op once it is
+// stopped), up to stopNodeTries times. Any other error is returned at once.
+func (c *Cluster) stopNode(ctx context.Context, n string) error {
+	var err error
+	for i := 0; i < stopNodeTries; i++ {
+		if i > 0 {
+			select {
+			case <-ctx.Done():
+				return fmt.Errorf("%w (after: %v)", ctx.Err(), err)
+			case <-time.After(c.stopPause):
+			}
+		}
+		if _, err = c.runner.Run(ctx, "docker", "stop", n); err == nil {
+			return nil
+		}
+		if !strings.Contains(err.Error(), noExitEvent) {
+			return err
+		}
+		if out, ierr := c.runner.Run(ctx, "docker", "inspect", "-f", "{{.State.Running}}", n); ierr == nil && strings.TrimSpace(out) == "false" {
+			return nil
+		}
+	}
+	return err
 }
 
 // Start starts a stopped cluster's node containers.
