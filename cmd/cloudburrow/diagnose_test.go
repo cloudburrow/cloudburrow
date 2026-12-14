@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -12,7 +13,9 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/doctor"
+	"github.com/cloudburrow/cloudburrow/internal/k8s"
 )
 
 // A stopped instance still gives a bundle: configuration and doctor output,
@@ -111,6 +114,82 @@ func TestDiagnoseSerialArgs(t *testing.T) {
 	args, file = diagnoseSerialArgs("cloudburrow", "vm-1", true)
 	if got := strings.Join(args, " "); got != "logs vm-1 -n cloudburrow -c vm --tail 2000 --previous" || file != "kubernetes/serial/vm-1.previous.txt" {
 		t.Errorf("previous: %s %s", got, file)
+	}
+}
+
+// previousLogsKube answers `kubectl logs --previous` with a log naming its
+// pod and container, and fails for the pod "gone".
+type previousLogsKube struct{ calls []string }
+
+func (f *previousLogsKube) Run(_ context.Context, _ string, args ...string) (string, error) {
+	f.calls = append(f.calls, strings.Join(args, " "))
+	if args[1] == "gone" {
+		return "", errors.New("exit status 1")
+	}
+	return "\x1b[31mlast words of " + args[1] + "/" + args[5] + "\x1b[0m\n", nil
+}
+
+// TestDiagnosePreviousLogs (#2959): every container that restarted, an init
+// container or not, in any pod, has its previous run's log in the bundle,
+// kubernetes/previous/<pod>.<container>.txt, so a crash's last output is
+// not lost; a container that did not restart has none, and a VM's guest
+// console stays addSerialConsoles'. A log kubectl cannot give is a failed
+// step, not a missing file without a reason.
+func TestDiagnosePreviousLogs(t *testing.T) {
+	pods := `{"items":[
+ {"metadata":{"name":"spanner-5d5694bc84-m5jhc"},"status":{"containerStatuses":[
+   {"name":"front","restartCount":0},{"name":"spanner","restartCount":1}]}},
+ {"metadata":{"name":"pubsub-1"},"status":{"initContainerStatuses":[{"name":"setup","restartCount":2}],
+   "containerStatuses":[{"name":"pubsub","restartCount":0}]}},
+ {"metadata":{"name":"vm-1","labels":{"cloudburrow.dev/vm":"vm-1"}},"status":{"containerStatuses":[
+   {"name":"vm","restartCount":3},{"name":"agent","restartCount":1}]}},
+ {"metadata":{"name":"gone"},"status":{"containerStatuses":[{"name":"c","restartCount":1}]}},
+ {"metadata":{"name":"pending"},"status":{}}]}`
+	f := &previousLogsKube{}
+	k := &kubectl{kube: k8s.NewWith(f, "", "", "")}
+	cfg := config.Config{}
+	cfg.Cluster.Namespace = "cloudburrow"
+	b := &bundle{files: map[string][]byte{}}
+	b.addPreviousLogs(context.Background(), cfg, k, []byte(pods))
+	want := []string{
+		"logs spanner-5d5694bc84-m5jhc -n cloudburrow -c spanner --previous --tail 2000",
+		"logs pubsub-1 -n cloudburrow -c setup --previous --tail 2000",
+		"logs vm-1 -n cloudburrow -c agent --previous --tail 2000",
+		"logs gone -n cloudburrow -c c --previous --tail 2000",
+	}
+	if strings.Join(f.calls, "\n") != strings.Join(want, "\n") {
+		t.Errorf("kubectl calls\n%s\nwant\n%s", strings.Join(f.calls, "\n"), strings.Join(want, "\n"))
+	}
+	for file, log := range map[string]string{
+		"kubernetes/previous/spanner-5d5694bc84-m5jhc.spanner.txt": "last words of spanner-5d5694bc84-m5jhc/spanner\n",
+		"kubernetes/previous/pubsub-1.setup.txt":                   "last words of pubsub-1/setup\n",
+		"kubernetes/previous/vm-1.agent.txt":                       "last words of vm-1/agent\n",
+	} {
+		if got, ok := b.files[file]; !ok || string(got) != log {
+			t.Errorf("%s = %q (%v), want %q", file, got, ok, log)
+		}
+	}
+	if len(b.files) != 3 {
+		t.Errorf("files %v, want 3", b.order)
+	}
+	failed := 0
+	for _, s := range b.m.Steps {
+		if s.Status == "failed" {
+			failed++
+			if s.Step != "previous container log gone/c" {
+				t.Errorf("failed step %+v", s)
+			}
+		}
+	}
+	if failed != 1 {
+		t.Errorf("%d failed steps, want 1: %+v", failed, b.m.Steps)
+	}
+	// unreadable pods: one failed step, no kubectl call
+	f.calls = nil
+	b = &bundle{files: map[string][]byte{}}
+	b.addPreviousLogs(context.Background(), cfg, k, []byte("not json"))
+	if len(f.calls) != 0 || len(b.m.Steps) != 1 || b.m.Steps[0].Status != "failed" {
+		t.Errorf("unreadable pods: calls %v steps %+v", f.calls, b.m.Steps)
 	}
 }
 

@@ -236,6 +236,7 @@ func collectDiagnostics(ctx context.Context, cfg config.Config, k *kubectl, admi
 		}
 	} else {
 		b.m.ClusterUp = true
+		var pods []byte
 		for _, q := range []struct{ step, file, ns, kind string }{
 			{"pods", "kubernetes/pods.json", cfg.Cluster.Namespace, "pods"},
 			{"events", "kubernetes/events.json", cfg.Cluster.Namespace, "events"},
@@ -245,6 +246,9 @@ func collectDiagnostics(ctx context.Context, cfg config.Config, k *kubectl, admi
 			if err != nil {
 				b.fail(q.step, err)
 				continue
+			}
+			if q.kind == "pods" {
+				pods = raw
 			}
 			b.add(q.step, q.file, withoutEnvValues(raw))
 		}
@@ -269,8 +273,82 @@ func collectDiagnostics(ctx context.Context, cfg config.Config, k *kubectl, admi
 			b.add("logs", "logs.txt", logs.Bytes())
 		}
 		b.addSerialConsoles(ctx, cfg, k)
+		b.addPreviousLogs(ctx, cfg, k, pods)
 	}
 	return b
+}
+
+// addPreviousLogs adds the log of the previous run of every container that
+// restarted (#2959): logs.txt has only the restarted container's lines, so
+// a crash's last output (a CHECK failure, a panic, the reason a process
+// exited) is lost without it. pods is the `get pods -o json` the bundle
+// already holds. A VM's guest console is addSerialConsoles'.
+func (b *bundle) addPreviousLogs(ctx context.Context, cfg config.Config, k *kubectl, pods []byte) {
+	if pods == nil {
+		return
+	}
+	restarted, err := restartedContainers(pods)
+	if err != nil {
+		b.fail("previous container logs", err)
+		return
+	}
+	for _, c := range restarted {
+		args, file := diagnosePreviousArgs(cfg.Cluster.Namespace, c.pod, c.container)
+		step := "previous container log " + c.pod + "/" + c.container
+		out, err := k.run(ctx, args...)
+		if err != nil {
+			b.fail(step, err)
+			continue
+		}
+		b.add(step, file, []byte(ansiRE.ReplaceAllString(string(out), "")))
+	}
+}
+
+// restartedContainer is a container that has restarted, in its pod.
+type restartedContainer struct {
+	pod, container string
+}
+
+// restartedContainers are the containers, init containers included, whose
+// restartCount is above 0 in pods (a `kubectl get pods -o json`), in the
+// list's order; a VM pod's vm container is left to addSerialConsoles.
+func restartedContainers(pods []byte) ([]restartedContainer, error) {
+	type status struct {
+		Name         string `json:"name"`
+		RestartCount int    `json:"restartCount"`
+	}
+	var list struct {
+		Items []struct {
+			Metadata struct {
+				Name   string            `json:"name"`
+				Labels map[string]string `json:"labels"`
+			} `json:"metadata"`
+			Status struct {
+				Init       []status `json:"initContainerStatuses"`
+				Containers []status `json:"containerStatuses"`
+			} `json:"status"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(pods, &list); err != nil {
+		return nil, fmt.Errorf("reading the pods: %w", err)
+	}
+	var out []restartedContainer
+	for _, p := range list.Items {
+		_, vm := p.Metadata.Labels["cloudburrow.dev/vm"]
+		for _, c := range append(append([]status(nil), p.Status.Init...), p.Status.Containers...) {
+			if c.RestartCount > 0 && !(vm && c.Name == "vm") {
+				out = append(out, restartedContainer{p.Metadata.Name, c.Name})
+			}
+		}
+	}
+	return out, nil
+}
+
+// diagnosePreviousArgs is the kubectl logs of one container's previous
+// run, its last 2000 lines, and the bundle file it goes in.
+func diagnosePreviousArgs(ns, pod, container string) ([]string, string) {
+	return []string{"logs", pod, "-n", ns, "-c", container, "--previous", "--tail", "2000"},
+		"kubernetes/previous/" + pod + "." + container + ".txt"
 }
 
 // addSerialConsoles adds each Compute Engine VM's serial console, the
