@@ -5,18 +5,21 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/beamrun"
 	"github.com/cloudburrow/cloudburrow/internal/buildpacks"
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/dockergc"
 	"github.com/cloudburrow/cloudburrow/internal/modelgarden"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
@@ -311,8 +314,16 @@ func keepDataprocGroup(plan *prefetch.Plan, cfg config.Config, keep map[string]b
 // servers, Python builds, the Cloud Storage connector, Apache Pig,
 // IPython and every table format's jars) and builds the images it builds
 // (#2696), of the runtime and image versions keep names (nil: all).
-func prefetchDataproc(ctx context.Context, cfg config.Config, keep map[string]bool, out io.Writer) error {
+func prefetchDataproc(ctx context.Context, cfg config.Config, keep map[string]bool, built []string, out io.Writer) error {
 	d := keepDataprocVersions(newSparkDocker(cfg, out, func() map[string]string { return nil }, nil, nil, nil), keep)
+	// The build cache its builds leave (some 10 GB, #2913) goes once
+	// they end, however they end: only the records they made, told by
+	// what Docker's cache held before and by the images they start from.
+	if before, err := dockergc.BuildCache(ctx, dockerGCRunner); err != nil {
+		fmt.Fprintf(out, "cloudburrow: keeping the build cache of Dataproc's image builds: %v\n", err)
+	} else {
+		defer pruneDataprocBuildCache(before, append(d.BuildBases(), built...), out)
+	}
 	if err := d.Prefetch(ctx); err != nil {
 		return fmt.Errorf("dataproc: %w", err)
 	}
@@ -330,6 +341,23 @@ func prefetchDataproc(ctx context.Context, cfg config.Config, keep map[string]bo
 		}
 	}
 	return nil
+}
+
+// pruneDataprocBuildCache removes the build cache records Dataproc's
+// image builds made since before (dockergc.CleanBuildCache): the ones
+// that descend from bases, the images they start from, and their own
+// cache mounts. Not the caller's context: an interrupted prefetch still
+// cleans up.
+func pruneDataprocBuildCache(before map[string]dockergc.CacheRecord, bases []string, out io.Writer) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	n, errs := dockergc.CleanBuildCache(ctx, dockerGCRunner, before, bases, sparkproc.BuildCacheMounts())
+	if n > 0 {
+		fmt.Fprintf(out, "removed %d build cache record(s) Dataproc's image builds made\n", n)
+	}
+	for _, e := range errs {
+		fmt.Fprintf(out, "warning: %v\n", e)
+	}
 }
 
 // onDemandBuilder builds, for prefetch, the on-demand host images this
@@ -366,7 +394,7 @@ func (b *onDemandBuilder) build(ctx context.Context, ref string) (bool, error) {
 		return true, buildMirrorImage(ctx, b.out)
 	}
 	if b.dataproc[ref] {
-		b.once.Do(func() { b.err = prefetchDataproc(ctx, b.cfg, b.versions, b.out) })
+		b.once.Do(func() { b.err = prefetchDataproc(ctx, b.cfg, b.versions, slices.Sorted(maps.Keys(b.dataproc)), b.out) })
 		return true, b.err
 	}
 	return buildOnDemand(ctx, ref, b.out)

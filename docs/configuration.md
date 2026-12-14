@@ -651,6 +651,13 @@ and every `up` built a new 113 MB storage image.
   instance's own `stop` removes it later. Removal is never forced, and nothing without
   CloudBurrow's labels or repositories is removed. What could not be removed is printed, and
   `stop` and `delete` still succeed.
+- **Loaded from the offline cache: recorded by ID.** An image `up` loads into Docker from the
+  [offline cache](install.md#offline-and-air-gapped-use) is the cached archive's and carries no
+  label, so `up` records its ID in the instance directory (`loaded-images.json`), with whether
+  Docker held that ID before the load (#2913). `stop` and `delete` remove exactly the recorded IDs
+  Docker did not hold before, by ID, under the same rules (never one a container uses, another
+  instance references or another running instance's nodes hold), and keep one tagged since the
+  load. What they keep stays recorded for the next `stop` or `delete`.
 - **`cloudburrow gc`** lists what older builds left: images with no instance label under
   CloudBurrow's own repositories (`dev.local/cloudburrow-*`, `cloudburrow.local/*`,
   `cloudburrow-vm-*`, and `dev.local/` followed by an Artifact Registry

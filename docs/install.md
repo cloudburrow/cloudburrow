@@ -705,7 +705,7 @@ What `prefetch` stores in `<state dir>/cache`, and how:
   | `dataform` | yes | `dataform` | Docker's: the Node.js image Dataform core compiles a repository in, loaded on the first compilation |
   | `compute` | yes | `compute` | Docker's: each public image's VM container (Debian 12, Ubuntu 24.04, Rocky Linux 9), which prefetch builds from the pinned base with packages from the distribution's mirrors, as `up` otherwise does on the first VM; loaded when a VM first boots from it |
   | `buildpacks` | no | `run` | Docker's: Google's buildpacks builders (general and PHP functions), their run images and the lifecycle, all pinned by digest, and the registry a source build publishes to; loaded when a source build first runs, so it pulls no image. It also stores the language runtimes Google's builder installs during a build, at the version it picks when the source names none: Node.js 22, Python 3.13, PHP 8.4, Ruby 3.4, Java 21 (Canonical's OpenJDK), the .NET 8 SDK and the ASP.NET Core 8 runtime (8.0.0, which a `net8.0` project's build installs exactly, and the newest 8.0), nginx and Google's pid1 (which a PHP app's build installs to serve it), and Go 1.27, which prefetch builds into a runtime image from Docker's official golang image, pinned (about 2.5 GB in all). It also builds a download mirror image (`cloudburrow-buildpacks-mirror`, nginx pinned by digest, about 30 MB) holding the files Ruby and PHP builds fetch from fixed URLs, each pinned by sha256: RubyGems 3.3.15, Bundler 2.6.9 and Rack 3.2.8 from rubygems.org, Composer 2.2.24 and its installer, and the PHP Functions Framework's 7 locked packages; offline, a Ruby or PHP build runs it beside the build, resolves those hosts to it and trusts a CA made for that build alone. These are linux/amd64 images, as the builder is, and the cache keeps them under `images/linux-amd64/` on any host. Offline, a build installs its runtime from its own registry (the builder's `GOOGLE_TPC_HOSTNAME` setting) and resolves no outside name. A source that pins another runtime version, or whose build downloads dependencies (npm, PyPI, Maven, Go modules, NuGet), still needs the network: vendor them |
-  | `dataproc` | no | `dataproc` | Docker's: every runtime's and image version's Spark image, the optional components' (Hive, Trino, Flink, ZooKeeper, Solr, Zeppelin, the DOCKER component's daemon) and Ranger's MySQL; the images Dataproc builds (each image version's node and Jupyter images, each runtime's kernel image, the Ranger Admin image), built; and its downloads, into the state directory (the BigQuery and Cloud Storage connectors, Spark Connect servers, the image versions' Python builds, Apache Pig, IPython, every table format's jars); over 10 GB compressed, about 70 GB of disk while it is stored. `--dataproc-versions=2.2,...` stores only those runtime and image versions' Spark images, built images and downloads, with every optional component's (#2759) |
+  | `dataproc` | no | `dataproc` | Docker's: every runtime's and image version's Spark image, the optional components' (Hive, Trino, Flink, ZooKeeper, Solr, Zeppelin, the DOCKER component's daemon) and Ranger's MySQL; the images Dataproc builds (each image version's node and Jupyter images, each runtime's kernel image, the Ranger Admin image), built; and its downloads, into the state directory (the BigQuery and Cloud Storage connectors, Spark Connect servers, the image versions' Python builds, Apache Pig, IPython, every table format's jars); over 10 GB compressed, about 70 GB of disk while it is stored. `--dataproc-versions=2.2,...` stores only those runtime and image versions' Spark images, built images and downloads, with every optional component's (#2759); under `up --offline` a batch, session or cluster of a version the cache lacks fails with `FAILED_PRECONDITION` and a message naming what is missing (#2913) |
   | `modelgarden` | no | always | Model Garden's engines for the nodes' architecture: Text Embeddings Inference, llama.cpp's server, vLLM's CPU build, and the Python image the PyTorch runtimes start from; several GB (the model weights are not stored: a deployment still downloads them) |
   | `gpu` | no | always | for a node with NVIDIA GPUs (bring your own cloud): NVIDIA's device plugin and the engines' CUDA builds (Text Embeddings Inference's on amd64 only); tens of GB |
 
@@ -736,6 +736,20 @@ What `prefetch` stores in `<state dir>/cache`, and how:
   (`cloudburrow.local/ref/<name>:<image ID>`) is removed with its image, that exact tag only, when
   it was not there before the prefetch and the image has no other name. `--keep-images` keeps them all, as does a prefetch for a remote
   compute host (`--compute`), whose Docker is meant to hold them.
+
+  The BuildKit cache Dataproc's image builds make (some 10 GB) is removed when they end, however
+  they end (#2913): only the records that were not in Docker's build cache when they started and
+  that descend from the images they build from (the Spark images, the Ranger Admin image's Maven
+  base, the node images they build) or are their own `cloudburrow-ranger-*` cache mounts, each by
+  `docker buildx prune --all --force --filter id=<record ID>`. No other build's cache is touched.
+
+  An image `up` loads into Docker from the cache is recorded by its ID in the instance directory
+  (`loaded-images.json`), with whether Docker held that ID before the load (#2913). `stop` and
+  `delete` remove those IDs that Docker did not hold before, never an image by its name, and keep
+  one a container uses, another instance references, another running instance's nodes hold, or
+  that was tagged since the load; a kept one stays recorded for the next `stop` or `delete`. The
+  IDs Docker held are written before each load, so after an `up` that died mid-load a later
+  `delete` still removes only what that load added.
   `TestEveryOnDemandImageIsPrefetched2695` and `TestEveryRuntimeImagePinIsPrefetchedOrListed2695`
   keep the list.
 

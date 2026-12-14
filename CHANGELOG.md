@@ -679,6 +679,19 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- **Offline instances clean up after themselves (#2913).** `stop` and `delete` now remove, by image
+  ID, the images `up` loaded into Docker from the offline cache, which carry no instance label and
+  were kept as "not CloudBurrow's" (10 images, 28.5 GB per instance in the #2759 proof). `up`
+  records each load in the instance directory (`loaded-images.json`), with whether Docker held that
+  ID before; an image that was there before, one a container uses, another instance references or
+  that was tagged since is kept, and a load an `up` died in is still settled from what it recorded.
+  `up --offline`'s refusal of a Dataproc version its cache lacks now fails the batch, session or
+  cluster with `FAILED_PRECONDITION` and the refusal's own message, not `UNKNOWN` behind "Apache
+  Spark is not available on this instance". `prefetch` removes the BuildKit cache its Dataproc image
+  builds made (some 10 GB): only the records new since it started that descend from those builds'
+  base images or are their `cloudburrow-*` cache mounts, each by `docker buildx prune --filter
+  id=<ID>`, so no other project's build cache is touched.
+
 - Cloud Logging keeps a burst's earlier entries again (#2875, main run 49172733506):
   `TestAlloyDBExtensions2311` failed on all five PostgreSQL versions with "no auto_explain plan
   line for ae2311-on-… in postgres.log", as the store's 1 GiB bound (Landing 213) dropped the plan
