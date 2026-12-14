@@ -708,6 +708,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   TestPacketMirroringGKENodes2562, its cluster slow under load). `vpc0` is now made, down, before
   the ruleset loads, which also binds the rules to a `vpc0` remade for a new VNI. Mirror rules
   count what they copy, a failed load names nft's error, and the test's failure shows the node's side.
+- A pod of a GKE cluster with NodeLocal DNSCache (on by default since #2880) resolves
+  `*.googleapis.com` to the Google API relay again, not NXDOMAIN. Cloud DNS's target and the relay's
+  address rewrote the cluster's node DNS record and the cache's manifest at once ("no objects
+  passed to apply"); the relay's retry found its address already saved and skipped the cache, which
+  kept answering NXDOMAIN (main run 49184785455, `TestGKEUpgradeMasterThenNodePool`). The record's
+  writers now hold a lock per cluster, and the relay's address is saved only once the node DNS
+  server and the cache have it, and is applied again on every retry.
 - A new Standard GKE cluster is RUNNING only once kube-dns has left its control plane node for
   its nodes again (#2546, #2575): the CLI's Kubernetes Engine backend lacked `SettleSystemPods`,
   so the wait never ran and kube-dns pods kept the control plane's address (main run
