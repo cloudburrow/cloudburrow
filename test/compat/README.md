@@ -131,6 +131,7 @@ Set by `scripts/compat-env.sh` from a running instance:
 | `CLOUDBURROW_TEST_NOPUBSUB_STORAGE` | as `STORAGE` | Cloud Storage notifications refused 501 on an instance without Pub/Sub, in the sql shard, the one that serves none (#1568) |
 | `CLOUDBURROW_TEST_FIRESTORE_STORAGE` | as `STORAGE` | the Cloud Storage Firestore's exports and imports go through (#1500), in the emulators shard beside Firestore |
 | `CLOUDBURROW_TEST_BQML_STORAGE` | as `STORAGE` | the bucket BigQuery ML's imported models are read from (`TestBigQueryMLImportedXGBoostModel`), in the emulators shard beside BigQuery (#1761) |
+| `CLOUDBURROW_TEST_VM_STORAGE` | as `STORAGE` | the Cloud Storage a VM guest reads by name through the shared Google API relay (`TestComputeVMGuestCurlsGoogleAPIsByName2689`), in the computevms shard beside Compute Engine (#2689) |
 | `CLOUDBURROW_TEST_RUN_BIGQUERY` | as `BIGQUERY` | the Cloud Run revision refused by the BigQuery front (#874); see below |
 | `CLOUDBURROW_TEST_RUN_SQLADMIN` | as `SQLADMIN` | the Cloud Run services and job with a Cloud SQL volume (#1346), without the Cloud SQL suite |
 | `CLOUDBURROW_TEST_RUN_MYSQL` | as `MYSQL` | the Cloud Run service with a Cloud SQL for MySQL volume (#1346, #1568), without the MySQL suite |

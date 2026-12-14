@@ -1716,6 +1716,14 @@ compat_shard() {
         # The served shard's instance again, for the Compute Engine tests
         # that boot VMs (COMPAT_COMPUTE_VM_TESTS).
         COMPAT_RUN=$COMPAT_COMPUTE_VM_TESTS
+        # Cloud Storage as VM_STORAGE for a VM guest's curl of
+        # storage.googleapis.com through the shared Google API relay
+        # (TestComputeVMGuestCurlsGoogleAPIsByName2689, #2689), which only an
+        # instance serving it publishes; under its own name its suite would
+        # run here a second time. Main run 49172733506 found that test in no
+        # shard: it skipped in this one, which served no Cloud Storage.
+        SERVICES+=,storage
+        TEST_VARS+=,VM_STORAGE
         # Compute Engine's encrypted disks across stop and up (#2572):
         # three running VMs with Cloud KMS and customer-supplied disks,
         # one restarted and two terminated as host events, and the

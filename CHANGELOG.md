@@ -672,6 +672,42 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- Cloud Logging keeps a burst's earlier entries again (#2875, main run 49172733506):
+  `TestAlloyDBExtensions2311` failed on all five PostgreSQL versions with "no auto_explain plan
+  line for ae2311-on-… in postgres.log", as the store's 1 GiB bound (Landing 213) dropped the plan
+  the test wrote, the oldest entries, when `postgis_tiger_geocoder`'s script then flooded
+  postgres.log with 256 KiB plans. Cloud Logging keeps a bucket's entries for its retention, whatever
+  their size, so nothing goes by size now: past 256 MiB of entries in memory, the oldest entries'
+  bodies go to an unlinked spill file on disk, zstd-compressed, and every read that needs one reads
+  it back (a listing matches each, and reads only its page's back whole). The count bound is
+  100,000 entries, from 20,000, which the script's about 24,000 plans (9.5 GB of csvlog) also
+  overran. A 1.1 GiB burst of 256 KiB entries leaves the heap under 512 MB, and lists the entry
+  written before it (`TestBurstKeepsEarlierEntries2875`, which fails on Landing 213's store).
+- Console: Communication, Mail and Instance close the Settings and utilities panel they are
+  reached from even when their link is followed before the panel's opening frame. They asked
+  only whether the panel was drawn open, which it is a frame after it is shown, so a quick
+  keyboard user (main run 49172733506, `TestCloudSQLCommunicationPageOptIn2480`) was left with
+  the panel open over the page; they now use `closeSettingsPanel`, which reads its button too.
+- `cloudburrow stop` no longer fails when Docker kills a kind node but misses its exit event
+  ("tried to kill container, but did not receive an exit event", main run 49172733506, run
+  4/29): it asks Docker again, up to six times five seconds apart, until Docker reports the
+  node stopped. Before, the stop failed and left a node Docker listed as running with no
+  processes, which the kind egress block's check then reported as a node it could not reach.
+- CI: the three Google API relay tests of #2689 run in their shards again. The run shard serves
+  Cloud Storage and Kubernetes Engine as `RUN_STORAGE` and `RUN_GKE`, which
+  `TestRelayServesOfficialClientsByName2689` and its GKE twin now read, and the computevms shard
+  now serves Cloud Storage as `VM_STORAGE` for `TestComputeVMGuestCurlsGoogleAPIsByName2689`;
+  each had skipped in every shard. The compat coverage check leaves the SubmitBuild runtime builds
+  (#2696, #2759, #2775) to functions.yml, `TestCloudSQLServerPhysicalBackup2667` to a run whose
+  user accepted SQL Server's licence and `TestAlloyDBLogBurst2810` to a run that sets its rate,
+  as it does their siblings (main run 49172733506).
+- Packet Mirroring mirrors a VM or Kubernetes Engine node a policy selects before its first network
+  configuration (#2893): its mirror rules name `vpc0` as their `dup` device, which nft resolves when
+  it loads them, and the node or guest made `vpc0` only after loading its ruleset, so the load failed
+  ("Interface does not exist") on every pass and `vpc0` was never made (main run 49172733506's
+  TestPacketMirroringGKENodes2562, its cluster slow under load). `vpc0` is now made, down, before
+  the ruleset loads, which also binds the rules to a `vpc0` remade for a new VNI. Mirror rules
+  count what they copy, a failed load names nft's error, and the test's failure shows the node's side.
 - A new Standard GKE cluster is RUNNING only once kube-dns has left its control plane node for
   its nodes again (#2546, #2575): the CLI's Kubernetes Engine backend lacked `SettleSystemPods`,
   so the wait never ran and kube-dns pods kept the control plane's address (main run

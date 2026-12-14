@@ -11,37 +11,56 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// TestStoreBoundsBytes2875: the store keeps no more than its byte limit of
-// entries, the newest, as it keeps no more than its count; a reset, a
-// project's purge and DeleteLog give their bytes back.
-func TestStoreBoundsBytes2875(t *testing.T) {
+// TestStoreSpillsBytes2875: the store holds no more than its resident
+// limit of entries in memory, and keeps every entry past it: the oldest
+// go to the spill file, and read back whole (main run 49172733506: a byte
+// bound that dropped them lost TestAlloyDBExtensions2311's plans). A
+// reset, a project's purge and DeleteLog give their bytes back, on disk
+// too.
+func TestStoreSpillsBytes2875(t *testing.T) {
 	s := NewStore(DefaultLimit)
-	if s.byteLimit != DefaultByteLimit {
-		t.Fatalf("byte limit %d, want %d", s.byteLimit, DefaultByteLimit)
+	if s.residentLimit != DefaultResidentBytes {
+		t.Fatalf("resident limit %d, want %d", s.residentLimit, DefaultResidentBytes)
 	}
-	s.SetByteLimit(1 << 20)
+	s.SetSpillDir(t.TempDir())
+	s.SetResidentLimit(1 << 20)
 	entry := func(project string, i int) *loggingpb.LogEntry {
 		return &loggingpb.LogEntry{LogName: "projects/" + project + "/logs/big", InsertId: fmt.Sprint(i),
-			Payload: &loggingpb.LogEntry_TextPayload{TextPayload: strings.Repeat("x", 100<<10)}}
+			Payload: &loggingpb.LogEntry_TextPayload{TextPayload: fmt.Sprintf("%d:", i) + strings.Repeat("x", 100<<10)}}
 	}
 	for i := 0; i < 30; i++ {
 		s.append([]*loggingpb.LogEntry{entry("proj-a", i)}, nil)
 	}
 	got := s.snapshot()
-	total := int64(0)
+	resident := int64(0)
 	for _, e := range got {
-		total += int64(proto.Size(e))
+		resident += int64(proto.Size(e))
 	}
-	if total > 1<<20 || total != s.bytes {
-		t.Errorf("store holds %d bytes (counted %d), want at most %d", total, s.bytes, 1<<20)
+	if resident > 1<<20 || resident != s.bytes {
+		t.Errorf("store holds %d bytes in memory (counted %d), want at most %d", resident, s.bytes, 1<<20)
 	}
-	if len(got) < 9 || got[len(got)-1].GetInsertId() != "29" || got[0].GetInsertId() != fmt.Sprint(30-len(got)) {
-		t.Errorf("store holds %d entries, %s..%s: want the newest", len(got), got[0].GetInsertId(), got[len(got)-1].GetInsertId())
+	if len(got) != 30 || len(s.spilled) < 20 {
+		t.Fatalf("store holds %d entries, %d spilled: want all 30, 20 or more spilled", len(got), len(s.spilled))
+	}
+	for i, e := range got {
+		whole, err := s.full(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !proto.Equal(whole, entry("proj-a", i)) {
+			t.Fatalf("entry %d read back is not the one written", i)
+		}
+		if n := s.size(e); n != proto.Size(whole) {
+			t.Errorf("entry %d: size %d, want %d", i, n, proto.Size(whole))
+		}
+	}
+	if _, spilled := s.spilled[got[0]]; !spilled || got[0].GetPayload() != nil || got[0].GetInsertId() != "0" {
+		t.Errorf("the oldest entry is not a spilled stub: %v", got[0])
 	}
 	s.append([]*loggingpb.LogEntry{entry("proj-b", 30)}, nil)
 	s.ResetProject("proj-a")
-	if want := int64(proto.Size(entry("proj-b", 30))); s.bytes != want {
-		t.Errorf("after proj-a's purge, %d bytes counted, want %d", s.bytes, want)
+	if want := int64(proto.Size(entry("proj-b", 30))); s.bytes != want || len(s.spilled) != 0 || s.spill != nil {
+		t.Errorf("after proj-a's purge, %d bytes counted (want %d), %d spilled, spill file %v", s.bytes, want, len(s.spilled), s.spill != nil)
 	}
 	srv := NewServer(s)
 	if _, err := srv.DeleteLog(context.Background(), &loggingpb.DeleteLogRequest{LogName: "projects/proj-b/logs/big"}); err != nil {
@@ -50,10 +69,54 @@ func TestStoreBoundsBytes2875(t *testing.T) {
 	if s.bytes != 0 || len(s.snapshot()) != 0 {
 		t.Errorf("after DeleteLog, %d bytes counted, %d entries", s.bytes, len(s.snapshot()))
 	}
-	s.append([]*loggingpb.LogEntry{entry("proj-a", 31)}, nil)
+	for i := 0; i < 30; i++ {
+		s.append([]*loggingpb.LogEntry{entry("proj-a", i)}, nil)
+	}
 	s.Reset()
-	if s.bytes != 0 {
-		t.Errorf("after Reset, %d bytes counted", s.bytes)
+	if s.bytes != 0 || len(s.spilled) != 0 || s.spill != nil {
+		t.Errorf("after Reset, %d bytes counted, %d spilled", s.bytes, len(s.spilled))
+	}
+}
+
+// TestStoreSpillCompacts2875: the count bound's evictions leave dead
+// records in the spill file, which is rewritten without them once they
+// are most of it, and every entry still held reads back whole.
+func TestStoreSpillCompacts2875(t *testing.T) {
+	s := NewStore(40)
+	s.SetSpillDir(t.TempDir())
+	s.SetResidentLimit(1 << 20)
+	// Random-ish text, so zstd keeps most of each 256 KiB: 400 entries
+	// write 100 MB to the spill file, of which 40 entries live.
+	text := func(i int) string {
+		var b strings.Builder
+		x := uint64(i)*0x9e3779b97f4a7c15 + 1
+		for b.Len() < 250<<10 {
+			x ^= x << 13
+			x ^= x >> 7
+			x ^= x << 17
+			fmt.Fprintf(&b, "%016x", x)
+		}
+		return b.String()
+	}
+	for i := 0; i < 400; i++ {
+		s.append([]*loggingpb.LogEntry{{LogName: "projects/p/logs/l", InsertId: fmt.Sprint(i),
+			Payload: &loggingpb.LogEntry_TextPayload{TextPayload: text(i)}}}, nil)
+	}
+	if s.spill == nil || s.spill.end > max(spillCompactMin, 2*s.spill.live) {
+		t.Fatalf("spill file not compacted: %+v", s.spill)
+	}
+	got := s.snapshot()
+	if len(got) != 40 {
+		t.Fatalf("%d entries held, want 40", len(got))
+	}
+	for i, e := range got {
+		whole, err := s.full(e)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if whole.GetInsertId() != fmt.Sprint(360+i) || whole.GetTextPayload() != text(360+i) {
+			t.Fatalf("entry %d read back as %s, not whole", 360+i, whole.GetInsertId())
+		}
 	}
 }
 

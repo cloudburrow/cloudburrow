@@ -174,6 +174,20 @@ spec:
 		_, _ = kubectlRun(kc, "", time.Minute, "exec", "cli", "--", "sh", "-c",
 			"for i in 1 2 3; do echo m | nc -u -w1 "+ips[dst]+" 7790; done; true")
 	}
+	// nodeState is the node's side, for a failure (#2893): its mirror
+	// rules and their counters, the last error its configuration met,
+	// vpc0 and its counters, and its peers on the network.
+	nodeState := func() string {
+		c, cc := context.WithTimeout(context.Background(), time.Minute)
+		defer cc()
+		out, err := exec.CommandContext(c, "docker", "exec", node, "sh", "-c",
+			"nft list table ip cloudburrow-mirror; echo '-- the last load error:'; cat /run/cloudburrow-vpc/nft.err; "+
+				"ip -s -d link show dev vpc0; ip neigh show dev vpc0; bridge fdb show dev vpc0; ip route get "+ips[dst]).CombinedOutput()
+		if err != nil {
+			return fmt.Sprintf("%s(%v)", out, err)
+		}
+		return string(out)
+	}
 	mirrored := func(what string, from int) int {
 		t.Helper()
 		deadline := time.Now().Add(3 * time.Minute)
@@ -182,7 +196,8 @@ spec:
 				return n
 			}
 			if time.Now().After(deadline) {
-				t.Fatalf("%s: no mirrored UDP from the pod reached the collector:\n%s", what, vms.run(col, "sudo nft list ruleset"))
+				t.Fatalf("%s: no mirrored UDP from the pod reached the collector:\ncollector %s:\n%s\nnode %s:\n%s", what, col,
+					vms.run(col, "sudo nft list ruleset; ip -s link show dev vpc0"), node, nodeState())
 			}
 			send()
 			time.Sleep(2 * time.Second)

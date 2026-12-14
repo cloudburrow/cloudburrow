@@ -556,7 +556,8 @@ func (s *Server) mirrorFamilyNFTLocked(self vmNet, inst obj, v6 bool) string {
 				}
 				match = " " + addr + " " + side + " " + nftSet(l)
 			}
-			r.nft = "    " + ifk + " \"vpc0\"" + match + protoMatch + " " + to + " accept comment \"" + lastSeg(k) + "\"\n"
+			// counter: what each rule mirrored, for nft list (#2893).
+			r.nft = "    " + ifk + " \"vpc0\"" + match + protoMatch + " counter " + to + " accept comment \"" + lastSeg(k) + "\"\n"
 			return r
 		}
 		if dir != "EGRESS" {

@@ -41,7 +41,19 @@ RUN=/run/cloudburrow-vpc
 mkdir -p "$RUN"
 cat > "$RUN/conf"
 val() { sed -n "s/^$1 //p" "$RUN/conf" | head -n 1; }
-# The firewall first, atomically, so nothing crosses vpc0 before it holds.
+vni=$(val vni); mtu=$(val mtu); addr=$(val addr); mac=$(val mac)
+# vpc0 before the ruleset, down while new, so nothing crosses it before
+# the firewall holds: Packet Mirroring's dup rules name it as their
+# device, which nft resolves when it loads them, so a ruleset with one
+# fails while vpc0 is missing (#2893: a node a policy selected before its
+# first configuration never got vpc0), and binds to a vpc0 made again
+# only when it is loaded again, here, after.
+if [ -n "$vni" ] && { [ "$(cat "$RUN/vni" 2>/dev/null)" != "$vni" ] || ! ip link show vpc0 >/dev/null 2>&1; }; then
+  ip link del vpc0 2>/dev/null
+  ip link add vpc0 type vxlan id "$vni" dstport 4789 dev eth0 nolearning || { echo "cannot make vpc0" >&2; exit 1; }
+  echo "$vni" > "$RUN/vni"
+fi
+# The firewall, atomically.
 sed -n '/^nft$/,$p' "$RUN/conf" | sed 1d > "$RUN/ruleset"
 # Packet Mirroring's tables (#2562) follow it in the ruleset, replaced
 # with it.
@@ -49,15 +61,13 @@ sed -n '/^nft$/,$p' "$RUN/conf" | sed 1d > "$RUN/ruleset"
   echo "table ip cloudburrow-mirror"; echo "delete table ip cloudburrow-mirror"
   echo "table ip6 cloudburrow-mirror"; echo "delete table ip6 cloudburrow-mirror"
   cat "$RUN/ruleset"; } > "$RUN/ruleset.nft"
-nft -f "$RUN/ruleset.nft" || { echo "cannot apply the firewall rules" >&2; exit 1; }
-vni=$(val vni); mtu=$(val mtu); addr=$(val addr); mac=$(val mac)
+# nft's error first: its rule and caret lines follow it, and the caller
+# keeps only the last lines of the output.
+nft -f "$RUN/ruleset.nft" 2> "$RUN/nft.err" || {
+  cat "$RUN/nft.err" >&2
+  echo "cannot apply the firewall rules: $(sed -n 's/.*Error: //p' "$RUN/nft.err" | head -n 1)" >&2; exit 1; }
 # A control plane without a private endpoint has only its table.
 if [ -z "$vni" ]; then ip link del vpc0 2>/dev/null; while ip rule del lookup 2563 2>/dev/null; do :; done; echo "table only"; exit 0; fi
-if [ "$(cat "$RUN/vni" 2>/dev/null)" != "$vni" ] || ! ip link show vpc0 >/dev/null 2>&1; then
-  ip link del vpc0 2>/dev/null
-  ip link add vpc0 type vxlan id "$vni" dstport 4789 dev eth0 nolearning || { echo "cannot make vpc0" >&2; exit 1; }
-  echo "$vni" > "$RUN/vni"
-fi
 max=$(( $(cat /sys/class/net/eth0/mtu) - 50 ))
 [ "$mtu" -gt "$max" ] && mtu=$max
 ip link set vpc0 address "$mac" mtu "$mtu" up
