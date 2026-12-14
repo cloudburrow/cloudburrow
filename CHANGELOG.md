@@ -739,6 +739,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   ignores SIGTERM ran on for five minutes, still mounting its volumes; now each pod the garbage collector deletes is
   deleted again with a 10-second grace. Found by the compat suite's NFS cleanup wait (main run 49301631734,
   crossservice 25/36's TestRunNFSVolumesAndCloudRunEnv).
+- Cloud Run: an instance that stops for scale-in, scale to zero or an old revision's retirement gets Cloud Run's 10
+  seconds from SIGTERM to SIGKILL once its requests are drained (#2945). Knative gives a revision's pods its request
+  timeout (300 s by default) as one grace for the drain and the SIGTERM together, so a container that ignores SIGTERM
+  ran on for the rest of it; the instance now watches its revision pods and, once a stopping pod's queue-proxy has
+  drained its in-flight requests and stopped, deletes the pod again with a 10-second grace. In-flight requests still
+  run up to the request timeout. Worker pools, instances and job tasks set the 10 seconds on their pods.
 - Console: a dialog keeps keyboard focus until it closes, whatever its content does (#2934). Tab
   and Shift+Tab wrap round the controls the browser actually stops on, so a hidden input, a control
   hidden by its style, a folded section or an unchecked radio group at either end no longer lets a

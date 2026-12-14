@@ -445,7 +445,7 @@ func TestJobRunsAsABatchJob(t *testing.T) {
 	}
 	for _, want := range []string{
 		"completions: 3", "parallelism: 2", "completionMode: Indexed", "backoffLimitPerIndex: 1",
-		"restartPolicy: Never", "activeDeadlineSeconds: 30",
+		"restartPolicy: Never", "activeDeadlineSeconds: 30", "terminationGracePeriodSeconds: 10",
 		"- image: docker.io/library/busybox:1.36", "name: migrate", "terminationMessagePolicy: FallbackToLogsOnError",
 		"imagePullPolicy: IfNotPresent", `command: ["sh", "-c"]`, `args: ["echo hi"]`,
 		"- name: MODE\n              value: \"incremental\"",

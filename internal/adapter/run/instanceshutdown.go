@@ -1,0 +1,161 @@
+package run
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"strconv"
+	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/k8s"
+)
+
+// Cloud Run's instance shutdown (#2945). Google's container contract
+// (https://docs.cloud.google.com/run/docs/container-contract, read
+// 2026-12-14) has two steps: "If an instance that is processing requests
+// needs to be shut down, requests already being processed are given time to
+// complete, and new incoming requests are routed to other instances"; then
+// "Before shutting down an instance, Cloud Run sends a SIGTERM signal to all
+// the containers in an instance, indicating the start of a 10 second period
+// before the actual shutdown occurs, at which point Cloud Run sends a
+// SIGKILL signal." The same holds for worker pools and for a task past its
+// timeout, which have no requests to drain.
+//
+// Knative runs the first step itself: a revision pod being deleted (for
+// scale-in, scale to zero, an old revision's retirement, or a delete) stops
+// getting requests, its queue-proxy waits for the in-flight ones and then
+// exits, and the user container's preStop (queue-proxy's /wait-for-drain)
+// holds its SIGTERM until then. But Kubernetes has a single grace period for
+// preStop and SIGTERM together, and Knative sets it to the revision's
+// request timeout (BuildPodSpec in knative-v1.23.0's
+// pkg/reconciler/revision/resources/deploy.go: TerminationGracePeriodSeconds
+// = rev.Spec.TimeoutSeconds, 300 s by default, up to 3600, reconciled back
+// if changed). So a container that ignores SIGTERM ran on for the rest of
+// the request timeout after its drain, not 10 s. No declarative setting
+// separates the two: a 10 s pod grace (from the revision template, or a
+// mutating admission policy on pod creation) would also cut the drain, and
+// kill in-flight requests after 10 s, where Cloud Run lets them run to the
+// request timeout.
+//
+// So the instance watches its revision pods, and once a terminating pod's
+// queue-proxy has stopped (its drain is over and the user container has had
+// its SIGTERM), deletes the pod again with Cloud Run's 10 s grace: the API
+// server shortens a pending deletion's grace, never lengthens it, and the
+// kubelet then stops the containers with SIGTERM and SIGKILL 10 s later. In
+// a worker pool, an instance or a job's task the pod spec carries the 10 s
+// itself (terminationGracePeriodSeconds), as they have nothing to drain.
+
+// shutdownGrace is Cloud Run's 10 s from SIGTERM to SIGKILL.
+const shutdownGrace = 10
+
+// queueProxy is Knative's sidecar that drains a revision pod's requests.
+const queueProxy = "queue-proxy"
+
+// shutdownRetry is how long the watch waits before it is started again
+// after kubectl ends (the API server closes a watch after a while).
+var shutdownRetry = time.Second
+
+// shutdownPod is the part of a pod the shutdown watch reads.
+type shutdownPod struct {
+	Metadata struct {
+		Name                       string     `json:"name"`
+		DeletionTimestamp          *time.Time `json:"deletionTimestamp"`
+		DeletionGracePeriodSeconds *int64     `json:"deletionGracePeriodSeconds"`
+	} `json:"metadata"`
+	Status struct {
+		ContainerStatuses []struct {
+			Name  string `json:"name"`
+			State struct {
+				Running *struct{} `json:"running"`
+			} `json:"state"`
+		} `json:"containerStatuses"`
+	} `json:"status"`
+}
+
+// drainedLongShutdown reports whether p is a revision pod being deleted with
+// a grace longer than Cloud Run's whose requests are drained: its
+// queue-proxy is not running (it exits once the in-flight requests are done,
+// and a pod that never started one had none).
+func (p *shutdownPod) drainedLongShutdown() bool {
+	m := p.Metadata
+	if m.Name == "" || m.DeletionTimestamp == nil {
+		return false
+	}
+	if m.DeletionGracePeriodSeconds != nil && *m.DeletionGracePeriodSeconds <= shutdownGrace {
+		return false
+	}
+	for _, c := range p.Status.ContainerStatuses {
+		if c.Name == queueProxy && c.State.Running != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// StartInstanceShutdown runs the revision pods' shutdown watch until ctx
+// ends (an instance calls it; tests drive shortenDrained themselves).
+func (s *Server) StartInstanceShutdown(ctx context.Context) {
+	retry := shutdownRetry
+	go func() {
+		warned := false
+		for ctx.Err() == nil {
+			err := s.watchShutdowns(ctx)
+			if errors.Is(err, k8s.ErrCannotStream) {
+				return
+			}
+			if err != nil && ctx.Err() == nil && !warned {
+				slog.Warn("Cloud Run could not watch its instances' shutdown", "err", err)
+				warned = true
+			} else if err == nil {
+				warned = false
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(retry):
+			}
+		}
+	}()
+}
+
+// watchShutdowns follows the revision pods (kubectl get -w prints each one
+// first, then each change) and shortens each drained pod's shutdown, until
+// kubectl ends.
+func (s *Server) watchShutdowns(ctx context.Context) error {
+	out, wait, err := s.kn.Kube.Stream(ctx, "get", "pods", "-l", labelKnativeRevisionPod, "--watch", "-o", "json")
+	if err != nil {
+		return err
+	}
+	readErr := s.shortenDrained(ctx, out)
+	_ = out.Close()
+	if werr := wait(); werr != nil && ctx.Err() == nil {
+		return werr
+	}
+	return readErr
+}
+
+// shortenDrained reads a stream of pods and deletes each drained pod with a
+// longer grace again with Cloud Run's.
+func (s *Server) shortenDrained(ctx context.Context, pods io.Reader) error {
+	dec := json.NewDecoder(pods)
+	for {
+		var p shutdownPod
+		if err := dec.Decode(&p); err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return err
+		}
+		if !p.drainedLongShutdown() {
+			continue
+		}
+		if _, err := s.kn.Kube.Do(ctx, "", "delete", "pod", p.Metadata.Name, "--ignore-not-found", "--wait=false",
+			"--grace-period="+strconv.Itoa(shutdownGrace)); err != nil && ctx.Err() == nil {
+			slog.Warn("Cloud Run could not shorten an instance's shutdown", "pod", p.Metadata.Name, "err", err)
+		}
+	}
+}
+
+// labelKnativeRevisionPod selects every Knative revision pod.
+const labelKnativeRevisionPod = "serving.knative.dev/revision"
