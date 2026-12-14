@@ -672,6 +672,14 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- `up --offline` no longer reaches the network when a Dataproc workload asks for a version its cache
+  lacks (#2759). With a cache prefetched `--dataproc-versions=1.2,2.2,2.3`, a runtime 3.0 or 4.0
+  session fetched the BigQuery connector for Spark 4.0 and 4.2 from Maven Central, and Docker pulled
+  their `apache/spark` images from Docker Hub, on the host, where the kind egress block does not look.
+  Offline, a pinned Dataproc download (a connector, Spark Connect server, Python build, Pig, IPython or
+  table format jar) and an image of the Dataproc group (a Spark image, or a node, Jupyter, kernel or
+  Ranger image to be built) that the cache lacks are now refused, naming what is missing and how to
+  prefetch it, unless Docker already holds the image. Online nothing changes.
 - A new Standard GKE cluster is RUNNING only once kube-dns has left its control plane node for
   its nodes again (#2546, #2575): the CLI's Kubernetes Engine backend lacked `SettleSystemPods`,
   so the wait never ran and kube-dns pods kept the control plane's address (main run

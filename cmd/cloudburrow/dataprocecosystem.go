@@ -195,10 +195,19 @@ var pinnedFetch = httpfetch.Options{Client: egress.Client(nil), MaxBytes: 1 << 3
 
 // fetchPinned is the file at p, fetched from url and checked against its
 // pinned SHA-256 on the first use: written beside p and renamed only once
-// it matches. A mismatch is not retried.
+// it matches. A mismatch is not retried. Under `up --offline` a file p
+// lacks is refused, naming it, and nothing is fetched (#2759): prefetch
+// stores every one a Dataproc version uses, and only those versions' with
+// --dataproc-versions.
 func fetchPinned(ctx context.Context, p, url, sum, what string, out io.Writer) (string, error) {
 	if ok, _ := httpfetch.FileHasSHA256(p, sum); ok {
 		return p, nil
+	}
+	if upOffline.Load() {
+		return "", fmt.Errorf("up --offline: %s is not in the offline cache (expected at %s, from %s). Run `cloudburrow "+
+			"prefetch` with the same flags, and with --on-demand=dataproc and --dataproc-versions naming every Dataproc "+
+			"version it uses, on a machine that can reach the network, and copy its state directory here; see "+
+			"\"Offline and air-gapped use\" in docs/install.md", what, p, url)
 	}
 	fmt.Fprintf(out, "cloudburrow: fetching %s (%s)\n", what, url)
 	o := httpfetch.FileOptions{Options: pinnedFetch, SHA256: sum}

@@ -42,7 +42,9 @@ func JupyterImage(ctx context.Context, sparkImage, instance string) (string, err
 	jupyterMu.Lock()
 	defer jupyterMu.Unlock()
 	tag := JupyterTag(sparkImage)
-	ensureBuilt(ctx, tag)
+	if err := ensureBuilt(ctx, tag); err != nil {
+		return "", err
+	}
 	// The image is shared by every instance on the machine (its tag is
 	// its content's): the instance references it, so another instance's
 	// stop keeps it while this one uses it (#2597).
@@ -61,6 +63,9 @@ func JupyterImage(ctx context.Context, sparkImage, instance string) (string, err
 		}
 	}
 	if err := tw.Close(); err != nil {
+		return "", err
+	}
+	if err := ensureBase(ctx, sparkImage); err != nil {
 		return "", err
 	}
 	args := []string{"build", "--build-arg", "BASE=" + sparkImage, "-t", tag}

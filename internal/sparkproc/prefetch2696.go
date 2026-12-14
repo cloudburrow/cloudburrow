@@ -14,9 +14,21 @@ import (
 // Jupyter or Ranger image) from the offline cache, where prefetch's
 // dataproc group stores it built (#2696), before it is looked for and
 // otherwise built. Without a running instance's cache, or with no such
-// image in it, it does nothing: the build runs as before.
-func ensureBuilt(ctx context.Context, tag string) {
-	_ = prefetch.EnsureHostImage(ctx, tag)
+// image in it, it does nothing: the build runs as before. Under `up
+// --offline` an image of the group the cache lacks (a version left out
+// by --dataproc-versions) and Docker does not hold is refused, and the
+// error returned, rather than built from a base pulled from a registry
+// (#2759).
+func ensureBuilt(ctx context.Context, tag string) error {
+	return prefetch.EnsureHostImage(ctx, tag)
+}
+
+// ensureBase loads the image a build starts from (a runtime's Spark
+// image) from the offline cache before `docker build` would pull it, or,
+// under `up --offline`, refuses it when neither the cache nor Docker
+// holds it (#2759).
+func ensureBase(ctx context.Context, ref string) error {
+	return prefetch.EnsureHostImage(ctx, ref)
 }
 
 // BuiltImages are the tags of the images d builds for arch (Docker's
