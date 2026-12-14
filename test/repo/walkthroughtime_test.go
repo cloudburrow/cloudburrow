@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 	"github.com/cloudburrow/cloudburrow/internal/terminal"
 )
@@ -159,5 +160,65 @@ func TestWalkThroughTimeoutIsTakenOnceItsInstanceIsUp(t *testing.T) {
 	ci := readWorkflow(t, "ci.yml")
 	if strings.Contains(ci, "WALK_TIMEOUT=") || !strings.Contains(ci, "WALK_DEADLINE=${PART_DEADLINE:-$JOB_DEADLINE}") {
 		t.Error("ci.yml's walk-through phases do not pass the part's deadline as WALK_DEADLINE")
+	}
+}
+
+// TestWalkThroughCarriesAServiceOnACloudRunInstance: the phase that
+// carries a Cloud Run service across clouds runs on an instance that
+// serves Cloud Run alone (#2958). With the default services, each of its
+// two moves carried their images in the node's volume (2.3 GiB, the
+// Pub/Sub backend's Cloud SDK image the largest) at about two minutes a
+// copy, and the phase ran past its part's 15 minutes (main runs
+// 49135698956, 49301631734 and 49362052346). The phase's prefetch and up
+// both take the services; the other phases keep up's default services, so
+// TestByocWalkThroughMovesAcrossClouds still carries a default instance
+// from one VM to the other.
+func TestWalkThroughCarriesAServiceOnACloudRunInstance(t *testing.T) {
+	for test, want := range map[string]string{
+		"TestByocWalkThroughCarriesAServiceAcrossClouds": "--services " + string(config.ServiceRun),
+		"TestByocFirstRunWalkThrough":                    "",
+		"TestByocWalkThroughMovesAcrossClouds":           "",
+		"TestByocWalkThroughOnTheAzureVM":                "",
+	} {
+		out, err := runShardFunc(t, "walk_up_flags", fmt.Sprintf("walk_up_flags %q", test))
+		if err != nil {
+			t.Fatalf("walk_up_flags %s: %v\n%s", test, err, out)
+		}
+		if got := strings.TrimSpace(out); got != want {
+			t.Errorf("walk_up_flags %s = %q, want %q", test, got, want)
+		}
+	}
+	// The services are known to the CLI.
+	cfg := config.Default()
+	cfg.Services = []config.Service{config.ServiceRun}
+	if err := cfg.Validate(); err != nil {
+		for _, line := range strings.Split(err.Error(), "\n") {
+			if strings.Contains(line, "services") {
+				t.Errorf("up --services %s is refused: %s", config.ServiceRun, line)
+			}
+		}
+	}
+
+	b, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "remote-compute-shard.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := string(b)
+	walk := script[strings.Index(script, "  walkthrough)\n"):]
+	walk = walk[:strings.Index(walk, "\n  cleanup)\n")]
+	if !strings.Contains(walk, `read -r -a WALK_SERVICES <<< "$(walk_up_flags "$test")"`) {
+		t.Error("the walk-through does not take its instance's services from walk_up_flags")
+	}
+	const services = `${WALK_SERVICES[@]+"${WALK_SERVICES[@]}"}`
+	for _, cmd := range []string{`"$cli" prefetch --name`, `"$cli" up --detach`} {
+		i := strings.Index(walk, cmd)
+		if i < 0 {
+			t.Fatalf("the walk-through has no %s", cmd)
+		}
+		line := walk[i:]
+		line = line[:strings.Index(line, "\n")]
+		if !strings.Contains(line, services) {
+			t.Errorf("the walk-through's %s does not pass the phase's services: %s", cmd, line)
+		}
 	}
 }

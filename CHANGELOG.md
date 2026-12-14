@@ -54,6 +54,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 - TestRunRetiredInstanceStopsTenSecondsAfterItsDrain stops following the retired revision's pods 30 s short of
   go test's deadline, and fails with when each pod began to stop, drained and went. In main run 49362052346's
   crossservice 26/36 it waited 7m18s for a pod that never went and ended in a timeout panic that named neither.
+- The bring-your-own-cloud walk-through test that carries a Cloud Run service from the AWS VM to the Azure VM
+  (TestByocWalkThroughCarriesAServiceAcrossClouds) now runs on an instance that serves Cloud Run alone (#2958). With
+  the default services, each of its two moves copied their images in the node's 2.3 GiB volume, the Pub/Sub
+  emulator's Cloud SDK image the largest, at about two minutes a copy, and the test ran past its 15-minute CI job in
+  main runs 49135698956, 49301631734 and 49362052346. Every move and check is kept, and
+  TestByocWalkThroughMovesAcrossClouds still moves an instance of the default services across clouds.
 - CI plans TestCloudSQLIAMGroupDatabaseRoles1524 at 110 s (it took 100.2 s in main run 49342179737, against a 56 s
   row) and the Backup and DR Compute Engine page test (TestBackupDRComputeRestoresThroughThePages) at 300 s (its
   body took 255 s in that run and its VM cleanup was still running when the 260 s it had left ran out, against a
