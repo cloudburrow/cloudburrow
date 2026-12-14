@@ -210,7 +210,7 @@ func TestNoJobFetchesFromMavenCentralBeyondItsCache(t *testing.T) {
 						}
 					}
 				}
-				for _, p := range []string{".github/actions/maven-downloads", ".github/scripts/fetch-artifact.sh", ".github/scripts/maven-downloads.sh"} {
+				for _, p := range []string{".github/actions/maven-downloads", ".github/scripts/fetch-artifact.sh", ".github/scripts/gh-api.sh", ".github/scripts/maven-downloads.sh"} {
 					if co != nil && !slices.Contains(co, p) {
 						t.Errorf("%s's %s's sparse checkout lacks %s, which .github/actions/maven-downloads runs", file, name, p)
 					}

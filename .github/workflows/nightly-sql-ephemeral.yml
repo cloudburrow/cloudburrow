@@ -903,6 +903,7 @@ jobs:
           sparse-checkout: |
             .github/actions/maven-downloads
             .github/scripts/fetch-artifact.sh
+            .github/scripts/gh-api.sh
             .github/scripts/maven-downloads.sh
             .github/scripts/test-image.sh
             test/compat/testdata/${{ matrix.image }}

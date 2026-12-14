@@ -17,8 +17,9 @@ description: >-
   maven-downloads context. A run on main uploads the set again, whole, so
   the next runs find it; nothing fails here: what is missing the build
   fetches itself. The caller checks out .github/actions/maven-downloads,
-  .github/scripts/maven-downloads.sh, .github/scripts/fetch-artifact.sh and
-  the image's directory, and its job has actions: read.
+  .github/scripts/maven-downloads.sh, .github/scripts/fetch-artifact.sh, the
+  gh-api.sh it sources and the image's directory, and its job has actions:
+  read.
 inputs:
   image:
     description: the test image (test-image.sh names)
