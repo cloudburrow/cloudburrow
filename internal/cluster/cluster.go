@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -125,6 +126,10 @@ type Cluster struct {
 	// listTimeout bounds Stop's questions to Docker and kind before it
 	// stops a node: NodeListTimeout but in tests.
 	listTimeout time.Duration
+	// nodeNames caches the cluster's node names for the node-side calls of
+	// podcontainers.go, which run every second while an instance stops.
+	nodesMu   sync.Mutex
+	nodeNames []string
 }
 
 // New validates options and returns a Cluster.

@@ -2465,6 +2465,20 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			}
 			return c.UnmountNodePath(ctx, path)
 		})
+		// A drained instance that ignores its SIGTERM is killed 10 s later
+		// on its node: the kubelet keeps Knative's longer grace, and the
+		// pod's status lags the node's (#2955).
+		runSvc.useNodeRuntime(&runadapter.NodeRuntime{
+			Containers: func(ctx context.Context, node, uid string) ([]runadapter.NodeContainer, error) {
+				cs, err := c.PodContainers(ctx, node, uid)
+				out := make([]runadapter.NodeContainer, len(cs))
+				for i, x := range cs {
+					out[i] = runadapter.NodeContainer{ID: x.ID, Name: x.Name, Running: x.Running, FinishedAt: x.FinishedAt}
+				}
+				return out, err
+			},
+			Kill: c.KillContainers,
+		})
 	}
 	if sqlAdminSrv != nil && hostComp != nil && (runEnabled || computeSvc != nil || managedKafkaSvc != nil) {
 		sqlAdminSrv.ServeConnectorToPods(net.JoinHostPort(cfg.BindAddress, "0"), hostComp.ClusterIP)

@@ -750,19 +750,19 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
-- Cloud Run: a deleted service's or revision's instances get Cloud Run's 10 seconds from SIGTERM to SIGKILL. Knative
-  gives a revision's pods its request timeout (300 s by default) as their grace and keeps it so, and a container that
-  ignores SIGTERM ran on for five minutes, still mounting its volumes; now each pod the garbage collector deletes is
-  deleted again with a 10-second grace. Found by the compat suite's NFS cleanup wait (main run 49301631734,
-  crossservice 25/36's TestRunNFSVolumesAndCloudRunEnv).
-- Cloud Run: an instance that stops for scale-in, scale to zero or an old revision's retirement gets Cloud Run's 10
-  seconds from SIGTERM to SIGKILL once its requests are drained (#2945). Knative gives a revision's pods its request
-  timeout (300 s by default) as one grace for the drain and the SIGTERM together, so a container that ignores SIGTERM
-  ran on for the rest of it; the instance now watches its revision pods and, once a stopping pod's queue-proxy has
-  drained its in-flight requests and stopped, deletes the pod again with a 10-second grace. In-flight requests still
-  run up to the request timeout. Worker pools, instances and job tasks set the 10 seconds on their pods.
-  Each background kubectl call of the shutdown code is bounded (30 s), and the pod watch is started afresh every 10
-  minutes, so a hung call or watch cannot stall it.
+- Cloud Run: an instance that stops, for a deleted service or revision, scale-in, scale to zero or an old revision's
+  retirement, gets Cloud Run's 10 seconds from SIGTERM to SIGKILL once its requests are drained (#2945, #2955).
+  Knative gives a revision's pods its request timeout (300 s by default) as one grace for the drain and the SIGTERM
+  together, so a container that ignores SIGTERM ran on for the rest of it, still mounting its volumes. Deleting the
+  pod again with a 10-second grace did not help: Kubernetes v1.36's kubelet keeps the grace a stop began with, and the
+  pod's status lags while it does. The instance now follows each stopping revision pod on its node, by the container
+  runtime (crictl), and kills what still runs 10 seconds after queue-proxy has drained the in-flight requests and
+  exited. In-flight requests still run up to the request timeout. Worker pools, instances and job tasks set the 10
+  seconds on their pods. Every background call of the shutdown code is bounded (30 s), and the pod watch is started
+  afresh every 10 minutes. Found by the compat suite's NFS cleanup wait (crossservice 25/36's
+  TestRunNFSVolumesAndCloudRunEnv, main runs 49301631734 and 49342179737), whose failure now kills the remaining
+  clients on their node before the NFS server goes, so a failing run no longer leaves the kind node wedged on a dead
+  mount.
 - Console: a dialog keeps keyboard focus until it closes, whatever its content does (#2934). Tab
   and Shift+Tab wrap round the controls the browser actually stops on, so a hidden input, a control
   hidden by its style, a folded section or an unchecked radio group at either end no longer lets a

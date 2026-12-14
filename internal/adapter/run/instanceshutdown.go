@@ -6,13 +6,12 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"strconv"
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
 )
 
-// Cloud Run's instance shutdown (#2945). Google's container contract
+// Cloud Run's instance shutdown (#2945, #2955). Google's container contract
 // (https://docs.cloud.google.com/run/docs/container-contract, read
 // 2026-12-14) has two steps: "If an instance that is processing requests
 // needs to be shut down, requests already being processed are given time to
@@ -20,32 +19,51 @@ import (
 // "Before shutting down an instance, Cloud Run sends a SIGTERM signal to all
 // the containers in an instance, indicating the start of a 10 second period
 // before the actual shutdown occurs, at which point Cloud Run sends a
-// SIGKILL signal." The same holds for worker pools and for a task past its
+// SIGKILL signal." The autoscaling page
+// (https://docs.cloud.google.com/run/docs/about-instance-autoscaling) gives
+// the in-flight requests "up to the value specified in the request timeout
+// setting". The same 10 s holds for worker pools and for a task past its
 // timeout, which have no requests to drain.
 //
 // Knative runs the first step itself: a revision pod being deleted (for
-// scale-in, scale to zero, an old revision's retirement, or a delete) stops
-// getting requests, its queue-proxy waits for the in-flight ones and then
-// exits, and the user container's preStop (queue-proxy's /wait-for-drain)
-// holds its SIGTERM until then. But Kubernetes has a single grace period for
-// preStop and SIGTERM together, and Knative sets it to the revision's
-// request timeout (BuildPodSpec in knative-v1.23.0's
-// pkg/reconciler/revision/resources/deploy.go: TerminationGracePeriodSeconds
-// = rev.Spec.TimeoutSeconds, 300 s by default, up to 3600, reconciled back
-// if changed). So a container that ignores SIGTERM ran on for the rest of
-// the request timeout after its drain, not 10 s. No declarative setting
-// separates the two: a 10 s pod grace (from the revision template, or a
-// mutating admission policy on pod creation) would also cut the drain, and
-// kill in-flight requests after 10 s, where Cloud Run lets them run to the
-// request timeout.
+// scale-in, scale to zero, an old revision's retirement, or a delete of its
+// service or revision) stops getting requests, its queue-proxy waits for the
+// in-flight ones and then exits, and the user container's preStop
+// (queue-proxy's /wait-for-drain) holds its SIGTERM until then. But
+// Kubernetes has a single grace period for preStop and SIGTERM together, and
+// Knative sets it to the revision's request timeout (BuildPodSpec in
+// knative-v1.23.0's pkg/reconciler/revision/resources/deploy.go:
+// TerminationGracePeriodSeconds = rev.Spec.TimeoutSeconds, 300 s by default,
+// up to 3600, reconciled back if changed). So a container that ignores
+// SIGTERM ran on for the rest of the request timeout after its drain, not
+// 10 s.
 //
-// So the instance watches its revision pods, and once a terminating pod's
-// queue-proxy has stopped (its drain is over and the user container has had
-// its SIGTERM), deletes the pod again with Cloud Run's 10 s grace: the API
-// server shortens a pending deletion's grace, never lengthens it, and the
-// kubelet then stops the containers with SIGTERM and SIGKILL 10 s later. In
-// a worker pool, an instance or a job's task the pod spec carries the 10 s
-// itself (terminationGracePeriodSeconds), as they have nothing to drain.
+// Nothing declarative separates the two. A 10 s pod grace (from the
+// revision template, or a mutating admission policy on pod creation) would
+// also cut the drain. Kubernetes v1.36 has no per-container grace (a
+// container's lifecycle.stopSignal picks the signal, not the time), and an
+// exec preStop that kills the process needs a shell and a kill in the
+// user's image. Nor does the API help once the stop is under way: deleting
+// the pod again with --grace-period=10 (#2944, #2948) shortened its
+// deletionGracePeriodSeconds, but Kubernetes v1.36.4's kubelet stops a
+// container with the grace it began the stop with; and while it is blocked
+// in that stop the pod's status goes stale, reporting queue-proxy running
+// for minutes after it exited (#2955: main run 49342179737's crossservice
+// 25/36, and TestRunNFSVolumesAndCloudRunEnv on dc4eb2ca8, found the
+// deleted service's busybox httpd, PID 1, still running and mounting its
+// NFS volume three minutes on).
+//
+// So the instance reads the stop where it happens, on the pod's node. It
+// watches its revision pods; for each pod being deleted it asks the node's
+// container runtime (NodeRuntime, crictl) every shutdownPoll for the pod's
+// containers. Once queue-proxy has exited (the drain is over, and the user
+// containers have had their SIGTERM), it kills whatever of the pod still
+// runs shutdownKill after queue-proxy's exit, as Cloud Run's SIGKILL. The
+// kubelet's stop then returns; it unmounts the pod's volumes and finishes
+// the deletion. While queue-proxy runs, in-flight requests keep the request
+// timeout. In a worker pool, an instance or a job's task the pod spec
+// carries the 10 s itself (terminationGracePeriodSeconds), as they have
+// nothing to drain.
 
 // shutdownGrace is Cloud Run's 10 s from SIGTERM to SIGKILL.
 const shutdownGrace = 10
@@ -53,66 +71,132 @@ const shutdownGrace = 10
 // queueProxy is Knative's sidecar that drains a revision pod's requests.
 const queueProxy = "queue-proxy"
 
+// NodeContainer is one of a pod's containers as its node's container
+// runtime reports it.
+type NodeContainer struct {
+	ID, Name   string
+	Running    bool
+	FinishedAt time.Time // when an exited container exited; zero if unknown
+}
+
+// NodeRuntime reaches the container runtime of the cluster's nodes
+// (internal/cluster's PodContainers and KillContainers on an instance).
+type NodeRuntime struct {
+	// Containers lists the containers, running or exited, of the pod
+	// with uid on node.
+	Containers func(ctx context.Context, node, uid string) ([]NodeContainer, error)
+	// Kill sends SIGKILL to the containers ids on node.
+	Kill func(ctx context.Context, node string, ids []string) error
+}
+
+// WithNodeRuntime lets the instance end a drained revision pod's containers
+// 10 s after their SIGTERM; without it they run on for the rest of
+// Knative's grace.
+func (s *Server) WithNodeRuntime(n *NodeRuntime) *Server {
+	s.nodeRuntime = n
+	return s
+}
+
+// shutdownKill is how long after a pod's drain ends (its containers'
+// SIGTERM) what still runs of it is killed: Cloud Run's 10 s.
+var shutdownKill = shutdownGrace * time.Second
+
+// shutdownPoll is how often a stopping pod's containers are read on its
+// node.
+var shutdownPoll = time.Second
+
+// shutdownSlack is how long past a pod's deletionTimestamp, when the
+// kubelet's own SIGKILL is due, its stop is still followed.
+var shutdownSlack = time.Minute
+
 // shutdownRetry is how long the watch waits before it is started again
 // after kubectl ends (the API server closes a watch after a while).
 var shutdownRetry = time.Second
 
 // shutdownRound bounds one watch: kubectl is stopped and the watch started
 // again, which lists every revision pod afresh, so a watch hung on a dead
-// connection, or a pod whose re-delete failed, waits at most this long.
-// shutdownCall bounds each other kubectl call of the shutdown code (this
-// watch's re-deletes and shutdown.go's), which runs in the background with
-// no caller's deadline.
+// connection waits at most this long. shutdownCall bounds each call to a
+// node, which runs in the background with no caller's deadline.
 var (
 	shutdownRound = 10 * time.Minute
 	shutdownCall  = 30 * time.Second
 )
 
+// shutdownTimes are the shutdown's times, read once when the watch starts,
+// so the goroutines it leaves behind never read the variables above.
+type shutdownTimes struct{ kill, poll, slack, retry, round, call time.Duration }
+
+func currentShutdownTimes() shutdownTimes {
+	return shutdownTimes{kill: shutdownKill, poll: shutdownPoll, slack: shutdownSlack,
+		retry: shutdownRetry, round: shutdownRound, call: shutdownCall}
+}
+
 // shutdownPod is the part of a pod the shutdown watch reads.
 type shutdownPod struct {
 	Metadata struct {
 		Name                       string     `json:"name"`
+		UID                        string     `json:"uid"`
 		DeletionTimestamp          *time.Time `json:"deletionTimestamp"`
 		DeletionGracePeriodSeconds *int64     `json:"deletionGracePeriodSeconds"`
 	} `json:"metadata"`
-	Status struct {
-		ContainerStatuses []struct {
-			Name  string `json:"name"`
-			State struct {
-				Running *struct{} `json:"running"`
-			} `json:"state"`
-		} `json:"containerStatuses"`
-	} `json:"status"`
+	Spec struct {
+		NodeName string `json:"nodeName"`
+	} `json:"spec"`
 }
 
-// drainedLongShutdown reports whether p is a revision pod being deleted with
-// a grace longer than Cloud Run's whose requests are drained: its
-// queue-proxy is not running (it exits once the in-flight requests are done,
-// and a pod that never started one had none).
-func (p *shutdownPod) drainedLongShutdown() bool {
+// stopping reports whether p is a pod being deleted on a node.
+func (p *shutdownPod) stopping() bool {
 	m := p.Metadata
-	if m.Name == "" || m.DeletionTimestamp == nil {
-		return false
+	return m.Name != "" && m.UID != "" && m.DeletionTimestamp != nil && p.Spec.NodeName != ""
+}
+
+// stopBegan is when p's deletion was asked for, its deletionTimestamp less
+// its grace: the kubelet's stop, and so the drain, began then.
+func (p *shutdownPod) stopBegan() time.Time {
+	m := p.Metadata
+	if m.DeletionGracePeriodSeconds == nil {
+		return *m.DeletionTimestamp
 	}
-	if m.DeletionGracePeriodSeconds != nil && *m.DeletionGracePeriodSeconds <= shutdownGrace {
-		return false
-	}
-	for _, c := range p.Status.ContainerStatuses {
-		if c.Name == queueProxy && c.State.Running != nil {
-			return false
+	return m.DeletionTimestamp.Add(-time.Duration(*m.DeletionGracePeriodSeconds) * time.Second)
+}
+
+// drainEnd reads a stopping pod's containers: whether its drain is over
+// (no queue-proxy runs) and when it ended. That is queue-proxy's exit (the
+// last, should it have restarted), seen for one whose exit the runtime does
+// not give, and never before the stop began: a pod whose queue-proxy
+// exited earlier, or never ran, had nothing to drain.
+func drainEnd(cs []NodeContainer, began, seen time.Time) (time.Time, bool) {
+	end := began
+	for _, c := range cs {
+		if c.Name != queueProxy {
+			continue
+		}
+		if c.Running {
+			return time.Time{}, false
+		}
+		at := c.FinishedAt
+		if at.IsZero() {
+			at = seen
+		}
+		if at.After(end) {
+			end = at
 		}
 	}
-	return true
+	return end, true
 }
 
 // StartInstanceShutdown runs the revision pods' shutdown watch until ctx
-// ends (an instance calls it; tests drive shortenDrained themselves).
+// ends (an instance calls it; tests drive followStops themselves). Without
+// a NodeRuntime there is nothing it can do.
 func (s *Server) StartInstanceShutdown(ctx context.Context) {
-	retry := shutdownRetry
+	if s.nodeRuntime == nil {
+		return
+	}
+	tm := currentShutdownTimes()
 	go func() {
 		warned := false
 		for ctx.Err() == nil {
-			err := s.watchShutdowns(ctx)
+			err := s.watchShutdowns(ctx, tm)
 			if errors.Is(err, k8s.ErrCannotStream) {
 				return
 			}
@@ -124,23 +208,23 @@ func (s *Server) StartInstanceShutdown(ctx context.Context) {
 			}
 			select {
 			case <-ctx.Done():
-			case <-time.After(retry):
+			case <-time.After(tm.retry):
 			}
 		}
 	}()
 }
 
 // watchShutdowns follows the revision pods (kubectl get -w prints each one
-// first, then each change) and shortens each drained pod's shutdown, until
-// kubectl ends.
-func (s *Server) watchShutdowns(ctx context.Context) error {
-	round, cancel := context.WithTimeout(ctx, shutdownRound)
+// first, then each change) and each stopping pod's stop, until kubectl
+// ends.
+func (s *Server) watchShutdowns(ctx context.Context, tm shutdownTimes) error {
+	round, cancel := context.WithTimeout(ctx, tm.round)
 	defer cancel()
-	out, wait, err := s.kn.Kube.Stream(round, "get", "pods", "-l", labelKnativeRevisionPod, "--watch", "-o", "json")
+	out, wait, err := s.kn.Kube.Stream(round, "get", "pods", "-l", labelKnativeRevision, "--watch", "-o", "json")
 	if err != nil {
 		return err
 	}
-	readErr := s.shortenDrained(ctx, out)
+	readErr := s.followStops(ctx, out, tm)
 	_ = out.Close()
 	werr := wait()
 	if round.Err() != nil {
@@ -153,9 +237,9 @@ func (s *Server) watchShutdowns(ctx context.Context) error {
 	return readErr
 }
 
-// shortenDrained reads a stream of pods and deletes each drained pod with a
-// longer grace again with Cloud Run's.
-func (s *Server) shortenDrained(ctx context.Context, pods io.Reader) error {
+// followStops reads a stream of pods and follows each stopping pod's stop
+// on its node, once per pod however often the stream prints it.
+func (s *Server) followStops(ctx context.Context, pods io.Reader, tm shutdownTimes) error {
 	dec := json.NewDecoder(pods)
 	for {
 		var p shutdownPod
@@ -165,18 +249,72 @@ func (s *Server) shortenDrained(ctx context.Context, pods io.Reader) error {
 			}
 			return err
 		}
-		if !p.drainedLongShutdown() {
+		if !p.stopping() {
 			continue
 		}
-		dctx, cancel := context.WithTimeout(ctx, shutdownCall)
-		_, err := s.kn.Kube.Do(dctx, "", "delete", "pod", p.Metadata.Name, "--ignore-not-found", "--wait=false",
-			"--grace-period="+strconv.Itoa(shutdownGrace))
-		cancel()
-		if err != nil && ctx.Err() == nil {
-			slog.Warn("Cloud Run could not shorten an instance's shutdown", "pod", p.Metadata.Name, "err", err)
+		if _, followed := s.stopping.LoadOrStore(p.Metadata.UID, true); followed {
+			continue
 		}
+		go func() {
+			s.killAfterDrain(ctx, p, tm)
+			// The pod is gone, or going, by now; a UID is never reused.
+			time.AfterFunc(tm.round, func() { s.stopping.Delete(p.Metadata.UID) })
+		}()
 	}
 }
 
-// labelKnativeRevisionPod selects every Knative revision pod.
-const labelKnativeRevisionPod = "serving.knative.dev/revision"
+// killAfterDrain follows stopping pod p on its node until nothing of it
+// runs, and kills what still runs shutdownKill after its drain ended. It
+// gives up shutdownSlack after p's deletionTimestamp, by when the kubelet
+// has killed it itself, or when ctx ends.
+func (s *Server) killAfterDrain(ctx context.Context, p shutdownPod, tm shutdownTimes) {
+	node, uid, name := p.Spec.NodeName, p.Metadata.UID, p.Metadata.Name
+	began, until := p.stopBegan(), p.Metadata.DeletionTimestamp.Add(tm.slack)
+	var seen time.Time
+	warned := false
+	for ctx.Err() == nil && time.Now().Before(until) {
+		cctx, cancel := context.WithTimeout(ctx, tm.call)
+		cs, err := s.nodeRuntime.Containers(cctx, node, uid)
+		cancel()
+		var running []string
+		for _, c := range cs {
+			if c.Running {
+				running = append(running, c.ID)
+			}
+		}
+		switch {
+		case err != nil:
+			if !warned && ctx.Err() == nil {
+				slog.Warn("Cloud Run could not read a stopping instance's containers", "pod", name, "node", node, "err", err)
+				warned = true
+			}
+		case len(running) == 0:
+			return
+		default:
+			// seen is when the drain was first seen over.
+			now, at := time.Now(), seen
+			if at.IsZero() {
+				at = now
+			}
+			end, drained := drainEnd(cs, began, at)
+			if !drained {
+				break
+			}
+			seen = at
+			if now.Before(end.Add(tm.kill)) {
+				break
+			}
+			kctx, cancel := context.WithTimeout(ctx, tm.call)
+			err := s.nodeRuntime.Kill(kctx, node, running)
+			cancel()
+			if err != nil && ctx.Err() == nil {
+				slog.Warn("Cloud Run could not stop a shut-down instance", "pod", name, "node", node, "err", err)
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(tm.poll):
+		}
+	}
+}
