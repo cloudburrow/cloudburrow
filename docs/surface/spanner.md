@@ -78,12 +78,12 @@ Each answers `501 Not Implemented` (REST) or `UNIMPLEMENTED` (gRPC), with a mess
 | `google.spanner.admin.instance.v1.InstanceAdmin/UpdateInstancePartition` | call | TestSpannerPlacementLimits2346, TestSpannerUpdateInstancePartition |
 | `google.spanner.v1.Spanner/BatchCreateSessions` | call | TestSpannerSessionLifecycle |
 | `google.spanner.v1.Spanner/BatchWrite` | call | TestSpannerBatchWrite |
-| `google.spanner.v1.Spanner/BeginTransaction` | sdk | TestSpannerDatabasesAreIsolated, TestSpannerPlacementTableTransactions2346, TestSpannerReadWriteTransactionIsAtomic, TestSpannerSchemaAndQuery |
-| `google.spanner.v1.Spanner/Commit` | sdk | TestIAMEnforcementSpanner, TestIAMEnforcementSpannerAlone2393, TestSpannerDatabasesAreIsolated, TestSpannerFineGrainedAccessControl, TestSpannerQueryStatistics2388, TestSpannerReadWriteTransactionIsAtomic, TestSpannerRootPlacementTable2346, TestSpannerSchemaAndQuery |
-| `google.spanner.v1.Spanner/CreateSession` | call | TestSpannerCMEK |
-| `google.spanner.v1.Spanner/DeleteSession` | call | TestSpannerSessionLifecycle |
+| `google.spanner.v1.Spanner/BeginTransaction` | call | TestSpannerDeletedSessionReleasesLocks2959 |
+| `google.spanner.v1.Spanner/Commit` | call | TestSpannerDeletedSessionReleasesLocks2959 |
+| `google.spanner.v1.Spanner/CreateSession` | call | TestSpannerCMEK, TestSpannerDeletedSessionReleasesLocks2959 |
+| `google.spanner.v1.Spanner/DeleteSession` | call | TestSpannerDeletedSessionReleasesLocks2959, TestSpannerSessionLifecycle |
 | `google.spanner.v1.Spanner/ExecuteBatchDml` | call | TestSpannerOptimizerOptions2369, TestSpannerUnaryQueryDMLAndRollback |
-| `google.spanner.v1.Spanner/ExecuteSql` | call | TestSpannerCMEK, TestSpannerProtoBundleColumns, TestSpannerQueryModes, TestSpannerQueryOptimizerVersion, TestSpannerUnaryQueryDMLAndRollback |
+| `google.spanner.v1.Spanner/ExecuteSql` | call | TestSpannerCMEK, TestSpannerDeletedSessionReleasesLocks2959, TestSpannerProtoBundleColumns, TestSpannerQueryModes, TestSpannerQueryOptimizerVersion, TestSpannerUnaryQueryDMLAndRollback |
 | `google.spanner.v1.Spanner/ExecuteStreamingSql` | call | TestSpannerQueryModes |
 | `google.spanner.v1.Spanner/FetchCacheUpdate` | call | TestSpannerFetchCacheUpdate |
 | `google.spanner.v1.Spanner/GetSession` | call | TestSpannerSessionLifecycle |

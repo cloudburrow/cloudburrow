@@ -3479,3 +3479,6 @@ gke	c	TestGKENodeLocalDNSDefault2880	360
 # once) and the virtual disk's writing and upload, until a CI run gives their own.
 crossservice	c	TestComputeImageImportFromAVirtualDiskThroughTheGoClient	300
 crossservice	c	TestComputeImageImportFromAVHDThroughTheGoClient	300
+# #2959 (2026-12-14, an estimate until a CI run measures it): five rounds of a held row lock, its session deleted, five sessions
+# made and deleted and a second writer that commits, a few RPCs each, on the database spannerDataClient makes.
+emulators	c	TestSpannerDeletedSessionReleasesLocks2959	5

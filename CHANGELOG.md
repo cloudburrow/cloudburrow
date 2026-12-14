@@ -318,6 +318,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Databases
 
+- Spanner: deleting a session while its read-write transaction holds row locks now releases those
+  locks, as Spanner does, and the next transaction to write the same rows proceeds at once. Before,
+  the locks were never released and the next writer used freed memory: the patched emulator crashed
+  (exit 255) or the writer hung (#2959; upstream GoogleCloudPlatform/cloud-spanner-emulator#416).
+  Emulator patch 0010 releases a destroyed transaction's locks; the emulator build is
+  `1.5.58-cb.39d1160e1d9c`.
 - AlloyDB: `TestAlloyDBInsightsExecutions2261` now waits for the Ultra Fast Cache hit rates
   (`instance/` and `node/postgres/ultrafastcache_hitrate`) for up to Google's documented 60 s
   sampling period plus its 180 s visibility delay. The hit rate is a rate between two samples, but
