@@ -57,6 +57,17 @@ const queueProxy = "queue-proxy"
 // after kubectl ends (the API server closes a watch after a while).
 var shutdownRetry = time.Second
 
+// shutdownRound bounds one watch: kubectl is stopped and the watch started
+// again, which lists every revision pod afresh, so a watch hung on a dead
+// connection, or a pod whose re-delete failed, waits at most this long.
+// shutdownCall bounds each other kubectl call of the shutdown code (this
+// watch's re-deletes and shutdown.go's), which runs in the background with
+// no caller's deadline.
+var (
+	shutdownRound = 10 * time.Minute
+	shutdownCall  = 30 * time.Second
+)
+
 // shutdownPod is the part of a pod the shutdown watch reads.
 type shutdownPod struct {
 	Metadata struct {
@@ -123,13 +134,20 @@ func (s *Server) StartInstanceShutdown(ctx context.Context) {
 // first, then each change) and shortens each drained pod's shutdown, until
 // kubectl ends.
 func (s *Server) watchShutdowns(ctx context.Context) error {
-	out, wait, err := s.kn.Kube.Stream(ctx, "get", "pods", "-l", labelKnativeRevisionPod, "--watch", "-o", "json")
+	round, cancel := context.WithTimeout(ctx, shutdownRound)
+	defer cancel()
+	out, wait, err := s.kn.Kube.Stream(round, "get", "pods", "-l", labelKnativeRevisionPod, "--watch", "-o", "json")
 	if err != nil {
 		return err
 	}
 	readErr := s.shortenDrained(ctx, out)
 	_ = out.Close()
-	if werr := wait(); werr != nil && ctx.Err() == nil {
+	werr := wait()
+	if round.Err() != nil {
+		// The round's end (or the instance's) stopped kubectl.
+		return nil
+	}
+	if werr != nil {
 		return werr
 	}
 	return readErr
@@ -150,8 +168,11 @@ func (s *Server) shortenDrained(ctx context.Context, pods io.Reader) error {
 		if !p.drainedLongShutdown() {
 			continue
 		}
-		if _, err := s.kn.Kube.Do(ctx, "", "delete", "pod", p.Metadata.Name, "--ignore-not-found", "--wait=false",
-			"--grace-period="+strconv.Itoa(shutdownGrace)); err != nil && ctx.Err() == nil {
+		dctx, cancel := context.WithTimeout(ctx, shutdownCall)
+		_, err := s.kn.Kube.Do(dctx, "", "delete", "pod", p.Metadata.Name, "--ignore-not-found", "--wait=false",
+			"--grace-period="+strconv.Itoa(shutdownGrace))
+		cancel()
+		if err != nil && ctx.Err() == nil {
 			slog.Warn("Cloud Run could not shorten an instance's shutdown", "pod", p.Metadata.Name, "err", err)
 		}
 	}

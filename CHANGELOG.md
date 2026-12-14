@@ -745,6 +745,8 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   ran on for the rest of it; the instance now watches its revision pods and, once a stopping pod's queue-proxy has
   drained its in-flight requests and stopped, deletes the pod again with a 10-second grace. In-flight requests still
   run up to the request timeout. Worker pools, instances and job tasks set the 10 seconds on their pods.
+  Each background kubectl call of the shutdown code is bounded (30 s), and the pod watch is started afresh every 10
+  minutes, so a hung call or watch cannot stall it.
 - Console: a dialog keeps keyboard focus until it closes, whatever its content does (#2934). Tab
   and Shift+Tab wrap round the controls the browser actually stops on, so a hidden input, a control
   hidden by its style, a folded section or an unchecked radio group at either end no longer lets a

@@ -162,3 +162,84 @@ func TestShortenDrainedRefusesGarbage(t *testing.T) {
 		t.Error("a stream that is not JSON was read")
 	}
 }
+
+// hangingKube is a kubectl whose watch prints its pods and then hangs until
+// its context ends, as a watch on a dead connection does, and which records
+// whether each other call had a deadline.
+type hangingKube struct {
+	mu          sync.Mutex
+	watch       string
+	streams     int
+	calls       int
+	noDeadlines int
+}
+
+func (k *hangingKube) Run(ctx context.Context, _ string, _ ...string) (string, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.calls++
+	if _, ok := ctx.Deadline(); !ok {
+		k.noDeadlines++
+	}
+	return `{"items":[]}`, nil
+}
+
+func (k *hangingKube) Pipe(context.Context, io.Reader, io.Writer, io.Writer, ...string) error {
+	return k8s.ErrCannotStream
+}
+
+func (k *hangingKube) Stream(ctx context.Context, _ ...string) (io.ReadCloser, func() error, error) {
+	k.mu.Lock()
+	k.streams++
+	k.mu.Unlock()
+	r, w := io.Pipe()
+	go func() {
+		_, _ = io.WriteString(w, k.watch)
+		<-ctx.Done()
+		_ = w.CloseWithError(io.ErrUnexpectedEOF)
+	}()
+	return r, func() error { return ctx.Err() }, nil
+}
+
+func (k *hangingKube) counts() (streams, calls, noDeadlines int) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.streams, k.calls, k.noDeadlines
+}
+
+// TestInstanceShutdownBoundsItsKubectl: a watch that hangs is stopped at
+// the end of its round and started again, and every re-delete has a
+// deadline, so no background kubectl call is unbounded.
+func TestInstanceShutdownBoundsItsKubectl(t *testing.T) {
+	savedRetry, savedRound := shutdownRetry, shutdownRound
+	shutdownRetry, shutdownRound = time.Millisecond, 20*time.Millisecond
+	defer func() { shutdownRetry, shutdownRound = savedRetry, savedRound }()
+	k := &hangingKube{watch: revisionPod("scaled-in", "300", "terminated")}
+	s := NewServer(&Knative{Kube: k8s.NewWith(k, "", "", "default")}, "inst", time.Second)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s.StartInstanceShutdown(ctx)
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		if streams, calls, _ := k.counts(); streams >= 3 && calls >= 3 {
+			break
+		}
+		if time.Now().After(deadline) {
+			streams, calls, _ := k.counts()
+			t.Fatalf("a hung watch was not started again: %d watches, %d re-deletes", streams, calls)
+		}
+	}
+	if _, _, n := k.counts(); n != 0 {
+		t.Errorf("%d re-deletes ran without a deadline", n)
+	}
+}
+
+// TestShortenShutdownBoundsItsKubectl: the deleted workload's pod watch
+// (shutdown.go) gives each kubectl call a deadline too.
+func TestShortenShutdownBoundsItsKubectl(t *testing.T) {
+	k := &hangingKube{}
+	s := NewServer(&Knative{Kube: k8s.NewWith(k, "", "", "default")}, "inst", time.Second)
+	s.shortenShutdownNow(context.Background(), labelService+"=svc")
+	if _, calls, n := k.counts(); calls == 0 || n != 0 {
+		t.Errorf("%d kubectl calls, %d without a deadline; want at least one, all with one", calls, n)
+	}
+}
