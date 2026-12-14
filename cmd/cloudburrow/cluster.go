@@ -103,7 +103,7 @@ func runStop(args []string, stdout, stderr io.Writer) error {
 	// The images CloudBurrow built into the host's Docker for the instance
 	// are not its state: the cluster's nodes keep what they loaded, and up
 	// rebuilds the rest (#2152).
-	cleanInstanceDocker(cfg.Name, used, stdout)
+	cleanInstanceDocker(cfg.Name, cfg.InstanceDir(), used, stdout)
 	return nil
 }
 
@@ -168,7 +168,7 @@ func runDelete(args []string, stdout, stderr io.Writer) error {
 	}
 	fmt.Fprintf(stdout, "deleted cluster %s and its state\n", c.Name())
 	removeNodeVolumes(ctx, cfg.Name, nodeVolumes, stdout)
-	cleanInstanceDocker(cfg.Name, used, stdout)
+	cleanInstanceDocker(cfg.Name, cfg.InstanceDir(), used, stdout)
 	if compute != nil {
 		// The instance is gone from the host; a next up may choose again.
 		if err := remotecompute.RemoveRecord(cfg.InstanceDir()); err != nil {

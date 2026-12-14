@@ -490,6 +490,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Agent Platform
 
+- Compat tests that read a Python fixture's `RESULT` line (Agent Platform Pipelines, GCPC,
+  datasets, hyperparameter tuning, Model Registry, Vector Search, Metadata, Storage gRPC cancel)
+  now read it from the fixture's stdout alone (main run 49209574142). `docker run` copies a
+  container's stdout and stderr through separate pipes, so in the combined output the
+  dataset-errors run's "the run failed: Job failed with:" landed inside the RESULT JSON and
+  `TestPythonGCPCDatasets` failed with "invalid character 't' after top-level value". Failure
+  messages still show both streams.
 - The local AI runtime image, `ghcr.io/cloudburrow/litert-lm`, is now built on Google's
   distroless `gcr.io/distroless/cc-debian13` instead of `debian:trixie-slim` (#2718). It holds
   14 Debian packages instead of 80, with no shell, coreutils or package manager. Each
@@ -705,6 +712,18 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   job's downloads: each job drops it ("Drop the artifact service token", `always()`) before any
   test, the scripts keep it off every command line, and kindblock holds its own copy in memory
   for on-demand node images (`TestResultsTokenIsDroppedBeforeTests`).
+- CI: the fixture images compat tests build themselves no longer fetch from Maven Central every
+  run (#2916). Main run 49209574142 lost `TestRelayServesOfficialClientsByName2689` when Maven
+  Central refused all three tries of the `testdata/relayclients` build's `mvn copy-dependencies`.
+  `testdata/relayclients` and `test/compat/testdata/pkgtools` now take their jars and POMs (and
+  relayclients its Maven 3.9 release) from a `maven-downloads` stage, as the test images do since
+  #2907. The parts that run such a test fetch an earlier main run's copy into
+  `MAVEN_DOWNLOADS_<NAME>`, and the test passes it to its build. A new `maven-fixtures` job keeps
+  the copy fresh on main. Every file is pinned in the fixture's `maven-checksums.sha256`, and
+  Maven's trusted checksums check it. The Maven step logs its transfers (no `-q`), so a refusal
+  names its HTTP status. `TestNoJobFetchesFromMavenCentralBeyondItsCache` now also covers every
+  Dockerfile under `testdata/` and `test/*/testdata/`, the compat functions that build them, and
+  the parts that run their tests.
 - Managed Kafka Connect's plugin downloads no longer wait forever on a server that never answers
   (#2907): each request's wait for a response is bounded by the same 60 s stall bound as a stalled
   body, and retried, where before it lasted until the caller gave up (main run 49198198654's
@@ -713,6 +732,20 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   than once a run: the compat test images' Maven release and jars, and the Kafka Connect
   plugins, go from run to run as artifacts named by their pins and checked against them, and a
   429's Retry-After is waited out, with Apache's archive as the Maven release's second source.
+- **Offline instances clean up after themselves (#2913).** `stop` and `delete` now remove, by image
+  ID, the images `up` loaded into Docker from the offline cache, which carry no instance label and
+  were kept as "not CloudBurrow's" (10 images, 28.5 GB per instance in the #2759 proof). `up`
+  records each load in the instance directory (`loaded-images.json`), with whether Docker held that
+  ID before; an image that was there before, one a container uses, another instance references or
+  that was tagged since is kept, and a load an `up` died in is still settled from what it recorded.
+  `up --offline`'s refusal of a Dataproc version its cache lacks now fails the batch, session or
+  cluster with `FAILED_PRECONDITION` and the refusal's own message, not `UNKNOWN` behind "Apache
+  Spark is not available on this instance". `prefetch` removes the BuildKit cache its Dataproc image
+  builds made (some 10 GB): only the records new since it started that descend from those builds'
+  base images or their own Dockerfile steps, the new unnamed base layers below those, their `ADD`
+  downloads and their `cloudburrow-*` cache mounts, each by `docker buildx prune --filter
+  id=<ID>`, so no other project's build cache is touched.
+
 - Cloud Logging keeps a burst's earlier entries again (#2875, main run 49172733506):
   `TestAlloyDBExtensions2311` failed on all five PostgreSQL versions with "no auto_explain plan
   line for ae2311-on-… in postgres.log", as the store's 1 GiB bound (Landing 213) dropped the plan

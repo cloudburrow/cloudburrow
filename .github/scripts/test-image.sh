@@ -31,6 +31,8 @@
 #                                       it there as <name>.tar.zst
 #   test-image.sh load <name> <dir>     load <dir>/<name>.tar.zst
 #   test-image.sh maven-lock <name>     rewrite <name>'s maven-checksums.sha256
+#                                       (<name>: a test image, or a fixture
+#                                       maven-downloads.sh src names, #2916)
 #
 # The images' Maven jars are checked against testdata/<name>/
 # maven-checksums.sha256 by Maven itself (#2806): maven.config turns on the
@@ -110,7 +112,8 @@ build() {
 }
 
 maven_lock() {
-  local dir=test/compat/testdata/$1 tools
+  local dir tools
+  dir=$(bash .github/scripts/maven-downloads.sh src "$1")
   if [ ! -f "$dir/maven.config" ]; then
     echo "test-image.sh: $1 has no maven.config, so no Maven lock" >&2
     exit 2
@@ -172,7 +175,8 @@ case "$cmd" in
     ;;
   maven-lock)
     [ $# -eq 2 ] || { echo "usage: test-image.sh maven-lock <name>" >&2; exit 2; }
-    check "$2"
+    # A test image, or a fixture a compat test builds itself (#2916,
+    # maven-downloads.sh's fixtures).
     maven_lock "$2"
     ;;
   *) echo "usage: test-image.sh names|tag <name>|build <name> [<dir>]|load <name> <dir>|maven-lock <name>" >&2; exit 2 ;;

@@ -56,11 +56,17 @@ func (s *toolsStack) startPackageTools(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	sum := sha256.Sum256(append(df, s.image...))
+	lock, err := os.ReadFile(filepath.Join(src, "maven-checksums.sha256"))
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(append(append(df, lock...), s.image...))
 	image := fmt.Sprintf("%s:%x", pkgToolsImageName, sum[:6])
 	if exec.CommandContext(ctx, "docker", "image", "inspect", image).Run() != nil {
-		b, err := exec.CommandContext(ctx, "docker", "build", "--platform", "linux/amd64", "--build-arg", "TOOLS_IMAGE="+s.image,
-			"-t", image, "-f", filepath.Join(src, "Dockerfile"), src).CombinedOutput()
+		// The deploy plugin's Maven downloads from CI's maven-downloads
+		// context when there is one (#2916).
+		args := append([]string{"build", "--platform", "linux/amd64", "--build-arg", "TOOLS_IMAGE=" + s.image}, mavenDownloadsArgs("pkgtools")...)
+		b, err := exec.CommandContext(ctx, "docker", append(args, "-t", image, "-f", filepath.Join(src, "Dockerfile"), src)...).CombinedOutput()
 		if err != nil {
 			return fmt.Errorf("build %s: %v\n%s", image, err, lastLines(string(b), 30))
 		}

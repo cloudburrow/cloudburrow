@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -429,16 +428,12 @@ func (s *Server) endBatch(name string, res sparkproc.Result, err error, cancelle
 		s.setBatchStateLocked(b, dataprocpb.Batch_CANCELLED, "")
 		s.finishOpLocked(b.Operation, nil, status.Error(codes.Canceled, "Batch "+name+" was cancelled"))
 	case err != nil || res.Failed:
-		msg := res.Message
+		msg, code := res.Message, codes.Unknown
 		if err != nil {
-			msg = err.Error()
-			var u *sparkproc.Unavailable
-			if errors.As(err, &u) {
-				msg = "Apache Spark is not available on this instance: " + u.Msg
-			}
+			msg, code = sparkFailure(err)
 		}
 		s.setBatchStateLocked(b, dataprocpb.Batch_FAILED, msg)
-		s.finishOpLocked(b.Operation, nil, status.Error(codes.Unknown, "Batch "+name+" failed: "+msg))
+		s.finishOpLocked(b.Operation, nil, status.Error(code, "Batch "+name+" failed: "+msg))
 	default:
 		s.setBatchStateLocked(b, dataprocpb.Batch_SUCCEEDED, "")
 	}

@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # maven-downloads.sh: what a compat test image's Docker build would fetch
-# from Maven Central (#2907), fetched once a pin and kept across CI runs in
-# the Actions cache (.github/actions/maven-downloads), then handed to the
+# from Maven Central (#2907), fetched once a pin and kept across CI runs as
+# an artifact (.github/actions/maven-downloads), then handed to the
 # build as its maven-downloads context (test-image.sh build, MAVEN_DOWNLOADS),
-# so the build reads none of it from the network:
+# so the build reads none of it from the network. The same for the fixture
+# images compat tests build themselves (#2916: testdata/relayclients,
+# test/compat/testdata/pkgtools), which a test hands its
+# MAVEN_DOWNLOADS_<NAME> (test/compat's mavenDownloadsArgs):
 #
 #   <dir>/apache-maven-3.9.16-bin.tar.gz   the Maven the image installs,
 #                                          checked against Apache's SHA-512
@@ -28,7 +31,25 @@
 #                                           some are not (the build fetches
 #                                           those itself)
 #   maven-downloads.sh pins                 the tarball's pins, for test/repo
+#   maven-downloads.sh src <name>           <name>'s directory:
+#                                           test/compat/testdata/<name>, or
+#                                           testdata/<name> for a fixture
+#                                           there (relayclients)
 set -euo pipefail
+
+# src <name>: the image's or fixture's directory, relative to the
+# repository's root.
+src() {
+  local d
+  for d in test/compat/testdata/$1 testdata/$1; do
+    if [ -f "$d/Dockerfile" ]; then
+      echo "$d"
+      return 0
+    fi
+  done
+  echo "maven-downloads.sh: no test/compat/testdata/$1 or testdata/$1 with a Dockerfile" >&2
+  exit 2
+}
 
 maven_version=3.9.16
 maven_tar=apache-maven-$maven_version-bin.tar.gz
@@ -90,8 +111,8 @@ get() {
 }
 
 fetch() {
-  local name=$1 dir=$2 src=test/compat/testdata/$1 ok=0 n
-  [ -d "$src" ] || { echo "maven-downloads.sh: no test/compat/testdata/$name" >&2; exit 2; }
+  local dir=$2 src ok=0 n
+  src=$(src "$1")
   mkdir -p "$dir"
   DEADLINE=$(( $(date +%s) + ${FETCH_BUDGET:-300} ))
   export DEADLINE DIR=$dir CENTRAL=$central
@@ -131,5 +152,9 @@ case "${1:-}" in
     fetch "$2" "$3"
     ;;
   pins) printf '%s %s %s\n' "$maven_tar" "$maven_sha512" "$maven_sha256" ;;
-  *) echo "usage: maven-downloads.sh fetch <name> <dir> | pins" >&2; exit 2 ;;
+  src)
+    [ $# -eq 2 ] || { echo "usage: maven-downloads.sh src <name>" >&2; exit 2; }
+    src "$2"
+    ;;
+  *) echo "usage: maven-downloads.sh fetch <name> <dir> | pins | src <name>" >&2; exit 2 ;;
 esac

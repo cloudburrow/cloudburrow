@@ -234,9 +234,9 @@ func TestPythonGCPC(t *testing.T) {
 		"-e", "CB_BQ_PROJECT="+bqProject, "-e", "CB_BQ_DATASET="+dataset,
 		"-e", "GOOGLE_CLOUD_UNIVERSE_DOMAIN=cloudburrow.localhost",
 		gcpcPyImage, "/flow/flow.py")
-	out, err := run.CombinedOutput()
+	out, combined, err := runForResult(run)
 	if err != nil {
-		t.Fatalf("the GCPC flow: %v\n%s", err, out)
+		t.Fatalf("the GCPC flow: %v\n%s", err, combined)
 	}
 	var res struct {
 		Uploaded struct {
@@ -256,7 +256,7 @@ func TestPythonGCPC(t *testing.T) {
 		}
 	}
 	if err := json.Unmarshal([]byte(line), &res); err != nil {
-		t.Fatalf("the flow printed no result (%v):\n%s", err, out)
+		t.Fatalf("the flow printed no result (%v):\n%s", err, combined)
 	}
 	job := func(what string, raw json.RawMessage) *aiplatformpb.PipelineJob {
 		j := &aiplatformpb.PipelineJob{}
@@ -284,7 +284,7 @@ func TestPythonGCPC(t *testing.T) {
 	// Google Cloud Pipeline Components.
 	comp := job("components", res.Components)
 	if comp.GetState() != aiplatformpb.PipelineState_PIPELINE_STATE_SUCCEEDED {
-		t.Fatalf("the components run = %v %v\n%s", comp.GetState(), comp.GetError(), out)
+		t.Fatalf("the components run = %v %v\n%s", comp.GetState(), comp.GetError(), combined)
 	}
 	for _, name := range []string{"custom-job", "custom-job-own-billing", "query", "create-model", "evaluate", "predict", "export-model", "create-transform-model", "export-transform-model"} {
 		if d := gcpcTask(t, comp, name); d != nil && d.GetState() != aiplatformpb.PipelineTaskDetail_SUCCEEDED {

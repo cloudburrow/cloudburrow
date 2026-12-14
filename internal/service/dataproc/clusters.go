@@ -714,13 +714,9 @@ func (s *Server) startCluster(name, opName string, restart bool) {
 		return
 	}
 	if err != nil {
-		msg := err.Error()
-		var u *sparkproc.Unavailable
-		if errors.As(err, &u) {
-			msg = "Apache Spark is not available on this instance: " + u.Msg
-		}
+		msg, code := sparkFailure(err)
 		s.setClusterStateLocked(c, dataprocpb.ClusterStatus_ERROR, msg)
-		s.finishOpLocked(opName, nil, status.Error(codes.Unknown, "Cluster "+c.ClusterName+" failed to start: "+msg))
+		s.finishOpLocked(opName, nil, status.Error(code, "Cluster "+c.ClusterName+" failed to start: "+msg))
 		s.save()
 		return
 	}

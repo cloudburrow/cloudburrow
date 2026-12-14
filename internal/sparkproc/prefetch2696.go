@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"os/exec"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -153,4 +155,130 @@ func (d *Docker) Prefetch(ctx context.Context) error {
 func DockerArch(ctx context.Context) (string, error) {
 	b, err := exec.CommandContext(ctx, "docker", "version", "-f", "{{.Server.Arch}}").Output()
 	return strings.TrimSpace(string(b)), err
+}
+
+// BuildBases are the images Prefetch's builds start from (#2913): each
+// runtime's and image version's Spark image and the Ranger Admin image's
+// base; with the tags the builds make (BuiltImages), which one build
+// starts another from, they name the build cache those builds make.
+func (d *Docker) BuildBases() []string {
+	set := map[string]bool{}
+	for _, rt := range d.Runtimes {
+		if rt.Kernel != nil && rt.Image != "" {
+			set[rt.Image] = true
+		}
+	}
+	for v := range d.Clusters {
+		if rt, ok := d.clusterRuntime(v); ok {
+			set[rt.Image] = true
+		}
+	}
+	for _, b := range dockerfileBases(rangerDockerfile()) {
+		set[b] = true
+	}
+	out := make([]string, 0, len(set))
+	for b := range set {
+		out = append(out, b)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// BuildCacheMounts are the ids of the BuildKit cache mounts Prefetch's
+// builds use (the Ranger Admin image's apt and Maven caches), which they
+// alone mount (#2913).
+func BuildCacheMounts() []string {
+	var ids []string
+	for _, m := range cacheMountID.FindAllStringSubmatch(rangerDockerfile(), -1) {
+		if !slices.Contains(ids, m[1]) {
+			ids = append(ids, m[1])
+		}
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+var cacheMountID = regexp.MustCompile(`--mount=type=cache,id=([A-Za-z0-9._-]+)`)
+
+func rangerDockerfile() string {
+	b, _ := rangerFS.ReadFile("ranger/Dockerfile")
+	return string(b)
+}
+
+// dockerfileBases are the images a Dockerfile's FROM lines name, less
+// its own stages.
+func dockerfileBases(dockerfile string) []string {
+	stages := map[string]bool{}
+	var out []string
+	for _, l := range strings.Split(dockerfile, "\n") {
+		f := strings.Fields(l)
+		if len(f) < 2 || !strings.EqualFold(f[0], "FROM") {
+			continue
+		}
+		img := f[1]
+		for _, x := range f[1:] {
+			if !strings.HasPrefix(x, "--") {
+				img = x
+				break
+			}
+		}
+		if !stages[img] && !strings.Contains(img, "$") {
+			out = append(out, img)
+		}
+		if len(f) >= 4 && strings.EqualFold(f[len(f)-2], "AS") {
+			stages[f[len(f)-1]] = true
+		}
+	}
+	return out
+}
+
+// BuildSteps are the COPY, ADD and RUN instructions of the Dockerfiles
+// Prefetch builds (the node, kernel, Jupyter and Ranger Admin images),
+// each on one line, as written (#2913): BuildKit names their build cache
+// records after them. The Spark images those builds start from are in
+// Docker's image store when they run, so BuildKit records their layers
+// without a "pulled from" name; these steps' records, and the layers
+// below them, are how the cache those builds made is told apart.
+func BuildSteps() []string {
+	kernel, _ := kernelFS.ReadFile("kernel/Dockerfile")
+	jupyter, _ := jupyterFS.ReadFile("jupyter/Dockerfile")
+	var out []string
+	for _, df := range []string{string(nodeDockerfile), string(kernel), string(jupyter), rangerDockerfile()} {
+		for _, in := range dockerfileInstructions(df) {
+			f := strings.Fields(in)
+			switch strings.ToUpper(f[0]) {
+			case "COPY", "ADD", "RUN":
+				if !slices.Contains(out, in) {
+					out = append(out, in)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// dockerfileInstructions are a Dockerfile's instructions, one per entry,
+// with their line continuations joined and comment lines left out.
+func dockerfileInstructions(dockerfile string) []string {
+	var out []string
+	var cur strings.Builder
+	for _, l := range strings.Split(dockerfile, "\n") {
+		t := strings.TrimSpace(l)
+		if strings.HasPrefix(t, "#") || (t == "" && cur.Len() == 0) {
+			continue
+		}
+		if s, ok := strings.CutSuffix(strings.TrimRight(l, " \t\r"), "\\"); ok {
+			cur.WriteString(s)
+			continue
+		}
+		cur.WriteString(l)
+		if in := strings.TrimSpace(cur.String()); in != "" {
+			out = append(out, in)
+		}
+		cur.Reset()
+	}
+	if in := strings.TrimSpace(cur.String()); in != "" {
+		out = append(out, in)
+	}
+	return out
 }

@@ -84,9 +84,9 @@ func runGCPCDataflow(t *testing.T, ctx context.Context, h *Harness, port, creds 
 		args = append(args, "-e", e)
 	}
 	args = append(args, gcpcPyImage, "/flow/dataflow.py")
-	out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
+	out, combined, err := runForResult(exec.CommandContext(ctx, "docker", args...))
 	if err != nil {
-		t.Fatalf("the GCPC Dataflow flow: %v\n%s", err, out)
+		t.Fatalf("the GCPC Dataflow flow: %v\n%s", err, combined)
 	}
 	line := ""
 	for _, l := range strings.Split(string(out), "\n") {
@@ -96,7 +96,7 @@ func runGCPCDataflow(t *testing.T, ctx context.Context, h *Harness, port, creds 
 	}
 	var res map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(line), &res); err != nil {
-		t.Fatalf("the flow printed no result (%v):\n%s", err, out)
+		t.Fatalf("the flow printed no result (%v):\n%s", err, combined)
 	}
 	return res
 }

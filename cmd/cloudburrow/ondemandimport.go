@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/dockergc"
 	"github.com/cloudburrow/cloudburrow/internal/images"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 )
@@ -53,6 +54,8 @@ type onDemandImports struct {
 	kubeconfig string
 	runner     prefetch.Runner
 	out        io.Writer
+	// loads records each host image ensure loads into Docker (#2913).
+	loads *dockergc.Loads
 
 	mu       sync.Mutex
 	followed map[string]bool
@@ -172,7 +175,7 @@ func (o *onDemandImports) ensure(ctx context.Context, ref string) error {
 	}
 	one.Lock()
 	defer one.Unlock()
-	_, err := (&prefetch.Loader{Cache: o.cache, Runner: o.runner, Out: o.out}).LoadHostOptional(ctx, a)
+	_, err := (&prefetch.Loader{Cache: o.cache, Runner: o.runner, Out: o.out, Record: o.loads}).LoadHostOptional(ctx, a)
 	return err
 }
 

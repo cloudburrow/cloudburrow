@@ -464,9 +464,9 @@ func TestPythonHyperparameterTuning(t *testing.T) {
 		"-e", "CB_BASE=gs://"+bucket+"/tune",
 		"-e", "GOOGLE_CLOUD_UNIVERSE_DOMAIN=cloudburrow.localhost",
 		gcpcPyImage, "/flow/hptune.py")
-	out, err := run.CombinedOutput()
+	out, combined, err := runForResult(run)
 	if err != nil {
-		t.Fatalf("the hyperparameter tuning flow: %v\n%s", err, out)
+		t.Fatalf("the hyperparameter tuning flow: %v\n%s", err, combined)
 	}
 	var res struct{ SDK, Pipeline json.RawMessage }
 	line := ""
@@ -476,14 +476,14 @@ func TestPythonHyperparameterTuning(t *testing.T) {
 		}
 	}
 	if err := json.Unmarshal([]byte(line), &res); err != nil {
-		t.Fatalf("the flow printed no result (%v):\n%s", err, out)
+		t.Fatalf("the flow printed no result (%v):\n%s", err, combined)
 	}
 	hj := &aiplatformpb.HyperparameterTuningJob{}
 	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(res.SDK, hj); err != nil {
 		t.Fatalf("the SDK's job: %v", err)
 	}
 	if hj.GetState() != aiplatformpb.JobState_JOB_STATE_SUCCEEDED || len(hj.GetTrials()) != 4 {
-		t.Fatalf("the SDK's job = %v %v, %d trials\n%s", hj.GetState(), hj.GetError(), len(hj.GetTrials()), out)
+		t.Fatalf("the SDK's job = %v %v, %d trials\n%s", hj.GetState(), hj.GetError(), len(hj.GetTrials()), combined)
 	}
 	for _, tr := range hj.GetTrials() {
 		vals := map[string]any{}
@@ -507,7 +507,7 @@ func TestPythonHyperparameterTuning(t *testing.T) {
 		t.Fatalf("the pipeline run: %v", err)
 	}
 	if pj.GetState() != aiplatformpb.PipelineState_PIPELINE_STATE_SUCCEEDED {
-		t.Fatalf("the HyperparameterTuningJobRunOp run = %v %v\n%s", pj.GetState(), pj.GetError(), out)
+		t.Fatalf("the HyperparameterTuningJobRunOp run = %v %v\n%s", pj.GetState(), pj.GetError(), combined)
 	}
 	r := gcpcResources(t, gcpcTask(t, pj, "tune"))
 	prefix := "https://us-central1-aiplatform.googleapis.com/v1/projects/" + project + "/locations/us-central1/hyperparameterTuningJobs/"

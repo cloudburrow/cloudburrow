@@ -21,6 +21,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/dockergc"
 	"github.com/cloudburrow/cloudburrow/internal/httpfetch"
 	"github.com/cloudburrow/cloudburrow/internal/images"
 	"github.com/cloudburrow/cloudburrow/internal/kafkaconnectimage"
@@ -491,6 +492,9 @@ type offlineCache struct {
 	out     io.Writer
 	// nodes imports into the cluster; set by up.
 	nodes *images.Loader
+	// loads records the images loaded into Docker from the cache, which
+	// the instance's stop and delete remove (#2913); set by up.
+	loads *dockergc.Loads
 }
 
 // newOfflineCache resolves the plan against the cache. With offline set it
@@ -519,10 +523,11 @@ func newOfflineCache(ctx context.Context, cfg config.Config, offline bool, r pre
 func (o *offlineCache) use(comps *components.LifecycleComponent, cfg config.Config) {
 	comps.Installer().Fetch = o.cache.Fetcher(o.plan, components.FetchManifest, o.offline)
 	o.nodes = &images.Loader{ClusterName: cfg.ClusterName(), Runner: images.ExecRunner{}}
+	o.loads = dockergc.LoadsIn(cfg.InstanceDir())
 }
 
 func (o *offlineCache) loader() *prefetch.Loader {
-	return &prefetch.Loader{Cache: o.cache, Runner: o.runner, Nodes: o.nodes, Out: o.out}
+	return &prefetch.Loader{Cache: o.cache, Runner: o.runner, Nodes: o.nodes, Out: o.out, Record: o.loads}
 }
 
 // offlineHostComponent loads the cached node and storage images into

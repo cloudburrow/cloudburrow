@@ -54,6 +54,13 @@ func (f *fakeDocker) Run(_ context.Context, name string, args ...string) (string
 	}
 	j := strings.Join(args, " ")
 	switch {
+	case j == "image ls -a -q --no-trunc":
+		var out []string
+		for id := range f.images {
+			out = append(out, id)
+		}
+		sort.Strings(out)
+		return strings.Join(out, "\n"), nil
 	case strings.HasPrefix(j, "image ls -q --no-trunc"):
 		var out []string
 		if repo, ok := strings.CutPrefix(args[len(args)-1], "reference="); ok {
