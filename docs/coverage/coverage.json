@@ -35628,7 +35628,7 @@
           "test/compat/hybridattach2443_test.go:304 TestGKEPodsOverVLANAttachments2443",
           "test/compat/hybridegress2443_test.go:38 TestGKEPodsMasqueradeToAPublicSitePrefix2443",
           "test/compat/hybridgkerun2417_test.go:83 TestGKEPodsAndAnOnPremSiteOverHAVPN2417",
-          "test/compat/relayclients2689_test.go:214 TestRelayServesOfficialClientsByNameOnGKE2689",
+          "test/compat/relayclients2689_test.go:216 TestRelayServesOfficialClientsByNameOnGKE2689",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool",
           "test/compat/terraform_gkeprivate2365_test.go:25 TestTerraformContainerPrivateCluster2365"
         ]
