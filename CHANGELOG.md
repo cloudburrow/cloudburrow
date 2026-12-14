@@ -618,6 +618,11 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   installer, and the 7 packages of the Functions Framework's lockfile. Under `up --offline` a Ruby
   or PHP build runs the mirror beside it: the build resolves those hosts to it, and trusts a CA
   made for that one build (`SSL_CERT_FILE`). Other gems still need the network or `vendor/cache`.
+- CI: the compat parts' "setup ran long" gate after `up` counts the part's browser tests as well as
+  its compat tests, since both still have to run on the instance. Main run 49268166348's run 21/29
+  had a slow runner: setup took 216 s and `up` 230 s. The gate passed it with 309 s left for 297 s
+  of compat tests, and its 53 s browser test then timed out after 38 s. Such a part now refuses
+  before any test starts and is retried on a new runner.
 - CI: a compat part that a slow runner's setup left too little time is retried once, on a new
   runner, in the same run (#2902). Such a part refuses its tests ("setup ran long") before any
   starts; when no test of its job had started it now passes with a warning, marked refused, and the

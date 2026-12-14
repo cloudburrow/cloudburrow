@@ -812,7 +812,11 @@ loaded three at a time (`TestCloudSQLMLImagesLoadSideBySide2620`), and `up` load
 cache's host images and imports its node images three at a time (`offline-cache-host` and
 `offline-cache-nodes`, 1m11s and 1m45s of run 4/22's 4m40s in main run 49123174743). A part
 that setup still leaves too little time fails as "setup ran long", before its tests start or
-once the instance is up, never as a go test timeout in whichever test was running (#2842).
+once the instance is up, never as a go test timeout in whichever test was running (#2842). The
+second gate counts every test still to run on the part's instance, its browser and walk-through
+tests as well as its compat tests (`compat_part_tests`): counting the compat tests alone let main
+run 49268166348's run 21/29 start them with 309 s left for 297 s, and its 53 s browser test then
+had 38 s (`TestCompatInstanceGateCountsBrowserTests`).
 
 ### Parts refused at setup
 

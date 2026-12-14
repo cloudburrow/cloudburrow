@@ -3435,12 +3435,16 @@ jobs:
               # stopped in (TestWorkbenchJupyterLab, 54 s into its 196) as
               # if it had hung. The part refuses its tests here instead,
               # naming setup, as "Check the time setup left" does: retried
-              # once when no test of the job has started (#2902).
-              grep "^c$(printf '\t')" "$RUNNER_TEMP/part/items" > compat-items.tsv || true
-              planned_c=$(compat_part_seconds "$SHARD" compat-items.tsv)
+              # once when no test of the job has started (#2902). The
+              # part's browser tests run after its compat tests, so they
+              # count too (compat_part_tests): main run 49268166348's run
+              # 21/29 passed this gate with 309 s for 297 s of compat
+              # tests, and its 53 s browser test had 38 s.
+              compat_part_tests "$RUNNER_TEMP/part/items" > part-tests.tsv
+              planned_c=$(compat_part_seconds "$SHARD" part-tests.tsv)
               left_c=$(( ${PART_DEADLINE:-$JOB_DEADLINE} - $(date +%s) ))
               if [ "$left_c" -lt "$planned_c" ]; then
-                scripts/compat-refusal.sh refuse "setup took $(( $(date +%s) - JOB_START )) s with the instance's start ($(grep -o 'ready in [^:]*' "$RUNNER_TEMP/cb/ci/up.log" 2>/dev/null | head -1 || echo 'its time unknown'); see up.log in the diagnostics) and left this part's compat tests $left_c s, under the $planned_c s they are planned at. The tests were not started." || exit 1
+                scripts/compat-refusal.sh refuse "setup took $(( $(date +%s) - JOB_START )) s with the instance's start ($(grep -o 'ready in [^:]*' "$RUNNER_TEMP/cb/ci/up.log" 2>/dev/null | head -1 || echo 'its time unknown'); see up.log in the diagnostics) and left this part's compat and browser tests $left_c s, under the $planned_c s they are planned at. The tests were not started." || exit 1
                 exit 0
               fi
               echo "== $(date -u +%T) compat.test: $(wc -l < "$PART_DIR/c") tests, -timeout $(left)"
