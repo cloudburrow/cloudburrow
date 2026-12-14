@@ -1898,7 +1898,10 @@ remotehosts	b	TestRemoteComputeConsoleGPUs2209	23
 remotehosts	c	TestRemoteComputeServesACloudRunGPUService2209	60
 remotehosts	c	TestRemoteComputeServesTheDefaultServices	9
 remotehosts	w	TestByocFirstRunWalkThrough	405
-remotehosts	w	TestByocWalkThroughCarriesAServiceAcrossClouds	400
+# Landing 224 triage (2026-12-14): TestByocWalkThroughCarriesAServiceAcrossClouds passed in 436 s (main run 49154379545,
+# remotehosts 4/6) and its own deadline stopped it at 417 s and 430 s (main runs 49135698956 and 49362052346): 436, the
+# larger; alone in its part, so the plan is unchanged.
+remotehosts	w	TestByocWalkThroughCarriesAServiceAcrossClouds	436
 # TestByocWalkThroughMovesAcrossClouds 440 (416): main run 49123174743's
 # remotehosts 2/6 moved 2.3 GiB twice, to the AWS VM in 3m27s and on to the
 # Azure VM in 3m23s, done 7m9s into the test (its post-move checks about 5 s

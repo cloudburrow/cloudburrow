@@ -1599,6 +1599,14 @@ does the work, for ci.yml and `scripts/verify-local.sh` alike:
   of its own on the runner's Docker, started with
   `CLOUDBURROW_BYOC_FAKES`, whose AWS and Azure VMs boot as two more stand-ins
   (`BROWSER_OWN_INSTANCE` in `compat_browser_select`); its result joins the suite's, which must pass.
+- `walk_up_flags` names the services a walk-through test's instance serves, for its `prefetch` and
+  `up`; a test it does not name gets `up`'s default services. `TestByocWalkThroughCarriesAServiceAcrossClouds`
+  deploys only a Cloud Run service, so its instance serves Cloud Run alone (#2958): with the default
+  services, each of its two moves copied about 2.3 GiB of images in the node's volume (the Pub/Sub
+  backend's Cloud SDK image the largest), about two minutes a copy on a runner, and the test ran past
+  its 15-minute job. A move restarts the instance with the flags `up` was given, so the instance serves
+  Cloud Run alone on each VM. `TestByocWalkThroughMovesAcrossClouds` still moves an instance of the
+  default services from one VM to the other.
 
 ### The localaispeech shard
 

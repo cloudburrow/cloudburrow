@@ -295,6 +295,25 @@ walk_cache() {
   done
 }
 
+# walk_up_flags <test>: the services the walk-through phase's instance
+# serves, as prefetch's and up's flags on one line (none: up's default
+# services). TestByocWalkThroughCarriesAServiceAcrossClouds deploys only a
+# Cloud Run service, and its instance serves Cloud Run alone (#2958): each
+# of its two moves carried the default services' images in the node's
+# volume, the Pub/Sub backend's Cloud SDK image (438 MiB compressed, more
+# unpacked) the largest, 2.3 GiB in all, at 1m48s to 1m55s a copy on a CI
+# runner, and the phase ran past its part's 15 minutes in main runs
+# 49135698956, 49301631734 and 49362052346. Every move and check it makes
+# is kept. A move restarts the instance with the flags up was given
+# (cloudmove.go's UpArgs), so it serves Cloud Run alone wherever it runs.
+# TestByocWalkThroughMovesAcrossClouds still carries an instance of the
+# default services from one VM to the other.
+walk_up_flags() {
+  case "$1" in
+    TestByocWalkThroughCarriesAServiceAcrossClouds) echo --services run ;;
+  esac
+}
+
 # walk_timeout <deadline>: the walk-through test's go test -timeout ("<n>s"),
 # what is left until <deadline> (epoch seconds, by when the phase is to
 # have ended, its checks and cleanup too) less WALK_AFTER (60 s unless
@@ -442,6 +461,9 @@ case "$cmd" in
     fakes="$dir/fakes-$test/fakes.json"
     wstate="$dir/walk-state-$test" name=${WALK_NAME:-cbwalk}
     WALK=(--name "$name" --state-dir "$wstate" --port-base "$pbase")
+    # The services the phase's instance serves (walk_up_flags), for its
+    # prefetch and up.
+    read -r -a WALK_SERVICES <<< "$(walk_up_flags "$test")"
     # The instance's images, prefetched outside the block into the cache
     # every phase shares (in CI the instance-images job's), so up loads
     # them and its nodes pull nothing (#2641).
@@ -452,7 +474,7 @@ case "$cmd" in
     pstate=$dir/walk-prefetch-state
     mkdir -p "$wstate" "$walkcache" "$pstate"
     ln -sfn "$walkcache" "$pstate/cache"
-    "$cli" prefetch --name "$name" --state-dir "$pstate" --port-base "$pbase" > "$dir/walk-prefetch.log" 2>&1 ||
+    "$cli" prefetch --name "$name" --state-dir "$pstate" --port-base "$pbase" ${WALK_SERVICES[@]+"${WALK_SERVICES[@]}"} > "$dir/walk-prefetch.log" 2>&1 ||
       { tail -n 20 "$dir/walk-prefetch.log" >&2; exit 1; }
     walk_cache "$walkcache" "$wstate/cache" >> "$dir/walk-prefetch.log"
     tail -n 1 "$dir/walk-prefetch.log"
@@ -475,7 +497,7 @@ case "$cmd" in
       { tail -n 20 "$dir/walk-block.log" >&2; exit 1; }
     (cd "$root" && DOCKER_HOST=$sockb scripts/kind-egress-block.sh start "$kb-$pb" "cloudburrow-$name" "$sample") >> "$dir/walk-block.log" 2>&1 ||
       { tail -n 20 "$dir/walk-block.log" >&2; exit 1; }
-    CLOUDBURROW_BYOC_FAKES=$fakes "$cli" up --detach --detach-timeout 15m "${WALK[@]}" > "$dir/walk-up.log" 2>&1 ||
+    CLOUDBURROW_BYOC_FAKES=$fakes "$cli" up --detach --detach-timeout 15m "${WALK[@]}" ${WALK_SERVICES[@]+"${WALK_SERVICES[@]}"} > "$dir/walk-up.log" 2>&1 ||
       { tail -n 20 "$dir/walk-up.log" >&2; exit 1; }
     # The sample images the walk-through deploys, into the instance's node
     # here before the first move, which carries the node's images with it:
