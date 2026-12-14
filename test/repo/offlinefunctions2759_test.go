@@ -31,7 +31,7 @@ func TestOfflineWorkflowDeploysFunctionsOnAMD64_2759(t *testing.T) {
 		`grep -vqx amd64 arch.txt`,
 		// The test, gated, and every language required to pass deployed.
 		`CLOUDBURROW_TEST_FUNCTIONS=1 test_bin "$COMPAT_TEST" test/compat`,
-		`-run '^TestFunctionsSubmitBuildRuntimes2696$'`,
+		`-run '^TestFunctionsSubmitBuildRuntimes2696$/^(go|nodejs|python)$'`,
 		"TestFunctionsSubmitBuildRuntimes2696/go TestFunctionsSubmitBuildRuntimes2696/nodejs TestFunctionsSubmitBuildRuntimes2696/python",
 		`grep -q 'built; not deployed' functions.log`,
 		// Docker pulled nothing from off the machine.
@@ -39,7 +39,7 @@ func TestOfflineWorkflowDeploysFunctionsOnAMD64_2759(t *testing.T) {
 		`grep -vE '^pull (127\.0\.0\.1|localhost):[0-9]+/'`,
 		// The block's check, with nothing tried off the machine.
 		`scripts/kind-egress-block.sh check "$RUNNER_TEMP/kindblock" cloudburrow-ci | tee kindblock-check.log`,
-		`grep -E '^(GOOGLE|LOCALNAME|UNPREFETCHED) ' kindblock-check.log || grep -F registry.k8s.io kindblock-check.log`,
+		`grep -E '^(GOOGLE|BLOCKED|LOCALNAME|UNPREFETCHED) ' kindblock-check.log || grep -F registry.k8s.io kindblock-check.log`,
 	} {
 		if !strings.Contains(body, w) {
 			t.Errorf("offline.yml's functions job does not contain %q", w)
@@ -60,10 +60,26 @@ func TestOfflineWorkflowDeploysFunctionsOnAMD64_2759(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := string(raw)
-	for _, lang := range []string{`"go"`, `"nodejs"`, `"python"`} {
-		if !strings.Contains(src, lang) {
-			t.Errorf("TestFunctionsSubmitBuildRuntimes2696 no longer builds %s", lang)
-		}
+	if !strings.Contains(src, `range []string{"go", "nodejs", "nodejs-npm-start", "python"}`) {
+		t.Error("TestFunctionsSubmitBuildRuntimes2696 no longer builds go, nodejs, nodejs-npm-start and python")
+	}
+	// The offline job's nodejs source has no start script, so Google's
+	// buildpack runs `node index.js`; with one it runs `npm run start`,
+	// whose update check looks up registry.npmjs.org, which the block
+	// refuses (run 49235961955). That path stays covered online, by the
+	// nodejs-npm-start subtest that functions.yml runs.
+	if !strings.Contains(src, "\"nodejs\": {\n\t\t\"package.json\": []byte(`{\"name\":\"hello\",\"version\":\"1.0.0\",\"main\":\"index.js\"}`") {
+		t.Error("the nodejs runtime source must have no start script and main index.js, so Google's buildpack starts it with node, not npm run start")
+	}
+	if !strings.Contains(src, "\"nodejs-npm-start\": {\n\t\t\"package.json\": []byte(`{\"name\":\"hello\",\"version\":\"1.0.0\",\"main\":\"index.js\",\"scripts\":{\"start\":\"node index.js\"}}`") {
+		t.Error("the nodejs-npm-start runtime source must keep its start script, the npm run start path")
+	}
+	if strings.Contains(body, "nodejs-npm-start") {
+		t.Error("offline.yml's functions job runs nodejs-npm-start, whose npm update check the block refuses")
+	}
+	fn := readWorkflow(t, "functions.yml")
+	if !strings.Contains(fn, `"TestFunctionsSubmitBuildRuntimes2696"`) {
+		t.Error("functions.yml no longer runs TestFunctionsSubmitBuildRuntimes2696 whole, so nothing covers nodejs-npm-start's npm run start")
 	}
 	if !strings.Contains(src, "svc := deployFunction(ctx, t, h, rc, id, imageURI)") || !strings.Contains(src, `t.Logf("built; not deployed:`) {
 		t.Error("buildRuntimeSource no longer deploys on the builder's platform, or no longer logs \"built; not deployed\" elsewhere, which offline.yml's functions job relies on")
