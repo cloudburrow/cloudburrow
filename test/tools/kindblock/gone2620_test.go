@@ -67,3 +67,27 @@ func TestNoProcessLeftProvesNothingItCannotRead(t *testing.T) {
 		t.Fatal("an unreadable /proc proved the node gone")
 	}
 }
+
+// TestLocalEndpointNeedsTheLocalSocketBothWays: the proof is read only
+// when neither DOCKER_HOST nor the Docker CLI's current context names
+// another daemon (Docker Desktop for Linux's desktop-linux context runs
+// its containers in a VM, whose pids are absent from this /proc).
+func TestLocalEndpointNeedsTheLocalSocketBothWays(t *testing.T) {
+	for _, tc := range []struct {
+		env, host string
+		want      bool
+	}{
+		{"", "unix:///var/run/docker.sock", true},
+		{"", "unix:///run/docker.sock", true},
+		{"unix:///var/run/docker.sock", "unix:///var/run/docker.sock", true},
+		{"", "unix:///home/u/.docker/desktop/docker.sock", false},
+		{"", "ssh://runner@standin", false},
+		{"", "", false},
+		{"tcp://127.0.0.1:2375", "tcp://127.0.0.1:2375", false},
+		{"unix:///tmp/remote.sock", "unix:///var/run/docker.sock", false},
+	} {
+		if got := localEndpoint(tc.env, tc.host); got != tc.want {
+			t.Errorf("localEndpoint(%q, %q) = %v; want %v", tc.env, tc.host, got, tc.want)
+		}
+	}
+}

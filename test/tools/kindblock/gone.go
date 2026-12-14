@@ -28,20 +28,38 @@ import (
 // host is in the node's cgroup (no /proc/*/cgroup names its container ID).
 // The proof needs the Docker daemon's processes in this machine's /proc:
 // Linux with the local socket. Anywhere else (Docker Desktop's VM, a
-// remote DOCKER_HOST such as remotehosts' stand-in) nothing is proved and
+// remote DOCKER_HOST such as remotehosts' stand-in, a Docker context that
+// names another daemon) nothing is proved and
 // the node is reported, as before.
 
 // procRoot is the host's /proc; tests point it at a directory of their own.
 var procRoot = "/proc"
 
 // localDocker reports whether the Docker daemon's containers are this
-// machine's processes.
-func localDocker() bool {
+// machine's processes: on Linux, DOCKER_HOST unset or the local socket, and
+// the Docker CLI's current endpoint the local socket. DOCKER_HOST alone is
+// not enough: a context (DOCKER_CONTEXT, or `docker context use`, such as
+// Docker Desktop for Linux's desktop-linux, whose daemon runs in a VM)
+// points the CLI elsewhere with DOCKER_HOST unset, and a pid from that
+// daemon is absent from this /proc, which would pass for proof.
+func localDocker(ctx context.Context) bool {
 	if runtime.GOOS != "linux" {
 		return false
 	}
-	switch os.Getenv("DOCKER_HOST") {
+	host, err := docker(ctx, "context", "inspect", "--format", "{{.Endpoints.docker.Host}}")
+	return err == nil && localEndpoint(os.Getenv("DOCKER_HOST"), host)
+}
+
+// localEndpoint is localDocker's test of DOCKER_HOST's value env and the
+// current context's endpoint host.
+func localEndpoint(env, host string) bool {
+	switch env {
 	case "", "unix:///var/run/docker.sock", "unix:///run/docker.sock":
+	default:
+		return false
+	}
+	switch host {
+	case "unix:///var/run/docker.sock", "unix:///run/docker.sock":
 		return true
 	}
 	return false
@@ -65,7 +83,7 @@ func (n *node_) processesGone(ctx context.Context) (bool, string) {
 	if f[0] != "true" {
 		return true, "Docker says it is not running"
 	}
-	if !localDocker() {
+	if !localDocker(ctx) {
 		return false, ""
 	}
 	pid, err := strconv.Atoi(f[1])
