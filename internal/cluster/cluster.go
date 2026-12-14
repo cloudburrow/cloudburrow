@@ -122,6 +122,9 @@ type Cluster struct {
 	// stopPause is how long stopNode waits before asking again about a
 	// node whose exit Docker missed.
 	stopPause time.Duration
+	// listTimeout bounds Stop's questions to Docker and kind before it
+	// stops a node: NodeListTimeout but in tests.
+	listTimeout time.Duration
 }
 
 // New validates options and returns a Cluster.
@@ -153,7 +156,7 @@ func New(opts Options) (*Cluster, error) {
 	if lp == nil {
 		lp = exec.LookPath
 	}
-	return &Cluster{opts: opts, runner: r, lookPath: lp, stopPause: 5 * time.Second}, nil
+	return &Cluster{opts: opts, runner: r, lookPath: lp, stopPause: 5 * time.Second, listTimeout: NodeListTimeout}, nil
 }
 
 // Name returns the cluster name.
@@ -339,30 +342,123 @@ func (c *Cluster) ExportKubeconfig(ctx context.Context) error {
 // Stop stops the cluster's node containers without destroying the cluster.
 //
 // Data in volumes survives, which is what distinguishes stop from delete.
+//
+// ctx is the user's: its end (Ctrl-C) interrupts the stop, and Stop then
+// returns a *StopInterruptedError naming what it stopped and what it left
+// running. Stop bounds the rest itself: the listing by NodeListTimeout,
+// each node's stop by NodeStopTimeout (#2940).
 func (c *Cluster) Stop(ctx context.Context) error {
-	if err := c.CheckRuntime(ctx); err != nil {
-		return err
-	}
-	exists, err := c.Exists(ctx)
+	lctx, cancel := context.WithTimeout(ctx, c.listTimeout)
+	nodes, err := c.stopTargets(lctx)
+	cancel()
 	if err != nil {
+		if ctx.Err() != nil {
+			return &StopInterruptedError{Cluster: c.opts.Name, Cause: context.Cause(ctx), Unlisted: true}
+		}
+		if lctx.Err() != nil {
+			return fmt.Errorf("listing the nodes of %s took longer than %v, so none was stopped: %w", c.opts.Name, c.listTimeout, err)
+		}
 		return err
 	}
-	if !exists {
-		return fmt.Errorf("%w: %s", ErrAbsent, c.opts.Name)
-	}
-	nodes, err := c.nodes(ctx)
-	if err != nil {
-		return err
-	}
-	for _, n := range nodes {
+	for i, n := range nodes {
+		if ctx.Err() != nil {
+			return c.interrupted(ctx, nodes[:i], nodes[i:])
+		}
 		nctx, cancel := context.WithTimeout(ctx, NodeStopTimeout)
 		err := c.stopNode(nctx, n)
 		cancel()
 		if err != nil {
+			if ctx.Err() != nil {
+				return c.interrupted(ctx, nodes[:i], nodes[i:])
+			}
 			return fmt.Errorf("stop node %s: %w", n, err)
 		}
 	}
 	return nil
+}
+
+// stopTargets checks Docker answers and the cluster exists, and lists its
+// nodes.
+func (c *Cluster) stopTargets(ctx context.Context) ([]string, error) {
+	if err := c.CheckRuntime(ctx); err != nil {
+		return nil, err
+	}
+	exists, err := c.Exists(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
+		return nil, fmt.Errorf("%w: %s", ErrAbsent, c.opts.Name)
+	}
+	return c.nodes(ctx)
+}
+
+// NodeListTimeout bounds what Stop asks Docker and kind before it stops a
+// node (docker info, kind get clusters, kind get nodes): each answers in
+// seconds, and a daemon that does not answer in a minute would leave
+// `cloudburrow stop` waiting with nothing stopped (#2940).
+const NodeListTimeout = time.Minute
+
+// interruptCheckTimeout bounds each question interrupted asks Docker
+// about a node once the user's context has ended.
+const interruptCheckTimeout = 10 * time.Second
+
+// StopInterruptedError is Stop's error when its context ended (the user's
+// Ctrl-C) before every node was stopped. It names each node by what Docker
+// said of it afterwards.
+type StopInterruptedError struct {
+	Cluster string
+	Cause   error
+	// Unlisted says the stop ended before it had listed the nodes:
+	// every node was left as it was.
+	Unlisted bool
+	Stopped  []string // nodes stopped
+	Running  []string // nodes Docker says are still running
+	Unknown  []string // nodes Docker could not be asked about
+}
+
+func (e *StopInterruptedError) Error() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "stop of cluster %s interrupted (%v)", e.Cluster, e.Cause)
+	if e.Unlisted || len(e.Stopped)+len(e.Running)+len(e.Unknown) == 0 {
+		b.WriteString(" before any node was stopped: every node of it is left as it was")
+		return b.String()
+	}
+	if len(e.Running) > 0 {
+		fmt.Fprintf(&b, "; left running: %s", strings.Join(e.Running, ", "))
+	}
+	if len(e.Unknown) > 0 {
+		fmt.Fprintf(&b, "; maybe left running (Docker did not say): %s", strings.Join(e.Unknown, ", "))
+	}
+	if len(e.Stopped) > 0 {
+		fmt.Fprintf(&b, "; stopped: %s", strings.Join(e.Stopped, ", "))
+	}
+	return b.String()
+}
+
+// Unwrap is the context's cause, context.Canceled for a Ctrl-C.
+func (e *StopInterruptedError) Unwrap() error { return e.Cause }
+
+// interrupted is Stop's error once ctx ended with done stopped and left
+// not: Docker is asked whether each of left runs, on a bound of its own,
+// since a docker stop the interrupt cut short may have finished anyway.
+func (c *Cluster) interrupted(ctx context.Context, done, left []string) error {
+	e := &StopInterruptedError{Cluster: c.opts.Name, Cause: context.Cause(ctx), Stopped: append([]string(nil), done...)}
+	base := context.WithoutCancel(ctx)
+	for _, n := range left {
+		ictx, cancel := context.WithTimeout(base, interruptCheckTimeout)
+		out, err := c.runner.Run(ictx, "docker", "inspect", "-f", "{{.State.Running}}", n)
+		cancel()
+		switch {
+		case err != nil:
+			e.Unknown = append(e.Unknown, n)
+		case strings.TrimSpace(out) == "false":
+			e.Stopped = append(e.Stopped, n)
+		default:
+			e.Running = append(e.Running, n)
+		}
+	}
+	return e
 }
 
 // stopNodeTries is how many times stopNode asks Docker to stop a node whose

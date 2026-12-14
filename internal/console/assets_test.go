@@ -1038,7 +1038,7 @@ func TestEveryDialogSharesOneModalShell(t *testing.T) {
 	for _, want := range []string{
 		`const opener = document.activeElement;`,
 		`if (opener && opener.isConnected && opener.focus) opener.focus();`,
-		`if (e.key !== "Tab") return;`,
+		`if (e.key !== "Tab" || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;`,
 		`for (const n of inerted) n.inert = true;`,
 		`for (const n of inerted) if (!n.classList.contains("is-closing")) n.inert = false;`,
 	} {
@@ -1053,6 +1053,15 @@ func TestEveryDialogSharesOneModalShell(t *testing.T) {
 	if !strings.Contains(src, `n.id !== "live"`) {
 		t.Error("the live region is not exempt from inert, so announcements made " +
 			"while a dialog is open are silently dropped")
+	}
+
+	// The trap wraps at the controls the browser stops on (#2934): one
+	// list for every dialog, not a selector of its own that counted a
+	// hidden input or a control hidden by a class as the last, so Tab from
+	// the real last control walked off the page.
+	if body := functionBody(t, src, "function openModal"); !strings.Contains(body, "tabStops(dialog, back)") ||
+		strings.Contains(body, `"a[href], button`) {
+		t.Error("openModal does not take its Tab stops from tabStops")
 	}
 
 	// Both dialogs, and nothing else, build their overlay.

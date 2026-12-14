@@ -35,6 +35,14 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 - `cloudburrow stop` gives each kind node's stop its own bound (`cluster.NodeStopTimeout`, 3 minutes) rather than
   what was left of the instance's 30-s shutdown timeout, which killed the second `docker stop` of a node whose exit
   Docker missed (#2897) mid-way (main runs 49221467433 and 49268166348: "docker stop ...: signal: killed").
+- `cloudburrow stop` can be interrupted again (#2940). Ctrl-C (SIGINT) or SIGTERM ends a node's stop at once, and
+  each node keeps its own 3-minute bound. The node listing before it (`docker info`, `kind get clusters`,
+  `kind get nodes`) is bounded to a minute. An interrupted stop names the nodes it stopped and those it left running,
+  as Docker then reports them, and says to run `cloudburrow stop` again.
+- The kind egress block keeps following a node after Docker says it stopped (#2940). If Docker starts the node again
+  and no start event reaches the watch, the block is applied again a poll later (and checked every few seconds as
+  usual). A block that cannot be applied again is an ERROR, which fails the check. Before, the watch forgot a
+  stopped node, and only the final check found it unblocked.
 - The compat suite's Cloud Run NFS server now outlives the pods that mount it: its cleanup waits for every unfinished
   pod with its export (inline, or through a claim on its PersistentVolume), then deletes it and waits. Deleted first,
   it left a hard mount nothing answered, and the node could not stop (run 4/29 and crossservice 23/36).
@@ -713,6 +721,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- Console: a dialog keeps keyboard focus until it closes, whatever its content does (#2934). Tab
+  and Shift+Tab wrap round the controls the browser actually stops on, so a hidden input, a control
+  hidden by its style, a folded section or an unchecked radio group at either end no longer lets a
+  Tab walk leave the dialog; a Tab pressed after the focused control was hidden, removed or redrawn
+  (content that arrives after the dialog opened) goes on inside the dialog. The navigation menu's
+  trap counts its stops the same way. Seen as "key 4 of a Tab walk took focus out of the dialog" on
+  Eventarc's Add trigger with Cloud Audit Logs (main run 49221467433).
 - Memorystore for Redis: an import, a version upgrade or a self-service maintenance move no longer
   hangs for up to 30 minutes when one step in the server's pod stalls (main run 49234822310: a
   move's operation stayed not done for 8 minutes, its new server up and never told to load the
