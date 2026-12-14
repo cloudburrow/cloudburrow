@@ -2768,8 +2768,8 @@ function initNavToggle() {
     // Focus stays in the menu while it is modal. Without this, tabbing walks
     // out of the drawer and onto the page behind the scrim — controls the user
     // cannot see and, because the scrim is covering them, cannot click either.
-    const focusable = [...nav.querySelectorAll("a[href], button:not([disabled])")]
-      .filter((el) => el.offsetParent !== null);
+    // The stops the browser walks, as a dialog's trap counts them (#2934).
+    const focusable = tabStops(nav, e.shiftKey);
     if (!focusable.length) return;
     const first = focusable[0];
     const last = focusable[focusable.length - 1];
@@ -7812,6 +7812,60 @@ let MODAL_SIDE_NEXT = false;
 // OPEN_MODALS are the dialogs open, the topmost last: only it holds focus.
 const OPEN_MODALS = [];
 
+// isDrawn is whether a control is drawn where a user can reach it: not
+// display:none or visibility:hidden, itself or by an ancestor (a [hidden]
+// field, a class that hides it), nor inside a closed <details>.
+function isDrawn(n) {
+  if (!n.isConnected) return false;
+  if (typeof n.checkVisibility === "function") {
+    if (!n.checkVisibility({ visibilityProperty: true })) return false;
+  } else if (!n.getClientRects().length || getComputedStyle(n).visibility === "hidden") {
+    return false;
+  }
+  const shut = n.parentElement && n.parentElement.closest("details:not([open])");
+  return !shut || (n.tagName === "SUMMARY" && n.parentElement === shut && !shut.parentElement.closest("details:not([open])"));
+}
+
+// tabStops are the controls of root a Tab stops on, in the order it
+// visits them, as the browser walks them (#2934): enabled, drawn, not
+// inert, not a hidden input, and of a radio group only the one Tab
+// enters by (the checked one; with none checked, the first, or walking
+// back the last). A dialog's focus trap wraps at these; counting what the
+// browser skips as an end let focus walk off the dialog.
+function tabStops(root, back = false) {
+  const stops = [];
+  const groups = new Map();
+  for (const n of root.querySelectorAll("a[href], area[href], button, input, select, textarea, iframe, summary, " +
+    "[tabindex], [contenteditable=''], [contenteditable='true']")) {
+    if (n.tabIndex < 0 || n.matches(":disabled") || n.closest("[inert]")) continue;
+    if (n.tagName === "INPUT" && n.type === "hidden") continue;
+    if (!isDrawn(n)) continue;
+    if (n.tagName === "INPUT" && n.type === "radio" && n.name) {
+      const key = `${n.form ? "f" : "r"}:${n.name}`;
+      const scope = n.form || root;
+      let byName = groups.get(scope);
+      if (!byName) { byName = new Map(); groups.set(scope, byName); }
+      const g = byName.get(key);
+      if (!g) { byName.set(key, { at: stops.length, checked: n.checked }); stops.push(n); continue; }
+      if (!g.checked && (n.checked || back)) { stops[g.at] = n; g.checked = n.checked; }
+      continue;
+    }
+    stops.push(n);
+  }
+  return stops;
+}
+
+// stepFrom is the stop a Tab (back: Shift+Tab) goes to from n, a node of
+// the same root that need not be a stop itself, wrapping at either end.
+function stepFrom(stops, n, back) {
+  const i = stops.indexOf(n);
+  if (i >= 0) return stops[(i + (back ? stops.length - 1 : 1)) % stops.length];
+  const after = (m) => n.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING;
+  return back
+    ? [...stops].reverse().find((m) => !after(m) && !m.contains(n)) || stops[stops.length - 1]
+    : stops.find((m) => after(m) && !n.contains(m)) || stops[0];
+}
+
 function openModal({ labelledBy, canClose = () => true }) {
   // A dialog still fading out goes at once when another opens. Left for its
   // exit, it holds the same IDs as the new one, so the new dialog's
@@ -7837,53 +7891,74 @@ function openModal({ labelledBy, canClose = () => true }) {
   const inerted = [...document.body.children]
     .filter((n) => !n.inert && n.id !== "live" && n.id !== "snackbars");
 
-  const focusable = () => [...dialog.querySelectorAll(
-    "a[href], button, input, select, textarea, [tabindex]")]
-    .filter((n) => !n.disabled && n.tabIndex !== -1 && !n.closest("[hidden]"));
+  const focusable = (back = false) => tabStops(dialog, back);
 
   // Focus stays in the topmost dialog whatever moves it (WCAG 2.1.2,
   // 2.4.3). The page is inert, but what is exempt from that (the live
   // region, the snackbars and their Dismiss) and what is appended to the
   // body after the dialog opened are not: focus moved there comes back to
-  // where it was in the dialog. And a Tab pressed while focus is on none of
-  // the dialog's controls (the focused field hidden or removed under the
-  // user, as a ShowWhen does) goes into the dialog, not past it. A Tab
-  // walk of Add trigger with Cloud Audit Logs left the dialog on a CI
-  // runner (Landing 170 run 46073901317).
+  // where it was in the dialog. A Tab walk of Add trigger with Cloud Audit
+  // Logs left the dialog on a CI runner twice (Landing 170 run
+  // 46073901317; #2934, main run 49221467433).
+  //
+  // A Tab pressed while focus is on none of the dialog's controls is the
+  // dialog's to place, not the browser's: the focused field hidden under
+  // the user (a ShowWhen; Chrome can keep focus on it until a later task),
+  // removed, or the dialog's body redrawn after it opened (content that
+  // arrives late). From there the browser's own walk starts at a point
+  // that may lie past the dialog's last control, and so leaves the page.
+  // It goes on from where focus was lost: the control after (Shift, before)
+  // the one it was on, or, when that is gone, the one now in its place.
   let lastInside = null;
+  let lastIndex = -1;
   const topmost = () => {
     const open = OPEN_MODALS.filter((d) => d.isConnected && !d.inert);
     return open[open.length - 1] === dialog;
   };
   const onFocusIn = (e) => {
     if (!dialog.isConnected) { untrap(); return; }
-    if (dialog.contains(e.target)) { lastInside = e.target; return; }
+    if (dialog.contains(e.target)) {
+      lastInside = e.target;
+      lastIndex = focusable().indexOf(e.target);
+      return;
+    }
     if (!topmost() || OPEN_MODALS.some((d) => d !== dialog && d.contains(e.target))) return;
     const items = focusable();
     const back = lastInside && lastInside.isConnected && items.includes(lastInside) ? lastInside : items[0];
     if (back) back.focus();
   };
+  // lost is true while focus is on nothing of the dialog a Tab could go
+  // on from: outside it, on the body, or on a control no longer drawn.
+  const lost = (a) => !a || a === document.body || !dialog.contains(a) || (a !== dialog && !isDrawn(a));
+  const placeLost = (back) => {
+    const items = focusable(back);
+    if (!items.length) return null;
+    if (lastInside && lastInside.isConnected && dialog.contains(lastInside)) return stepFrom(items, lastInside, back);
+    if (lastIndex < 0) return back ? items[items.length - 1] : items[0];
+    const at = Math.min(lastIndex, items.length);
+    return back ? items[(at + items.length - 1) % items.length] : items[at % items.length];
+  };
+  // Where focus was is unknown when the page did not have the window's
+  // focus as it moved (no focusin fires then): the browser's own walk goes
+  // on from where it was, and the Tab's keyup brings a walk that left the
+  // dialog back into it.
+  const known = () => (lastInside && lastInside.isConnected) || lastIndex >= 0;
   const onTabOutside = (e) => {
-    if (e.key !== "Tab" || !topmost() || dialog.contains(document.activeElement)) return;
-    // A control removed from the document has no place to go on from: the
-    // browser's own starting point does, and onFocusIn brings anything
-    // outside back.
-    const from = lastInside;
-    if (!from || !from.isConnected) return;
-    const items = focusable();
-    if (!items.length) return;
+    if (e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey || !topmost()) return;
+    if (!lost(document.activeElement) || !known()) return;
     e.preventDefault();
-    // The control after (or, with Shift, before) the one focus was lost
-    // from, as the walk would have gone on.
-    const after = (n) => from.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING;
-    const next = e.shiftKey
-      ? [...items].reverse().find((n) => n !== from && !after(n)) || items[items.length - 1]
-      : items.find(after) || items[0];
-    next.focus();
+    const next = placeLost(e.shiftKey);
+    if (next) next.focus();
+  };
+  const onTabUp = (e) => {
+    if (e.key !== "Tab" || !topmost() || !lost(document.activeElement)) return;
+    const next = placeLost(e.shiftKey);
+    if (next) next.focus();
   };
   const untrap = () => {
     document.removeEventListener("focusin", onFocusIn, true);
     document.removeEventListener("keydown", onTabOutside, true);
+    document.removeEventListener("keyup", onTabUp, true);
     const i = OPEN_MODALS.indexOf(dialog);
     if (i >= 0) OPEN_MODALS.splice(i, 1);
   };
@@ -7916,13 +7991,24 @@ function openModal({ labelledBy, canClose = () => true }) {
 
   dialog.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { e.preventDefault(); close("escape"); return; }
-    if (e.key !== "Tab") return;
-    const items = focusable();
-    if (items.length < 2) return;
-    const first = items[0];
-    const last = items[items.length - 1];
-    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    // A control that takes Tab for itself (an editor indenting) has
+    // prevented it already.
+    if (e.key !== "Tab" || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return;
+    // Between two of its controls the browser walks on, and stays in the
+    // dialog: a control of it comes next. At either end, or with nothing
+    // drawn to go to, the dialog wraps the walk round itself. The controls
+    // are the ones the browser stops on, drawn ones only: a control hidden
+    // by a class, a hidden input or an unchecked radio of a group counted
+    // as the last left Tab on the real last control to walk off the page.
+    const items = focusable(e.shiftKey);
+    if (!items.length) { e.preventDefault(); return; }
+    const a = document.activeElement;
+    const after = (n) => a.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING;
+    const ahead = e.shiftKey ? items.some((n) => n !== a && !after(n) && !n.contains(a)) : items.some((n) => n !== a && after(n));
+    if (ahead && dialog.contains(a) && a !== dialog) return;
+    e.preventDefault();
+    const next = dialog.contains(a) && a !== dialog ? stepFrom(items, a, e.shiftKey) : (e.shiftKey ? items[items.length - 1] : items[0]);
+    if (next) next.focus();
   });
   dialog.addEventListener("click", (e) => { if (e.target === dialog) close("backdrop"); });
 
@@ -7931,6 +8017,7 @@ function openModal({ labelledBy, canClose = () => true }) {
   OPEN_MODALS.push(dialog);
   document.addEventListener("focusin", onFocusIn, true);
   document.addEventListener("keydown", onTabOutside, true);
+  document.addEventListener("keyup", onTabUp, true);
   requestAnimationFrame(() => dialog.classList.add("is-open"));
   return { dialog, close };
 }
