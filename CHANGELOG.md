@@ -26,6 +26,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ## [Unreleased]
 
+### Testing
+- The kind egress block (test/tools/kindblock) no longer reports a node whose processes are all gone as
+  unblocked while Docker, which has not had its exit event yet, still lists it running (main runs
+  49221467433 and 49268166348). It excuses such a node only on proof read from the host's /proc: its
+  init has left its network namespace and no process on the host is in its cgroup; on Docker Desktop
+  or a remote Docker nothing is proved and the node is reported as before.
+
 ### Kubernetes Engine
 - CI: the "fetch the local AI generation model" job checks out `.github/scripts/fetch-url.sh`, which `scripts/localai-models.sh` calls on a cache miss. The whisper pin changed the cache key, so main run 49145958734 missed the cache and the fetch stopped on the missing script.
 
