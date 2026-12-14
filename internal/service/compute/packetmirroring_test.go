@@ -139,10 +139,10 @@ func TestPacketMirroringGuestTable(t *testing.T) {
 	self, _ := vmNetOf("projects/p/zones/us-central1-a/instances/vm", inst)
 	nft := s.mirrorNFTLocked(self, inst)
 	in, eg, _ := strings.Cut(nft, "chain egress")
-	if !strings.Contains(in, `iifname "vpc0" dup to 10.10.0.9 device "vpc0" accept comment "wide"`) || strings.Contains(in, "narrow") {
+	if !strings.Contains(in, `iifname "vpc0" counter dup to 10.10.0.9 device "vpc0" accept comment "wide"`) || strings.Contains(in, "narrow") {
 		t.Fatalf("ingress:\n%s", nft)
 	}
-	narrow := strings.Index(eg, `oifname "vpc0" ip daddr { 10.10.0.0/24 } meta l4proto { 17 } dup to 10.10.0.9`)
+	narrow := strings.Index(eg, `oifname "vpc0" ip daddr { 10.10.0.0/24 } meta l4proto { 17 } counter dup to 10.10.0.9`)
 	if narrow < 0 || narrow > strings.Index(eg, `"wide"`) {
 		t.Fatalf("egress order:\n%s", nft)
 	}
@@ -172,7 +172,7 @@ func TestPacketMirroringGuestTable(t *testing.T) {
 	d, _ := vmNetOf("projects/p/zones/us-central1-a/instances/vm", dual)
 	nft = s.mirrorNFTLocked(d, dual)
 	_, six, _ := strings.Cut(nft, "table ip6 cloudburrow-mirror")
-	if !strings.Contains(six, `iifname "vpc0" ip6 saddr { ::/0 } meta l4proto { 58, 17 } dup to fd20:a:b:c:0:9:: device "vpc0" accept comment "six"`) ||
+	if !strings.Contains(six, `iifname "vpc0" ip6 saddr { ::/0 } meta l4proto { 58, 17 } counter dup to fd20:a:b:c:0:9:: device "vpc0" accept comment "six"`) ||
 		strings.Contains(six, `"wide"`) {
 		t.Fatalf("IPv6 table:\n%s", nft)
 	}
@@ -213,7 +213,7 @@ func TestPacketMirroringGKENodes(t *testing.T) {
 		t.Fatal(err)
 	}
 	conf, ok := s.GKENodeConfig("gke-c-pool-1", "p", "us-central1-a")
-	if !ok || !strings.Contains(conf, "table ip cloudburrow-mirror {") || !strings.Contains(conf, `iifname "vpc0" dup to 10.10.0.9 device "vpc0" accept comment "nodes"`) {
+	if !ok || !strings.Contains(conf, "table ip cloudburrow-mirror {") || !strings.Contains(conf, `iifname "vpc0" counter dup to 10.10.0.9 device "vpc0" accept comment "nodes"`) {
 		t.Fatalf("the tagged node's configuration:\n%s", conf)
 	}
 	if conf, _ := s.GKENodeConfig("gke-d-pool-1", "p", "us-central1-a"); strings.Contains(conf, "cloudburrow-mirror") {
@@ -226,5 +226,31 @@ func TestPacketMirroringGKENodes(t *testing.T) {
 	}
 	if conf, _ := s.GKENodeConfig("gke-d-pool-1", "p", "us-central1-a"); !strings.Contains(conf, `accept comment "one"`) {
 		t.Fatalf("the node named by instance does not mirror:\n%s", conf)
+	}
+}
+
+// TestGuestMakesVPC0BeforeItsMirrorRules2893 (#2893): a VM's mirror
+// rules name vpc0 as their dup device, which nft resolves when it loads
+// them, so the guest makes vpc0 (down) before it loads its ruleset: a VM a
+// policy selects from its first configuration on is mirrored rather than
+// refused "Interface does not exist" on every pass, and a vpc0 made
+// again for a new VNI gets the ruleset loaded after it, bound to it.
+func TestGuestMakesVPC0BeforeItsMirrorRules2893(t *testing.T) {
+	b, err := guestFS.ReadFile("guest/root/usr/lib/cloudburrow/vpc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	start := strings.Index(s, "\napply() {")
+	if start < 0 {
+		t.Fatal("no apply()")
+	}
+	s = s[start:]
+	add, load, up := strings.Index(s, "ip link add vpc0 type vxlan"), strings.Index(s, `nft -f "$RUN/ruleset.nft"`), strings.Index(s, "ip link set vpc0 address")
+	if add < 0 || load < 0 || up < 0 || add > load || up < load {
+		t.Errorf("apply() must make vpc0, then load the ruleset, then bring vpc0 up (add %d, load %d, up %d)", add, load, up)
+	}
+	if strings.Count(s, "ip link add vpc0 type vxlan") != 1 {
+		t.Error("apply() must make vpc0 in one place")
 	}
 }

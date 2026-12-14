@@ -672,6 +672,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- Packet Mirroring mirrors a VM or Kubernetes Engine node a policy selects before its first network
+  configuration (#2893): its mirror rules name `vpc0` as their `dup` device, which nft resolves when
+  it loads them, and the node or guest made `vpc0` only after loading its ruleset, so the load failed
+  ("Interface does not exist") on every pass and `vpc0` was never made (main run 49172733506's
+  TestPacketMirroringGKENodes2562, its cluster slow under load). `vpc0` is now made, down, before
+  the ruleset loads, which also binds the rules to a `vpc0` remade for a new VNI. Mirror rules
+  count what they copy, a failed load names nft's error, and the test's failure shows the node's side.
 - A new Standard GKE cluster is RUNNING only once kube-dns has left its control plane node for
   its nodes again (#2546, #2575): the CLI's Kubernetes Engine backend lacked `SettleSystemPods`,
   so the wait never ran and kube-dns pods kept the control plane's address (main run
