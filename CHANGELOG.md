@@ -33,6 +33,33 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   (main run 49301631734, memorystore 3/18, TestValkeyMaintenanceV1Beta2467).
 
 ### Testing
+- The tunnel tests' fake kubectl now refuses a port it cannot bind in kubectl's own words ("Unable to listen on
+  port N ..."), which Start reads to move kubectl to another port. Its own wording ("unable to listen: ...") made
+  Start give up on a kubectl port another process had taken meanwhile (main run 49362052346, unit tests rest-1,
+  TestStartWaitsBrieflyForAReadyPod); a new test holds the kubectl port and checks Start moves off it.
+- The Go escape probe (TestGoClientsBlockedAtTheNetworkLayer2389) makes the metadata library's lookup of
+  metadata.google.internal to the end itself. The library's GCE check cancels that lookup as soon as its request to
+  169.254.169.254 is answered, which the cage's sink does at once, so its A query was sometimes never sent and the
+  probe's count of it failed (main run 49362052346, storage 4/13). Nothing left the machine: every client failed, and
+  every attempt sent was counted.
+- The browser suite's TestLoopbackGuardCatchesAnOffLoopbackRequest expects the error Chrome logs for its own request
+  to 192.0.2.1 (the sinkhole's 502), which can arrive after the test has seen the request caught and sunk (main run
+  49362052346, storage 6/13). Every other error the page reports still fails the test.
+- CI plans TestAlloyDBAutoExplainBurst2659 at 253 s. It had no row, so it was planned at 0 s, and it took 240.6 s in
+  main run 49362052346's alloydb 18/22, leaving TestDataMigrationMySQLToCloudSQL 123 s of its 173 s: that test failed
+  at go test's deadline with its one-time job still in its full dump. The two now run in different parts; every
+  alloydb part plans at most 451 s of its 480 s budget. TestRunRetiredInstanceStopsTenSecondsAfterItsDrain is
+  planned at 252 s (its estimate was 150 s; it ran 438 s in that run before go test's deadline stopped it) and
+  TestByocWalkThroughCarriesAServiceAcrossClouds at 436 s, its longest passing time.
+- TestRunRetiredInstanceStopsTenSecondsAfterItsDrain stops following the retired revision's pods 30 s short of
+  go test's deadline, and fails with when each pod began to stop, drained and went. In main run 49362052346's
+  crossservice 26/36 it waited 7m18s for a pod that never went and ended in a timeout panic that named neither.
+- The bring-your-own-cloud walk-through test that carries a Cloud Run service from the AWS VM to the Azure VM
+  (TestByocWalkThroughCarriesAServiceAcrossClouds) now runs on an instance that serves Cloud Run alone (#2958). With
+  the default services, each of its two moves copied their images in the node's 2.3 GiB volume, the Pub/Sub
+  emulator's Cloud SDK image the largest, at about two minutes a copy, and the test ran past its 15-minute CI job in
+  main runs 49135698956, 49301631734 and 49362052346. Every move and check is kept, and
+  TestByocWalkThroughMovesAcrossClouds still moves an instance of the default services across clouds.
 - CI plans TestCloudSQLIAMGroupDatabaseRoles1524 at 110 s (it took 100.2 s in main run 49342179737, against a 56 s
   row) and the Backup and DR Compute Engine page test (TestBackupDRComputeRestoresThroughThePages) at 300 s (its
   body took 255 s in that run and its VM cleanup was still running when the 260 s it had left ran out, against a
@@ -570,6 +597,7 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   beside the `.dsc` (debianutils 5.23.2), instead of failing on it.
 
 ### Developer tools
+- `cloudburrow diagnose`: the bundle now holds the previous run's log (its last 2000 lines) of every container that restarted, in any pod, init containers included, as `kubernetes/previous/<pod>.<container>.txt`. Before, only a VM's serial console kept its previous run, so an emulator's crash output (a CHECK failure, a heap corruption message) was lost when its container restarted: `logs.txt` has only the new run's lines (#2959).
 - CI: offline.yml's new nightly `functions` job proves Cloud Run functions offline on amd64 nodes. It prefetches the buildpacks group, starts `up --offline` behind the kind egress block, then builds, deploys and calls Go, Node.js and Python sources with `TestFunctionsSubmitBuildRuntimes2696`. The job fails on any GOOGLE, BLOCKED, LOCALNAME or UNPREFETCHED line or registry.k8s.io in the block's check, and on any Docker pull from off the machine after `up` starts (#2759).
 - Tests: `TestFunctionsSubmitBuildRuntimes2696`'s `nodejs` source has no start script, so Google's buildpack starts it with `node index.js`. A new `nodejs-npm-start` subtest keeps the `npm run start` path, which Google uses when `package.json` has a start script. offline.yml's job leaves that subtest out: npm's update check looks up registry.npmjs.org, which an offline instance cannot reach (#2759).
 - Tests: `TestFunctionsSubmitBuildRuntimes2696`'s Python source answers POST, as its Go and Node.js sources do. Its first amd64 deploy, offline in the run above, got 501 "Unsupported method ('POST')": the source had only `do_GET`, and the harness calls functions with POST.

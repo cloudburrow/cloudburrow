@@ -571,7 +571,8 @@ func (w *walk) deleteVMs(vms ...string) {
 //     the AWS VM, then from it to the Azure VM.
 //   - TestByocWalkThroughCarriesAServiceAcrossClouds: the same, with a
 //     Cloud Run service deployed on the AWS VM first, which the move
-//     carries to the Azure VM.
+//     carries to the Azure VM, on an instance that serves Cloud Run alone
+//     (scripts/remote-compute-shard.sh walk_up_flags, #2958).
 //   - TestByocWalkThroughOnTheAzureVM: the instance on the Azure VM, which
 //     is scaled, stopped and started, cannot be deleted from under it, and
 //     whose page is checked for WCAG and the keyboard; then back to this
@@ -645,6 +646,14 @@ func TestByocWalkThroughMovesAcrossClouds(t *testing.T) {
 // before it: a Cloud Run service deployed on the AWS VM moves with the
 // instance to the Azure VM, where its revision runs again and the page
 // still lists it. The instance is left on the Azure VM, as above.
+//
+// Its instance serves Cloud Run alone (#2958): with the default services
+// each move carried their images in the node's volume, 2.3 GiB at about
+// two minutes a copy, and the test, with two moves, ran past its CI part's
+// 15 minutes (main runs 49135698956, 49301631734 and 49362052346). Every
+// move and check is the same; a move restarts the instance with the
+// services it was started with, and TestByocWalkThroughMovesAcrossClouds
+// carries an instance of the default services across clouds.
 func TestByocWalkThroughCarriesAServiceAcrossClouds(t *testing.T) {
 	w := newWalk(t)
 	p := w.p

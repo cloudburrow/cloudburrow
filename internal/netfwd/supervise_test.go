@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -100,7 +101,13 @@ func fakeKubectl(dir string, args []string) int {
 		port, _, _ := strings.Cut(spec, ":")
 		ln, err := net.Listen("tcp", "127.0.0.1:"+port)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "unable to listen:", err)
+			// kubectl's own words (client-go's portforward.go), which
+			// launch reads to pick another port: a fake that said
+			// "unable to listen: ..." failed Start on a port another
+			// process had taken, where kubectl's words are retried on a
+			// new one (main CI run 49362052346).
+			fmt.Fprintf(os.Stderr, "Unable to listen on port %s: Listeners failed to create with the following errors: [unable to create listener: Error %v]\n", port, err)
+			fmt.Fprintf(os.Stderr, "error: unable to listen on any of the requested ports: [{%s 1}]\n", port)
 			return 1
 		}
 		fmt.Fprintf(os.Stderr, "Forwarding from 127.0.0.1:%s -> 1\n", port)
@@ -492,5 +499,40 @@ func TestATunnelIsKeptWhenOneContainerRestartsInPlace(t *testing.T) {
 	})
 	if !strings.Contains(logged(), "restarted its containers; re-establishing") {
 		t.Errorf("the log does not say why:\n%s", logged())
+	}
+}
+
+// Another process may take the kubectl port between New choosing it and the
+// launch binding it: Go tests in other packages, Docker and kind all bind
+// ephemeral ports. Start then picks another port and goes on, as real
+// kubectl's "unable to listen on" tells it to (main CI run 49362052346:
+// TestStartWaitsBrieflyForAReadyPod failed Start on "bind: address already
+// in use").
+func TestStartRepicksAKubectlPortAnotherProcessTook(t *testing.T) {
+	dir := fakeWorld(t)
+	podsJSON(t, dir, fakePod{"spanner-a", true})
+	f, logged := newFakeForwarder(t, dir)
+	old := startPodWait
+	startPodWait = 20 * time.Second // one launch is seconds under -race
+	t.Cleanup(func() { startPodWait = old })
+	f.mu.Lock()
+	taken := f.kubePort
+	f.mu.Unlock()
+	other, err := net.Listen("tcp", net.JoinHostPort(kubeBind, strconv.Itoa(taken)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if err := f.Start(context.Background()); err != nil {
+		t.Fatalf("Start failed on a kubectl port another process held: %v", err)
+	}
+	f.mu.Lock()
+	now := f.kubePort
+	f.mu.Unlock()
+	if now == taken {
+		t.Errorf("kubectl still listens on %d, the port another process holds", taken)
+	}
+	if !strings.Contains(logged(), fmt.Sprintf("kubectl could not listen on %d", taken)) {
+		t.Errorf("the new port was not logged:\n%s", logged())
 	}
 }

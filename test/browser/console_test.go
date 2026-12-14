@@ -318,6 +318,14 @@ func TestLoopbackGuardCatchesAnOffLoopbackRequest(t *testing.T) {
 	p.run(cmd(page.SetBypassCSP, page.SetBypassCSPParams{Enabled: true}))
 	p.navigate("/")
 	const target = "http://192.0.2.1/cloudburrow-browser-guard"
+	// Chrome's error entry for this request (the sinkhole's 502) is its
+	// Log domain's, which may come after the Network domain and the
+	// sinkhole have both seen it, so after forgive below (main CI run
+	// 49362052346, storage 6/13). Only that request's error is expected;
+	// every other is still reported.
+	p.mu.Lock()
+	p.expected = append(p.expected, target)
+	p.mu.Unlock()
 	p.eval(fmt.Sprintf(`fetch(%q, { mode: "no-cors" }).then(() => true, () => true)`, target), nil, awaitPromise)
 
 	deadline := time.Now().Add(10 * time.Second)
