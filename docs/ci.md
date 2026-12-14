@@ -1158,9 +1158,11 @@ So a CI job's own downloads make no REST call:
   parallel ranges, the bounds, the rate-limit waits and the zip's SHA-256 against the service's
   digest are as before. `wait-artifact.sh` makes one `ListArtifacts` call a poll.
 - **In GitHub Actions both scripts refuse to run without it** (an `::error` naming the step to add),
-  so a new job cannot quietly go back to the REST API. Only `fetch-artifact.sh --from-main` (the
-  nightly's earlier runs' artifacts, which only the REST API lists, a few calls a night) and the
-  repository tests, outside Actions, still use the REST API with `GH_TOKEN`.
+  so a new job cannot quietly go back to the REST API. Only `fetch-artifact.sh --from-main` (an
+  earlier run's artifacts, which only the REST API lists: the nightly's builds, and each run's
+  `test-images` Maven downloads and `instance-images` Kafka Connect plugins ("Maven Central, once a
+  pin"), a few calls a job in a handful of jobs, never in a compat part) and the repository
+  tests, outside Actions, still use the REST API with `GH_TOKEN`.
 - **The pinned Spanner emulator comes from the release's plain URL**,
   `https://github.com/<repo>/releases/download/<tag>/<archive>` (the repository is public), with
   `curl`, no token; the pinned SHA-256 and the archive's contents are checked as before. The
