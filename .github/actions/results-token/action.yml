@@ -4,7 +4,8 @@ description: >-
   find and download the run's artifacts: the Actions results service's
   URL and this job's runtime token, which the runner gives JavaScript
   actions only. It writes the token to a file only this job's user can
-  read ($RUNNER_TEMP/actions-results-token, masked in the log) and sets
+  read ($RUNNER_TEMP/.results-token/token, 0600 in a 0700 directory,
+  masked in the log, never printed) and sets
   FETCH_RESULTS_URL, FETCH_RESULTS_TOKEN_FILE and the run's and job's
   backend IDs (FETCH_RESULTS_RUN, FETCH_RESULTS_JOB) for the rest of the
   job. .github/scripts/fetch-artifact.sh and wait-artifact.sh then list
@@ -13,7 +14,11 @@ description: >-
   49198198654 (Landing 216) failed 42 compat parts in setup when their
   artifact lookups, about ten REST calls a part over some 360 parts, spent
   GITHUB_TOKEN's 1,000 requests an hour for the repository (docs/ci.md,
-  "Artifacts without the REST API"). Fails, naming the cause, when the
+  "Artifacts without the REST API"). The token can write the run's
+  artifacts and the Actions cache, so every job that runs this drops it
+  ("Drop the artifact service token": the file deleted, the variables
+  emptied) once its downloads are done and before any test or other
+  code it does not control runs. Fails, naming the cause, when the
   runner gave no token or URL. No inputs, no outputs; it reads and writes
   nothing else.
 runs:

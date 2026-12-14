@@ -809,12 +809,6 @@ jobs:
       - name: Note the job's start
         run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The run's artifacts through the Actions results service, as
-      # actions/download-artifact gets them, not the REST API, whose
-      # 1,000 GITHUB_TOKEN requests an hour a run's parts spent (main run
-      # 49198198654): fetch-artifact.sh and wait-artifact.sh refuse to run
-      # without it (docs/ci.md, "Artifacts without the REST API").
-      - uses: ./.github/actions/results-token
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ matrix.go }}
@@ -879,6 +873,12 @@ jobs:
       # The CLI's packages but those that embed the storage server or
       # logging agent and their importers (scripts/cli-deps.sh).
       - run: make cli-deps
+      # The run's artifacts through the Actions results service, as
+      # actions/download-artifact gets them, not the REST API, whose
+      # 1,000 GITHUB_TOKEN requests an hour a run's parts spent (main run
+      # 49198198654): fetch-artifact.sh and wait-artifact.sh refuse to run
+      # without it (docs/ci.md, "Artifacts without the REST API").
+      - uses: ./.github/actions/results-token
       # The storage server and logging agent the CLI embeds, from the
       # embedded job (#2730), which builds them while the step above
       # compiles the rest: wait-artifact.sh waits for them until 7 minutes
@@ -898,6 +898,19 @@ jobs:
             echo "::warning title=embedded binaries::the embedded job's binaries were not there 7 minutes into this job; building them here"
             make storage-binaries logging-agent-binaries
           fi
+      # The artifact service token (.github/actions/results-token) can
+      # write the run's artifacts and the Actions cache: dropped once this
+      # job's downloads are done and before any test or other code it does
+      # not control runs, whatever happened before (docs/ci.md, "Artifacts
+      # without the REST API"). kindblock's watch keeps its own copy in
+      # memory for its on-demand node-images fetches.
+      - name: Drop the artifact service token
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/.results-token/token"
+          rmdir "$RUNNER_TEMP/.results-token" 2>/dev/null || true
+          printf '%s\n' FETCH_RESULTS_TOKEN_FILE= FETCH_RESULTS_URL= FETCH_RESULTS_RUN= FETCH_RESULTS_JOB= >> "$GITHUB_ENV"
+          [ ! -e "$RUNNER_TEMP/.results-token" ]
       - run: make -o storage-binaries -o logging-agent-binaries build
 
       - name: Verify the binary runs
@@ -1366,6 +1379,19 @@ jobs:
           .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/vm-images" vm-image-debian-12 vm-image-ubuntu-2404-lts vm-image-rocky-linux-9
           ls -l "$RUNNER_TEMP/vm-images"
           echo "CLOUDBURROW_VM_IMAGES=$RUNNER_TEMP/vm-images" >> "$GITHUB_ENV"
+      # The artifact service token (.github/actions/results-token) can
+      # write the run's artifacts and the Actions cache: dropped once this
+      # job's downloads are done and before any test or other code it does
+      # not control runs, whatever happened before (docs/ci.md, "Artifacts
+      # without the REST API"). kindblock's watch keeps its own copy in
+      # memory for its on-demand node-images fetches.
+      - name: Drop the artifact service token
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/.results-token/token"
+          rmdir "$RUNNER_TEMP/.results-token" 2>/dev/null || true
+          printf '%s\n' FETCH_RESULTS_TOKEN_FILE= FETCH_RESULTS_URL= FETCH_RESULTS_RUN= FETCH_RESULTS_JOB= >> "$GITHUB_ENV"
+          [ ! -e "$RUNNER_TEMP/.results-token" ]
       - name: Prefetch the shard's instance images
         run: |
           if [ -f bin/cloudburrow-onnx ]; then mv bin/cloudburrow-onnx bin/cloudburrow; fi
@@ -1748,12 +1774,6 @@ jobs:
       - name: Note the job's start
         run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # The run's artifacts through the Actions results service, as
-      # actions/download-artifact gets them, not the REST API, whose
-      # 1,000 GITHUB_TOKEN requests an hour a run's parts spent (main run
-      # 49198198654): fetch-artifact.sh and wait-artifact.sh refuse to run
-      # without it (docs/ci.md, "Artifacts without the REST API").
-      - uses: ./.github/actions/results-token
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
@@ -1786,6 +1806,12 @@ jobs:
       # As the build job (#2730): 677 s of make before, 290 of them the
       # embedded binaries (main run 47766943133).
       - run: make onnx-deps
+      # The run's artifacts through the Actions results service, as
+      # actions/download-artifact gets them, not the REST API, whose
+      # 1,000 GITHUB_TOKEN requests an hour a run's parts spent (main run
+      # 49198198654): fetch-artifact.sh and wait-artifact.sh refuse to run
+      # without it (docs/ci.md, "Artifacts without the REST API").
+      - uses: ./.github/actions/results-token
       # The storage server and logging agent the CLI embeds, from the
       # embedded job (#2730), which builds them while the step above
       # compiles the rest: wait-artifact.sh waits for them until 7 minutes
@@ -1805,6 +1831,19 @@ jobs:
             echo "::warning title=embedded binaries::the embedded job's binaries were not there 7 minutes into this job; building them here"
             make storage-binaries logging-agent-binaries
           fi
+      # The artifact service token (.github/actions/results-token) can
+      # write the run's artifacts and the Actions cache: dropped once this
+      # job's downloads are done and before any test or other code it does
+      # not control runs, whatever happened before (docs/ci.md, "Artifacts
+      # without the REST API"). kindblock's watch keeps its own copy in
+      # memory for its on-demand node-images fetches.
+      - name: Drop the artifact service token
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/.results-token/token"
+          rmdir "$RUNNER_TEMP/.results-token" 2>/dev/null || true
+          printf '%s\n' FETCH_RESULTS_TOKEN_FILE= FETCH_RESULTS_URL= FETCH_RESULTS_RUN= FETCH_RESULTS_JOB= >> "$GITHUB_ENV"
+          [ ! -e "$RUNNER_TEMP/.results-token" ]
       - run: make bigquery-binaries onnx-binary
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -2611,27 +2650,6 @@ jobs:
       # (docs/ci.md, "The Actions cache budget"). With
       # CLOUDBURROW_TEST_OSV_REQUIRED the tests fail rather than skip when
       # the scanner is missing.
-      # ISO/IEC 14496-26's conformance stream and reference decode for the
-      # localai shard's
-      # TestEmbedContentEmbedsAFullParametricStereoTrackThroughThePredictionClient,
-      # which skips when they are not cached: the check job's cache, under
-      # the same key, so ISO's server is asked only on a miss, as there.
-      - name: Restore the ISO/IEC 14496-26 conformance files
-        id: iso
-        if: matrix.shard == 'localai'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/cloudburrow-test/iso-14496-26-ed2
-          key: iso-14496-26-ed2-${{ hashFiles('internal/isoconformance/isoconformance.go') }}
-      - name: Fetch the ISO/IEC 14496-26 conformance files (test data, never committed)
-        if: matrix.shard == 'localai'
-        run: CLOUDBURROW_TEST_DOWNLOADS=1 go test -count=1 -run '^TestPSFullConformance$' ./third_party/aac-go/
-      - name: Save the ISO/IEC 14496-26 conformance files (main only)
-        if: matrix.shard == 'localai' && matrix.part == 1 && github.ref == 'refs/heads/main' && steps.iso.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/cloudburrow-test/iso-14496-26-ed2
-          key: iso-14496-26-ed2-${{ hashFiles('internal/isoconformance/isoconformance.go') }}
 
       - name: Restore the vulnerability scanner
         id: osv-cache
@@ -2973,6 +2991,41 @@ jobs:
           # Behind the block, every node pulls from the instance's image mirror
           # alone, never a registry outside the machine (#2754).
           echo "CLOUDBURROW_LOCAL_IMAGE_PULLS=true" >> "$GITHUB_ENV"
+      # The artifact service token (.github/actions/results-token) can
+      # write the run's artifacts and the Actions cache: dropped once this
+      # job's downloads are done and before any test or other code it does
+      # not control runs, whatever happened before (docs/ci.md, "Artifacts
+      # without the REST API"). kindblock's watch keeps its own copy in
+      # memory for its on-demand node-images fetches.
+      - name: Drop the artifact service token
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/.results-token/token"
+          rmdir "$RUNNER_TEMP/.results-token" 2>/dev/null || true
+          printf '%s\n' FETCH_RESULTS_TOKEN_FILE= FETCH_RESULTS_URL= FETCH_RESULTS_RUN= FETCH_RESULTS_JOB= >> "$GITHUB_ENV"
+          [ ! -e "$RUNNER_TEMP/.results-token" ]
+
+      # ISO/IEC 14496-26's conformance stream and reference decode for the
+      # localai shard's
+      # TestEmbedContentEmbedsAFullParametricStereoTrackThroughThePredictionClient,
+      # which skips when they are not cached: the check job's cache, under
+      # the same key, so ISO's server is asked only on a miss, as there.
+      - name: Restore the ISO/IEC 14496-26 conformance files
+        id: iso
+        if: matrix.shard == 'localai'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cloudburrow-test/iso-14496-26-ed2
+          key: iso-14496-26-ed2-${{ hashFiles('internal/isoconformance/isoconformance.go') }}
+      - name: Fetch the ISO/IEC 14496-26 conformance files (test data, never committed)
+        if: matrix.shard == 'localai'
+        run: CLOUDBURROW_TEST_DOWNLOADS=1 go test -count=1 -run '^TestPSFullConformance$' ./third_party/aac-go/
+      - name: Save the ISO/IEC 14496-26 conformance files (main only)
+        if: matrix.shard == 'localai' && matrix.part == 1 && github.ref == 'refs/heads/main' && steps.iso.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/cloudburrow-test/iso-14496-26-ed2
+          key: iso-14496-26-ed2-${{ hashFiles('internal/isoconformance/isoconformance.go') }}
 
       # The part's 12 minutes start here, after its tools, images, models,
       # instance images and egress block are in place, so a slow download

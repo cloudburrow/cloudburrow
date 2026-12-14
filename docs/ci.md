@@ -1072,7 +1072,8 @@ So a CI job's own downloads make no REST call:
   `github.actions.results.api.v1.ArtifactService`, with the job's runtime token, which counts
   against no REST limit. The runner gives that token to JavaScript actions only, so
   `.github/actions/results-token` (a few lines of Node, no dependencies) writes it to
-  `$RUNNER_TEMP/actions-results-token` (mode 0600, masked in the log) and sets
+  `$RUNNER_TEMP/.results-token/token` (mode 0600 in a 0700 directory, masked in the log, printed
+  nowhere) and sets
   `FETCH_RESULTS_URL`, `FETCH_RESULTS_TOKEN_FILE` and the run's and job's backend IDs from its
   `scp` claim (`FETCH_RESULTS_RUN`, `FETCH_RESULTS_JOB`) for the rest of the job.
   `fetch-artifact.sh` then lists by name (one call), or the whole run at once for a glob (one call,
@@ -1089,15 +1090,35 @@ So a CI job's own downloads make no REST call:
   compat parts' LiteRT-LM fallback reads the latest release's tag from the
   `/releases/latest` page's redirect, not `gh release view`.
 
-The jobs that run `results-token` after their checkout: ci.yml's `build`, `build-onnx`,
-`instance-images` and the compat parts (`compat`, `compat-b` and any job on `*compat-steps`), and
-nightly-sql-ephemeral.yml's `sql-ephemeral`, `spark` and `dataflow`.
+**The token lives only for a job's downloads.** It can write the run's artifacts and the Actions
+cache, and a compat part's tests run official SDKs, third-party clients and containers, so a push
+to main could otherwise poison a cache. Each job that runs `results-token` then runs "Drop the
+artifact service token" (`if: always()`) once its downloads are done and before any test: the file
+and its directory are deleted, `FETCH_RESULTS_*` are emptied for the later steps (so the scripts
+refuse to run there), and the step fails if the file is still there. The scripts read the token
+once, into a shell variable no child inherits, and hand it to `curl` as a header read from a pipe
+(`-H @<(printf ...)`), so it is on no command line. kindblock's watch, started in setup, reads it
+then and keeps it in memory for its on-demand `node-images-<group>` fetches (several gigabytes in
+all, so not fetched up front), passing it to each `fetch-artifact.sh` on a pipe
+(`FETCH_RESULTS_TOKEN_FILE=/dev/fd/3`). The nightly's dataflow parts start their templates'
+download in a setup step before the drop, in the background, and the test step waits for it.
+Nothing mounts `$RUNNER_TEMP`, `$HOME` or `/home/runner` themselves into a container (the tests
+mount their own subdirectories). The windows: ci.yml's `build` and `build-onnx` around "The
+embedded job's storage server and logging agent"; `instance-images` from its checkout to its VM
+images; the compat parts (`compat`, `compat-b`, any job on `*compat-steps`) from their checkout
+to the egress block (the localai parts' ISO conformance fetch, a `go test`, now comes after the
+drop); nightly-sql-ephemeral.yml's `sql-ephemeral`, `spark` and `dataflow` from their checkout
+to the egress block.
 `TestCIJobsFetchArtifactsWithoutTheRESTAPI` (`test/repo/restapibudget_test.go`) fails when a
 job, or a local action it uses, runs `fetch-artifact.sh` (but `--from-main`), `wait-artifact.sh`,
-`dataflow-part-templates.sh` or kindblock's on-demand fetch without `results-token` before it, and
+`dataflow-part-templates.sh` or kindblock's on-demand fetch outside the token's window, and
 when a compat or matrix job's steps call the REST API for release assets or artifacts (`gh
 release`, `gh run download`, `gh api`, `api.github.com`, `/actions/artifacts`);
-`TestFetchArtifactThroughTheResultsService` runs `fetch-artifact.sh` and `wait-artifact.sh`
+`TestResultsTokenIsDroppedBeforeTests` fails on a job whose token is never dropped, a drop that
+is not `always()` or does not delete and check the file, a step that runs tests (`go test`,
+`test_bin`, the test binaries, `make test*`) while the token is there, a mount of `$RUNNER_TEMP`
+or a directory above it, and any other file naming `.results-token`; kindblock's
+`TestFetcherHandsTheResultsTokenOnAPipe` checks its pipe. `TestFetchArtifactThroughTheResultsService` runs `fetch-artifact.sh` and `wait-artifact.sh`
 against a fake results service whose REST side fails the test if called. A run's REST calls from
 these downloads went from about 4,000 (two an artifact a part, plus up to 42 a poll pair in the
 build jobs) to none; what is left is the run's few single-job calls (`ci-green`'s job listing, the

@@ -32,6 +32,9 @@ shift
 results=0
 if [ -n "${FETCH_RESULTS_TOKEN_FILE:-}" ]; then
   : "${FETCH_RESULTS_URL:?}" "${FETCH_RESULTS_RUN:?}" "${FETCH_RESULTS_JOB:?}"
+  # Read once, into a variable no child inherits (fetch-artifact.sh's).
+  results_token=$(cat "$FETCH_RESULTS_TOKEN_FILE" 2>/dev/null) || results_token=""
+  [ -n "$results_token" ] || { echo "::error title=wait-artifact.sh::the results service token file $FETCH_RESULTS_TOKEN_FILE cannot be read" >&2; exit 1; }
   results=1
 elif [ "${GITHUB_ACTIONS:-}" = true ]; then
   echo "::error title=wait-artifact.sh::this job did not run .github/actions/results-token before wait-artifact.sh: without it every poll costs GitHub REST API calls (main run 49198198654); add \"- uses: ./.github/actions/results-token\" after the job's checkout" >&2
@@ -45,10 +48,10 @@ api=${GITHUB_API_URL:-https://api.github.com}/repos/$GITHUB_REPOSITORY/actions/r
 # names: the names of the run's artifacts, one a line, from one call of the
 # results service; nothing when the call failed.
 names() {
-  local req token
-  token=$(cat "$FETCH_RESULTS_TOKEN_FILE" 2>/dev/null) || return 0
+  local req
   req=$(jq -cn --arg r "$FETCH_RESULTS_RUN" --arg j "$FETCH_RESULTS_JOB" '{workflow_run_backend_id: $r, workflow_job_run_backend_id: $j}')
-  curl -fsS --connect-timeout 10 --max-time 20 -X POST -H "Authorization: Bearer $token" \
+  # The token as a header from a pipe: on no command line.
+  curl -fsS --connect-timeout 10 --max-time 20 -X POST -H @<(printf 'Authorization: Bearer %s\n' "$results_token") \
     -H "Content-Type: application/json" --data "$req" \
     "${FETCH_RESULTS_URL%/}/twirp/github.actions.results.api.v1.ArtifactService/ListArtifacts" 2>/dev/null |
     jq -r '(.artifacts // [])[].name' 2>/dev/null || true

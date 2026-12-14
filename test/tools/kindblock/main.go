@@ -145,6 +145,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -692,6 +693,15 @@ type fetcher struct {
 	// download, one stream, which ran at 3 to 16 MB/s with 60 jobs at once
 	// (PR #2456's run 47197909045).
 	script string
+	// token is the job's Actions runtime token for fetch-artifact.sh's
+	// results service calls, read from $FETCH_RESULTS_TOKEN_FILE when the
+	// watch starts, during setup: the job deletes that file before its
+	// tests ("Drop the artifact service token"), since the token can write
+	// the run's artifacts and the Actions cache. It is kept in this
+	// process's memory alone and handed to each fetch on a pipe
+	// (FETCH_RESULTS_TOKEN_FILE=/dev/fd/3), never in an environment, a
+	// file or a command line another process can read.
+	token []byte
 
 	mu   sync.Mutex
 	done map[string]chan struct{}
@@ -703,6 +713,13 @@ func newFetcher(root string) (*fetcher, error) {
 		script: os.Getenv("KINDBLOCK_FETCH_SCRIPT"), done: map[string]chan struct{}{}, errs: map[string]error{}}
 	if f.runID == "" || f.repo == "" {
 		return nil, errors.New("-fetch-artifacts needs GITHUB_RUN_ID and GITHUB_REPOSITORY (a GitHub Actions job), and gh with GH_TOKEN")
+	}
+	if p := os.Getenv("FETCH_RESULTS_TOKEN_FILE"); p != "" && f.script != "" {
+		b, err := os.ReadFile(p)
+		if err != nil || len(bytes.TrimSpace(b)) == 0 {
+			return nil, fmt.Errorf("-fetch-artifacts: the results service token file %s (.github/actions/results-token): %v", p, err)
+		}
+		f.token = bytes.TrimSpace(b)
 	}
 	return f, nil
 }
@@ -741,11 +758,29 @@ func (f *fetcher) fetch(ctx context.Context, group string) error {
 	cmd := exec.CommandContext(ctx, "gh", "run", "download", f.runID, "-R", f.repo, "-n", "node-images-"+group, "-D", dir)
 	if f.script != "" {
 		cmd = exec.CommandContext(ctx, f.script, dir, "node-images-"+group)
+		if f.token != nil {
+			r, w, err := os.Pipe()
+			if err != nil {
+				return f.finish(group, ch, err)
+			}
+			go func() {
+				w.Write(f.token)
+				w.Close()
+			}()
+			defer r.Close()
+			cmd.ExtraFiles = []*os.File{r}
+			cmd.Env = append(os.Environ(), "FETCH_RESULTS_TOKEN_FILE=/dev/fd/3")
+		}
 	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		err = fmt.Errorf("%s (run %s, node-images-%s): %v: %s", cmd.Args[0], f.runID, group, err, strings.TrimSpace(string(out)))
 	}
+	return f.finish(group, ch, err)
+}
+
+// finish records a group's fetch result for the callers waiting on ch.
+func (f *fetcher) finish(group string, ch chan struct{}, err error) error {
 	f.mu.Lock()
 	f.errs[group] = err
 	f.mu.Unlock()

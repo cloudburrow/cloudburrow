@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -34,6 +35,7 @@ import (
 // these checks read.
 type restWorkflowStep struct {
 	Name string            `yaml:"name"`
+	If   string            `yaml:"if"`
 	Uses string            `yaml:"uses"`
 	Run  string            `yaml:"run"`
 	Env  map[string]string `yaml:"env"`
@@ -120,9 +122,9 @@ func restFetchesRunArtifacts(t *testing.T, s restWorkflowStep) string {
 	code := restStepCode(t, s)
 	for _, line := range strings.Split(code, "\n") {
 		switch {
-		case strings.Contains(line, "fetch-artifact.sh") && !strings.Contains(line, "--from-main"):
+		case strings.Contains(line, ".github/scripts/fetch-artifact.sh") && !strings.Contains(line, "--from-main"):
 			return "fetch-artifact.sh"
-		case strings.Contains(line, "wait-artifact.sh"):
+		case strings.Contains(line, ".github/scripts/wait-artifact.sh"):
 			return "wait-artifact.sh"
 		case strings.Contains(line, "dataflow-part-templates.sh"):
 			return "dataflow-part-templates.sh"
@@ -135,6 +137,19 @@ func restFetchesRunArtifacts(t *testing.T, s restWorkflowStep) string {
 }
 
 const resultsTokenAction = "./.github/actions/results-token"
+
+// restTokenDropName is the step that drops the token results-token wrote.
+const restTokenDropName = "Drop the artifact service token"
+
+// restIsTokenDrop: whether a step is the token's drop: named so, run
+// whatever happened before it (always()), deleting the file and emptying
+// the variables for the steps after it, and checking it is gone.
+func restIsTokenDrop(s restWorkflowStep) bool {
+	return s.Name == restTokenDropName && s.If == "always()" &&
+		strings.Contains(s.Run, `rm -f "$RUNNER_TEMP/.results-token/token"`) &&
+		strings.Contains(s.Run, `FETCH_RESULTS_TOKEN_FILE= FETCH_RESULTS_URL= FETCH_RESULTS_RUN= FETCH_RESULTS_JOB= >> "$GITHUB_ENV"`) &&
+		strings.Contains(s.Run, `[ ! -e "$RUNNER_TEMP/.results-token" ]`)
+}
 
 // restAPIMatrixAllowed: the matrix jobs outside every push's and pull
 // request's run whose few REST calls are allowed, and why.
@@ -164,16 +179,19 @@ func TestCIJobsFetchArtifactsWithoutTheRESTAPI(t *testing.T) {
 		sort.Strings(names)
 		for _, name := range names {
 			job := jobs[name]
-			token := -1
+			live := false
 			for i, s := range job.Steps {
-				if s.Uses == resultsTokenAction && token < 0 {
-					token = i
+				switch {
+				case s.Uses == resultsTokenAction:
+					live = true
+				case restIsTokenDrop(s):
+					live = false
 				}
 				if what := restFetchesRunArtifacts(t, s); what != "" {
 					need++
-					if token < 0 {
-						t.Errorf("%s's %s job runs %s in step %d (%q) without %s before it: every artifact would cost REST API calls (main run 49198198654)",
-							file, name, what, i+1, s.Name, resultsTokenAction)
+					if !live {
+						t.Errorf("%s's %s job runs %s in step %d (%q) outside %s's window (after it, before %q): every artifact would cost REST API calls (main run 49198198654), or find no token",
+							file, name, what, i+1, s.Name, resultsTokenAction, restTokenDropName)
 					}
 				}
 			}
@@ -330,13 +348,30 @@ func runResultsScript(t *testing.T, f *fakeResultsService, script string, withTo
 	if err := os.WriteFile(tokenFile, []byte("runtime-token"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// A curl that notes its arguments: the token must be in none.
+	realCurl, err := exec.LookPath("curl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shim := filepath.Join(tmp, "bin")
+	if err := os.MkdirAll(shim, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(shim, "curl"), []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> "+filepath.Join(tmp, "curl-args")+"\nexec "+realCurl+" \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if b, _ := os.ReadFile(filepath.Join(tmp, "curl-args")); bytes.Contains(b, []byte("runtime-token")) {
+			t.Errorf("%s put the runtime token on a curl command line:\n%s", script, b)
+		}
+	})
 	dest := filepath.Join(tmp, "out")
 	if script == "fetch-artifact.sh" {
 		args = append([]string{dest}, args...)
 	}
 	cmd := exec.Command("bash", append([]string{path}, args...)...)
 	cmd.Env = []string{
-		"PATH=" + os.Getenv("PATH"),
+		"PATH=" + shim + string(os.PathListSeparator) + os.Getenv("PATH"),
 		"HOME=" + tmp,
 		"GITHUB_ACTIONS=true",
 		"GH_TOKEN=rest-token",
@@ -471,6 +506,10 @@ func TestResultsTokenAction(t *testing.T) {
 	if !strings.Contains(out, "::add-mask::"+token+"\n") {
 		t.Errorf("the token is not masked:\n%s", out)
 	}
+	// Masked, and printed nowhere else.
+	if n := strings.Count(out, token); n != 1 {
+		t.Errorf("the token is in the action's output %d times, want once (its ::add-mask::):\n%s", n, out)
+	}
 	vars := map[string]string{}
 	for _, line := range strings.Split(strings.TrimSpace(env), "\n") {
 		k, v, _ := strings.Cut(line, "=")
@@ -481,6 +520,12 @@ func TestResultsTokenAction(t *testing.T) {
 	}
 	if strings.Contains(env, token) {
 		t.Error("the token itself went to GITHUB_ENV")
+	}
+	if want := filepath.Join(".results-token", "token"); !strings.HasSuffix(vars["FETCH_RESULTS_TOKEN_FILE"], want) {
+		t.Errorf("the token file is %q, want $RUNNER_TEMP/%s, which the drop steps delete", vars["FETCH_RESULTS_TOKEN_FILE"], want)
+	}
+	if di, err := os.Stat(filepath.Dir(vars["FETCH_RESULTS_TOKEN_FILE"])); err != nil || di.Mode().Perm() != 0o700 {
+		t.Errorf("the token's directory: %v, mode %v; want 0700", err, di)
 	}
 	fi, err := os.Stat(vars["FETCH_RESULTS_TOKEN_FILE"])
 	if err != nil || fi.Mode().Perm() != 0o600 {
@@ -493,5 +538,103 @@ func TestResultsTokenAction(t *testing.T) {
 	}
 	if out, _, err := run("ACTIONS_RUNTIME_TOKEN=a.b.c", "ACTIONS_RESULTS_URL=https://results.example/"); err == nil || !strings.Contains(out, "::error title=results-token::") {
 		t.Errorf("a token that is no JWT: %v\n%s", err, out)
+	}
+}
+
+// restRunsTests: what in a step's code runs tests or code under test: go
+// test, the compat and browser test binaries, test-bin.sh's test_bin, make's
+// test targets and the local verification.
+var restRunsTests = regexp.MustCompile(`\bgo test\b|\btest_bin\b|"\$(COMPAT|BROWSER)_TEST"|\b(compat|browser)\.test -|\bmake (test|.*\btest-)|verify-local\.sh`)
+
+// The job's Actions runtime token can write the run's artifacts and the
+// Actions cache, so it lives only for a job's downloads: in every job that
+// runs results-token, "Drop the artifact service token" follows it, runs
+// whatever happened (always()), and no step between them runs tests or
+// code under test, which could read the token file or poison the cache
+// (main pushes save caches). And no container a step or a test starts can
+// see the token's directory: nothing mounts $RUNNER_TEMP itself or a
+// directory above it, and only the action, the drop steps and the docs
+// name .results-token.
+func TestResultsTokenIsDroppedBeforeTests(t *testing.T) {
+	jobsWithToken := 0
+	for file, jobs := range restWorkflows(t) {
+		for name, job := range jobs {
+			live, used := false, false
+			for i, s := range job.Steps {
+				switch {
+				case s.Uses == resultsTokenAction:
+					if live {
+						t.Errorf("%s's %s job runs %s twice without a drop between (step %d)", file, name, resultsTokenAction, i+1)
+					}
+					live, used = true, true
+					continue
+				case s.Name == restTokenDropName:
+					if !restIsTokenDrop(s) {
+						t.Errorf("%s's %s job's step %d (%q) does not delete the token file, empty FETCH_RESULTS_*, check the file is gone and run always()", file, name, i+1, s.Name)
+					}
+					live = false
+					continue
+				}
+				if !live {
+					continue
+				}
+				if m := restRunsTests.FindString(restStepCode(t, s)); m != "" {
+					t.Errorf("%s's %s job runs %q in step %d (%q) while the artifact service token is there: drop it (%q) before any test", file, name, m, i+1, s.Name, restTokenDropName)
+				}
+			}
+			if used {
+				jobsWithToken++
+			}
+			if live {
+				t.Errorf("%s's %s job never drops the artifact service token after %s (%q)", file, name, resultsTokenAction, restTokenDropName)
+			}
+		}
+	}
+	if jobsWithToken < 7 {
+		t.Errorf("%d jobs run %s; want the build, build-onnx, instance-images and compat jobs and the nightly's sql-ephemeral, spark and dataflow at least", jobsWithToken, resultsTokenAction)
+	}
+
+	// No mount of $RUNNER_TEMP itself or a directory above it into a
+	// container (docker -v / --mount, or a Go test's "-v" argument), and no
+	// mention of the token's directory outside the files that own it.
+	mount := regexp.MustCompile(`(?:-v|--volume)[ =]+"?(?:\$\{?RUNNER_TEMP\}?|\$\{?HOME\}?|~|/home/runner(?:/work)?|\$\{?GITHUB_WORKSPACE\}?/\.\.)/?"?:|source=(?:\$\{?RUNNER_TEMP\}?|\$\{?HOME\}?|/home/runner(?:/work)?)/?[,"\s]|Getenv\("RUNNER_TEMP"\)\s*\+\s*":`)
+	owners := map[string]bool{
+		".github/actions/results-token/index.js":      true,
+		".github/actions/results-token/action.yml":    true,
+		".github/workflows/ci.yml":                    true,
+		".github/workflows/nightly-sql-ephemeral.yml": true,
+		"test/tools/kindblock/main.go":                true,
+	}
+	root := filepath.Join("..", "..")
+	for _, dir := range []string{".github", "scripts", "test", "tools", "deploy"} {
+		filepath.WalkDir(filepath.Join(root, dir), func(p string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			rel, _ := filepath.Rel(root, p)
+			rel = filepath.ToSlash(rel)
+			if d.IsDir() {
+				if rel == "test/repo" || strings.Contains(rel, "/testdata") || strings.HasSuffix(rel, "/node_modules") {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			switch filepath.Ext(p) {
+			case ".go", ".sh", ".yml", ".yaml", ".js", ".py":
+			default:
+				return nil
+			}
+			raw, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			if m := mount.Find(raw); m != nil {
+				t.Errorf("%s mounts %q into a container: the job's $RUNNER_TEMP holds the artifact service token while setup runs", rel, m)
+			}
+			if bytes.Contains(raw, []byte(".results-token")) && !owners[rel] {
+				t.Errorf("%s names .results-token: only results-token, the drop steps and kindblock may", rel)
+			}
+			return nil
+		})
 	}
 }

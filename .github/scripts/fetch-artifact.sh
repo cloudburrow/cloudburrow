@@ -88,7 +88,12 @@ results=0
 if [ "$from_main" = 0 ] && [ -n "${FETCH_RESULTS_TOKEN_FILE:-}" ]; then
   : "${FETCH_RESULTS_URL:?fetch-artifact.sh: FETCH_RESULTS_TOKEN_FILE is set but not FETCH_RESULTS_URL}" \
     "${FETCH_RESULTS_RUN:?fetch-artifact.sh: FETCH_RESULTS_RUN is not set}" "${FETCH_RESULTS_JOB:?fetch-artifact.sh: FETCH_RESULTS_JOB is not set}"
-  [ -r "$FETCH_RESULTS_TOKEN_FILE" ] || { echo "::error title=fetch-artifact.sh::the results service token file $FETCH_RESULTS_TOKEN_FILE cannot be read" >&2; exit 1; }
+  # Read once, into a variable no child inherits: the job drops the file
+  # before its tests ("Drop the artifact service token"), and kindblock
+  # hands its on-demand fetches the token on a pipe (/dev/fd/3), which
+  # can be read once.
+  results_token=$(cat "$FETCH_RESULTS_TOKEN_FILE" 2>/dev/null) || results_token=""
+  [ -n "$results_token" ] || { echo "::error title=fetch-artifact.sh::the results service token file $FETCH_RESULTS_TOKEN_FILE cannot be read" >&2; exit 1; }
   results=1
 elif [ "$from_main" = 0 ] && [ "${GITHUB_ACTIONS:-}" = true ]; then
   echo "::error title=fetch-artifact.sh::this job did not run .github/actions/results-token before fetch-artifact.sh: without it every artifact costs GitHub REST API calls, and a run's parts spend GITHUB_TOKEN's 1,000 requests an hour (main run 49198198654); add \"- uses: ./.github/actions/results-token\" after the job's checkout" >&2
@@ -143,11 +148,19 @@ rows() {
 
 # rpc <what> <method> <json>: one bounded call of the results service's
 # ArtifactService, with this job's runtime token, tried as call's are.
+# The token reaches curl as a header read from a pipe (-H @<(...), printf
+# being a builtin), so it is on no command line and in no file or
+# environment another process can read.
 rpc() {
-  local GH_TOKEN
-  GH_TOKEN=$(cat "$FETCH_RESULTS_TOKEN_FILE") || return 1
-  call "$1" -X POST -H "Content-Type: application/json" --data "$3" \
+  gh_api_try "$1" 0 _rpc_curl1 -X POST -H "Content-Type: application/json" --data "$3" \
     "${FETCH_RESULTS_URL%/}/twirp/github.actions.results.api.v1.ArtifactService/$2"
+}
+
+# _rpc_curl1 <curl args>...: one try of rpc's call, as gh-api.sh's
+# _gh_api_curl1 but with the runtime token for its Authorization.
+_rpc_curl1() {
+  curl -sS --fail-with-body --connect-timeout 10 --max-time "$_ga_secs" -D "$_ga_hdrs" \
+    -H @<(printf 'Authorization: Bearer %s\n' "$results_token") "$@"
 }
 
 # results_list [<name>]: the run's artifacts (of that name), as rows gives

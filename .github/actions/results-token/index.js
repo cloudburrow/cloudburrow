@@ -45,7 +45,14 @@ const safe = /^[A-Za-z0-9-]+$/;
 if (!safe.test(run) || !safe.test(job)) fail('the runtime token\'s backend IDs are not plain IDs');
 if (/[\r\n]/.test(url)) fail('ACTIONS_RESULTS_URL holds a line break');
 
-const file = path.join(temp, 'actions-results-token');
+// In a directory of its own, 0700, which no step mounts into a container
+// (test/repo's TestResultsTokenIsDroppedBeforeTests), removed by the job's
+// "Drop the artifact service token" step before any test runs. The token
+// is written to this file and masked, never printed.
+const dir = path.join(temp, '.results-token');
+fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+fs.chmodSync(dir, 0o700);
+const file = path.join(dir, 'token');
 fs.writeFileSync(file, token, { mode: 0o600 });
 fs.chmodSync(file, 0o600);
 fs.appendFileSync(envFile, [

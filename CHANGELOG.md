@@ -682,6 +682,10 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   Spanner emulator from its release's plain download URL; every digest and the pinned SHA-256 are
   still checked. About 5,000 REST calls a run from these downloads before, none after
   (`TestCIJobsFetchArtifactsWithoutTheRESTAPI`; docs/ci.md, "Artifacts without the REST API").
+  The runtime token, which can write the run's artifacts and the Actions cache, lives only for a
+  job's downloads: each job drops it ("Drop the artifact service token", `always()`) before any
+  test, the scripts keep it off every command line, and kindblock holds its own copy in memory
+  for on-demand node images (`TestResultsTokenIsDroppedBeforeTests`).
 - Cloud Logging keeps a burst's earlier entries again (#2875, main run 49172733506):
   `TestAlloyDBExtensions2311` failed on all five PostgreSQL versions with "no auto_explain plan
   line for ae2311-on-… in postgres.log", as the store's 1 GiB bound (Landing 213) dropped the plan
