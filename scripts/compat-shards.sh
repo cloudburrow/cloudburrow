@@ -1028,6 +1028,17 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # 49221467433), so it is two, a VMDK and a VHD, each planned at 300 s.
 # With them every crossservice part planned 361 to 363 s at 35 parts, over
 # its 360 s: crossservice to 36.
+# Landing 222 triage (2026-12-14): main run 49317512828's sql 12/33
+# planned 472 s (TestCloudSQLPhysicalBackupsMySQL57_2667 at 180 s,
+# TestDataMigrationExistingDestinationThroughThePage at 102 s among
+# them), but the physical backups test took 252.6 s and the tools
+# container 92 s to start (11 s in main219's run of the same part), so the
+# browser step had 89 s left for the migration test, which ran its last
+# subtest at 88 s and timed out before its cleanup. With that test's row at
+# 278 s (110 % of its time) sql stays at 33 parts, at most 477 s
+# (compat_part_items and compat_part_seconds, each part checked), and the
+# physical backups test (sql 5/33) and the migration test (sql 13/33) are
+# no longer in one part.
 # Landing 214 (2026-12-13): #2880's TestGKENodeLocalDNSDefault2880 (360 s)
 # takes gke's fullest part to 485 s at 37 parts: gke to 38
 # (compat_part_items and compat_part_seconds, each part checked), at

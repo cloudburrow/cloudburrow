@@ -242,7 +242,8 @@ spec:
 			labelRevision, p.revision, annRunName, p.revisionName, annRevisionSpec, string(raw),
 			annRevisionGen, fmt.Sprint(p.generation))
 	}
-	b.WriteString("    spec:\n")
+	// Cloud Run's 10 s from SIGTERM to SIGKILL (instanceshutdown.go).
+	fmt.Fprintf(&b, "    spec:\n      terminationGracePeriodSeconds: %d\n", shutdownGrace)
 	o := containerRender{project: projectOf(w.name), secrets: s.secrets, batch: true,
 		injected: s.injectedFor(projectOf(w.name), p.serviceAccount), volumes: p.volumes}
 	if len(cloudSQLVolumes(p.volumes)) > 0 {

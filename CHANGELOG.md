@@ -33,6 +33,10 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   (main run 49301631734, memorystore 3/18, TestValkeyMaintenanceV1Beta2467).
 
 ### Testing
+- CI plans TestCloudSQLPhysicalBackupsMySQL57_2667 at 278 s, 110 % of the 252.6 s it took in main run 49317512828,
+  not the 180 s estimated before CI had timed it. That run's sql 12/33 planned 472 s around the 180 s, and its
+  compat tests ran so far past it that the browser step had 89 s left and the Database Migration Service page test
+  timed out in its cleanup. The sql shard stays at 33 parts, each planning at most 477 s of its 480 s budget.
 - The BYOC walk-through (TestByocWalkThroughCarriesAServiceAcrossClouds) requests the moved Cloud Run service on the
   Azure VM's node while no container of its revision runs there, rather than only looking: Cloud Run scales an idle
   revision to zero, as Google's does, and in main run 49301631734 (remotehosts 4/6) Knative did so 20 s after the
@@ -739,6 +743,14 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   ignores SIGTERM ran on for five minutes, still mounting its volumes; now each pod the garbage collector deletes is
   deleted again with a 10-second grace. Found by the compat suite's NFS cleanup wait (main run 49301631734,
   crossservice 25/36's TestRunNFSVolumesAndCloudRunEnv).
+- Cloud Run: an instance that stops for scale-in, scale to zero or an old revision's retirement gets Cloud Run's 10
+  seconds from SIGTERM to SIGKILL once its requests are drained (#2945). Knative gives a revision's pods its request
+  timeout (300 s by default) as one grace for the drain and the SIGTERM together, so a container that ignores SIGTERM
+  ran on for the rest of it; the instance now watches its revision pods and, once a stopping pod's queue-proxy has
+  drained its in-flight requests and stopped, deletes the pod again with a 10-second grace. In-flight requests still
+  run up to the request timeout. Worker pools, instances and job tasks set the 10 seconds on their pods.
+  Each background kubectl call of the shutdown code is bounded (30 s), and the pod watch is started afresh every 10
+  minutes, so a hung call or watch cannot stall it.
 - Console: a dialog keeps keyboard focus until it closes, whatever its content does (#2934). Tab
   and Shift+Tab wrap round the controls the browser actually stops on, so a hidden input, a control
   hidden by its style, a folded section or an unchecked radio group at either end no longer lets a

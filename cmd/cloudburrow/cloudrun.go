@@ -56,7 +56,8 @@ type runService struct {
 	requests func(rest.Request)
 	cfg      config.Config
 	server   *grpctransport.Server
-	// stopCPU ends the adapter's CPU-target scaling (#1789).
+	// stopCPU ends the adapter's CPU-target scaling (#1789) and its
+	// instance shutdown watch (#2945).
 	stopCPU context.CancelFunc
 	// storage is the Cloud Storage tunnel SubmitBuild reads its source
 	// through (#1268); nil without Cloud Storage.
@@ -202,6 +203,9 @@ func (r *runService) Start(ctx context.Context) error {
 	cpuCtx, stopCPU := context.WithCancel(context.WithoutCancel(ctx))
 	r.stopCPU = stopCPU
 	adapter.StartCPUScaling(cpuCtx)
+	// Cloud Run's 10 s from SIGTERM to SIGKILL for a revision's drained
+	// instances (#2945), for as long.
+	adapter.StartInstanceShutdown(cpuCtx)
 	if r.secrets != nil {
 		adapter = adapter.WithSecrets(r.secrets)
 	}

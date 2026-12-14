@@ -50,7 +50,9 @@ func (s *Server) shortenShutdown(ctx context.Context, selector string) {
 
 func (s *Server) shortenShutdownNow(ctx context.Context, selector string) {
 	for deadline := time.Now().Add(shutdownWatch); ; time.Sleep(shutdownEvery) {
-		out, err := s.kn.Kube.List(ctx, "pods", selector, "json")
+		lctx, cancel := context.WithTimeout(ctx, shutdownCall)
+		out, err := s.kn.Kube.List(lctx, "pods", selector, "json")
+		cancel()
 		if err != nil {
 			slog.Warn("Cloud Run could not read a deleted workload's pods", "selector", selector, "err", err)
 			return
@@ -64,8 +66,11 @@ func (s *Server) shortenShutdownNow(ctx context.Context, selector string) {
 			return
 		}
 		for _, name := range pods {
-			if _, err := s.kn.Kube.Do(ctx, "", "delete", "pod", name, "--ignore-not-found", "--wait=false",
-				"--grace-period="+strconv.Itoa(shutdownGraceSeconds)); err != nil {
+			dctx, cancel := context.WithTimeout(ctx, shutdownCall)
+			_, err := s.kn.Kube.Do(dctx, "", "delete", "pod", name, "--ignore-not-found", "--wait=false",
+				"--grace-period="+strconv.Itoa(shutdownGraceSeconds))
+			cancel()
+			if err != nil {
 				slog.Warn("Cloud Run could not shorten a pod's shutdown", "pod", name, "err", err)
 			}
 		}
