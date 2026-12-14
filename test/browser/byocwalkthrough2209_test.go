@@ -332,9 +332,16 @@ func (w *walk) nodeOn(standIn string) bool {
 	return err == nil && strings.TrimSpace(string(out)) == "true"
 }
 
-// revisionOn waits for a Cloud Run revision's container on the node in the
-// stand-in.
-func (w *walk) revisionOn(standIn string) bool {
+// revisionOn waits for service's Cloud Run revision to run on the node in
+// the stand-in: its container there. Cloud Run scales an idle revision to
+// zero instances, as Google's does with no minimum (the default), so its
+// container is gone once it has had no request for a while: in main run
+// 49301631734 (remotehosts 4/6), the Azure VM's node started the moved
+// revision's pod, Knative scaled it to zero 20 s later, before the move
+// was done, and the walk-through, which only looked, waited out its
+// timeout. So, while no container runs, the service is requested on the
+// node, as a client of it would, which starts one there.
+func (w *walk) revisionOn(standIn, service string) bool {
 	deadline := time.Now().Add(5 * time.Minute)
 	for time.Now().Before(deadline) {
 		cmd := exec.Command("docker", "exec", standIn, "docker", "exec", w.cluster+"-control-plane", "crictl", "ps", "--name", "user-container", "-q")
@@ -342,10 +349,26 @@ func (w *walk) revisionOn(standIn string) bool {
 		if out, err := cmd.Output(); err == nil && strings.TrimSpace(string(out)) != "" {
 			return true
 		}
+		cmd = exec.Command("docker", "exec", standIn, "docker", "exec", w.cluster+"-control-plane", "sh", "-c", invokeOnNode, "sh", service)
+		cmd.Env = append(os.Environ(), "DOCKER_HOST=", "DOCKER_CONTEXT=")
+		out, err := cmd.CombinedOutput()
+		w.t.Logf("requesting %s on the node in %s: %s %v", service, standIn, strings.TrimSpace(string(out)), err)
 		time.Sleep(5 * time.Second)
 	}
 	return false
 }
+
+// invokeOnNode, run by sh in a kind node with a Cloud Run service's name
+// ($1), requests the service through the node's ingress (Knative's
+// Kourier gateway, internal/components IngressService), by its Knative
+// Service's host: the Cloud Run service's name and a suffix. It prints the
+// HTTP status.
+const invokeOnNode = `set -e
+k="kubectl --kubeconfig /etc/kubernetes/admin.conf"
+url=$($k get ksvc -A -o jsonpath='{range .items[*]}{.status.url}{"\n"}{end}' | grep -m1 "^http://$1-" || true)
+[ -n "$url" ] || { echo "no Knative service for $1"; exit 1; }
+ip=$($k -n kourier-system get svc kourier -o jsonpath='{.spec.clusterIP}')
+curl -s -m 30 -o /dev/null -w '%{http_code}' -H "Host: ${url#http://}" "http://$ip/"`
 
 func (w *walk) clickWhenEnabled(id string) {
 	w.t.Helper()
@@ -485,7 +508,7 @@ func (w *walk) deployService() (project, service string) {
 		w.t.Fatalf("Create the Cloud Run service %s on the AWS VM: %s", service, runErr)
 	}
 	p.waitForWithin(fmt.Sprintf(`[...document.querySelectorAll("#view tbody tr")].some((r) => r.textContent.includes(%q))`, service), time.Minute)
-	if !w.revisionOn(w.standA) {
+	if !w.revisionOn(w.standA, service) {
 		w.t.Fatal("the Cloud Run revision's container is not on the AWS VM's node")
 	}
 	w.phase("deployed " + service)
@@ -629,7 +652,7 @@ func TestByocWalkThroughCarriesAServiceAcrossClouds(t *testing.T) {
 	w.moveFromHere(w.vmA, w.standA)
 	project, service := w.deployService()
 	w.moveAcross()
-	if !w.revisionOn(w.standB) {
+	if !w.revisionOn(w.standB, service) {
 		t.Fatal("the Cloud Run revision did not come back on the Azure VM's node")
 	}
 	p.navigate("/run?project=" + project)

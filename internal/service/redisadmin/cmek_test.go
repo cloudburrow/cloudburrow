@@ -141,6 +141,20 @@ func TestCustomerManagedKey(t *testing.T) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+	// The restored server is provisioned before Restore's run renders the
+	// instance READY: wait for that too, or run outlives this test and
+	// races with a later one's change to the package's release lists
+	// (main221: TestClusterMaintenanceInProcess2447 on macOS).
+	for {
+		inst, _ = s2.GetInstance(ctx, &redispb.GetInstanceRequest{Name: name})
+		if inst.GetState() == redispb.Instance_READY {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("restored instance not READY: %v", inst.GetState())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 	_ = p
 
 	// The key's version destroyed: a restart leaves it suspended.

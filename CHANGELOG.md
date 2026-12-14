@@ -26,7 +26,17 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ## [Unreleased]
 
+### Memorystore
+- A maintenance event (or a maintenance version update) on a Memorystore for Valkey instance no longer reports the
+  ACTIVE instance with no endpoints while its primary is replaced: the new node becomes the instance's primary, and
+  its primary endpoint points at it, at the moment the old one hands over, rather than once the old node is gone
+  (main run 49301631734, memorystore 3/18, TestValkeyMaintenanceV1Beta2467).
+
 ### Testing
+- The BYOC walk-through (TestByocWalkThroughCarriesAServiceAcrossClouds) requests the moved Cloud Run service on the
+  Azure VM's node while no container of its revision runs there, rather than only looking: Cloud Run scales an idle
+  revision to zero, as Google's does, and in main run 49301631734 (remotehosts 4/6) Knative did so 20 s after the
+  node started it, so the walk-through waited out its timeout. The request starts the revision on that node.
 - The kind egress block (test/tools/kindblock) no longer reports a node whose processes are all gone as
   unblocked while Docker, which has not had its exit event yet, still lists it running (main runs
   49221467433 and 49268166348). It excuses such a node only on proof read from the host's /proc: its
@@ -52,6 +62,9 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 - TestGcloudStartIAPTunnel reads `gcloud config get-value auth/credential_file_override` from stdout alone: through
   the tools container's shim gcloud's stderr note came after the value and was taken for the file's path (main run
   49221467433, vpcvms 18/20).
+- TestCustomerManagedKey (Memorystore) waits for the instance its restart restores to be READY, not only provisioned:
+  Restore's background run then still rendered the instance, and raced with TestClusterMaintenanceInProcess2447's
+  change to the package's release list, failing that test under -race on macOS (main run 49301631734).
 
 ### Kubernetes Engine
 - CI: the "fetch the local AI generation model" job checks out `.github/scripts/fetch-url.sh`, which `scripts/localai-models.sh` calls on a cache miss. The whisper pin changed the cache key, so main run 49145958734 missed the cache and the fetch stopped on the missing script.
@@ -721,6 +734,11 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- Cloud Run: a deleted service's or revision's instances get Cloud Run's 10 seconds from SIGTERM to SIGKILL. Knative
+  gives a revision's pods its request timeout (300 s by default) as their grace and keeps it so, and a container that
+  ignores SIGTERM ran on for five minutes, still mounting its volumes; now each pod the garbage collector deletes is
+  deleted again with a 10-second grace. Found by the compat suite's NFS cleanup wait (main run 49301631734,
+  crossservice 25/36's TestRunNFSVolumesAndCloudRunEnv).
 - Console: a dialog keeps keyboard focus until it closes, whatever its content does (#2934). Tab
   and Shift+Tab wrap round the controls the browser actually stops on, so a hidden input, a control
   hidden by its style, a folded section or an unchecked radio group at either end no longer lets a
