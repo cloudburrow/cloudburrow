@@ -278,12 +278,18 @@ jobs:
     # The first two shards need no VM image: a failed vm-image job fails
     # the third alone (its "The debian-12 VM image" step).
     if: ${{ !cancelled() && needs.test-binary.result == 'success' && needs.cli.result == 'success' }}
+    # actions: read, for fetch-artifact.sh --from-main (the Spark
+    # connector an earlier run on main kept).
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
         include:
           - shard: 1
             tests: TestStopLeavesNoInstanceImages TestCancelledBatchLeavesNoContainers TestEveryListenerIsInThePortRange TestStopByNameWithoutStateDir
+            spark: true
           - shard: 2
             tests: TestTwoInstancesRunSideBySideWithAPortBase TestUpStartsBecomesReadyAndStopsCleanly TestUpDoesNotClaimServicesAreRunning
           - shard: 3
@@ -334,6 +340,46 @@ jobs:
           ls -l "$RUNNER_TEMP/vm-images"
           test -s "$RUNNER_TEMP/vm-images/debian-12.tar"
           echo "CLOUDBURROW_VM_IMAGES=$RUNNER_TEMP/vm-images" >> "$GITHUB_ENV"
+
+      # Google's BigQuery connector for Spark 3.5, which every batch of
+      # runtime 2.2 has on its class path, so the Spark runner fetches it
+      # from Maven Central before TestCancelledBatchLeavesNoContainers's
+      # batch starts. Asked of Maven Central by the CLI in each run, it
+      # failed the shard when Maven answered 429 Too Many Requests for
+      # longer than httpfetch's one minute (main run 49234822255, Landing
+      # 219). So, as nightly-sql-ephemeral.yml's spark-jars job does, it
+      # goes from run to run as an artifact named by its pin; only a run
+      # without one fetches it, with fetch-url.sh's patience for Maven's
+      # 429s, and the test puts it in its instance's models/spark
+      # (CLOUDBURROW_TEST_SPARK_JARS), where the CLI checks its SHA-256.
+      - id: spark
+        name: The Spark runner's BigQuery connector
+        if: matrix.spark
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          read -r url sum < <(jq -r '.components.bigqueryml.sparkBigQueryConnector | "\(.source) \(.sha256)"' dependencies.json)
+          dir="$RUNNER_TEMP/spark-jars"
+          name="cli-integration-spark-connector-${sum:0:32}"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          if ! bash .github/scripts/fetch-artifact.sh --from-main "$dir" "$name"; then
+            mkdir -p "$dir"
+            # Not fatal: the shard's other tests need no connector, and
+            # without it the CLI asks Maven Central itself, as before.
+            FETCH_URL_RETRY_WAIT=15 .github/scripts/fetch-url.sh -m 300 -t 10 "Spark jar ${url##*/}" "$url" "$dir/${url##*/}" || exit 0
+          fi
+          echo "$sum  $dir/${url##*/}" | sha256sum -c -
+          echo "CLOUDBURROW_TEST_SPARK_JARS=$dir" >> "$GITHUB_ENV"
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.spark && steps.spark.outputs.ok == 'true'
+        with:
+          name: ${{ steps.spark.outputs.name }}
+          path: ${{ runner.temp }}/spark-jars
+          retention-days: 4
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
 
       - name: Integration tests (shard ${{ matrix.shard }})
         env:

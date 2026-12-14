@@ -686,6 +686,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- CI: the CLI integration workflow's first shard no longer asks Maven Central for Google's BigQuery
+  connector for Spark 3.5 in every run. `TestCancelledBatchLeavesNoContainers` failed on main
+  7ab917b1e (run 49234822255) when Maven answered the connector's download with 429 Too Many
+  Requests for longer than the CLI's one minute of retries. The jar now goes from run to run as an
+  artifact named by its pin, fetched with ten tries over five minutes only when no earlier run on
+  main kept it, and the test puts it in its instance's `models/spark`, where the CLI checks its
+  SHA-256 (`CLOUDBURROW_TEST_SPARK_JARS`).
 - Cloud Run creates several services at once on a new instance again (main run 49198198654):
   each CreateService applies the shared `cloudburrow-run-k-env` MutatingAdmissionPolicy, and
   when two applied it together one failed with "Error from server (AlreadyExists): error when
