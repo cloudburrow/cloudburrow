@@ -45,6 +45,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 - The browser suite's TestLoopbackGuardCatchesAnOffLoopbackRequest expects the error Chrome logs for its own request
   to 192.0.2.1 (the sinkhole's 502), which can arrive after the test has seen the request caught and sunk (main run
   49362052346, storage 6/13). Every other error the page reports still fails the test.
+- CI plans TestAlloyDBAutoExplainBurst2659 at 253 s. It had no row, so it was planned at 0 s, and it took 240.6 s in
+  main run 49362052346's alloydb 18/22, leaving TestDataMigrationMySQLToCloudSQL 123 s of its 173 s: that test failed
+  at go test's deadline with its one-time job still in its full dump. The two now run in different parts; every
+  alloydb part plans at most 451 s of its 480 s budget. TestRunRetiredInstanceStopsTenSecondsAfterItsDrain is
+  planned at 252 s (its estimate was 150 s; it ran 438 s in that run before go test's deadline stopped it) and
+  TestByocWalkThroughCarriesAServiceAcrossClouds at 436 s, its longest passing time.
 - CI plans TestCloudSQLIAMGroupDatabaseRoles1524 at 110 s (it took 100.2 s in main run 49342179737, against a 56 s
   row) and the Backup and DR Compute Engine page test (TestBackupDRComputeRestoresThroughThePages) at 300 s (its
   body took 255 s in that run and its VM cleanup was still running when the 260 s it had left ran out, against a
