@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	documentai "cloud.google.com/go/documentai/apiv1"
 	"cloud.google.com/go/documentai/apiv1/documentaipb"
@@ -73,7 +74,10 @@ func TestDocumentAIBatchShardsAndFieldMask(t *testing.T) {
 	}
 	g, r := documentAIClients(t, h)
 	sc := storageClient(t, h)
-	ctx := h.Context()
+	// Not Context's minute for the whole test: the part's first Document
+	// AI call starts the OCR engine, and the batch's operation ran out of
+	// it at 60 s (main run 49221467433, localai 1/10; 27.5 s on main 211).
+	ctx := h.ContextWithin(3 * time.Minute)
 	bh := bucket(t, h, sc)
 	for _, f := range []string{"seven-pages.pdf", "two-pages.pdf"} {
 		b, err := os.ReadFile("../../internal/embedding/testdata/" + f)

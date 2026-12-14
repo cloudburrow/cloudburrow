@@ -2564,6 +2564,20 @@ compat_part_seconds() {
     END { printf "%d\n", s + 0.5 }' "$items"
 }
 
+# compat_part_tests <items>: the part's test lines among its items
+# (compat_part_items' output): its compat tests (c), its browser tests on
+# the shard's instance (b) and on an instance of their own (w), none of its
+# shard's steps (x). ci.yml's second "setup ran long" gate, once the
+# instance is up, holds what is left of the part's time to their
+# compat_part_seconds: all of them are still to run, the browser tests
+# after the compat tests. Counting the compat tests alone let main run
+# 49268166348's run 21/29 (Landing 220) start them with 309 s left for 297
+# s planned, and its browser test, planned at 53 s, then had 38 s and
+# timed out in its last subtest.
+compat_part_tests() {
+  LC_ALL=C awk -F '\t' '$1 == "c" || $1 == "b" || $1 == "w"' "$1"
+}
+
 # compat_part_budget <shard>: the most seconds of tests a part of the shard
 # may plan (COMPAT_SHARD_PART_SECONDS, else COMPAT_PART_SECONDS).
 compat_part_budget() {

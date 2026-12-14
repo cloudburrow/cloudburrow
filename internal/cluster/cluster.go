@@ -355,7 +355,10 @@ func (c *Cluster) Stop(ctx context.Context) error {
 		return err
 	}
 	for _, n := range nodes {
-		if err := c.stopNode(ctx, n); err != nil {
+		nctx, cancel := context.WithTimeout(ctx, NodeStopTimeout)
+		err := c.stopNode(nctx, n)
+		cancel()
+		if err != nil {
 			return fmt.Errorf("stop node %s: %w", n, err)
 		}
 	}
@@ -365,6 +368,16 @@ func (c *Cluster) Stop(ctx context.Context) error {
 // stopNodeTries is how many times stopNode asks Docker to stop a node whose
 // exit it missed.
 const stopNodeTries = 6
+
+// NodeStopTimeout bounds one node's stop: stopNodeTries asks of Docker,
+// each up to the node's stop grace (10 s), the kill's wait for the exit
+// event (10 s) and stopNode's pause. A caller gives Stop a context that
+// leaves it that much a node, not a share of a shorter bound: `cloudburrow
+// stop` gave it what was left of the instance's 30-s shutdown timeout,
+// which killed the second ask mid-way (main run 49221467433's retry of run
+// 4/29, 49268166348's crossservice 23/36: "docker stop ...: signal:
+// killed").
+const NodeStopTimeout = stopNodeTries * 30 * time.Second
 
 // noExitEvent is Docker's error when it killed a container but containerd
 // had not yet reported the exit: "tried to kill container, but did not

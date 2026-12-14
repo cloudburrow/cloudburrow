@@ -26,6 +26,25 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ## [Unreleased]
 
+### Testing
+- The kind egress block (test/tools/kindblock) no longer reports a node whose processes are all gone as
+  unblocked while Docker, which has not had its exit event yet, still lists it running (main runs
+  49221467433 and 49268166348). It excuses such a node only on proof read from the host's /proc: its
+  init has left its network namespace and no process on the host is in its cgroup; on Docker Desktop
+  or a remote Docker nothing is proved and the node is reported as before.
+- `cloudburrow stop` gives each kind node's stop its own bound (`cluster.NodeStopTimeout`, 3 minutes) rather than
+  what was left of the instance's 30-s shutdown timeout, which killed the second `docker stop` of a node whose exit
+  Docker missed (#2897) mid-way (main runs 49221467433 and 49268166348: "docker stop ...: signal: killed").
+- The compat suite's Cloud Run NFS server now outlives the pods that mount it: its cleanup waits for every unfinished
+  pod with its export (inline, or through a claim on its PersistentVolume), then deletes it and waits. Deleted first,
+  it left a hard mount nothing answered, and the node could not stop (run 4/29 and crossservice 23/36).
+- TestBigQueryMLExportModel and TestDocumentAIBatchShardsAndFieldMask bound their calls with three minutes rather
+  than the harness's one minute for the whole test: on a busy runner the TensorFlow steps, and the part's first
+  Document AI call starting the OCR engine, used it up before the last call (main run 49221467433).
+- TestGcloudStartIAPTunnel reads `gcloud config get-value auth/credential_file_override` from stdout alone: through
+  the tools container's shim gcloud's stderr note came after the value and was taken for the file's path (main run
+  49221467433, vpcvms 18/20).
+
 ### Kubernetes Engine
 - CI: the "fetch the local AI generation model" job checks out `.github/scripts/fetch-url.sh`, which `scripts/localai-models.sh` calls on a cache miss. The whisper pin changed the cache key, so main run 49145958734 missed the cache and the fetch stopped on the missing script.
 
@@ -618,6 +637,11 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   installer, and the 7 packages of the Functions Framework's lockfile. Under `up --offline` a Ruby
   or PHP build runs the mirror beside it: the build resolves those hosts to it, and trusts a CA
   made for that one build (`SSL_CERT_FILE`). Other gems still need the network or `vendor/cache`.
+- CI: the compat parts' "setup ran long" gate after `up` counts the part's browser tests as well as
+  its compat tests, since both still have to run on the instance. Main run 49268166348's run 21/29
+  had a slow runner: setup took 216 s and `up` 230 s. The gate passed it with 309 s left for 297 s
+  of compat tests, and its 53 s browser test then timed out after 38 s. Such a part now refuses
+  before any test starts and is retried on a new runner.
 - CI: a compat part that a slow runner's setup left too little time is retried once, on a new
   runner, in the same run (#2902). Such a part refuses its tests ("setup ran long") before any
   starts; when no test of its job had started it now passes with a warning, marked refused, and the
