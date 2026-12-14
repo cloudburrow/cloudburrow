@@ -686,6 +686,15 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- Database Migration Service console: a migration job's **Databases** tab follows its last **Fetch
+  source objects** to the end, as Google's console follows the operations it starts. While the
+  fetch runs the tab says "Fetching source objects…" and reloads itself; when it fails the tab shows
+  "Fetch source objects failed:" and the operation's error. Before, an error that came after the
+  action's first 3 seconds went only to the operation, so the tab stayed empty and said nothing
+  (main run 49234822310, #2926). A source reached through a forward-SSH tunnel is also tried again
+  for up to 30 seconds when the tunnel accepts the connection and then closes it because its sign-in
+  to the SSH host failed (psql's "server closed the connection unexpectedly"), as a refused
+  connection already was, instead of failing the fetch, test or migration at once.
 - Cloud Run creates several services at once on a new instance again (main run 49198198654):
   each CreateService applies the shared `cloudburrow-run-k-env` MutatingAdmissionPolicy, and
   when two applied it together one failed with "Error from server (AlreadyExists): error when

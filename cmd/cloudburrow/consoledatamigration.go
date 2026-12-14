@@ -533,6 +533,12 @@ func (p dmsJobsProvider) Detail(ctx context.Context, project string, path []stri
 			Fields: map[string]string{"Database": o.Database, "Object": lastSegment(o.Name), "Status": o.State, "Phase": kmsOrDash(o.Phase)}})
 	}
 	objects.Total = len(objects.Items)
+	fetchNote := dmsFetchNote(s, j.GetName())
+	if strings.HasPrefix(fetchNote, dmsFetchRunning) {
+		// Followed to its end: the tab reloads itself until the
+		// operation is done, then shows its databases or its error.
+		objects.RefreshSeconds = 5
+	}
 	native := "No"
 	if datamigration.NativeLogical(j) {
 		native = "Yes"
@@ -557,8 +563,33 @@ func (p dmsJobsProvider) Detail(ctx context.Context, project string, path []stri
 				{Label: "Database engine", Value: j.GetDestinationDatabase().GetProvider().String() + " " + j.GetDestinationDatabase().GetEngine().String()},
 				{Label: "Existing destination demoted", Value: demoted}}},
 			{Heading: "Connectivity", Properties: []console.Property{{Label: "Method", Value: conn}, {Label: "Outgoing IP addresses", Value: ips}}},
-		}}, {ID: "objects", Label: "Databases", Listing: objects}},
+		}}, {ID: "objects", Label: "Databases", Listing: objects, Note: fetchNote}},
 	}, nil
+}
+
+// dmsFetchRunning begins the Databases tab's note while the job's last
+// Fetch source objects runs.
+const dmsFetchRunning = "Fetching source objects"
+
+// dmsFetchNote is what the Databases tab says of the job's last Fetch
+// source objects (#2926): running, or failed with its operation's error,
+// which a fetch longer than the action's first seconds (dmsWaitOp) would
+// otherwise leave only on the operation, so the tab stayed empty and said
+// nothing. Google's console follows the long-running operations it starts
+// and shows a failed one's message; "" when the last fetch succeeded or
+// none was made.
+func dmsFetchNote(s *datamigration.Server, job string) string {
+	op, ok := s.LatestOperation(job, "fetchSourceObjects")
+	if !ok {
+		return ""
+	}
+	if !op.GetDone() {
+		return dmsFetchRunning + "…"
+	}
+	if e := op.GetError(); e != nil {
+		return "Fetch source objects failed: " + e.GetMessage()
+	}
+	return ""
 }
 
 // dmsChecked is a console checkbox's value checked.
