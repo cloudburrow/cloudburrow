@@ -547,8 +547,10 @@ jobs:
           # shellcheck source=.github/scripts/watchdog.sh
           . .github/scripts/watchdog.sh
           watchdog_start functions.log
-          SERVICES=storage,run
-          CB=(--name ci --state-dir "$RUNNER_TEMP/cb" --services "$SERVICES"
+          # Storage and Cloud Run alone, not a compat shard's list: only
+          # what the test uses, so the prefetch fits the job.
+          FN_SERVICES=storage,run
+          CB=(--name ci --state-dir "$RUNNER_TEMP/cb" --services "$FN_SERVICES"
             --port-control 0 --port-storage 0 --port-run 0)
 
           # Online: the instance's images and the buildpacks group, into the
