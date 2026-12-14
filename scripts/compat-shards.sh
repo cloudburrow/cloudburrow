@@ -1100,6 +1100,18 @@ COMPAT_TEST_IMAGE_TESTS_sqlpscconnectors='^TestCloudSQLConnectorsPSCJavaPythonNo
 COMPAT_TEST_IMAGE_TESTS_alloydbconnectors='^TestAlloyDBConnectorsSendRealSQL$'
 COMPAT_TEST_IMAGE_TESTS_egress='^(TestEnvResolvesNoGoogleName|TestServedClientsSendNothingOffTheMachine)$'
 COMPAT_TEST_IMAGE_TESTS_envdns='^TestEnvResolvesNoGoogleName$'
+# The fixture images compat tests build themselves whose builds fetch from
+# Maven Central (#2916), and the tests that build each: a part with one of
+# those tests fetches the fixture's Maven downloads first
+# (compat_part_maven_fixtures; ci.yml's "Fetch the fixtures' Maven
+# downloads", .github/actions/maven-downloads), once a pin, and the test
+# hands them to its build (test/compat's mavenDownloadsArgs). Main run
+# 49209574142 lost the relayclients build to Maven Central in all three
+# tries. test/repo's TestNoJobFetchesFromMavenCentralBeyondItsCache holds
+# each list to the tests that build the fixture, transitively.
+COMPAT_MAVEN_FIXTURES="relayclients pkgtools"
+COMPAT_MAVEN_FIXTURE_TESTS_relayclients='^TestRelayServesOfficialClientsByName(OnGKE)?2689$'
+COMPAT_MAVEN_FIXTURE_TESTS_pkgtools='^TestCloudAsset2366Packages$'
 # The AlloyDB server versions each test starts (#2621), which
 # compat_part_alloydb_majors reads.
 ALLOYDB_VERSIONS=${ALLOYDB_VERSIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/test/alloydb-versions.tsv}
@@ -2560,6 +2572,19 @@ compat_part_test_images() {
   local n v out=""
   for n in $COMPAT_TEST_IMAGES; do
     v=COMPAT_TEST_IMAGE_TESTS_$n
+    if cut -f2 "$1" | grep -Eq "${!v}"; then out="$out${out:+ }$n"; fi
+  done
+  echo "$out"
+}
+
+# compat_part_maven_fixtures <items>: the fixtures (COMPAT_MAVEN_FIXTURES)
+# whose Maven downloads a part with those items fetches, space-separated, in
+# COMPAT_MAVEN_FIXTURES' order: each whose COMPAT_MAVEN_FIXTURE_TESTS_<name>
+# matches one of its tests. Empty when it runs none.
+compat_part_maven_fixtures() {
+  local n v out=""
+  for n in $COMPAT_MAVEN_FIXTURES; do
+    v=COMPAT_MAVEN_FIXTURE_TESTS_$n
     if cut -f2 "$1" | grep -Eq "${!v}"; then out="$out${out:+ }$n"; fi
   done
   echo "$out"

@@ -1043,6 +1043,21 @@ once a pin:
   main uploads the set again, whole, kept four days. A build without the context (a developer's,
   or a CI run whose fetch fell short) fetches from Maven Central as before, curl now honouring
   `Retry-After` and falling back to Apache's archive.
+- **The fixtures compat tests build themselves** (#2916). `testdata/relayclients` (built by
+  `TestRelayServesOfficialClientsByName*2689`) and `test/compat/testdata/pkgtools`
+  (`TestCloudAsset2366Packages`) get the same `maven-downloads` stage, pinned list and trusted
+  checksums. Main run 49209574142 lost the relayclients build when Maven Central refused all
+  three of its tries. `scripts/compat-shards.sh` lists them in `COMPAT_MAVEN_FIXTURES`, with each
+  fixture's tests in `COMPAT_MAVEN_FIXTURE_TESTS_<name>`. A compat part whose tests include one
+  runs `.github/actions/maven-downloads` for it (`keep: "false"`, `budget: "120"`). That puts the
+  directory in `MAVEN_DOWNLOADS_<NAME>`, and test/compat's `mavenDownloadsArgs` passes it to the
+  test's `docker build` as the `maven-downloads` context. The `maven-fixtures` job, one per
+  fixture, uploads each set afresh on main. `maven-downloads.sh src <name>` finds a fixture
+  under `test/compat/testdata/` or `testdata/`. Regenerate relayclients' list with
+  `test-image.sh maven-lock relayclients`. For pkgtools, whose step resolves the deploy plugin
+  with Debian's Maven 3.9 rather than a pom, run that step's `mvn` in the tools image with
+  `-Daether.artifactResolver.postProcessor.trustedChecksums.record=true` and an empty local
+  repository. Then copy `/opt/trusted/checksums.sha256` out, sorted.
 - **The Kafka Connect plugins.** Before its prefetch each `instance-images` job of a shard that
   serves `managedkafka` fetches the newest `kafka-connect-plugins-<hash of
   internal/kafkaconnectimage/kafkaconnectimage.go>` artifact an earlier main run kept into the
@@ -1052,7 +1067,10 @@ once a pin:
   response by its stall bound (60 s), so an unanswered request is retried rather than held.
 - These are artifacts, not Actions caches, which have no room for them ("The Actions cache
   budget"). `TestNoJobFetchesFromMavenCentralBeyondItsCache` (test/repo) fails when a test image's
-  Maven step does not mount `maven-downloads`, when a workflow builds a test image without the
+  or a fixture's (any Dockerfile under `testdata/` or `test/*/testdata/`) Maven step does not
+  mount `maven-downloads`, seed its local repository, turn on trusted checksums, or log its
+  transfers; when a compat function builds a fixture without `mavenDownloadsArgs`, or a fixture's
+  test list or parts' fetch falls out of step; when a workflow builds a test image without the
   action or runs an instance-images prefetch without the plugins' fetch, or when any other
   workflow step names a Maven Central or Apache archive host (the nightly's `spark-jars`, which
   carries its jars the same way, excepted).

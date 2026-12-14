@@ -705,6 +705,18 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   job's downloads: each job drops it ("Drop the artifact service token", `always()`) before any
   test, the scripts keep it off every command line, and kindblock holds its own copy in memory
   for on-demand node images (`TestResultsTokenIsDroppedBeforeTests`).
+- CI: the fixture images compat tests build themselves no longer fetch from Maven Central every
+  run (#2916). Main run 49209574142 lost `TestRelayServesOfficialClientsByName2689` when Maven
+  Central refused all three tries of the `testdata/relayclients` build's `mvn copy-dependencies`.
+  `testdata/relayclients` and `test/compat/testdata/pkgtools` now take their jars and POMs (and
+  relayclients its Maven 3.9 release) from a `maven-downloads` stage, as the test images do since
+  #2907. The parts that run such a test fetch an earlier main run's copy into
+  `MAVEN_DOWNLOADS_<NAME>`, and the test passes it to its build. A new `maven-fixtures` job keeps
+  the copy fresh on main. Every file is pinned in the fixture's `maven-checksums.sha256`, and
+  Maven's trusted checksums check it. The Maven step logs its transfers (no `-q`), so a refusal
+  names its HTTP status. `TestNoJobFetchesFromMavenCentralBeyondItsCache` now also covers every
+  Dockerfile under `testdata/` and `test/*/testdata/`, the compat functions that build them, and
+  the parts that run their tests.
 - Managed Kafka Connect's plugin downloads no longer wait forever on a server that never answers
   (#2907): each request's wait for a response is bounded by the same 60 s stall bound as a stalled
   body, and retried, where before it lasted until the caller gave up (main run 49198198654's

@@ -1555,6 +1555,46 @@ jobs:
           # zstd already.
           compression-level: 0
 
+  # The Maven downloads of the fixture images compat tests build
+  # themselves (#2916: testdata/relayclients, test/compat/testdata/
+  # pkgtools; scripts/compat-shards.sh's COMPAT_MAVEN_FIXTURES), fetched once
+  # a pin and kept for the next runs as .github/actions/maven-downloads
+  # keeps the test images': the compat parts that build one fetch an earlier
+  # main run's copy (keep: "false", as several parts may build the same
+  # fixture), and this job, one a fixture, uploads the set afresh on main.
+  # It never fails: a fixture's build fetches what is missing itself.
+  # TestNoJobFetchesFromMavenCentralBeyondItsCache holds matrix.image to
+  # COMPAT_MAVEN_FIXTURES.
+  maven-fixtures:
+    name: compat fixture Maven downloads (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: changes
+    if: >-
+      !cancelled() &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration'))
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [relayclients, pkgtools]
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            .github/actions/maven-downloads
+            .github/scripts/fetch-artifact.sh
+            .github/scripts/gh-api.sh
+            .github/scripts/maven-downloads.sh
+            testdata/relayclients
+            test/compat/testdata/pkgtools
+          sparse-checkout-cone-mode: false
+      - uses: ./.github/actions/maven-downloads
+        with:
+          image: ${{ matrix.image }}
+
   # The test binaries the compat parts and the builtin storage job run
   # (.github/scripts/test-bin.sh), compiled once: each compat job compiled
   # the compat package itself for 3 to 6 minutes, and the browser package
@@ -2537,6 +2577,7 @@ jobs:
             echo "alloydb=$alloydb"
             echo "alloydb_majors=$alloydb_majors"
             echo "test_images=$(compat_part_test_images "$d/items")"
+            echo "maven_fixtures=$(compat_part_maven_fixtures "$d/items")"
             echo "sample=$sample"
             echo "browser=$browser"
             echo "standin=$(grep -qx standin "$d/x" && echo true || echo false)"
@@ -3009,6 +3050,29 @@ jobs:
           for n in "${images[@]}"; do artifacts+=("compat-test-image-$n"); done
           .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/test-images" "${artifacts[@]}"
           for n in "${images[@]}"; do .github/scripts/test-image.sh load "$n" "$RUNNER_TEMP/test-images"; done
+      # The Maven downloads of the fixture images this part's tests build
+      # themselves (#2916, compat_part_maven_fixtures): an earlier main
+      # run's copy, the gaps from Maven Central within 120 s, each file
+      # checked against the fixture's maven-checksums.sha256, in
+      # MAVEN_DOWNLOADS_<NAME>, which the test hands its build as the
+      # maven-downloads context (test/compat's mavenDownloadsArgs). Main run
+      # 49209574142's run 4/29 lost TestRelayServesOfficialClientsByName2689
+      # when Maven Central refused the relayclients build's every try.
+      # Nothing fails here: what is missing the build fetches itself.
+      - name: Fetch relayclients' Maven downloads
+        if: contains(format(' {0} ', steps.part.outputs.maven_fixtures), ' relayclients ')
+        uses: ./.github/actions/maven-downloads
+        with:
+          image: relayclients
+          budget: "120"
+          keep: "false"
+      - name: Fetch pkgtools' Maven downloads
+        if: contains(format(' {0} ', steps.part.outputs.maven_fixtures), ' pkgtools ')
+        uses: ./.github/actions/maven-downloads
+        with:
+          image: pkgtools
+          budget: "120"
+          keep: "false"
 
       - name: Block the instance's kind nodes' egress
         id: kindblock
@@ -4302,7 +4366,7 @@ jobs:
     name: ci-green
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, embedded, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, localai-models, node-images, instance-images, tools-image, test-images, compat, compat-b, compat-refused, compat-retry, compat-coverage, cloudsql-ml-images]
+    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, embedded, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, localai-models, node-images, instance-images, tools-image, test-images, maven-fixtures, compat, compat-b, compat-refused, compat-retry, compat-coverage, cloudsql-ml-images]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:
