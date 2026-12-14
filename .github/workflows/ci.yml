@@ -1326,6 +1326,11 @@ jobs:
         shard: [storage, served, gke, gkeupgrade, computevms, vpcvms, run, crossservice, scale, emulators, memorystore, sql, sqlreplicas, alloydb, alloydbmetrics, acceptance, iam, localai, localaispeech, alloydbai, bqforecast, mgtimesfm, mgtimesfm1, managedkafka, remotehosts]
     env:
       SHARD: ${{ matrix.shard }}
+    # actions: read, for an earlier main run's Kafka Connect plugin
+    # downloads (.github/scripts/kafka-connect-downloads.sh).
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The run's artifacts through the Actions results service, as
@@ -1392,6 +1397,16 @@ jobs:
           rmdir "$RUNNER_TEMP/.results-token" 2>/dev/null || true
           printf '%s\n' FETCH_RESULTS_TOKEN_FILE= FETCH_RESULTS_URL= FETCH_RESULTS_RUN= FETCH_RESULTS_JOB= >> "$GITHUB_ENV"
           [ ! -e "$RUNNER_TEMP/.results-token" ]
+      # Managed Kafka Connect's plugin downloads, for a shard that serves
+      # managedkafka: an earlier main run's copy (#2907), so prefetch
+      # fetches only what changed rather than ask Maven Central for every
+      # jar each run (main run 49198198654's iam: no answer, and two
+      # 6-minute timeouts).
+      - name: Fetch Managed Kafka Connect's plugin downloads
+        id: kafka
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/kafka-connect-downloads.sh "$SHARD" "$RUNNER_TEMP/cb/cache/kafka-connect-plugins" | tee -a "$GITHUB_OUTPUT"
       - name: Prefetch the shard's instance images
         run: |
           if [ -f bin/cloudburrow-onnx ]; then mv bin/cloudburrow-onnx bin/cloudburrow; fi
@@ -1431,6 +1446,18 @@ jobs:
           if-no-files-found: error
           overwrite: true
           # Image archives are compressed already.
+          compression-level: 0
+      # The Kafka Connect plugin downloads prefetch checked against their
+      # pins, kept for the next runs (#2907): by main's managedkafka shard
+      # alone, each run afresh, four days.
+      - if: steps.kafka.outputs.name != '' && matrix.shard == 'managedkafka' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.kafka.outputs.name }}
+          path: ${{ runner.temp }}/cb/cache/kafka-connect-plugins
+          retention-days: 4
+          if-no-files-found: error
+          overwrite: true
           compression-level: 0
 
   # The compat tools image (test/compat/testdata/tools: the Google Cloud
@@ -1491,13 +1518,28 @@ jobs:
       fail-fast: false
       matrix:
         image: [sqlpscconnectors, alloydbconnectors, egress, envdns]
+    # actions: read, for an earlier main run's Maven downloads
+    # (.github/actions/maven-downloads).
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: |
+            .github/actions/maven-downloads
+            .github/scripts/fetch-artifact.sh
+            .github/scripts/maven-downloads.sh
             .github/scripts/test-image.sh
             test/compat/testdata/${{ matrix.image }}
           sparse-checkout-cone-mode: false
+      # What the image's build would fetch from Maven Central, fetched once
+      # a pin and carried from run to run (#2907): main run 49198198654's
+      # alloydbconnectors build got 429 for the Maven release in all three
+      # tries. MAVEN_DOWNLOADS, for the build.
+      - uses: ./.github/actions/maven-downloads
+        with:
+          image: ${{ matrix.image }}
       - name: Build the image
         env:
           IMAGE: ${{ matrix.image }}

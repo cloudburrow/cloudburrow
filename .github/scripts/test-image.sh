@@ -81,14 +81,21 @@ errors() {
 }
 
 build() {
-  local image log n=0
+  local image log n=0 ctx=()
   image=$(tag "$1")
   log=$(mktemp)
+  # What the image would fetch from Maven Central, fetched once a pin and
+  # kept across runs (.github/actions/maven-downloads, #2907): the
+  # Dockerfile's maven-downloads stage, empty otherwise.
+  if [ -n "${MAVEN_DOWNLOADS:-}" ] && grep -q '^FROM scratch AS maven-downloads$' "test/compat/testdata/$1/Dockerfile"; then
+    ctx=(--build-context "maven-downloads=$MAVEN_DOWNLOADS")
+    echo "== the maven-downloads context: $MAVEN_DOWNLOADS ($(find "$MAVEN_DOWNLOADS" -type f | wc -l | tr -d ' ') files)"
+  fi
   # Three tries of at most 220 s each: a build takes one to three minutes,
   # and a registry stalled past that is the usual failure. BuildKit keeps
   # the layers a try finished, so the next resumes after them. With the
   # sleeps, at most about 12 minutes, inside the job's 15.
-  until timeout 220 docker build --progress=plain -t "$image" "test/compat/testdata/$1" >"$log" 2>&1; do
+  until timeout 220 docker build --progress=plain ${ctx[@]+"${ctx[@]}"} -t "$image" "test/compat/testdata/$1" >"$log" 2>&1; do
     n=$((n + 1))
     errors "$log"
     if [ "$n" -ge 3 ]; then

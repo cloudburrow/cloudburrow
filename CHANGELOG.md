@@ -705,6 +705,14 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   job's downloads: each job drops it ("Drop the artifact service token", `always()`) before any
   test, the scripts keep it off every command line, and kindblock holds its own copy in memory
   for on-demand node images (`TestResultsTokenIsDroppedBeforeTests`).
+- Managed Kafka Connect's plugin downloads no longer wait forever on a server that never answers
+  (#2907): each request's wait for a response is bounded by the same 60 s stall bound as a stalled
+  body, and retried, where before it lasted until the caller gave up (main run 49198198654's
+  `cloudburrow prefetch` sent every Kafka Connect jar's request to Maven Central, got no answer,
+  and ran into its 6-minute timeout twice). CI fetches Maven Central's files once a pin rather
+  than once a run: the compat test images' Maven release and jars, and the Kafka Connect
+  plugins, go from run to run as artifacts named by their pins and checked against them, and a
+  429's Retry-After is waited out, with Apache's archive as the Maven release's second source.
 - Cloud Logging keeps a burst's earlier entries again (#2875, main run 49172733506):
   `TestAlloyDBExtensions2311` failed on all five PostgreSQL versions with "no auto_explain plan
   line for ae2311-on-… in postgres.log", as the store's 1 GiB bound (Landing 213) dropped the plan

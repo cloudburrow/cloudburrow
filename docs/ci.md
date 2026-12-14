@@ -1020,6 +1020,43 @@ outlive setup. `test/repo/networkbounds_test.go` fails on a `curl` without `--ma
 outside `bounded.sh` or `timeout`; `test/repo/fetchstall_test.go` runs the three scripts against a
 server that accepts a connection and never answers, and against one that trickles.
 
+### Maven Central, once a pin
+
+Maven Central answers a burst of requests with 429 Too Many Requests, and now and then not at all:
+main run 49198198654 lost the `alloydbconnectors` test image (and six compat parts with it) when
+it answered the image's Maven download with 429 for longer than curl's 31 s of backoff, and the
+`iam` shard's instance images when it answered none of the Kafka Connect jar requests until
+`cloudburrow prefetch`'s 6 minutes ran out (#2907). So no job asks it for a pinned file more than
+once a pin:
+
+- **The test images' Maven downloads.** Each test image that runs Maven (`sqlpscconnectors`,
+  `alloydbconnectors`, `envdns`) has an empty `maven-downloads` stage (`FROM scratch AS
+  maven-downloads`), which its Maven steps mount: the Maven release archive is taken from there
+  when it is there, and the local repository is seeded from its `m2`. The `test-images` jobs fill
+  it with `.github/actions/maven-downloads`: the newest `maven-downloads-<image>-<pins>` artifact
+  an earlier run on main kept (`fetch-artifact.sh --from-main`), then
+  `.github/scripts/maven-downloads.sh fetch`, which checks every file against the Dockerfile's
+  pins and the image's `maven-checksums.sha256` and fetches only what is missing, waiting out a
+  429's `Retry-After` within 300 s, with Apache's archive as the release's second source.
+  `test-image.sh build` passes the directory as the build's `maven-downloads` context
+  (`MAVEN_DOWNLOADS`), and Maven's trusted-checksums still check every jar it reads. A run on
+  main uploads the set again, whole, kept four days. A build without the context (a developer's,
+  or a CI run whose fetch fell short) fetches from Maven Central as before, curl now honouring
+  `Retry-After` and falling back to Apache's archive.
+- **The Kafka Connect plugins.** Before its prefetch each `instance-images` job of a shard that
+  serves `managedkafka` fetches the newest `kafka-connect-plugins-<hash of
+  internal/kafkaconnectimage/kafkaconnectimage.go>` artifact an earlier main run kept into the
+  cache's `kafka-connect-plugins` (`.github/scripts/kafka-connect-downloads.sh`); prefetch checks
+  each file against its pin and fetches only the rest. Main's `managedkafka` shard uploads the
+  directory again after its prefetch. `httpfetch.File` now bounds an attempt's wait for the
+  response by its stall bound (60 s), so an unanswered request is retried rather than held.
+- These are artifacts, not Actions caches, which have no room for them ("The Actions cache
+  budget"). `TestNoJobFetchesFromMavenCentralBeyondItsCache` (test/repo) fails when a test image's
+  Maven step does not mount `maven-downloads`, when a workflow builds a test image without the
+  action or runs an instance-images prefetch without the plugins' fetch, or when any other
+  workflow step names a Maven Central or Apache archive host (the nightly's `spark-jars`, which
+  carries its jars the same way, excepted).
+
 ### GitHub's rate limit
 
 A refusal by GitHub's rate limit is not an answer, and a fixed few retries seconds apart do not
