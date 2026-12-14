@@ -43,7 +43,11 @@ func TestBigQueryMLExportModel(t *testing.T) {
 	}
 	c, _ := bigqueryClient(t, h)
 	sc := storageClient(t, h)
-	ctx := h.Context()
+	// Not Context's minute for the whole test: its CREATE MODEL and two
+	// TensorFlow steps took 60 s on a busy runner and the EXPORT MODEL
+	// job's wait after them ran out of it (main run 49221467433, emulators
+	// 10/14), as TestBigQueryMLExportModelTransform's did.
+	ctx := h.ContextWithin(3 * time.Minute)
 	bh := bucket(t, h, sc)
 	b := h.Project() + "-bucket"
 	name := mlDataset(t, h, c, map[string]string{
