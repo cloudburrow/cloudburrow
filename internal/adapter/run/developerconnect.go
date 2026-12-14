@@ -86,6 +86,8 @@ func loadDCLocked() {
 		return
 	}
 	dcState.loaded = root
+	// The connections and links are the new root's alone too.
+	dcState.connections, dcState.links = map[string]*dcpb.Connection{}, map[string]*dcpb.GitRepositoryLink{}
 	var saved dcSaved
 	// The account connectors are the new root's alone, saved or not.
 	defer func() { loadDCAccountsLocked(saved.AccountConnectors, saved.Users) }()

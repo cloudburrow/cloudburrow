@@ -17,6 +17,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 )
@@ -186,6 +187,10 @@ func TestFirestoreEventsReachMatchingTriggers(t *testing.T) {
 		"b": {ValueType: &firestorepb.Value_StringValue{StringValue: "x"}}}}
 	cur := &firestorepb.Document{Name: name, Fields: map[string]*firestorepb.Value{"a": {ValueType: &firestorepb.Value_IntegerValue{IntegerValue: 2}},
 		"b": {ValueType: &firestorepb.Value_StringValue{StringValue: "x"}}}}
+	// A written document has an update time, as Firestore's always do: the
+	// process-wide de-duplication of changes is keyed by it, so a change
+	// without one would be taken for a repeat when the test runs again.
+	cur.UpdateTime = timestamppb.Now()
 	n := f.Eventarc().EmitFirestore(context.Background(), FirestoreChange{Project: "fsp", Database: "(default)", Name: name, Old: old, New: cur})
 	if n != 2 || strings.Join(pub.topics, ",") != "projects/fsp/topics/upd,projects/fsp/topics/all" {
 		t.Fatalf("EmitFirestore = %d to %v", n, pub.topics)

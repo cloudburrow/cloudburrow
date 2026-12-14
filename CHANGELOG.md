@@ -33,6 +33,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   (main run 49301631734, memorystore 3/18, TestValkeyMaintenanceV1Beta2467).
 
 ### Testing
+- `go test -count=3 ./internal/adapter/run` passes (#2952): ten Secure Source Manager, Cloud Build, Developer Connect and
+  Firestore-event tests passed once and failed when run again in the same process. Choosing a Secure Source Manager
+  root now replaces what memory held for the previous root (instances, repositories and their children, and Cloud
+  Build 2nd-gen and Developer Connect connections saved beside them) instead of merging the new root's saved state
+  into it; the worker-pool test forgets its pools when it ends, and the Firestore-event test's document carries an
+  update time, as Firestore's always do.
 - The BYOC walk-through (TestByocWalkThroughCarriesAServiceAcrossClouds) requests the moved Cloud Run service on the
   Azure VM's node while no container of its revision runs there, rather than only looking: Cloud Run scales an idle
   revision to zero, as Google's does, and in main run 49301631734 (remotehosts 4/6) Knative did so 20 s after the

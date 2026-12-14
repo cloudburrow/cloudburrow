@@ -109,6 +109,10 @@ func loadCB2Locked() {
 		return
 	}
 	cb2State.loaded = root
+	// The connections are the new root's alone, saved or not: a root chosen
+	// after another never keeps the earlier root's.
+	cb2State.connections, cb2State.repos = map[string]*cb2pb.Connection{}, map[string]*cb2pb.Repository{}
+	cb2Policies = map[string]iampolicy.Stored{}
 	b, err := os.ReadFile(filepath.Join(root, cb2StateFile))
 	if err != nil {
 		return
