@@ -47,9 +47,9 @@ func gcpcOps(t *testing.T, ctx context.Context, h *Harness, port, creds, bucket,
 	for _, e := range env {
 		args = append(args, "-e", e)
 	}
-	out, err := exec.CommandContext(ctx, "docker", append(args, gcpcPyImage, "/flow/gcpcops.py")...).CombinedOutput()
+	out, combined, err := runForResult(exec.CommandContext(ctx, "docker", append(args, gcpcPyImage, "/flow/gcpcops.py")...))
 	if err != nil {
-		t.Fatalf("the %s flow: %v\n%s", mode, err, out)
+		t.Fatalf("the %s flow: %v\n%s", mode, err, combined)
 	}
 	var res struct{ Run json.RawMessage }
 	line := ""
@@ -59,7 +59,7 @@ func gcpcOps(t *testing.T, ctx context.Context, h *Harness, port, creds, bucket,
 		}
 	}
 	if err := json.Unmarshal([]byte(line), &res); err != nil {
-		t.Fatalf("the %s flow printed no result (%v):\n%s", mode, err, out)
+		t.Fatalf("the %s flow printed no result (%v):\n%s", mode, err, combined)
 	}
 	pj := &aiplatformpb.PipelineJob{}
 	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(res.Run, pj); err != nil {

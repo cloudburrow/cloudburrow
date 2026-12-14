@@ -166,9 +166,9 @@ func TestPythonAIPlatformUploadAndDeploy(t *testing.T) {
 		"-e", "CB_ARTIFACT_URI=gs://"+bkt+"/linear", "-e", "CB_IMAGE="+image,
 		"-e", "GOOGLE_CLOUD_UNIVERSE_DOMAIN=cloudburrow.localhost",
 		aiplatformPyImage, "/flow/flow.py")
-	out, err := run.CombinedOutput()
+	out, combined, err := runForResult(run)
 	if err != nil {
-		t.Fatalf("the Python SDK flow: %v\n%s", err, out)
+		t.Fatalf("the Python SDK flow: %v\n%s", err, combined)
 	}
 	var res struct {
 		Model, Endpoint, DeployedModelID, VersionID, SecondVersion, ModelVersionID string
@@ -187,7 +187,7 @@ func TestPythonAIPlatformUploadAndDeploy(t *testing.T) {
 	if err := json.Unmarshal([]byte(strings.NewReplacer(`"deployed_model_id"`, `"DeployedModelID"`, `"model_version_id"`, `"ModelVersionID"`, `"version_id"`, `"VersionID"`,
 		`"second_version"`, `"SecondVersion"`, `"version_aliases"`, `"VersionAliases"`, `"export_formats"`, `"ExportFormats"`,
 		`"traffic_split"`, `"TrafficSplit"`, `"endpoint_listed"`, `"EndpointListed"`, `"model_listed"`, `"ModelListed"`).Replace(line)), &res); err != nil {
-		t.Fatalf("the flow printed no result (%v):\n%s", err, out)
+		t.Fatalf("the flow printed no result (%v):\n%s", err, combined)
 	}
 	t.Logf("Python SDK flow: %s", line)
 	parent := runParent(h)

@@ -114,9 +114,9 @@ func TestPythonGCPCBatchPredictionLabels(t *testing.T) {
 		"-e", "CB_MODEL="+model, "-e", "CB_SOURCE=gs://"+bucket+"/in/instances.jsonl", "-e", "CB_DEST=gs://"+bucket+"/out",
 		"-e", "GOOGLE_CLOUD_UNIVERSE_DOMAIN=cloudburrow.localhost",
 		gcpcPyImage, "/flow/batchlabels.py")
-	out, err := run.CombinedOutput()
+	out, combined, err := runForResult(run)
 	if err != nil {
-		t.Fatalf("the batch prediction flow: %v\n%s", err, out)
+		t.Fatalf("the batch prediction flow: %v\n%s", err, combined)
 	}
 	var res struct{ Run json.RawMessage }
 	line := ""
@@ -126,14 +126,14 @@ func TestPythonGCPCBatchPredictionLabels(t *testing.T) {
 		}
 	}
 	if err := json.Unmarshal([]byte(line), &res); err != nil {
-		t.Fatalf("the flow printed no result (%v):\n%s", err, out)
+		t.Fatalf("the flow printed no result (%v):\n%s", err, combined)
 	}
 	pj := &aiplatformpb.PipelineJob{}
 	if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(res.Run, pj); err != nil {
 		t.Fatalf("the run: %v", err)
 	}
 	if pj.GetState() != aiplatformpb.PipelineState_PIPELINE_STATE_SUCCEEDED {
-		t.Fatalf("the ModelBatchPredictOp run = %v %v\n%s", pj.GetState(), pj.GetError(), out)
+		t.Fatalf("the ModelBatchPredictOp run = %v %v\n%s", pj.GetState(), pj.GetError(), combined)
 	}
 	billing := pj.GetLabels()[gcpcBillingLabel]
 	if len(billing) != 19 || strings.Trim(billing, "0123456789") != "" {

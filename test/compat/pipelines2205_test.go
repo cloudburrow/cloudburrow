@@ -108,9 +108,9 @@ func TestPythonKFPControlFlow(t *testing.T) {
 		"-e", "CB_PIPELINE_ROOT=gs://"+bucket+"/root", "-e", "CB_DATA_URI=gs://"+bucket+"/data/rows.csv",
 		"-e", "GOOGLE_CLOUD_UNIVERSE_DOMAIN=cloudburrow.localhost",
 		kfpPyImage, "/flow/flow.py")
-	out, err := run.CombinedOutput()
+	out, combined, err := runForResult(run)
 	if err != nil {
-		t.Fatalf("the kfp flow: %v\n%s", err, out)
+		t.Fatalf("the kfp flow: %v\n%s", err, combined)
 	}
 	var res struct {
 		First, Cached, Uncached, Exit json.RawMessage
@@ -128,7 +128,7 @@ func TestPythonKFPControlFlow(t *testing.T) {
 		}
 	}
 	if err := json.Unmarshal([]byte(line), &res); err != nil {
-		t.Fatalf("the flow printed no result (%v):\n%s", err, out)
+		t.Fatalf("the flow printed no result (%v):\n%s", err, combined)
 	}
 	job := func(what string, raw json.RawMessage) *aiplatformpb.PipelineJob {
 		j := &aiplatformpb.PipelineJob{}
@@ -139,7 +139,7 @@ func TestPythonKFPControlFlow(t *testing.T) {
 	}
 	first, cached, uncached, exitRun := job("first", res.First), job("cached", res.Cached), job("uncached", res.Uncached), job("exit", res.Exit)
 	if first.GetState() != aiplatformpb.PipelineState_PIPELINE_STATE_SUCCEEDED {
-		t.Fatalf("the first run = %v %v\n%s", first.GetState(), first.GetError(), out)
+		t.Fatalf("the first run = %v %v\n%s", first.GetState(), first.GetError(), combined)
 	}
 	ft := detailsByName(first)
 	state := func(d map[string][]*aiplatformpb.PipelineTaskDetail, name string) aiplatformpb.PipelineTaskDetail_State {
