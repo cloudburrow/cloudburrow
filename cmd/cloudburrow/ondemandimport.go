@@ -41,8 +41,13 @@ type onDemandImports struct {
 	// the tag (kubeadm names kube-proxy so).
 	nodes map[string]prefetch.Artifact
 	// host are the cached host images by reference.
-	host    map[string]prefetch.Artifact
-	cluster string
+	host map[string]prefetch.Artifact
+	// uncached are the plan's on-demand host images the cache lacks, by
+	// reference: under `up --offline` ensure refuses one Docker does not
+	// hold rather than leave it to be pulled (#2759; a cache prefetched
+	// with --dataproc-versions holds only those versions' Spark images).
+	uncached map[string]prefetch.Artifact
+	cluster  string
 	// kubeconfig is the instance's cluster's, whose manifests beforeApply
 	// reads.
 	kubeconfig string
@@ -73,10 +78,13 @@ var upOffline atomic.Bool
 // newOnDemandImports indexes the plan's cached on-demand images.
 func newOnDemandImports(cache prefetch.Cache, plan prefetch.Plan, cluster, kubeconfig string, r prefetch.Runner, out io.Writer) *onDemandImports {
 	o := &onDemandImports{cache: cache, nodes: map[string]prefetch.Artifact{}, host: map[string]prefetch.Artifact{},
-		cluster: cluster, kubeconfig: kubeconfig, runner: r, out: out, followed: map[string]bool{},
-		hostDone: map[string]*sync.Mutex{}, applied: map[string]*onDemandApply{}}
+		uncached: map[string]prefetch.Artifact{}, cluster: cluster, kubeconfig: kubeconfig, runner: r, out: out,
+		followed: map[string]bool{}, hostDone: map[string]*sync.Mutex{}, applied: map[string]*onDemandApply{}}
 	for _, a := range prefetch.OnDemandArtifacts(plan) {
 		if !cache.Has(a) {
+			if a.Kind == prefetch.HostImage {
+				o.uncached[a.Ref] = a
+			}
 			continue
 		}
 		if a.Kind == prefetch.HostImage {
@@ -136,18 +144,31 @@ type onDemandApply struct {
 	done bool
 }
 
-// empty reports whether the cache holds no on-demand image.
-func (o *onDemandImports) empty() bool { return len(o.nodes) == 0 && len(o.host) == 0 }
+// empty reports whether the cache holds no on-demand image, and the plan
+// names no host image ensure would refuse under `up --offline`.
+func (o *onDemandImports) empty() bool {
+	return len(o.nodes) == 0 && len(o.host) == 0 && (len(o.uncached) == 0 || !upOffline.Load())
+}
 
-// ensure loads ref into Docker from the cache unless Docker has it; a
-// reference the cache lacks is left to be pulled.
+// ensure loads ref into Docker from the cache unless Docker has it. A
+// reference the cache lacks is left to be pulled, unless the instance runs
+// with --offline and it is one of the plan's on-demand host images: then,
+// when Docker does not hold it already, ensure refuses, naming it, rather
+// than let Docker reach a registry (#2759).
 func (o *onDemandImports) ensure(ctx context.Context, ref string) error {
 	o.mu.Lock()
 	a, ok := o.host[ref]
 	one := o.hostDone[ref]
+	missing, known := o.uncached[ref]
 	o.mu.Unlock()
 	if !ok {
-		return nil
+		if !known || !upOffline.Load() {
+			return nil
+		}
+		if _, err := o.runner.Run(ctx, "docker", "image", "inspect", ref); err == nil {
+			return nil
+		}
+		return fmt.Errorf("up --offline: %w", o.cache.MissingError(missing))
 	}
 	one.Lock()
 	defer one.Unlock()
