@@ -1763,6 +1763,13 @@ true`, nodeDir)
 			if failures++; failures < 3 {
 				continue
 			}
+			// Docker may list a node whose processes are all gone as
+			// running until it has the exit event: excused only on proof
+			// that nothing in it is left (gone.go).
+			if gone, why := n.processesGone(ctx); gone {
+				n.w.logf("node %s is gone (%s): its block is no longer needed", n.name, why)
+				return
+			}
 			n.w.logf("ERROR node %s: keeping its block: %v", n.name, err)
 			failures = 0
 			continue
@@ -2610,6 +2617,12 @@ func check(ctx context.Context, instance, dir string, w io.Writer) error {
 		out, err := n.exec(ctx, firstCheck+`
 kill -0 "$(cat "$1/pid" 2>/dev/null)" 2>/dev/null || echo "the sink"`, nodeDir)
 		if err != nil || out != "" {
+			// A node Docker still lists as running whose processes are
+			// proved gone (gone.go) has nothing left to send.
+			if gone, why := n.processesGone(ctx); err != nil && gone {
+				fmt.Fprintf(w, "GONE node %s: %s\n", name, why)
+				continue
+			}
 			problems = append(problems, fmt.Sprintf("node %s is not blocked: %s %v", name, strings.ReplaceAll(out, "\n", ", "), err))
 		}
 	}
