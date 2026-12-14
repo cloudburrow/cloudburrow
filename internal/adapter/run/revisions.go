@@ -62,6 +62,8 @@ type krev struct {
 const (
 	labelService   = "serving.knative.dev/service"
 	labelConfigGen = "serving.knative.dev/configurationGeneration"
+	// labelKnativeRevision names a service revision on its pods.
+	labelKnativeRevision = "serving.knative.dev/revision"
 )
 
 // Revisions lists a Service's revisions.
@@ -308,6 +310,7 @@ func (r *RevisionsServer) DeleteRevision(ctx context.Context, req *runpb.DeleteR
 	if err := r.s.kn.DeleteRevision(ctx, krevision); err != nil {
 		return nil, err
 	}
+	r.s.shortenShutdown(ctx, labelKnativeRevision+"="+krevision)
 	op := r.s.ops.Create(serviceName, req.GetName())
 	_ = r.s.ops.Succeed(op.Name, FromKnativeRevision(kr, serviceName))
 	return r.s.toProtoOperation(op.Name)
