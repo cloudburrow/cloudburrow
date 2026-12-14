@@ -417,6 +417,8 @@
 # TestInterconnectToAnOnPremSiteThroughTheGoClient2383 159 s (given 320, doubled for CI's runners),
 # TestGcloudInterconnectToAnOnPremSite2383 29 s (given 60), TestTerraformInterconnectToAnOnPremSite2383
 # #2667 (2026-12-13): TestCloudSQLPhysicalBackupsMySQL56_2667 and TestCloudSQLPhysicalBackupsMySQL57_2667 (sql) carry twice their time on a Mac (74 and 90 s, one run, emulated amd64), until a CI run gives theirs.
+# Landing 222 triage (2026-12-14): TestCloudSQLPhysicalBackupsMySQL57_2667 took 252.6 s in main run 49317512828 (sql 12/33; 68 to 142 s in
+# earlier runs), past its 180 s row by more than 15 % and 8 s, so it is planned at 110 % of that time, 278 s.
 # #2445 (2026-12-12): TestCloudSQLPhysicalRestoreHighAvailability2445 and TestCloudSQLPhysicalRestoreReplica2445 (sqlreplicas) carry twice their time on a Mac (152 and 88 s, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # 28 s (given 60), TestInterconnectSiteThroughTheBrowser2383 9 s (given 60: it waits for a site to start).
 # #2412 and #2423, measured locally 2026-12-03 against one instance (images built):
@@ -3282,7 +3284,7 @@ vpcvms	b	TestFirewallPolicyFQDNsThroughTheBrowser2561	20
 served	c	TestZonalCloudDNS2350	5
 sql	c	TestCloudSQLPhysicalBackups2418	117
 sql	c	TestCloudSQLPhysicalBackupsMySQL56_2667	150
-sql	c	TestCloudSQLPhysicalBackupsMySQL57_2667	180
+sql	c	TestCloudSQLPhysicalBackupsMySQL57_2667	278
 sql	c	TestGcloudSQLPhysicalBackups2418	40
 # #2413 and #2424 (2026-12-03, a local instance with backupdr and compute): TestBackupDRRestoreHyperdiskPerf2424; TestBackupDRDataSourceUpsert2413 takes under 2 s
 sql	c	TestBackupDRRestoreHyperdiskPerf2424	139

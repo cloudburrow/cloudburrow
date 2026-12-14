@@ -33,6 +33,10 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   (main run 49301631734, memorystore 3/18, TestValkeyMaintenanceV1Beta2467).
 
 ### Testing
+- CI plans TestCloudSQLPhysicalBackupsMySQL57_2667 at 278 s, 110 % of the 252.6 s it took in main run 49317512828,
+  not the 180 s estimated before CI had timed it. That run's sql 12/33 planned 472 s around the 180 s, and its
+  compat tests ran so far past it that the browser step had 89 s left and the Database Migration Service page test
+  timed out in its cleanup. The sql shard stays at 33 parts, each planning at most 477 s of its 480 s budget.
 - The BYOC walk-through (TestByocWalkThroughCarriesAServiceAcrossClouds) requests the moved Cloud Run service on the
   Azure VM's node while no container of its revision runs there, rather than only looking: Cloud Run scales an idle
   revision to zero, as Google's does, and in main run 49301631734 (remotehosts 4/6) Knative did so 20 s after the
