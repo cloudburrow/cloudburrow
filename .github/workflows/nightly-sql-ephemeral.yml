@@ -597,6 +597,49 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # The Maven downloads of the poms the dataflow shard's tests resolve
+  # with Maven in a container they run (#2918: testdata/dataflowjava,
+  # Apache Beam's Java SDK, Dataflow runner and Google Cloud I/O for the
+  # Java pipelines; dataflowexpansion, Beam's expansion service for Google
+  # Cloud I/O; dataflowjdbc, the PostgreSQL JDBC driver;
+  # scripts/compat-shards.sh's COMPAT_MAVEN_FIXTURES), fetched once a pin
+  # and kept for the next nights as ci.yml's maven-fixtures job keeps the
+  # fixtures its compat parts build: the dataflow parts with such a test
+  # fetch an earlier night's copy (keep: "false", as several parts may run
+  # the same fixture's tests), and this job, one a fixture, uploads the set
+  # afresh on main. It never fails: a test's Maven fetches what is missing
+  # itself, checked against the same maven-checksums.sha256.
+  # TestNoJobFetchesFromMavenCentralBeyondItsCache holds matrix.image to
+  # the fixtures whose tests run here.
+  maven-fixtures:
+    name: dataflow fixture Maven downloads (${{ matrix.image }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [dataflowjava, dataflowexpansion, dataflowjdbc]
+    # actions: read for fetch-artifact.sh --from-main, an earlier night's
+    # artifact.
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            .github/actions/maven-downloads
+            .github/scripts/fetch-artifact.sh
+            .github/scripts/gh-api.sh
+            .github/scripts/maven-downloads.sh
+            testdata/dataflowjava
+            testdata/dataflowexpansion
+            testdata/dataflowjdbc
+          sparse-checkout-cone-mode: false
+      - uses: ./.github/actions/maven-downloads
+        with:
+          image: ${{ matrix.image }}
+
   # AlloyDB's server images (#2302, #2310, #2311, #2315), as ci.yml's
   # alloydb-ext-images, alloydb-rdkit-1 to 3 and alloydb-images jobs build
   # them, with the same steps (.github/actions/alloydb-ext-images,
@@ -1893,12 +1936,45 @@ jobs:
           # (scripts/compat-dataflow-modules.tsv, #2276), not every module's.
           modules=$(compat_dataflow_modules "$d/c" | tr '\n' ' ')
           echo "modules=$modules" | tee -a "$GITHUB_OUTPUT"
+          # The poms its tests resolve with Maven (#2918).
+          echo "maven_fixtures=$(compat_part_maven_fixtures "$d/items")" | tee -a "$GITHUB_OUTPUT"
           {
             echo "PART_DIR=$d"
             d=$(( $(date +%s) + 13 * 60 ))
             [ "$d" -le "$JOB_DEADLINE" ] || d=$JOB_DEADLINE
             echo "PART_DEADLINE=$d"
           } >> "$GITHUB_ENV"
+
+      # The Maven downloads of the poms this part's tests resolve with
+      # Maven in a container they run (#2918, compat_part_maven_fixtures):
+      # an earlier night's copy (the maven-fixtures job's), the gaps from
+      # Maven Central within 120 s, each file checked against the fixture's
+      # maven-checksums.sha256, in MAVEN_DOWNLOADS_<NAME>, which the test
+      # mounts read-only and seeds its Maven's local repository from
+      # (test/compat's mavenCopyDependencies). Each night's Java tests
+      # resolved Apache Beam's jars from Maven Central before. Nothing
+      # fails here: what is missing the test's Maven fetches itself.
+      - name: Fetch dataflowjava's Maven downloads
+        if: contains(format(' {0} ', steps.part.outputs.maven_fixtures), ' dataflowjava ')
+        uses: ./.github/actions/maven-downloads
+        with:
+          image: dataflowjava
+          budget: "120"
+          keep: "false"
+      - name: Fetch dataflowexpansion's Maven downloads
+        if: contains(format(' {0} ', steps.part.outputs.maven_fixtures), ' dataflowexpansion ')
+        uses: ./.github/actions/maven-downloads
+        with:
+          image: dataflowexpansion
+          budget: "120"
+          keep: "false"
+      - name: Fetch dataflowjdbc's Maven downloads
+        if: contains(format(' {0} ', steps.part.outputs.maven_fixtures), ' dataflowjdbc ')
+        uses: ./.github/actions/maven-downloads
+        with:
+          image: dataflowjdbc
+          budget: "120"
+          keep: "false"
 
       # The Flink job server's, the Beam SDKs' and the Flex Templates'
       # images fit a part's runner's 81 GB free; the disk is not cleared
@@ -2187,7 +2263,7 @@ jobs:
     name: no job took longer than 15 minutes, or its budget
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [matrix, bigquery-emulator, build, test-binaries, dataflow-templates-1, dataflow-templates-2, dataflow-templates, ranger-image, spark-jars, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, node-images, vm-images, instance-images, test-images, sql-ephemeral, spark, dataflow, nightly-coverage]
+    needs: [matrix, bigquery-emulator, build, test-binaries, dataflow-templates-1, dataflow-templates-2, dataflow-templates, ranger-image, spark-jars, maven-fixtures, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, node-images, vm-images, instance-images, test-images, sql-ephemeral, spark, dataflow, nightly-coverage]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:

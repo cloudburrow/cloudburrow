@@ -1058,6 +1058,20 @@ once a pin:
   with Debian's Maven 3.9 rather than a pom, run that step's `mvn` in the tools image with
   `-Daether.artifactResolver.postProcessor.trustedChecksums.record=true` and an empty local
   repository. Then copy `/opt/trusted/checksums.sha256` out, sorted.
+- **The poms the nightly's Dataflow tests resolve** (#2918). `testdata/dataflowjava` (Apache
+  Beam's Java SDK, Dataflow runner and Google Cloud I/O, for `TestJavaDataflow*`),
+  `testdata/dataflowexpansion` (Beam's expansion service for Google Cloud I/O, for the
+  cross-language tests) and `testdata/dataflowjdbc` (the PostgreSQL JDBC driver, for
+  `TestDataflowProvidedJdbcToBigQuery`) are resolved by test/compat's `mavenCopyDependencies`,
+  with Maven's dependency plugin in a container the test runs. That container mounts the
+  fixture's `MAVEN_DOWNLOADS_<NAME>` read-only at `/downloads`. Its local repository is seeded
+  from `/downloads/m2`, and the fixture's `maven.config` makes Maven check every jar and POM
+  against its `maven-checksums.sha256`, failing on any the list lacks. They are in
+  `COMPAT_MAVEN_FIXTURES` too. Their tests run only in the nightly, so the nightly's dataflow
+  parts fetch them as ci.yml's compat parts fetch the fixtures (`keep: "false"`, `budget: "120"`).
+  The nightly's own `maven-fixtures` job uploads each set afresh on main. Regenerate a list with
+  `test-image.sh maven-lock <name>`. For a fixture without a Dockerfile, that resolves the pom in
+  the tests' own image (`beamJavaBuildImage`); remove that image by ID when done.
 - **The Kafka Connect plugins.** Before its prefetch each `instance-images` job of a shard that
   serves `managedkafka` fetches the newest `kafka-connect-plugins-<hash of
   internal/kafkaconnectimage/kafkaconnectimage.go>` artifact an earlier main run kept into the
@@ -1070,7 +1084,8 @@ once a pin:
   or a fixture's (any Dockerfile under `testdata/` or `test/*/testdata/`) Maven step does not
   mount `maven-downloads`, seed its local repository, turn on trusted checksums, or log its
   transfers; when a compat function builds a fixture without `mavenDownloadsArgs`, or a fixture's
-  test list or parts' fetch falls out of step; when a workflow builds a test image without the
+  test list or parts' fetch falls out of step; when test code runs Maven or Gradle in a container
+  other than through `mavenCopyDependencies`, or names a Maven Central URL; when a workflow builds a test image without the
   action or runs an instance-images prefetch without the plugins' fetch, or when any other
   workflow step names a Maven Central or Apache archive host (the nightly's `spark-jars`, which
   carries its jars the same way, excepted).

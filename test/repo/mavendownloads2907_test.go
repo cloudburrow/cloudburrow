@@ -404,6 +404,17 @@ func checkMavenFixtures(t *testing.T, root string, images []string, pin []string
 			t.Fatal(err)
 		}
 	}
+	// The poms compat tests resolve with Maven in a container they run
+	// (#2918), and the compat functions that resolve each.
+	runs := checkMavenRuns(t, root)
+	for n := range runs {
+		if slices.Contains(fixtures, n) {
+			t.Errorf("%s is both a fixture image and a pom a test resolves with mavenCopyDependencies", n)
+			continue
+		}
+		fixtures = append(fixtures, n)
+		dirs[n] = filepath.Join("testdata", n)
+	}
 	slices.Sort(fixtures)
 	listed := strings.Fields(compatShardsVar(t, "COMPAT_MAVEN_FIXTURES"))
 	if got := slices.Sorted(slices.Values(listed)); !slices.Equal(got, fixtures) {
@@ -430,6 +441,9 @@ func checkMavenFixtures(t *testing.T, root string, images []string, pin []string
 	}
 	fset := token.NewFileSet()
 	builders := map[string][]string{}
+	for n, calls := range runs {
+		builders[n] = append(builders[n], calls...)
+	}
 	for _, f := range files {
 		src, err := os.ReadFile(f)
 		if err != nil {
@@ -483,8 +497,56 @@ func checkMavenFixtures(t *testing.T, root string, images []string, pin []string
 		}
 	}
 
-	// ci.yml: the maven-fixtures job keeps each fixture's set, and a compat
-	// part with a test that builds one fetches it after choosing its tests.
+	// Where each fixture's tests run: ci.yml's compat parts, or the
+	// nightly's dataflow parts (COMPAT_DATAFLOW_TESTS, which ci.yml leaves
+	// to nightly-sql-ephemeral.yml).
+	dataflow := regexp.MustCompile(compatShardsVar(t, "COMPAT_DATAFLOW_TESTS"))
+	nightly := regexp.MustCompile(compatShardsVar(t, "COMPAT_NIGHTLY_TESTS"))
+	var ciFixtures, dataflowFixtures []string
+	for _, n := range fixtures {
+		listed := regexp.MustCompile(compatShardsVar(t, "COMPAT_MAVEN_FIXTURE_TESTS_"+n))
+		inCI, inDataflow := 0, 0
+		for name := range testNames {
+			if !listed.MatchString(name) {
+				continue
+			}
+			switch {
+			case dataflow.MatchString(name):
+				inDataflow++
+			case nightly.MatchString(name):
+				t.Errorf("%s (the %s fixture's) runs in a nightly shard other than dataflow, whose parts do not fetch the fixtures' Maven downloads: fetch them there, and check it here", name, n)
+			default:
+				inCI++
+			}
+		}
+		if inCI > 0 {
+			ciFixtures = append(ciFixtures, n)
+		}
+		if inDataflow > 0 {
+			dataflowFixtures = append(dataflowFixtures, n)
+		}
+	}
+
+	// Each workflow's maven-fixtures job keeps its fixtures' sets, and each
+	// of its parts with a test of one fetches it after choosing its tests.
+	for _, wfc := range []struct {
+		file     string
+		fixtures []string
+		jobs     []string
+	}{
+		{"ci.yml", ciFixtures, []string{"compat", "compat-b", "compat-retry"}},
+		{"nightly-sql-ephemeral.yml", dataflowFixtures, []string{"dataflow"}},
+	} {
+		checkMavenFixtureJobs(t, wfc.file, wfc.fixtures, wfc.jobs)
+	}
+}
+
+// checkMavenFixtureJobs: file's maven-fixtures job keeps exactly fixtures'
+// Maven downloads (matrix.image), and each of jobs fetches each fixture's
+// (.github/actions/maven-downloads, image: <name>, keep: "false") after its
+// part step names the part's fixtures, when that names it.
+func checkMavenFixtureJobs(t *testing.T, file string, fixtures, jobs []string) {
+	t.Helper()
 	var wf struct {
 		Jobs map[string]struct {
 			Permissions map[string]string `yaml:"permissions"`
@@ -494,12 +556,13 @@ func checkMavenFixtures(t *testing.T, root string, images []string, pin []string
 			Steps []mdStep `yaml:"steps"`
 		} `yaml:"jobs"`
 	}
-	if err := yaml.Unmarshal([]byte(readWorkflow(t, "ci.yml")), &wf); err != nil {
+	if err := yaml.Unmarshal([]byte(readWorkflow(t, file)), &wf); err != nil {
 		t.Fatal(err)
 	}
 	keeper, ok := wf.Jobs["maven-fixtures"]
 	if !ok {
-		t.Fatal("ci.yml has no maven-fixtures job to keep the fixtures' Maven downloads for the next runs")
+		t.Errorf("%s has no maven-fixtures job to keep the fixtures' Maven downloads (%v) for the next runs", file, fixtures)
+		return
 	}
 	var kept []string
 	if m, ok := keeper.Strategy.Matrix.(map[string]any); ok {
@@ -509,15 +572,16 @@ func checkMavenFixtures(t *testing.T, root string, images []string, pin []string
 			}
 		}
 	}
-	if got := slices.Sorted(slices.Values(kept)); !slices.Equal(got, fixtures) {
-		t.Errorf("ci.yml's maven-fixtures matrix.image = %v; want the fixtures %v", kept, fixtures)
+	want := slices.Sorted(slices.Values(fixtures))
+	if got := slices.Sorted(slices.Values(kept)); !slices.Equal(got, want) {
+		t.Errorf("%s's maven-fixtures matrix.image = %v; want the fixtures whose tests run there, %v", file, kept, want)
 	}
 	for _, n := range fixtures {
 		parts := 0
-		for _, job := range []string{"compat", "compat-b", "compat-retry"} {
+		for _, job := range jobs {
 			j, ok := wf.Jobs[job]
 			if !ok {
-				t.Errorf("ci.yml has no %s job", job)
+				t.Errorf("%s has no %s job", file, job)
 				continue
 			}
 			part, fetch := -1, -1
@@ -531,18 +595,165 @@ func checkMavenFixtures(t *testing.T, root string, images []string, pin []string
 				}
 			}
 			if part < 0 || fetch < part {
-				t.Errorf("ci.yml's %s does not fetch the %s fixture's Maven downloads (.github/actions/maven-downloads, image: %s, keep: \"false\", if its part's maven_fixtures names it) after choosing its tests", job, n, n)
+				t.Errorf("%s's %s does not fetch the %s fixture's Maven downloads (.github/actions/maven-downloads, image: %s, keep: \"false\", if its part's maven_fixtures names it) after choosing its tests", file, job, n, n)
 				continue
 			}
 			if j.Permissions["actions"] != "read" {
-				t.Errorf("ci.yml's %s fetches an earlier main run's artifact without permissions actions: read", job)
+				t.Errorf("%s's %s fetches an earlier main run's artifact without permissions actions: read", file, job)
 			}
 			parts++
 		}
 		if parts == 0 {
-			t.Errorf("no compat job fetches the %s fixture's Maven downloads", n)
+			t.Errorf("no %s job fetches the %s fixture's Maven downloads", file, n)
 		}
 	}
+}
+
+// mavenCentralRe matches a Maven Central host.
+var mavenCentralRe = regexp.MustCompile(`https?://(repo1\.maven\.org|repo\.maven\.apache\.org|central\.maven\.org)/`)
+
+// mavenCmdRe matches a Maven or Gradle command in a string.
+var mavenCmdRe = regexp.MustCompile(`(^|[\s;&|(])(mvn|mvnw|\./mvnw|gradle|gradlew|\./gradlew)(\s|$)`)
+
+// checkMavenRuns (#2918): no test code (the Go sources under test/, but
+// test/repo's) runs Maven or Gradle in a container it docker-runs, or
+// names a Maven Central URL, but through test/compat's
+// mavenCopyDependencies, which mounts the fixture's Maven downloads
+// read-only (mavenDownloadsMount, MAVEN_DOWNLOADS_<NAME>), seeds its local
+// repository from them, turns on Maven's trusted checksums against the
+// fixture's maven-checksums.sha256 and logs Maven's transfers (no -q). The
+// nightly's Dataflow Java tests resolved Apache Beam's jars from Maven
+// Central every night, outside the maven-downloads sets (buildBeamJava,
+// beamExpansionService, and the PostgreSQL JDBC driver's download). It
+// answers each fixture mavenCopyDependencies is called with (testdata/
+// <name>, each checked here) and the calls that resolve it.
+func checkMavenRuns(t *testing.T, root string) map[string][]string {
+	t.Helper()
+	fset := token.NewFileSet()
+	runs := map[string][]string{}
+	callRe := regexp.MustCompile(`\bmavenCopyDependencies\(t, ctx, "([a-z0-9]+)"`)
+	helper := false
+	err := filepath.WalkDir(filepath.Join(root, "test"), func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && (d.Name() == "node_modules" || d.Name() == "testdata" || p == filepath.Join(root, "test", "repo")) {
+			return filepath.SkipDir
+		}
+		if d.IsDir() || !strings.HasSuffix(p, ".go") {
+			return nil
+		}
+		src, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		af, err := parser.ParseFile(fset, p, src, 0)
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(root, p)
+		// Every literal, in a function or not (a const).
+		ast.Inspect(af, func(n ast.Node) bool {
+			if bl, ok := n.(*ast.BasicLit); ok && bl.Kind == token.STRING && mavenCentralRe.MatchString(bl.Value) {
+				t.Errorf("%s:%d names Maven Central (%s): resolve the file with mavenCopyDependencies, from a fixture's pom and maven-checksums.sha256, which CI fetches once a pin (#2918)",
+					rel, fset.Position(bl.Pos()).Line, bl.Value)
+			}
+			return true
+		})
+		for _, decl := range af.Decls {
+			fd, ok := decl.(*ast.FuncDecl)
+			if !ok || fd.Body == nil {
+				continue
+			}
+			var lits []string
+			ast.Inspect(fd.Body, func(n ast.Node) bool {
+				if bl, ok := n.(*ast.BasicLit); ok && bl.Kind == token.STRING {
+					lits = append(lits, strings.Trim(bl.Value, "\"`"))
+				}
+				return true
+			})
+			body := string(src[fset.Position(fd.Body.Pos()).Offset:fset.Position(fd.Body.End()).Offset])
+			for _, m := range callRe.FindAllStringSubmatch(body, -1) {
+				call := `\b` + fd.Name.Name + `\(`
+				if fd.Recv != nil {
+					call = `\.` + fd.Name.Name + `\(`
+				}
+				if !slices.Contains(runs[m[1]], call) {
+					runs[m[1]] = append(runs[m[1]], call)
+				}
+			}
+			mvn := false
+			for _, l := range lits {
+				if mavenCmdRe.MatchString(l) {
+					mvn = true
+				}
+			}
+			if !mvn || !slices.Contains(lits, "docker") || !slices.Contains(lits, "run") {
+				continue
+			}
+			if fd.Name.Name != "mavenCopyDependencies" || filepath.Base(p) != "mavendownloads2916_test.go" {
+				t.Errorf("%s (%s) runs Maven or Gradle in a container it docker-runs: resolve the pom with mavenCopyDependencies, which takes the fixture's Maven downloads (MAVEN_DOWNLOADS_<NAME>) and checks every file (#2918)", fd.Name.Name, rel)
+				continue
+			}
+			helper = true
+			script := strings.Join(lits, "")
+			for _, want := range []string{
+				"cp /w/maven.config /w/.mvn/maven.config",
+				"cp /w/maven-checksums.sha256 /w/trusted/checksums.sha256",
+				"if [ -d /downloads/m2 ]; then cp -R /downloads/m2/. /w/m2/; fi",
+				"mvn -B -Dmaven.repo.local=/w/m2 ",
+			} {
+				if !strings.Contains(script, want) {
+					t.Errorf("mavenCopyDependencies's Maven run does not %q: its fixture's Maven downloads would go unused or unchecked", want)
+				}
+			}
+			if !strings.Contains(body, "mavenDownloadsMount(name)...") {
+				t.Error("mavenCopyDependencies does not mount the fixture's Maven downloads (mavenDownloadsMount(name)...)")
+			}
+			if regexp.MustCompile(`\bmvn\b[^&;|]* -q\b`).MatchString(script) {
+				t.Error("mavenCopyDependencies runs mvn -q, which hides the HTTP status of a refused download")
+			}
+			if regexp.MustCompile(`\bgradle`).MatchString(script) {
+				t.Error("mavenCopyDependencies runs Gradle, which no maven-downloads set covers")
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !helper {
+		t.Error("test/compat has no mavenCopyDependencies running Maven in a container: the checks above checked nothing")
+	}
+	mount, err := os.ReadFile(filepath.Join(root, "test", "compat", "mavendownloads2916_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(mount), `return []string{"-v", abs + ":/downloads:ro"}`) {
+		t.Error(`mavenDownloadsMount does not mount MAVEN_DOWNLOADS_<NAME> read-only at /downloads (return []string{"-v", abs + ":/downloads:ro"})`)
+	}
+	for n := range runs {
+		dir := filepath.Join(root, "testdata", n)
+		for _, f := range []string{"pom.xml", "maven-checksums.sha256"} {
+			if _, err := os.Stat(filepath.Join(dir, f)); err != nil {
+				t.Errorf("mavenCopyDependencies resolves testdata/%s, which has no %s", n, f)
+			}
+		}
+		b, err := os.ReadFile(filepath.Join(dir, "maven.config"))
+		if err != nil {
+			t.Errorf("mavenCopyDependencies resolves testdata/%s, which has no maven.config to turn on Maven's trusted checksums", n)
+			continue
+		}
+		for _, on := range []string{"trustedChecksums=true", "trustedChecksums.failIfMissing=true"} {
+			if !strings.Contains(string(b), "-Daether.artifactResolver.postProcessor."+on+"\n") {
+				t.Errorf("testdata/%s/maven.config lacks -Daether.artifactResolver.postProcessor.%s: the seeded files would go unchecked against maven-checksums.sha256", n, on)
+			}
+		}
+		if !strings.Contains(string(b), "-Daether.trustedChecksumsSource.summaryFile.basedir=/w/trusted\n") {
+			t.Errorf("testdata/%s/maven.config does not read the trusted checksums from /w/trusted, where mavenCopyDependencies puts maven-checksums.sha256", n)
+		}
+	}
+	return runs
 }
 
 // dockerRuns are a Dockerfile's RUN instructions, each with its

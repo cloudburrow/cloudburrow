@@ -11,7 +11,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -27,12 +28,11 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-// The PostgreSQL JDBC driver the JDBC templates are given (driverJars),
-// from Maven Central (BSD-2-Clause), checked against its SHA-256.
-const (
-	pgJDBCURL    = "https://repo1.maven.org/maven2/org/postgresql/postgresql/42.6.1/postgresql-42.6.1.jar"
-	pgJDBCSHA256 = "cb0774fd7d09b239e21e9d04b3744a40877bff463a8d58c3f407cf7d976c3557"
-)
+// pgJDBCSHA256 is the SHA-256 of the PostgreSQL JDBC driver the JDBC
+// templates are given (driverJars), org.postgresql:postgresql:42.6.1 from
+// Maven Central (BSD-2-Clause): testdata/dataflowjdbc, whose
+// maven-checksums.sha256 pins the same.
+const pgJDBCSHA256 = "cb0774fd7d09b239e21e9d04b3744a40877bff463a8d58c3f407cf7d976c3557"
 
 // jdbcSource is a Cloud SQL for PostgreSQL instance with a private IP on
 // the project's default network, holding the table people (name, age):
@@ -101,18 +101,13 @@ func (s jdbcSource) url() string { return "jdbc:postgresql://" + s.privateIP + "
 // its gs:// path.
 func putJDBCDriver(t *testing.T, ctx context.Context, sc *storage.Client, bucket string) string {
 	t.Helper()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, pgJDBCURL, nil)
+	// Resolved in a container (mavenCopyDependencies: in CI from the
+	// nightly's copy, else from Maven Central), not by the test binary,
+	// which CI runs behind its egress block (test/tools/gocage).
+	work := mavenCopyDependencies(t, ctx, "dataflowjdbc", "")
+	b, err := os.ReadFile(filepath.Join(work, "deps", "postgresql-42.6.1.jar"))
 	if err != nil {
-		t.Fatal(err)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatalf("download the PostgreSQL JDBC driver: %v", err)
-	}
-	b, err := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	if err != nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("download the PostgreSQL JDBC driver: %v %s", err, resp.Status)
+		t.Fatalf("the PostgreSQL JDBC driver: %v", err)
 	}
 	if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) != pgJDBCSHA256 {
 		t.Fatalf("the PostgreSQL JDBC driver's SHA-256 is %x; want %s", sum, pgJDBCSHA256)

@@ -724,6 +724,21 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   names its HTTP status. `TestNoJobFetchesFromMavenCentralBeyondItsCache` now also covers every
   Dockerfile under `testdata/` and `test/*/testdata/`, the compat functions that build them, and
   the parts that run their tests.
+- CI: the nightly's Dataflow tests no longer resolve Apache Beam's jars, Beam's expansion service
+  for Google Cloud I/O and the PostgreSQL JDBC driver from Maven Central every night (#2918).
+  They ran `mvn -q dependency:copy-dependencies` and `dependency:copy` in containers they
+  started, with no pinned list, and fetched the JDBC driver over HTTP from the test binary, which
+  the egress cage refuses. `testdata/dataflowjava`, and the new `testdata/dataflowexpansion` and
+  `testdata/dataflowjdbc` poms, now each pin every jar and POM in a `maven-checksums.sha256`
+  (2,083, 221 and 221 files), which Maven's trusted checksums enforce (`failIfMissing`).
+  test/compat's `mavenCopyDependencies` mounts the fixture's `MAVEN_DOWNLOADS_<NAME>` read-only and
+  seeds the local repository from it. It logs each transfer (no `-q`) and how many files came from
+  Maven Central. The nightly's dataflow parts fetch an earlier night's copy with
+  `.github/actions/maven-downloads`, and a new nightly `maven-fixtures` job keeps it fresh on
+  main. Without the copy, Maven fetches from Maven Central as before, checked against the same
+  list. `TestNoJobFetchesFromMavenCentralBeyondItsCache` now also fails when test code runs Maven
+  or Gradle in a container other than through `mavenCopyDependencies`, or names a Maven Central
+  URL.
 - Managed Kafka Connect's plugin downloads no longer wait forever on a server that never answers
   (#2907): each request's wait for a response is bounded by the same 60 s stall bound as a stalled
   body, and retried, where before it lasted until the caller gave up (main run 49198198654's
