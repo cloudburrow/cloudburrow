@@ -231,3 +231,54 @@ func dockerfileBases(dockerfile string) []string {
 	}
 	return out
 }
+
+// BuildSteps are the COPY, ADD and RUN instructions of the Dockerfiles
+// Prefetch builds (the node, kernel, Jupyter and Ranger Admin images),
+// each on one line, as written (#2913): BuildKit names their build cache
+// records after them. The Spark images those builds start from are in
+// Docker's image store when they run, so BuildKit records their layers
+// without a "pulled from" name; these steps' records, and the layers
+// below them, are how the cache those builds made is told apart.
+func BuildSteps() []string {
+	kernel, _ := kernelFS.ReadFile("kernel/Dockerfile")
+	jupyter, _ := jupyterFS.ReadFile("jupyter/Dockerfile")
+	var out []string
+	for _, df := range []string{string(nodeDockerfile), string(kernel), string(jupyter), rangerDockerfile()} {
+		for _, in := range dockerfileInstructions(df) {
+			f := strings.Fields(in)
+			switch strings.ToUpper(f[0]) {
+			case "COPY", "ADD", "RUN":
+				if !slices.Contains(out, in) {
+					out = append(out, in)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// dockerfileInstructions are a Dockerfile's instructions, one per entry,
+// with their line continuations joined and comment lines left out.
+func dockerfileInstructions(dockerfile string) []string {
+	var out []string
+	var cur strings.Builder
+	for _, l := range strings.Split(dockerfile, "\n") {
+		t := strings.TrimSpace(l)
+		if strings.HasPrefix(t, "#") || (t == "" && cur.Len() == 0) {
+			continue
+		}
+		if s, ok := strings.CutSuffix(strings.TrimRight(l, " \t\r"), "\\"); ok {
+			cur.WriteString(s)
+			continue
+		}
+		cur.WriteString(l)
+		if in := strings.TrimSpace(cur.String()); in != "" {
+			out = append(out, in)
+		}
+		cur.Reset()
+	}
+	if in := strings.TrimSpace(cur.String()); in != "" {
+		out = append(out, in)
+	}
+	return out
+}

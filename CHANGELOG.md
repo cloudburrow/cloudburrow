@@ -689,7 +689,8 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   cluster with `FAILED_PRECONDITION` and the refusal's own message, not `UNKNOWN` behind "Apache
   Spark is not available on this instance". `prefetch` removes the BuildKit cache its Dataproc image
   builds made (some 10 GB): only the records new since it started that descend from those builds'
-  base images or are their `cloudburrow-*` cache mounts, each by `docker buildx prune --filter
+  base images or their own Dockerfile steps, the new unnamed base layers below those, their `ADD`
+  downloads and their `cloudburrow-*` cache mounts, each by `docker buildx prune --filter
   id=<ID>`, so no other project's build cache is touched.
 
 - Cloud Logging keeps a burst's earlier entries again (#2875, main run 49172733506):

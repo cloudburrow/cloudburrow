@@ -66,7 +66,7 @@ func buildCacheFixture() (before, after map[string]CacheRecord) {
 func TestPrefetchPrunesOnlyItsOwnBuildCache2913(t *testing.T) {
 	before, after := buildCacheFixture()
 	bases := []string{sparkBase, "cloudburrow.local/dataproc-node:abc", "maven:3.9.11-eclipse-temurin-8@sha256:mmmm"}
-	got := OwnBuildCache(before, after, bases, []string{"cloudburrow-ranger-2.8.0-m2", "cloudburrow-ranger-apt-lists"})
+	got := OwnBuildCache(before, after, bases, []string{"cloudburrow-ranger-2.8.0-m2", "cloudburrow-ranger-apt-lists"}, nil)
 	want := []string{"jup-last", "jup-pip", "node-copy", "jup-base", "m2", "node-run", "ranger-base"}
 	if s1, s2 := slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want)); !slices.Equal(s1, s2) {
 		t.Fatalf("OwnBuildCache = %v, want %v", got, want)
@@ -128,7 +128,7 @@ func TestPrefetchBuildCachePruneCommand2913(t *testing.T) {
 	before, after := buildCacheFixture()
 	d := &buildCacheDocker{recs: after, refuse: "node-copy"}
 	n, errs := CleanBuildCache(context.Background(), d, before, []string{sparkBase, "cloudburrow.local/dataproc-node:abc",
-		"maven:3.9.11-eclipse-temurin-8@sha256:mmmm"}, []string{"cloudburrow-ranger-2.8.0-m2"})
+		"maven:3.9.11-eclipse-temurin-8@sha256:mmmm"}, []string{"cloudburrow-ranger-2.8.0-m2"}, nil)
 	if n != 6 || len(errs) != 1 || !strings.Contains(errs[0].Error(), "node-copy") {
 		t.Errorf("CleanBuildCache = %d, %v; want 6 pruned and node-copy's refusal", n, errs)
 	}
@@ -157,6 +157,62 @@ func TestCanonicalRef2913(t *testing.T) {
 	} {
 		if got := canonicalRef(in); got != want {
 			t.Errorf("canonicalRef(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// TestPrefetchPrunesUnnamedBaseLayersAndItsSteps2913: a build from an
+// image Docker's image store already holds gets no "pulled from" record:
+// BuildKit records the image's layers unnamed. The builds' records are
+// then told by their Dockerfile steps (a COPY with its ${ARG}s expanded,
+// a RUN as written with its continuations joined), with what descends
+// from them and the new layers below them; but not a layer another
+// build also stands on, nor that build. An ADD's download is theirs; a
+// cache mount BuildKit names with a leading "/" is too.
+func TestPrefetchPrunesUnnamedBaseLayersAndItsSteps2913(t *testing.T) {
+	before := recs(rec("old-layer", ""), rec("old-step", "[2/2] COPY x /opt/cloudburrow/", "old-layer"))
+	after := recs(before["old-layer"], before["old-step"],
+		rec("l1", ""), rec("l2", "", "l1"), rec("l3", "", "l2"),
+		rec("copy", "[2/4] COPY requirements-3.5.txt fetch.sh /opt/cloudburrow/", "l3"),
+		rec("run", "mount / from exec /bin/sh -c set -e;     bash /opt/cloudburrow/fetch.sh /opt/cloudburrow/almond-${SCALA}.lock /opt/almond/lib", "copy"),
+		rec("child", "[4/4] WORKDIR /tmp", "run"),
+		// Another image's layers on l2, then another build's step on it.
+		rec("m1", "", "l2"), rec("m2", "[ 2/3] COPY python.tar.gz /tmp/cb-python.tar.gz", "m1"),
+		rec("t1", "", "old-layer"), rec("theirs", "mount / from exec /bin/sh -c npm ci", "t1"),
+		rec("x1", ""), rec("x2", "", "x1"), rec("xs", "[2/2] COPY app.py /app/", "x2"),
+		rec("x3", "", "x2"),
+		rec("url", "http url https://archive.apache.org/dist/ranger/2.8.0/apache-ranger-2.8.0.tar.gz"),
+		rec("other-url", "http url https://example.com/x.tar.gz"),
+		rec("ctx", "copy /context /"),
+		CacheRecord{ID: "apt", Type: "exec.cachemount", Reclaimable: true,
+			Description: `cached mount /var/cache/apt from exec /bin/sh -c sh /cloudburrow/apt-install python3 with id "/cloudburrow-ranger-apt-cache"`},
+		CacheRecord{ID: "theirs-apt", Type: "exec.cachemount", Reclaimable: true,
+			Description: `cached mount /var/cache/apt from exec /bin/sh -c apt-get install x with id "/var/cache/apt"`},
+	)
+	// The step of another build ours shares a layer with.
+	after["x3"] = rec("x3", "", "l1")
+	steps := []string{
+		"COPY requirements-${PY}.txt fetch.sh /opt/cloudburrow/",
+		"RUN set -e;     bash /opt/cloudburrow/fetch.sh /opt/cloudburrow/almond-${SCALA}.lock /opt/almond/lib",
+		"COPY python.tar.gz /tmp/cb-python.tar.gz",
+		"ADD --checksum=sha256:0690 https://archive.apache.org/dist/ranger/2.8.0/apache-ranger-2.8.0.tar.gz /src/apache-ranger-2.8.0.tar.gz",
+		"RUN --mount=type=cache,id=cloudburrow-ranger-apt-cache,target=/var/cache/apt sh /cloudburrow/apt-install python3",
+	}
+	got := OwnBuildCache(before, after, nil, []string{"cloudburrow-ranger-apt-cache"}, steps)
+	// l1 stays: x3, another build's, stands on it.
+	want := []string{"l2", "l3", "copy", "run", "child", "m1", "m2", "url", "apt"}
+	if s1, s2 := slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want)); !slices.Equal(s1, s2) {
+		t.Fatalf("OwnBuildCache = %v, want %v", s1, s2)
+	}
+	pos := map[string]int{}
+	for i, id := range got {
+		pos[id] = i
+	}
+	for _, id := range got {
+		for _, p := range after[id].Parents {
+			if j, ok := pos[p]; ok && j < pos[id] {
+				t.Errorf("%s is pruned before its child %s", p, id)
+			}
 		}
 	}
 }

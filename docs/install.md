@@ -740,8 +740,12 @@ What `prefetch` stores in `<state dir>/cache`, and how:
   The BuildKit cache Dataproc's image builds make (some 10 GB) is removed when they end, however
   they end (#2913): only the records that were not in Docker's build cache when they started and
   that descend from the images they build from (the Spark images, the Ranger Admin image's Maven
-  base, the node images they build) or are their own `cloudburrow-ranger-*` cache mounts, each by
-  `docker buildx prune --all --force --filter id=<record ID>`. No other build's cache is touched.
+  base, the node images they build) or from their own Dockerfile steps, the new unnamed layers below
+  those (BuildKit names no "pulled from" record for a base Docker's image store already holds) unless
+  another build stands on them too, the files their `ADD`s fetched, and their own
+  `cloudburrow-ranger-*` cache mounts, each by `docker buildx prune --all --force --filter id=<record
+  ID>`. No other build's cache is touched. A few small records nothing ties to those builds (each
+  build's context, under 100 MB in all) stay until Docker trims its build cache.
 
   An image `up` loads into Docker from the cache is recorded by its ID in the instance directory
   (`loaded-images.json`), with whether Docker held that ID before the load (#2913). `stop` and

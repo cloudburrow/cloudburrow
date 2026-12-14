@@ -345,13 +345,14 @@ func prefetchDataproc(ctx context.Context, cfg config.Config, keep map[string]bo
 
 // pruneDataprocBuildCache removes the build cache records Dataproc's
 // image builds made since before (dockergc.CleanBuildCache): the ones
-// that descend from bases, the images they start from, and their own
-// cache mounts. Not the caller's context: an interrupted prefetch still
+// that descend from bases, the images they start from, or from their own
+// Dockerfile steps, the unnamed layers below those, and their own cache
+// mounts. Not the caller's context: an interrupted prefetch still
 // cleans up.
 func pruneDataprocBuildCache(before map[string]dockergc.CacheRecord, bases []string, out io.Writer) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	n, errs := dockergc.CleanBuildCache(ctx, dockerGCRunner, before, bases, sparkproc.BuildCacheMounts())
+	n, errs := dockergc.CleanBuildCache(ctx, dockerGCRunner, before, bases, sparkproc.BuildCacheMounts(), sparkproc.BuildSteps())
 	if n > 0 {
 		fmt.Fprintf(out, "removed %d build cache record(s) Dataproc's image builds made\n", n)
 	}
