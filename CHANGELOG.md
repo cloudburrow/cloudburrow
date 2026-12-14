@@ -672,6 +672,14 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- CI: the three Google API relay tests of #2689 run in their shards again. The run shard serves
+  Cloud Storage and Kubernetes Engine as `RUN_STORAGE` and `RUN_GKE`, which
+  `TestRelayServesOfficialClientsByName2689` and its GKE twin now read, and the computevms shard
+  now serves Cloud Storage as `VM_STORAGE` for `TestComputeVMGuestCurlsGoogleAPIsByName2689`;
+  each had skipped in every shard. The compat coverage check leaves the SubmitBuild runtime builds
+  (#2696, #2759, #2775) to functions.yml, `TestCloudSQLServerPhysicalBackup2667` to a run whose
+  user accepted SQL Server's licence and `TestAlloyDBLogBurst2810` to a run that sets its rate,
+  as it does their siblings (main run 49172733506).
 - A new Standard GKE cluster is RUNNING only once kube-dns has left its control plane node for
   its nodes again (#2546, #2575): the CLI's Kubernetes Engine backend lacked `SettleSystemPods`,
   so the wait never ran and kube-dns pods kept the control plane's address (main run

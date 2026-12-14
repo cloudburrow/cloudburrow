@@ -90,7 +90,9 @@ var relayClientArgs = map[string][]string{
 // JAVA_TOOL_OPTIONS names, so the Java read proves a real JDK loads it.
 func TestRelayServesOfficialClientsByName2689(t *testing.T) {
 	h := New(t)
-	h.Endpoint(EnvStorage)
+	// The run shard serves Cloud Storage as RUN_STORAGE (main run
+	// 49172733506: under the shared name alone it skipped in every shard).
+	shardEndpoint(h, "CLOUDBURROW_TEST_RUN_STORAGE", EnvStorage)
 	c := runClient(t, h)
 	kubeconfig := strings.TrimSpace(os.Getenv(envKubeconfig))
 	cluster := strings.TrimSpace(os.Getenv("CLOUDBURROW_TEST_CLUSTER"))
@@ -213,7 +215,10 @@ func relayClientRead(ctx context.Context, base, host string) (string, int) {
 // answers the name with its own Service for the relay.
 func TestRelayServesOfficialClientsByNameOnGKE2689(t *testing.T) {
 	h := New(t)
-	h.Endpoint(EnvStorage)
+	// The run shard's names for Cloud Storage and Kubernetes Engine, as
+	// TestRelayServesOfficialClientsByName2689's.
+	shardEndpoint(h, "CLOUDBURROW_TEST_RUN_STORAGE", EnvStorage)
+	shardEndpoint(h, "CLOUDBURROW_TEST_RUN_GKE", EnvGKE)
 	g, _ := gkeClients(t, h)
 	for _, bin := range []string{"kubectl", "docker"} {
 		if _, err := exec.LookPath(bin); err != nil {

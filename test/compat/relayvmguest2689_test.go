@@ -30,7 +30,8 @@ import (
 // (internal/workloadca). The certificate the guest sees is the relay's.
 func TestComputeVMGuestCurlsGoogleAPIsByName2689(t *testing.T) {
 	h := New(t)
-	h.Endpoint(EnvStorage)
+	// The computevms shard serves Cloud Storage as VM_STORAGE.
+	shardEndpoint(h, "CLOUDBURROW_TEST_VM_STORAGE", EnvStorage)
 	opts := computeOpts(t, h)
 	addr := h.Endpoint(EnvCompute)
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
