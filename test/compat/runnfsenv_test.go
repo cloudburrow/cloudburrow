@@ -3,6 +3,7 @@
 package compat
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -75,8 +76,24 @@ spec:
 	if raw, err := apply.CombinedOutput(); err != nil {
 		t.Fatalf("start the NFS server: %v\n%s", err, raw)
 	}
+	// The server outlives every pod that mounts it: registered first, this
+	// cleanup runs after the test's own (which delete its services and
+	// jobs), waits for their pods to be gone, and only then deletes the
+	// server and waits for it. A pod whose NFS server went first is left
+	// with a hard mount nothing answers, and the node with it could not
+	// stop: run 4/29's TestConsoleRunNFSVolume (main run 49221467433's
+	// retry and Landings 213 and 215) and crossservice 23/36's
+	// TestGcloudRunDeployNFSVolume (main run 49268166348) each passed
+	// within 30 s of the part's `cloudburrow stop`, whose `docker stop` of
+	// the node never saw it exit.
+	var ip string
 	t.Cleanup(func() {
-		_ = exec.Command("kubectl", "--kubeconfig", kubeconfig, "delete", "namespace", nfsNamespace, "--wait=false").Run()
+		if ip != "" {
+			waitNFSClientsGone(t, kubeconfig, ip, 3*time.Minute)
+		}
+		if raw, err := exec.Command("kubectl", "--kubeconfig", kubeconfig, "delete", "namespace", nfsNamespace, "--wait=true", "--timeout=180s").CombinedOutput(); err != nil {
+			t.Errorf("deleting the NFS server: %v\n%s", err, raw)
+		}
 	})
 	if _, err := kubectl("wait", "--for=condition=Ready", "pod/nfs", "--timeout=180s"); err != nil {
 		t.Fatal(err)
@@ -94,6 +111,88 @@ spec:
 		}
 	}
 	return ip, kubectl
+}
+
+// waitNFSClientsGone waits, up to d, until no pod in the cluster that has
+// not finished mounts an export of server, inline or through a claim on
+// a PersistentVolume of it (a Cloud Run service's, internal/adapter/run's
+// nfsClaims), and fails the test if one is still there.
+func waitNFSClientsGone(t *testing.T, kubeconfig, server string, d time.Duration) {
+	t.Helper()
+	get := func(kind string) ([]byte, error) {
+		return exec.Command("kubectl", "--kubeconfig", kubeconfig, "get", kind, "-A", "-o", "json").Output()
+	}
+	var (
+		left []string
+		err  error
+	)
+	for deadline := time.Now().Add(d); ; time.Sleep(2 * time.Second) {
+		var pvs, pods []byte
+		if pvs, err = exec.Command("kubectl", "--kubeconfig", kubeconfig, "get", "pv", "-o", "json").Output(); err == nil {
+			if pods, err = get("pods"); err == nil {
+				if left, err = nfsClients(pvs, pods, server); err == nil && len(left) == 0 {
+					return
+				}
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Errorf("pods still mount the NFS server %s %s after their services and jobs were deleted: %v %v", server, d, left, err)
+			return
+		}
+	}
+}
+
+// nfsClients names the pods of a `kubectl get pods -A -o json` list that
+// have not finished (a Succeeded or Failed pod's volumes are unmounted) and
+// mount an export of server: an inline nfs volume, or a claim bound to one
+// of the `kubectl get pv -o json` list's NFS PersistentVolumes of it.
+func nfsClients(pvList, podList []byte, server string) ([]string, error) {
+	var pvs struct {
+		Items []struct {
+			Spec struct {
+				NFS      *struct{ Server string } `json:"nfs"`
+				ClaimRef *struct{ Namespace, Name string }
+			}
+		}
+	}
+	if err := json.Unmarshal(pvList, &pvs); err != nil {
+		return nil, err
+	}
+	claims := map[string]bool{}
+	for _, pv := range pvs.Items {
+		if pv.Spec.NFS != nil && pv.Spec.NFS.Server == server && pv.Spec.ClaimRef != nil {
+			claims[pv.Spec.ClaimRef.Namespace+"/"+pv.Spec.ClaimRef.Name] = true
+		}
+	}
+	var pods struct {
+		Items []struct {
+			Metadata struct{ Namespace, Name string }
+			Spec     struct {
+				Volumes []struct {
+					NFS                   *struct{ Server string }    `json:"nfs"`
+					PersistentVolumeClaim *struct{ ClaimName string } `json:"persistentVolumeClaim"`
+				}
+			}
+			Status struct{ Phase string }
+		}
+	}
+	if err := json.Unmarshal(podList, &pods); err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, p := range pods.Items {
+		if p.Status.Phase == "Succeeded" || p.Status.Phase == "Failed" {
+			continue
+		}
+		for _, v := range p.Spec.Volumes {
+			if (v.NFS != nil && v.NFS.Server == server) ||
+				(v.PersistentVolumeClaim != nil && claims[p.Metadata.Namespace+"/"+v.PersistentVolumeClaim.ClaimName]) {
+				out = append(out, p.Metadata.Namespace+"/"+p.Metadata.Name)
+				break
+			}
+		}
+	}
+	return out, nil
 }
 
 func nfsVolume(name, server, path string, readOnly bool) *runpb.Volume {

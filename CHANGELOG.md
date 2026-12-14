@@ -32,6 +32,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   49221467433 and 49268166348). It excuses such a node only on proof read from the host's /proc: its
   init has left its network namespace and no process on the host is in its cgroup; on Docker Desktop
   or a remote Docker nothing is proved and the node is reported as before.
+- `cloudburrow stop` gives each kind node's stop its own bound (`cluster.NodeStopTimeout`, 3 minutes) rather than
+  what was left of the instance's 30-s shutdown timeout, which killed the second `docker stop` of a node whose exit
+  Docker missed (#2897) mid-way (main runs 49221467433 and 49268166348: "docker stop ...: signal: killed").
+- The compat suite's Cloud Run NFS server now outlives the pods that mount it: its cleanup waits for every unfinished
+  pod with its export (inline, or through a claim on its PersistentVolume), then deletes it and waits. Deleted first,
+  it left a hard mount nothing answered, and the node could not stop (run 4/29 and crossservice 23/36).
 
 ### Kubernetes Engine
 - CI: the "fetch the local AI generation model" job checks out `.github/scripts/fetch-url.sh`, which `scripts/localai-models.sh` calls on a cache miss. The whisper pin changed the cache key, so main run 49145958734 missed the cache and the fetch stopped on the missing script.
