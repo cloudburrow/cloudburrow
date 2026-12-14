@@ -514,6 +514,9 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   beside the `.dsc` (debianutils 5.23.2), instead of failing on it.
 
 ### Developer tools
+- CI: offline.yml's new nightly `functions` job proves Cloud Run functions offline on amd64 nodes. It prefetches the buildpacks group, starts `up --offline` behind the kind egress block, then builds, deploys and calls Go, Node.js and Python sources with `TestFunctionsSubmitBuildRuntimes2696`. The job fails on any GOOGLE, BLOCKED, LOCALNAME or UNPREFETCHED line or registry.k8s.io in the block's check, and on any Docker pull from off the machine after `up` starts (#2759).
+- Tests: `TestFunctionsSubmitBuildRuntimes2696`'s `nodejs` source has no start script, so Google's buildpack starts it with `node index.js`. A new `nodejs-npm-start` subtest keeps the `npm run start` path, which Google uses when `package.json` has a start script. offline.yml's job leaves that subtest out: npm's update check looks up registry.npmjs.org, which an offline instance cannot reach (#2759).
+- Tests: `TestFunctionsSubmitBuildRuntimes2696`'s Python source answers POST, as its Go and Node.js sources do. Its first amd64 deploy, offline in the run above, got 501 "Unsupported method ('POST')": the source had only `do_GET`, and the harness calls functions with POST.
 
 - **`up` loads its offline cache three images at a time (#2620).** The host images (the kind node,
   storage and BigQuery images) and the node images `cloudburrow prefetch` cached load side by side

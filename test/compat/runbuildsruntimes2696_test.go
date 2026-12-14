@@ -40,9 +40,22 @@ func main() {
 }
 `),
 	},
+	// No start script: Google's Node.js buildpack (pkg/nodejs/npm.go's
+	// DefaultStartCommand) then runs `node index.js`, from "main". With a
+	// start script it runs `npm run start`, and npm's update check looks
+	// up registry.npmjs.org from the running function, which an offline
+	// instance has no route to (#2759); nodejs-npm-start below covers
+	// that path, online.
 	"nodejs": {
-		"package.json": []byte(`{"name":"hello","version":"1.0.0","main":"index.js","scripts":{"start":"node index.js"}}` + "\n"),
+		"package.json": []byte(`{"name":"hello","version":"1.0.0","main":"index.js"}` + "\n"),
 		"index.js":     []byte("require('http').createServer((q, s) => s.end('built with nodejs')).listen(process.env.PORT || 8080);\n"),
+	},
+	// A start script: Google's buildpack starts the function with
+	// `npm run start`. offline.yml's functions job leaves this subtest
+	// out (see nodejs); functions.yml's online part runs it.
+	"nodejs-npm-start": {
+		"package.json": []byte(`{"name":"hello","version":"1.0.0","main":"index.js","scripts":{"start":"node index.js"}}` + "\n"),
+		"index.js":     []byte("require('http').createServer((q, s) => s.end('built with nodejs-npm-start')).listen(process.env.PORT || 8080);\n"),
 	},
 	"python": {
 		"requirements.txt": []byte(""),
@@ -56,6 +69,11 @@ class H(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b"built with python")
 
+    # functionRequest calls a function with POST, as the Go and Node.js
+    # sources answer any method (#2759: offline.yml's amd64 run got 501
+    # "Unsupported method ('POST')" from a source with do_GET alone).
+    do_POST = do_GET
+
 
 http.server.HTTPServer(("", int(os.environ.get("PORT", "8080"))), H).serve_forever()
 `),
@@ -64,8 +82,8 @@ http.server.HTTPServer(("", int(os.environ.get("PORT", "8080"))), H).serve_forev
 
 // covers: google.cloud.run.v2.Builds/SubmitBuild
 //
-// TestFunctionsSubmitBuildRuntimes2696 builds a Go, a Node.js and a
-// Python source with buildpack_build through SubmitBuild. Google's builder
+// TestFunctionsSubmitBuildRuntimes2696 builds a Go, a Node.js (started
+// with node, and with npm run start) and a Python source with buildpack_build through SubmitBuild. Google's builder
 // installs each language's runtime during the build: online from Google,
 // under `up --offline` from the offline cache (prefetch's buildpacks
 // group), through the build's own registry, with no outside name
@@ -78,7 +96,7 @@ func TestFunctionsSubmitBuildRuntimes2696(t *testing.T) {
 	bc := buildsClient(t, h)
 	rc := runClient(t, h)
 	removeNewPackVolumes(t)
-	for _, lang := range []string{"go", "nodejs", "python"} {
+	for _, lang := range []string{"go", "nodejs", "nodejs-npm-start", "python"} {
 		t.Run(lang, func(t *testing.T) {
 			buildRuntimeSource(t, h.For(t), bc, rc, lang, runtimeSources[lang], "", "built with "+lang)
 		})
@@ -129,6 +147,6 @@ func buildRuntimeSource(t *testing.T, h *Harness, bc *run.BuildsClient, rc *run.
 	svc := deployFunction(ctx, t, h, rc, id, imageURI)
 	code, body := functionRequest(t, ingress(t), hostOf(t, svc.GetUri()), "", nil)
 	if code != http.StatusOK || !strings.Contains(body, answer) {
-		t.Errorf("GET / = %d %q; want %q", code, body, answer)
+		t.Errorf("POST / = %d %q; want %q", code, body, answer)
 	}
 }

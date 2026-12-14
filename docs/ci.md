@@ -759,6 +759,19 @@ does (`TestNightlyJobsTimeOutWithin15Minutes`):
   binaries from `cmd/cloudburrow` under `-test.timeout 12m`, with no Go build but the probe's
   (`TestOfflineWorkflowRunsPrebuiltBinaries`). The tests themselves took 4.1 and about 6.5
   minutes.
+  Its `functions` job (#2759) deploys Go, Node.js and Python functions built from source on the
+  runner's amd64 kind nodes under `up --offline`, which the maintainers' arm64 hosts cannot run
+  (Google's builder makes linux/amd64 images only). It runs `compat-binary`'s `compat.test` and
+  `cli`'s CLI: `prefetch --on-demand=buildpacks` for storage and Cloud Run, then `up --offline`
+  behind `scripts/kind-egress-block.sh` with no image cache of the block's own, then
+  `TestFunctionsSubmitBuildRuntimes2696`'s `go`, `nodejs` and `python` subtests. It fails unless all
+  three pass deployed, the block's check has no GOOGLE, BLOCKED, LOCALNAME or UNPREFETCHED line
+  and no registry.k8s.io, and Docker's image events from `up` on show no pull but the built images' from the build's
+  registry on `127.0.0.1` (`TestOfflineWorkflowDeploysFunctionsOnAMD64_2759`). The `nodejs` source has no start
+  script, so Google's Node.js buildpack starts it with `node index.js`. With a start script the
+  buildpack runs `npm run start`, and npm's update check then looks up registry.npmjs.org from the
+  function's pod, which the block refuses (run 49235961955). That path is the
+  `nodejs-npm-start` subtest, which `functions.yml` runs online and this job leaves out.
 - **`footprint.yml`** was one `make footprint` of 18 to 26 minutes, 13 of them `make build` with
   the BigQuery emulator built from source, and about 7 the measurements (run 46546510527). The
   emulator (from `ci.yml`'s cache) and `make build` are jobs of their own, as in `upgrade.yml`.

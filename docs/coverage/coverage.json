@@ -488,7 +488,7 @@
           "test/compat/functionsfields_test.go:62 TestFunctionsFields",
           "test/compat/runbuilds_test.go:138 TestRunSubmitBuildDockerDeploys",
           "test/compat/runbuilds_test.go:217 TestFunctionsSubmitBuildBuildpacks",
-          "test/compat/runbuildsruntimes2696_test.go:75 TestFunctionsSubmitBuildRuntimes2696",
+          "test/compat/runbuildsruntimes2696_test.go:93 TestFunctionsSubmitBuildRuntimes2696",
           "test/compat/runbuildsruntimes2759_test.go:111 TestFunctionsSubmitBuildPHPFunction2775",
           "test/compat/runbuildsruntimes2759_test.go:79 TestFunctionsSubmitBuildRuntimesMore2759"
         ]
