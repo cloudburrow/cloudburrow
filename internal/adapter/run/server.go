@@ -475,6 +475,9 @@ func (s *Server) DeleteService(ctx context.Context, req *runpb.DeleteServiceRequ
 	if err := s.kn.Delete(ctx, existing.Metadata.Name); err != nil {
 		return nil, err
 	}
+	// Its instances get Cloud Run's 10 s from SIGTERM to SIGKILL, not
+	// Knative's request timeout (shutdown.go).
+	s.shortenShutdown(ctx, labelService+"="+existing.Metadata.Name)
 	// Its K_* names (kenv.go); a failure leaves only an unread ConfigMap.
 	_ = s.kn.Kube.Delete(ctx, "configmap", kEnvConfigMapName(existing.Metadata.Name), true)
 	// Its volumes' mount pods and claims, once no other workload uses them.
