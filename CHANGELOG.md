@@ -26,6 +26,11 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ## [Unreleased]
 
+### Testing
+- TestGcloudStartIAPTunnel reads `gcloud config get-value auth/credential_file_override` from stdout alone: through
+  the tools container's shim gcloud's stderr note came after the value and was taken for the file's path (main run
+  49221467433, vpcvms 18/20).
+
 ### Kubernetes Engine
 - CI: the "fetch the local AI generation model" job checks out `.github/scripts/fetch-url.sh`, which `scripts/localai-models.sh` calls on a cache miss. The whisper pin changed the cache key, so main run 49145958734 missed the cache and the fetch stopped on the missing script.
 

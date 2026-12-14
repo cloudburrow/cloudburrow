@@ -348,8 +348,19 @@ func TestGcloudStartIAPTunnel(t *testing.T) {
 	// auth/credential_file_override is refreshed for, an authorized_user
 	// whose refresh token this instance answers for its own account, the
 	// fixture's.
-	lines := strings.Split(strings.TrimSpace(gc("config", "get-value", "auth/credential_file_override")), "\n")
-	credFile := strings.TrimSpace(lines[len(lines)-1]) // after gcloud's "Your active configuration" note
+	// The value from gcloud's stdout alone: its "Your active configuration
+	// is: [...]" note goes to stderr, and through the tools container's
+	// shim the two streams are not merged in the order gcloud wrote them,
+	// so the note came last (main run 49221467433, vpcvms 18/20).
+	get := exec.Command(gcloud, "config", "get-value", "auth/credential_file_override", "--quiet")
+	get.Env = env
+	var getErr strings.Builder
+	get.Stderr = &getErr
+	rawFile, err := get.Output()
+	if err != nil {
+		t.Fatalf("gcloud config get-value auth/credential_file_override: %v\n%s", err, getErr.String())
+	}
+	credFile := strings.TrimSpace(string(rawFile))
 	raw, err := os.ReadFile(credFile)
 	if err != nil {
 		t.Fatalf("reading gcloud's credential file: %v", err)
