@@ -38,23 +38,33 @@ import (
 )
 
 // DefaultLimit is how many entries the store keeps before the oldest go.
-const DefaultLimit = 20000
+// Cloud Logging keeps a bucket's entries for its retention, however many;
+// this is CloudBurrow's own bound, for the in-memory index of entries
+// whose bodies are on disk (spill.go). It was 20,000 until main run
+// 49172733506: postgis_tiger_geocoder's script under auto_explain wrote
+// about 24,000 plans, and pushed out the plans a client wrote before them.
+const DefaultLimit = 100000
 
-// DefaultByteLimit is how many bytes of entries (their wire size) the
-// store keeps before the oldest go (#2875): 20,000 entries of Cloud
-// Logging's 256 KiB (an AlloyDB extension script's auto_explain plans)
-// are 5 GB, which with Go's collector's headroom ran a 16 GB CI runner out
-// of memory.
-const DefaultByteLimit = 1 << 30
-
-// Store is a bounded, ordered log store.
+// Store is a bounded, ordered log store. It holds DefaultResidentBytes of
+// entries in memory and spills the oldest entries' bodies to disk past
+// that (spill.go); only its count bound drops entries.
 type Store struct {
-	mu        sync.Mutex
-	limit     int
-	byteLimit int64
-	// bytes is the entries' wire size, proto.Size's sum.
+	mu    sync.Mutex
+	limit int
+	// residentLimit is how many bytes of entries stay in memory.
+	residentLimit int64
+	// bytes is the in-memory entries' wire size, proto.Size's sum (a
+	// spilled entry's stub's).
 	bytes   int64
 	entries []*loggingpb.LogEntry
+	// spilled are the entries whose bodies are in the spill file, by
+	// their stubs; cold is how many of the oldest entries were looked at
+	// for spilling.
+	spilled     map[*loggingpb.LogEntry]spillRef
+	spill       *spillFile
+	spillDir    string
+	spillFailed bool
+	cold        int
 	// routed is where sinks sent an entry beyond its own parent's _Default
 	// bucket (#1395), for the entries that went anywhere else.
 	routed map[*loggingpb.LogEntry]*route
@@ -97,17 +107,7 @@ func NewStore(limit int) *Store {
 	if limit <= 0 {
 		limit = DefaultLimit
 	}
-	return &Store{limit: limit, byteLimit: DefaultByteLimit}
-}
-
-// SetByteLimit sets how many bytes of entries the store keeps (n > 0).
-func (s *Store) SetByteLimit(n int64) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if n > 0 {
-		s.byteLimit = n
-		s.evictLocked()
-	}
+	return &Store{limit: limit, residentLimit: DefaultResidentBytes}
 }
 
 // Observe sets who is told about each written entry.
@@ -124,7 +124,13 @@ type route struct {
 }
 
 // Reset removes every entry.
-func (s *Store) Reset() { s.mu.Lock(); s.entries, s.routed, s.bytes = nil, nil, 0; s.mu.Unlock() }
+func (s *Store) Reset() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.entries, s.routed, s.bytes = nil, nil, 0
+	s.spilled, s.cold, s.spillFailed = nil, 0, false
+	s.compactLocked()
+}
 
 // ResetProject removes the entries written to a project's logs, the
 // project named by any of names (its ID and its number), for a reset or a
@@ -142,8 +148,7 @@ func (s *Store) ResetProject(names ...string) {
 			}
 		}
 		if mine {
-			delete(s.routed, e)
-			s.bytes -= int64(proto.Size(e))
+			s.forgetLocked(e)
 			continue
 		}
 		kept = append(kept, e)
@@ -151,7 +156,8 @@ func (s *Store) ResetProject(names ...string) {
 	for i := len(kept); i < len(s.entries); i++ {
 		s.entries[i] = nil
 	}
-	s.entries = kept
+	s.entries, s.cold = kept, 0
+	s.compactLocked()
 }
 
 func (s *Store) append(es []*loggingpb.LogEntry, routes map[*loggingpb.LogEntry]*route) {
@@ -174,6 +180,7 @@ func (s *Store) appendAs(es []*loggingpb.LogEntry, routes map[*loggingpb.LogEntr
 		s.routed[e] = r
 	}
 	s.evictLocked()
+	s.spillLocked(len(es))
 	obs := s.observe
 	tails := make([]func(*loggingpb.LogEntry), 0, len(s.tails))
 	for _, fn := range s.tails {
@@ -191,18 +198,17 @@ func (s *Store) appendAs(es []*loggingpb.LogEntry, routes map[*loggingpb.LogEntr
 }
 
 // evictLocked drops the oldest entries while the store holds more than
-// its limit of entries or of bytes. The caller holds s.mu.
+// its limit of entries. The caller holds s.mu.
 func (s *Store) evictLocked() {
-	over := 0
-	for over < len(s.entries) && (len(s.entries)-over > s.limit || s.byteLimit > 0 && s.bytes > s.byteLimit) {
-		e := s.entries[over]
-		delete(s.routed, e)
-		s.bytes -= int64(proto.Size(e))
-		over++
-	}
+	over := max(len(s.entries)-s.limit, 0)
 	if over == 0 {
 		return
 	}
+	for _, e := range s.entries[:over] {
+		s.forgetLocked(e)
+	}
+	s.cold = max(s.cold-over, 0)
+	defer s.compactLocked()
 	// In place, so a full store's every write does not allocate the
 	// whole slice again (#1594): the soak's 20 entries a second each
 	// copied 20,000 pointers into a new array once the store was full.
@@ -285,7 +291,19 @@ type Server struct {
 // by in a linked dataset (#1602).
 func (s *Server) UseAdmin(a *Admin) {
 	s.admin = a
-	a.useEntries(func(ref bucketRef) ([]*loggingpb.LogEntry, error) { return s.readBucket(context.Background(), ref) })
+	a.useEntries(func(ref bucketRef) ([]*loggingpb.LogEntry, error) {
+		es, err := s.readBucket(context.Background(), ref)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]*loggingpb.LogEntry, len(es))
+		for i, e := range es {
+			if out[i], err = s.store.full(e); err != nil {
+				return nil, apierror.Internal(err, "reading %s", ref.name())
+			}
+		}
+		return out, nil
+	})
 	a.copies.mu.Lock()
 	a.clock = s.clock
 	a.copies.mu.Unlock()
@@ -302,7 +320,14 @@ func (s *Server) CountMatching(project, filter string, since time.Time) (int, er
 	n := 0
 	for _, e := range s.store.snapshot() {
 		p, _, err := resource.ParseLogName(e.GetLogName())
-		if err == nil && p == project && !e.GetTimestamp().AsTime().Before(since) && match(e) {
+		if err != nil || p != project || e.GetTimestamp().AsTime().Before(since) {
+			continue
+		}
+		whole, err := s.store.full(e)
+		if err != nil {
+			return 0, err
+		}
+		if match(whole) {
 			n++
 		}
 	}
@@ -651,7 +676,17 @@ func (s *Server) ListLogEntries(ctx context.Context, req *loggingpb.ListLogEntri
 			return nil, apierror.Wrap(err)
 		}
 		for _, e := range es {
-			if c := cursorOf(e); !seen[c] && src.holds(e, now) && m(e) {
+			c := cursorOf(e)
+			if seen[c] {
+				continue
+			}
+			// A spilled entry is read back to be matched, and only its
+			// stub kept until its page is cut (spill.go).
+			whole, err := s.store.full(e)
+			if err != nil {
+				return nil, apierror.Internal(err, "listing entries")
+			}
+			if src.holds(whole, now) && m(whole) {
 				seen[c] = true
 				found = append(found, e)
 			}
@@ -676,7 +711,15 @@ func (s *Server) ListLogEntries(ctx context.Context, req *loggingpb.ListLogEntri
 	if end > len(found) {
 		end = len(found)
 	}
-	resp := &loggingpb.ListLogEntriesResponse{Entries: found[start:end]}
+	page := make([]*loggingpb.LogEntry, 0, end-start)
+	for _, e := range found[start:end] {
+		whole, err := s.store.full(e)
+		if err != nil {
+			return nil, apierror.Internal(err, "listing entries")
+		}
+		page = append(page, whole)
+	}
+	resp := &loggingpb.ListLogEntriesResponse{Entries: page}
 	if end < len(found) {
 		b, err := json.Marshal(cursorOf(found[end-1]))
 		if err != nil {
@@ -726,14 +769,14 @@ func (s *Server) DeleteLog(ctx context.Context, req *loggingpb.DeleteLogRequest)
 			if r := s.store.routed[e]; r != nil {
 				goneRoutes[e] = r
 			}
-			delete(s.store.routed, e)
-			s.store.bytes -= int64(proto.Size(e))
+			s.store.forgetLocked(e)
 			continue
 		}
 		kept = append(kept, e)
 	}
 	clear(s.store.entries[len(kept):])
-	s.store.entries = kept
+	s.store.entries, s.store.cold = kept, 0
+	s.store.compactLocked()
 	s.store.mu.Unlock()
 	if !removed {
 		return nil, apierror.Wrap(apierror.NotFound("log %s not found", req.GetLogName()))

@@ -35,7 +35,6 @@ import (
 	"time"
 
 	"cloud.google.com/go/monitoring/apiv3/v2/monitoringpb"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
@@ -122,7 +121,7 @@ func (s loggingAdminScreen) usageSummary(project string) []console.PropertyGroup
 	var billable int64
 	for _, e := range api.ProjectEntries(project, time.Time{}, now) {
 		if r := e.GetReceiveTimestamp(); r != nil && now.Sub(r.AsTime()) > 30*24*time.Hour {
-			billable += int64(proto.Size(e))
+			billable += int64(api.EntrySize(e))
 		}
 	}
 	word := func(n int64) string {

@@ -53,7 +53,10 @@ func (s *Server) EnabledMetrics(project string) []*loggingpb.LogMetric {
 }
 
 // ProjectEntries are a project's stored entries with timestamps in
-// [from, to].
+// [from, to]. An entry whose body the store spilled to disk is its stub,
+// with its name, timestamps, insert ID, severity, resource, trace and span
+// but no payload or labels: Full reads it whole, and EntrySize is its
+// size.
 func (s *Server) ProjectEntries(project string, from, to time.Time) []*loggingpb.LogEntry {
 	var out []*loggingpb.LogEntry
 	for _, e := range s.store.snapshot() {
@@ -112,7 +115,14 @@ func (s *Server) MetricSamples(project, name string, from, to time.Time) ([]Metr
 	var out []MetricSample
 	for _, e := range entries {
 		t := e.GetTimestamp().AsTime()
-		if t.Before(from) || t.After(to) || !match(e) {
+		if t.Before(from) || t.After(to) {
+			continue
+		}
+		e, err := s.store.full(e)
+		if err != nil {
+			return nil, err
+		}
+		if !match(e) {
 			continue
 		}
 		received := t
@@ -262,7 +272,14 @@ func (s *Server) MatchEntries(project, filter string, extractors map[string]stri
 		if e.GetReceiveTimestamp() != nil {
 			received = e.GetReceiveTimestamp().AsTime()
 		}
-		if !received.After(after) || received.After(until) || !match(e) {
+		if !received.After(after) || received.After(until) {
+			continue
+		}
+		e, err := s.store.full(e)
+		if err != nil {
+			return nil, err
+		}
+		if !match(e) {
 			continue
 		}
 		smp := MetricSample{Entry: e, Labels: map[string]string{}}
