@@ -458,8 +458,8 @@ jobs:
   # image cache of the block's own, and TestFunctionsSubmitBuildRuntimes2696
   # builds each source through SubmitBuild, deploys it and reads its
   # answer. The job fails unless all three subtests pass, the block's check
-  # shows no GOOGLE, BLOCKED, LOCALNAME or UNPREFETCHED line and no
-  # registry.k8s.io, and Docker pulled nothing from `up` to the end of the
+  # shows no GOOGLE, LOCALNAME or UNPREFETCHED line and no registry.k8s.io
+  # (a workload's own BLOCKED attempt is a warning), and Docker pulled nothing from `up` to the end of the
   # tests but the built images, from the build's own registry on
   # 127.0.0.1 (the kind block watches the nodes only; Docker's image events
   # cover the host: #2904 found an offline `up` that pulled from Docker
@@ -606,15 +606,23 @@ jobs:
 
       - name: Check the kind nodes' egress block
         if: always()
-        # The check fails on a Google host; offline, nothing else may be
-        # tried either: no blocked attempt, no local name, no image a node
-        # asked for that the cache did not hold, and no registry.k8s.io.
+        # The check fails on a Google host and a local name. Offline, the
+        # instance may also need no image its cache lacks (UNPREFETCHED)
+        # and pull nothing from registry.k8s.io (#2759's criteria). A
+        # BLOCKED line is a deployed workload's own attempt, which the
+        # block refuses and names but which is not CloudBurrow's: in run
+        # 49235961955 the Node.js function's `npm start` looked up
+        # registry.npmjs.org as its pod stopped (npm's update check). They
+        # are listed as a warning.
         run: |
           set -o pipefail
           scripts/kind-egress-block.sh check "$RUNNER_TEMP/kindblock" cloudburrow-ci | tee kindblock-check.log
           for k in GOOGLE BLOCKED LOCALNAME UNPREFETCHED; do echo "$k $(grep -c "^$k " kindblock-check.log || true)"; done
-          if grep -E '^(GOOGLE|BLOCKED|LOCALNAME|UNPREFETCHED) ' kindblock-check.log || grep -F registry.k8s.io kindblock-check.log; then
-            echo "::error title=offline::the offline instance's nodes tried to reach off the machine"; exit 1
+          if grep -E '^(GOOGLE|LOCALNAME|UNPREFETCHED) ' kindblock-check.log || grep -F registry.k8s.io kindblock-check.log; then
+            echo "::error title=offline::the offline instance needed something from off the machine"; exit 1
+          fi
+          if grep -q '^BLOCKED ' kindblock-check.log; then
+            echo "::warning title=offline::$(grep -c '^BLOCKED ' kindblock-check.log) blocked attempt(s) from the deployed workloads (above)"
           fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

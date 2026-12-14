@@ -56,6 +56,11 @@ class H(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b"built with python")
 
+    # functionRequest calls a function with POST, as the Go and Node.js
+    # sources answer any method (#2759: offline.yml's amd64 run got 501
+    # "Unsupported method ('POST')" from a source with do_GET alone).
+    do_POST = do_GET
+
 
 http.server.HTTPServer(("", int(os.environ.get("PORT", "8080"))), H).serve_forever()
 `),
@@ -129,6 +134,6 @@ func buildRuntimeSource(t *testing.T, h *Harness, bc *run.BuildsClient, rc *run.
 	svc := deployFunction(ctx, t, h, rc, id, imageURI)
 	code, body := functionRequest(t, ingress(t), hostOf(t, svc.GetUri()), "", nil)
 	if code != http.StatusOK || !strings.Contains(body, answer) {
-		t.Errorf("GET / = %d %q; want %q", code, body, answer)
+		t.Errorf("POST / = %d %q; want %q", code, body, answer)
 	}
 }

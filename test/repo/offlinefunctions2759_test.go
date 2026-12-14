@@ -39,7 +39,7 @@ func TestOfflineWorkflowDeploysFunctionsOnAMD64_2759(t *testing.T) {
 		`grep -vE '^pull (127\.0\.0\.1|localhost):[0-9]+/'`,
 		// The block's check, with nothing tried off the machine.
 		`scripts/kind-egress-block.sh check "$RUNNER_TEMP/kindblock" cloudburrow-ci | tee kindblock-check.log`,
-		`grep -E '^(GOOGLE|BLOCKED|LOCALNAME|UNPREFETCHED) ' kindblock-check.log || grep -F registry.k8s.io kindblock-check.log`,
+		`grep -E '^(GOOGLE|LOCALNAME|UNPREFETCHED) ' kindblock-check.log || grep -F registry.k8s.io kindblock-check.log`,
 	} {
 		if !strings.Contains(body, w) {
 			t.Errorf("offline.yml's functions job does not contain %q", w)

@@ -765,7 +765,9 @@ does (`TestNightlyJobsTimeOutWithin15Minutes`):
   `cli`'s CLI: `prefetch --on-demand=buildpacks` for storage and Cloud Run, then `up --offline`
   behind `scripts/kind-egress-block.sh` with no image cache of the block's own, then
   `TestFunctionsSubmitBuildRuntimes2696`. It fails unless all three languages pass deployed, the
-  block's check has no GOOGLE, BLOCKED, LOCALNAME or UNPREFETCHED line and no registry.k8s.io, and
+  block's check has no GOOGLE, LOCALNAME or UNPREFETCHED line and no registry.k8s.io (a deployed
+  workload's own BLOCKED attempt, such as the Node.js function's `npm start` looking up
+  registry.npmjs.org as its pod stops, is a warning), and
   Docker's image events from `up` on show no pull but the built images' from the build's
   registry on `127.0.0.1` (`TestOfflineWorkflowDeploysFunctionsOnAMD64_2759`).
 - **`footprint.yml`** was one `make footprint` of 18 to 26 minutes, 13 of them `make build` with
