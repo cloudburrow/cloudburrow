@@ -95,7 +95,11 @@ func runStop(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stderr, "warning: releasing Compute Engine's encrypted disks: %v\n", err)
 	}
 	used := instanceNodeImages(ctx, cfg.Name)
-	if err := c.Stop(ctx); err != nil {
+	// The nodes' stop is bounded by the cluster package, a node at a
+	// time, not by the services' shutdown timeout: Docker's own stop of a
+	// node takes up to 20 s, and asking again for an exit Docker missed
+	// (#2897) needs more than the 30 s (main run 49221467433).
+	if err := c.Stop(context.WithoutCancel(ctx)); err != nil {
 		return describeClusterError(err)
 	}
 	fmt.Fprintf(stdout, "stopped cluster %s\n", c.Name())
