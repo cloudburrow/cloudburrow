@@ -835,7 +835,6 @@ crossservice	c	TestCloudAssetAnalyzeIamPolicyLongrunningBigQuery	8
 crossservice	c	TestCloudAssetAnalyzeIamPolicyServiceResources	11
 crossservice	c	TestCloudRunJobResolvesPrivateZones2350	191
 crossservice	c	TestCloudRunResolvesPrivateZones2350	150
-crossservice	c	TestComputeImageImportFromAVirtualDiskThroughTheGoClient	455
 crossservice	c	TestComputeImageImportFromCloudStorageThroughTheGoClient	278
 crossservice	c	TestEventarcAdvancedBusToCloudRun	45
 crossservice	c	TestEventarcAdvancedPipelineRunsAJob	6
@@ -3467,3 +3466,9 @@ gke	c	TestGKENodeLocalDNSUpdateCloudDNS2862	420
 # #2880 (2026-12-13, not yet measured: the disk was below the instance floor): two clusters made and deleted in turn, each with a probe pod and,
 # for the default one, the node-local-dns rollout; planned at 360 from #2851's 75 s and #2862's per-step times.
 gke	c	TestGKENodeLocalDNSDefault2880	360
+# Landing 219 triage (2026-12-14): TestComputeImageImportFromAVirtualDiskThroughTheGoClient imported and booted a VMDK and a VHD,
+# 406 s in main run 49221467433 and past its part's 480 s in 49234822310 (crossservice 2/35, a part of its own); split in two, a VMDK and a
+# VHD, each planned at 300: TestComputeImageImportFromCloudStorageThroughTheGoClient's 278 s (the same raw disk made, imported and booted
+# once) and the virtual disk's writing and upload, until a CI run gives their own.
+crossservice	c	TestComputeImageImportFromAVirtualDiskThroughTheGoClient	300
+crossservice	c	TestComputeImageImportFromAVHDThroughTheGoClient	300

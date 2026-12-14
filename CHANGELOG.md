@@ -686,6 +686,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- CI: `TestComputeImageImportFromAVirtualDiskThroughTheGoClient` imported and booted both a VMDK
+  and a VHD, and overran its 480 s part in main run 49234822310 (crossservice 2/35; 406 s in
+  49221467433). It is now two tests, the VMDK (with the descriptor-only refusal) and
+  `TestComputeImageImportFromAVHDThroughTheGoClient`, each planned at 300 s, with the same checks;
+  crossservice has 36 parts.
+
 - Cloud Run creates several services at once on a new instance again (main run 49198198654):
   each CreateService applies the shared `cloudburrow-run-k-env` MutatingAdmissionPolicy, and
   when two applied it together one failed with "Error from server (AlreadyExists): error when
