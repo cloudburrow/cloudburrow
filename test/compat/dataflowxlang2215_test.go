@@ -5,9 +5,7 @@ package compat
 import (
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -21,26 +19,20 @@ import (
 // (BeamJarExpansionService) when no expansion service is given.
 const beamGCPExpansionJar = "org.apache.beam:beam-sdks-java-io-google-cloud-platform-expansion-service:2.78.0"
 
-// beamExpansionService fetches beamGCPExpansionJar from Maven Central and
-// runs it on network, in the Beam Java 17 SDK image, as the Python SDK
-// runs it beside the submitting program; it answers the network the
-// submitting program runs on (the service's container's: the Python SDK
-// dials an expansion service with local credentials, which take a
-// loopback address only) and the service's address there.
+// beamExpansionService resolves beamGCPExpansionJar (testdata/
+// dataflowexpansion: in CI from the nightly's copy of it, else from Maven
+// Central, checked against its maven-checksums.sha256 either way,
+// mavenCopyDependencies) and runs it on network, in the Beam Java 17 SDK
+// image, as the Python SDK runs it beside the submitting program; it
+// answers the network the submitting program runs on (the service's
+// container's: the Python SDK dials an expansion service with local
+// credentials, which take a loopback address only) and the service's
+// address there.
 func beamExpansionService(t *testing.T, ctx context.Context, network string) (string, string) {
 	t.Helper()
-	work := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(work, "m2"), 0o777); err != nil {
-		t.Fatal(err)
-	}
-	script := "mvn -q -B -Dmaven.repo.local=/w/m2 dependency:copy -Dartifact=" + beamGCPExpansionJar +
-		" -DoutputDirectory=/w/jar && rm -rf /w/m2 && chmod -R a+rwX /w"
-	if out, err := exec.CommandContext(ctx, "docker", "run", "--rm", "-v", work+":/w", "-w", "/w", "--entrypoint", "sh",
-		beamJavaBuildImage, "-c", script).CombinedOutput(); err != nil {
-		t.Fatalf("fetch the expansion service: %v\n%s", err, out)
-	}
+	work := mavenCopyDependencies(t, ctx, "dataflowexpansion", "")
 	name := "cb-dfexp-" + fmt.Sprint(time.Now().UnixNano()%1e9)
-	jar := "/w/jar/beam-sdks-java-io-google-cloud-platform-expansion-service-2.78.0.jar"
+	jar := "/w/deps/beam-sdks-java-io-google-cloud-platform-expansion-service-2.78.0.jar"
 	if out, err := exec.CommandContext(ctx, "docker", "run", "-d", "--name", name, "--network", network, "-v", work+":/w:ro",
 		"--entrypoint", "java", beamJava17Image, "-jar", jar, "8097").CombinedOutput(); err != nil {
 		t.Fatalf("start the expansion service: %v\n%s", err, out)

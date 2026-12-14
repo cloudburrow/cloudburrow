@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -28,28 +26,15 @@ const beamJavaBuildImage = "maven:3.9.9-eclipse-temurin-17@sha256:" + mavenTemur
 const mavenTemurin17Digest = "f58d59b6273e785ac0a4477f6e9b5ba1d7731c75b906c0f7b34076f1851318cc"
 
 // buildBeamJava resolves testdata/dataflowjava's dependencies (Apache Beam
-// 2.78.0's Java SDK, its Dataflow runner and Google Cloud I/O, from Maven
-// Central) and compiles it, on the default network, into a directory it
-// answers: classes/ and deps/.
+// 2.78.0's Java SDK, its Dataflow runner and Google Cloud I/O: in CI from
+// the nightly's copy of them, else from Maven Central, checked against
+// its maven-checksums.sha256 either way, mavenCopyDependencies) and
+// compiles it, on the default network, into a directory it answers:
+// classes/ and deps/.
 func buildBeamJava(t *testing.T, ctx context.Context) string {
 	t.Helper()
-	work := t.TempDir()
-	src := filepath.Join(moduleRoot(t), "testdata", "dataflowjava")
-	if err := os.CopyFS(work, os.DirFS(src)); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(work, "m2"), 0o777); err != nil {
-		t.Fatal(err)
-	}
-	script := "mvn -q -B -Dmaven.repo.local=/w/m2 dependency:copy-dependencies -DoutputDirectory=/w/deps -DincludeScope=runtime" +
-		" && mkdir -p /w/classes && javac -nowarn --release 11 -d /w/classes -cp '/w/deps/*' $(find /w/src -name '*.java')" +
-		" && rm -rf /w/m2 && chmod -R a+rwX /w"
-	out, err := exec.CommandContext(ctx, "docker", "run", "--rm", "-v", work+":/w", "-w", "/w", "--entrypoint", "sh",
-		beamJavaBuildImage, "-c", script).CombinedOutput()
-	if err != nil {
-		t.Fatalf("build testdata/dataflowjava: %v\n%s", err, out)
-	}
-	return work
+	return mavenCopyDependencies(t, ctx, "dataflowjava",
+		"mkdir -p /w/classes && javac -nowarn --release 11 -d /w/classes -cp '/w/deps/*' $(find /w/src -name '*.java')")
 }
 
 // runBeamJava runs main of testdata/dataflowjava with args on network

@@ -1107,11 +1107,19 @@ COMPAT_TEST_IMAGE_TESTS_envdns='^TestEnvResolvesNoGoogleName$'
 # downloads", .github/actions/maven-downloads), once a pin, and the test
 # hands them to its build (test/compat's mavenDownloadsArgs). Main run
 # 49209574142 lost the relayclients build to Maven Central in all three
-# tries. test/repo's TestNoJobFetchesFromMavenCentralBeyondItsCache holds
-# each list to the tests that build the fixture, transitively.
-COMPAT_MAVEN_FIXTURES="relayclients pkgtools"
+# tries. And the poms compat tests resolve with Maven in a container they
+# run (#2918, test/compat's mavenCopyDependencies, which mounts
+# MAVEN_DOWNLOADS_<NAME>): testdata/dataflowjava, dataflowexpansion and
+# dataflowjdbc, whose tests run in nightly-sql-ephemeral.yml's dataflow
+# parts, which fetch them the same way. test/repo's
+# TestNoJobFetchesFromMavenCentralBeyondItsCache holds each list to the
+# tests that build or resolve the fixture, transitively.
+COMPAT_MAVEN_FIXTURES="relayclients pkgtools dataflowjava dataflowexpansion dataflowjdbc"
 COMPAT_MAVEN_FIXTURE_TESTS_relayclients='^TestRelayServesOfficialClientsByName(OnGKE)?2689$'
 COMPAT_MAVEN_FIXTURE_TESTS_pkgtools='^TestCloudAsset2366Packages$'
+COMPAT_MAVEN_FIXTURE_TESTS_dataflowjava='^TestJavaDataflow'
+COMPAT_MAVEN_FIXTURE_TESTS_dataflowexpansion='^Test(PythonDataflow(BigtableRead|BeamYAMLJavaProvider)|GoDataflowBigQuery(Read)?)$'
+COMPAT_MAVEN_FIXTURE_TESTS_dataflowjdbc='^TestDataflowProvidedJdbcToBigQuery$'
 # The AlloyDB server versions each test starts (#2621), which
 # compat_part_alloydb_majors reads.
 ALLOYDB_VERSIONS=${ALLOYDB_VERSIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/test/alloydb-versions.tsv}
