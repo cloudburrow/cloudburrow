@@ -1039,6 +1039,12 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # (compat_part_items and compat_part_seconds, each part checked), and the
 # physical backups test (sql 5/33) and the migration test (sql 13/33) are
 # no longer in one part.
+# Landing 223 triage (2026-12-14): main run 49342179737's sql 6/33
+# planned 473 s, but TestCloudSQLIAMGroupDatabaseRoles1524 took 100 s
+# (56 s row) and the instance's start 136 s, so the browser step had
+# 260 s for TestBackupDRComputeRestoresThroughThePages, whose body took
+# 255 s and whose VM cleanup the deadline stopped. With their rows at
+# 110 and 300 s sql stays at 33 parts, at most 479 s.
 # Landing 214 (2026-12-13): #2880's TestGKENodeLocalDNSDefault2880 (360 s)
 # takes gke's fullest part to 485 s at 37 parts: gke to 38
 # (compat_part_items and compat_part_seconds, each part checked), at
