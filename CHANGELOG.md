@@ -724,6 +724,16 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   names its HTTP status. `TestNoJobFetchesFromMavenCentralBeyondItsCache` now also covers every
   Dockerfile under `testdata/` and `test/*/testdata/`, the compat functions that build them, and
   the parts that run their tests.
+- CI: the nightly's `TestDataflowProvidedBigtableChangeStreamsToHBase` no longer downloads HBase's
+  binary release (386 MB) from archive.apache.org in the test binary every night (#2922). The
+  binary runs behind the egress cage, which refused the download (nightly run 49085529600). The
+  release is now pinned in `.github/scripts/apache-downloads.sh` and test/compat's `apachePins`.
+  The nightly's dataflow parts that run the test fetch an earlier night's copy into
+  `APACHE_DOWNLOADS`, and a new nightly `apache-downloads` job keeps it fresh on main. Gaps come
+  from Apache's CDN, then its archive, waiting out `Retry-After`. test/compat's `apacheDownload`
+  checks the copy's SHA-512, and downloads the file the same way when there is no copy. The new
+  `TestNoJobFetchesFromApacheBeyondItsCache` fails when test code under `test/` or `testdata/`
+  names an Apache download host outside that helper.
 - CI: the nightly's Dataflow tests no longer resolve Apache Beam's jars, Beam's expansion service
   for Google Cloud I/O and the PostgreSQL JDBC driver from Maven Central every night (#2918).
   They ran `mvn -q dependency:copy-dependencies` and `dependency:copy` in containers they

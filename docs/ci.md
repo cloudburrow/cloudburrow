@@ -1079,6 +1079,25 @@ once a pin:
   each file against its pin and fetches only the rest. Main's `managedkafka` shard uploads the
   directory again after its prefetch. `httpfetch.File` now bounds an attempt's wait for the
   response by its stall bound (60 s), so an unanswered request is retried rather than held.
+- **The Apache releases tests download** (#2922). The nightly's
+  `TestDataflowProvidedBigtableChangeStreamsToHBase` downloaded HBase's binary release (386 MB)
+  from archive.apache.org in the test binary every night. The binary runs behind gocage, which
+  refused it (nightly run 49085529600, dataflow 9/50: "download HBase: ... EOF"). Test code now
+  gets a pinned Apache release only through test/compat's `apacheDownload`. It reads the file
+  from `APACHE_DOWNLOADS` and checks its SHA-512. Without that copy it downloads the file from
+  `dlcdn.apache.org`, then `archive.apache.org/dist`, waiting out a 429 or 503's `Retry-After`,
+  within 10 minutes (1 when `APACHE_DOWNLOADS` was set). `.github/scripts/apache-downloads.sh`
+  holds the pins (the path under Apache's dist trees, and the SHA-512 Apache publishes) and
+  fetches them the same way, within `FETCH_BUDGET` (600 s). `.github/actions/apache-downloads`
+  restores the newest `apache-downloads-<hash of the pins>` artifact an earlier main run kept,
+  fetches the gaps, and sets `APACHE_DOWNLOADS`. The nightly's dataflow parts whose tests are in
+  `COMPAT_APACHE_DOWNLOAD_TESTS` (`compat_part_apache_downloads`) run it with `keep: "false"`
+  and `budget: "240"`. The nightly's `apache-downloads` job uploads the set afresh on main. To
+  add a release, add it to `apachePins` and the script's `pins`.
+  `TestNoJobFetchesFromApacheBeyondItsCache` (test/repo) fails when a test source under `test/`
+  or `testdata/` names an Apache download host outside `apacheMirrors` (the Dockerfiles' Maven
+  release fallback, inside their `maven-downloads` stage, excepted), and when the pins, the
+  test list or the jobs fall out of step.
 - These are artifacts, not Actions caches, which have no room for them ("The Actions cache
   budget"). `TestNoJobFetchesFromMavenCentralBeyondItsCache` (test/repo) fails when a test image's
   or a fixture's (any Dockerfile under `testdata/` or `test/*/testdata/`) Maven step does not
