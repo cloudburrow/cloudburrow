@@ -42,7 +42,7 @@ const (
 	// kafkaDiskOpenSh mounts the image $1 (made of $3 bytes, with an empty
 	// ext4 file system, the first time; grown to $3 if smaller) at $2, and
 	// makes the brokers' directory in it.
-	kafkaDiskOpenSh = `set -e
+	kafkaDiskOpenSh = nodeLoopAttachFn + `set -e
 img=$1; mnt=$2; size=$3
 mkdir -p "${img%/*}" "$mnt"
 if ! mountpoint -q "$mnt"; then
@@ -51,7 +51,7 @@ if ! mountpoint -q "$mnt"; then
     mkfs.ext4 -q -F -m 0 -E lazy_itable_init=1,lazy_journal_init=1,nodiscard "$img"
   fi
   [ "$(stat -c %s "$img")" -ge "$size" ] || truncate -s "$size" "$img"
-  loop=$(losetup -f --show "$img")
+  loop=$(loop_attach "$img")
   if ! mount "$loop" "$mnt"; then losetup -d "$loop"; exit 1; fi
   # Detached once unmounted.
   losetup -d "$loop" 2>/dev/null || true
