@@ -23,21 +23,43 @@ import (
 
 // TestComputeImageImportFromAVirtualDiskThroughTheGoClient (#2139), the
 // official compute/apiv1 REST client and Cloud Storage client: a VMDK
-// (stream-optimized, as VMware exports one) and a dynamic VHD, each the
-// virtual disk of one ext4 raw disk made as
-// TestComputeImageImportFromCloudStorageThroughTheGoClient makes its
-// disk.raw (mke2fs -d of the Debian VM image's root directories and a
-// marker file, in a network-less container), uploaded to the instance's
-// Cloud Storage and imported with images.insert's rawDisk.source naming
-// the file, as compute/docs/import/importing-virtual-disks imports a
-// VMDK or VHD. Each image is READY, of the raw disk's size, and boots: the
-// instance's startup-script reads the marker the imported disk carried. A
-// descriptor-only VMDK is refused on its operation.
+// (stream-optimized, as VMware exports one), the virtual disk of one ext4
+// raw disk made as TestComputeImageImportFromCloudStorageThroughTheGoClient
+// makes its disk.raw (mke2fs -d of the Debian VM image's root directories
+// and a marker file, in a network-less container), uploaded to the
+// instance's Cloud Storage and imported with images.insert's
+// rawDisk.source naming the file, as
+// compute/docs/import/importing-virtual-disks imports a VMDK. The image is
+// READY, of the raw disk's size, and boots: the instance's startup-script
+// reads the marker the imported disk carried. A descriptor-only VMDK is
+// refused on its operation. TestComputeImageImportFromAVHDThroughTheGoClient
+// does the same with a dynamic VHD: one test did both, and at 406 to over
+// 480 s it was a part of its own at the edge of its budget (main runs
+// 49221467433 and 49234822310, crossservice 2/35).
 //
 // Needs Compute Engine (with VMs) and Cloud Storage served, and docker on
 // this machine.
 // covers: compute.images.insert, compute.images.get, compute.images.delete, compute.globalOperations.get, compute.instances.insert, compute.instances.getSerialPortOutput, compute.instances.delete
 func TestComputeImageImportFromAVirtualDiskThroughTheGoClient(t *testing.T) {
+	importVirtualDiskAndBoot(t, "disk.vmdk")
+}
+
+// TestComputeImageImportFromAVHDThroughTheGoClient (#2139): a dynamic VHD
+// (as Hyper-V and Azure export one) of the same raw disk, imported with
+// images.insert's rawDisk.source and booted, as
+// TestComputeImageImportFromAVirtualDiskThroughTheGoClient imports a VMDK.
+//
+// Needs Compute Engine (with VMs) and Cloud Storage served, and docker on
+// this machine.
+// covers: compute.images.insert, compute.images.get, compute.images.delete, compute.globalOperations.get, compute.instances.insert, compute.instances.getSerialPortOutput, compute.instances.delete
+func TestComputeImageImportFromAVHDThroughTheGoClient(t *testing.T) {
+	importVirtualDiskAndBoot(t, "disk.vhd")
+}
+
+// importVirtualDiskAndBoot makes the raw disk, writes it as file (disk.vmdk
+// or disk.vhd), uploads and imports it, and boots a VM from the image; a
+// VMDK's test also has a descriptor-only VMDK refused.
+func importVirtualDiskAndBoot(t *testing.T, file string) {
 	h := New(t)
 	opts := computeOpts(t, h)
 	sc := storageClient(t, h)
@@ -86,43 +108,45 @@ func TestComputeImageImportFromAVirtualDiskThroughTheGoClient(t *testing.T) {
 	}
 	defer raw.Close()
 	st, _ := raw.Stat()
-	for _, f := range []struct {
-		name  string
-		write func(io.Writer) error
-	}{
-		{"disk.vmdk", func(w io.Writer) error { return vdisk.WriteVMDK(w, raw, st.Size(), true) }},
-		{"disk.vhd", func(w io.Writer) error { return vdisk.WriteVHD(w, raw, st.Size(), true) }},
-	} {
-		path := filepath.Join(out, f.name)
-		w, err := os.Create(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := f.write(w); err != nil {
-			t.Fatalf("%s: %v", f.name, err)
-		}
-		_ = w.Close()
-		r, _ := os.Open(path)
-		put(f.name, r)
-		_ = r.Close()
-		_ = os.Remove(path)
+	write := map[string]func(io.Writer) error{
+		"disk.vmdk": func(w io.Writer) error { return vdisk.WriteVMDK(w, raw, st.Size(), true) },
+		"disk.vhd":  func(w io.Writer) error { return vdisk.WriteVHD(w, raw, st.Size(), true) },
+	}[file]
+	if write == nil {
+		t.Fatalf("no virtual disk format for %s", file)
 	}
-	_ = os.Remove(filepath.Join(out, "disk.raw"))
-	put("desc.vmdk", strings.NewReader("# Disk DescriptorFile\nversion=1\nCID=fffffffe\nparentCID=ffffffff\ncreateType=\"monolithicFlat\"\nRW 6291456 FLAT \"disk-flat.vmdk\" 0\n"))
-
-	// A descriptor-only VMDK names its data in another file.
-	refused := "ct-vd-desc-" + sfx
-	op, err := images.Insert(ctx, &computepb.InsertImageRequest{Project: p, ImageResource: &computepb.Image{
-		Name: proto.String(refused), RawDisk: &computepb.RawDisk{Source: proto.String("gs://" + bucketName + "/desc.vmdk")}}})
+	path := filepath.Join(out, file)
+	w, err := os.Create(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := op.Wait(ctx); err == nil || !strings.Contains(err.Error(), "only monolithic VMDK files are supported") {
-		t.Fatalf("a descriptor-only VMDK: %v", err)
+	if err := write(w); err != nil {
+		t.Fatalf("%s: %v", file, err)
+	}
+	_ = w.Close()
+	r, _ := os.Open(path)
+	put(file, r)
+	_ = r.Close()
+	_ = os.Remove(path)
+	_ = os.Remove(filepath.Join(out, "disk.raw"))
+	if file == "disk.vmdk" {
+		put("desc.vmdk", strings.NewReader("# Disk DescriptorFile\nversion=1\nCID=fffffffe\nparentCID=ffffffff\ncreateType=\"monolithicFlat\"\nRW 6291456 FLAT \"disk-flat.vmdk\" 0\n"))
+
+		// A descriptor-only VMDK names its data in another file.
+		refused := "ct-vd-desc-" + sfx
+		op, err := images.Insert(ctx, &computepb.InsertImageRequest{Project: p, ImageResource: &computepb.Image{
+			Name: proto.String(refused), RawDisk: &computepb.RawDisk{Source: proto.String("gs://" + bucketName + "/desc.vmdk")}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := op.Wait(ctx); err == nil || !strings.Contains(err.Error(), "only monolithic VMDK files are supported") {
+			t.Fatalf("a descriptor-only VMDK: %v", err)
+		}
 	}
 
-	for i, file := range []string{"disk.vmdk", "disk.vhd"} {
-		imgName, vmName := fmt.Sprintf("ct-vd-%d-%s", i, sfx), fmt.Sprintf("ct-vd-vm-%d-%s", i, sfx)
+	{
+		kind := strings.TrimPrefix(file, "disk.")
+		imgName, vmName := fmt.Sprintf("ct-vd-%s-%s", kind, sfx), fmt.Sprintf("ct-vd-vm-%s-%s", kind, sfx)
 		t.Cleanup(func() {
 			c := context.Background()
 			if op, err := insts.Delete(c, &computepb.DeleteInstanceRequest{Project: p, Zone: zone, Instance: vmName}); err == nil {

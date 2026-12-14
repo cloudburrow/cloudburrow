@@ -20554,7 +20554,8 @@
           "test/compat/compute_test.go:384 TestTerraformComputeNetworkAndSubnetwork",
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
           "test/compat/computeimageimport_test.go:42 TestComputeImageImportFromCloudStorageThroughTheGoClient",
-          "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computeimagevdisk_test.go:43 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computeimagevdisk_test.go:55 TestComputeImageImportFromAVHDThroughTheGoClient",
           "test/compat/computevmstools_test.go:30 TestGcloudComputeInstances"
         ]
       },
@@ -20732,7 +20733,8 @@
         "tests": [
           "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
           "test/compat/computeimageimport_test.go:42 TestComputeImageImportFromCloudStorageThroughTheGoClient",
-          "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient"
+          "test/compat/computeimagevdisk_test.go:43 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computeimagevdisk_test.go:55 TestComputeImageImportFromAVHDThroughTheGoClient"
         ]
       },
       {
@@ -20748,7 +20750,8 @@
         "tests": [
           "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
           "test/compat/computeimageimport_test.go:42 TestComputeImageImportFromCloudStorageThroughTheGoClient",
-          "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computeimagevdisk_test.go:43 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computeimagevdisk_test.go:55 TestComputeImageImportFromAVHDThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
         ]
       },
@@ -20772,7 +20775,8 @@
           "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
           "test/compat/computecryptloops2536_test.go:87 TestComputeCryptReleasesLoops2536",
           "test/compat/computeimageimport_test.go:42 TestComputeImageImportFromCloudStorageThroughTheGoClient",
-          "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient"
+          "test/compat/computeimagevdisk_test.go:43 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computeimagevdisk_test.go:55 TestComputeImageImportFromAVHDThroughTheGoClient"
         ]
       },
       {
@@ -21236,7 +21240,8 @@
           "test/compat/computeconcurrentboot2250_test.go:34 TestComputeConcurrentVMBootsAnswerSSH2250",
           "test/compat/computecryptloops2536_test.go:87 TestComputeCryptReleasesLoops2536",
           "test/compat/computeimageimport_test.go:42 TestComputeImageImportFromCloudStorageThroughTheGoClient",
-          "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computeimagevdisk_test.go:43 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computeimagevdisk_test.go:55 TestComputeImageImportFromAVHDThroughTheGoClient",
           "test/compat/computemigrepair2220_test.go:34 TestComputeMIGRepairs2220",
           "test/compat/computepublicimages2759_test.go:24 TestComputeVMFromEachPublicImage2759",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
@@ -21320,7 +21325,8 @@
           "test/compat/cloudsqlreadpools2345_test.go:55 TestCloudSQLReadPoolPrivateServiceConnect",
           "test/compat/computeconcurrentboot2250_test.go:34 TestComputeConcurrentVMBootsAnswerSSH2250",
           "test/compat/computeimageimport_test.go:42 TestComputeImageImportFromCloudStorageThroughTheGoClient",
-          "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computeimagevdisk_test.go:43 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computeimagevdisk_test.go:55 TestComputeImageImportFromAVHDThroughTheGoClient",
           "test/compat/computepublicimages2759_test.go:24 TestComputeVMFromEachPublicImage2759",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
         ]
@@ -21350,7 +21356,8 @@
           "test/compat/computeconcurrentboot2250_test.go:34 TestComputeConcurrentVMBootsAnswerSSH2250",
           "test/compat/computediskciphertext_test.go:51 TestComputeDiskVolumeIsCiphertextWhileTheVMWrites",
           "test/compat/computeimageimport_test.go:42 TestComputeImageImportFromCloudStorageThroughTheGoClient",
-          "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computeimagevdisk_test.go:43 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computeimagevdisk_test.go:55 TestComputeImageImportFromAVHDThroughTheGoClient",
           "test/compat/computepublicimages2759_test.go:24 TestComputeVMFromEachPublicImage2759",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
