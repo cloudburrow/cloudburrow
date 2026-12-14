@@ -608,6 +608,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   installer, and the 7 packages of the Functions Framework's lockfile. Under `up --offline` a Ruby
   or PHP build runs the mirror beside it: the build resolves those hosts to it, and trusts a CA
   made for that one build (`SSL_CERT_FILE`). Other gems still need the network or `vendor/cache`.
+- CI: a compat part that a slow runner's setup left too little time is retried once, on a new
+  runner, in the same run (#2902). Such a part refuses its tests ("setup ran long") before any
+  starts; when no test of its job had started it now passes with a warning, marked refused, and the
+  new `compat-refused` and `compat-retry` jobs run it again with the same steps and 15 minutes. A
+  part in which any test ran, or whose retry refuses again, still fails. `every compat test ran in
+  a shard` counts a refused part by its retry's logs, `ci-green` needs both jobs, and with nothing
+  refused the retry is skipped. Main runs 204, 211, 212 and 215 each failed only on such parts.
 - CI: the build jobs under 12 minutes (#2730). The storage server and logging agent the CLI embeds
   are built once a run, by a new `embedded` job (one job an architecture), instead of in `build`'s
   two rows and `build-onnx` (290 s of each job's 12 minutes). Those jobs compile the rest of the CLI

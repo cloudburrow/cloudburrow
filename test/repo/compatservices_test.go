@@ -179,6 +179,15 @@ func jobMatrix(t *testing.T, bash, file, body string, wf workflowFile, jobName s
 		t.Errorf("%s job %s: matrix %v is not fromJSON(needs.<job>.outputs.<name>)", file, jobName, matrix)
 		return nil
 	}
+	// ci.yml's compat-retry runs the parts compat-refused lists (#2902):
+	// any part of the compat and compat-b jobs' matrices.
+	if file == "ci.yml" && m[1] == "compat-refused" && m[2] == "matrix" {
+		var all []compatMatrixEntry
+		for _, j := range []string{"compat", "compat-b"} {
+			all = append(all, jobMatrix(t, bash, file, body, wf, j, wf.Jobs[j].Strategy.Matrix)...)
+		}
+		return all
+	}
 	out, ok := wf.Jobs[m[1]].Outputs[m[2]]
 	if !ok {
 		t.Errorf("%s job %s: job %s has no output %s", file, jobName, m[1], m[2])

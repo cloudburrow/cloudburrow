@@ -40,8 +40,9 @@ for run in "$@"; do
   gh run download "$run" -R "$repo" -p 'compat-log-*' -D "$tmp/$run"
   for d in "$tmp/$run"/compat-log-*; do
     [ -d "$d" ] || continue
-    # compat-log-<shard>-<part>, or compat-log-<shard> before the parts.
-    shard=$(basename "$d" | sed -e 's/^compat-log-//' -e 's/-[0-9][0-9]*$//')
+    # compat-log-<shard>-<part>, or compat-log-<shard> before the parts;
+    # a refused part's retry's, compat-log-<shard>-<part>-retry (#2902).
+    shard=$(basename "$d" | sed -e 's/^compat-log-//' -e 's/-retry$//' -e 's/-[0-9][0-9]*$//')
     case "$shard" in *-ephemeral) continue ;; esac
     walk=$( [ -f "$d/walk.log" ] && grep -oE -- '^--- (PASS|FAIL): Test[A-Za-z0-9_]+' "$d/walk.log" | awk '{print $3}' | paste -sd' ' - || true)
     for f in compat.log probe-setup.log restart.log e2e.log k8s.log browser.log; do
