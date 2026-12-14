@@ -6,7 +6,12 @@
 # so the build reads none of it from the network. The same for the fixture
 # images compat tests build themselves (#2916: testdata/relayclients,
 # test/compat/testdata/pkgtools), which a test hands its
-# MAVEN_DOWNLOADS_<NAME> (test/compat's mavenDownloadsArgs):
+# MAVEN_DOWNLOADS_<NAME> (test/compat's mavenDownloadsArgs). And for the
+# poms compat tests resolve with Maven in a container they docker run
+# (#2918: testdata/dataflowjava, dataflowexpansion and dataflowjdbc, the
+# nightly's Dataflow tests), which mount MAVEN_DOWNLOADS_<NAME> read-only
+# and seed their local repository from it (test/compat's
+# mavenCopyDependencies):
 #
 #   <dir>/apache-maven-3.9.16-bin.tar.gz   the Maven the image installs,
 #                                          checked against Apache's SHA-512
@@ -34,20 +39,23 @@
 #   maven-downloads.sh src <name>           <name>'s directory:
 #                                           test/compat/testdata/<name>, or
 #                                           testdata/<name> for a fixture
-#                                           there (relayclients)
+#                                           there (relayclients), with a
+#                                           Dockerfile, or a pom.xml a test
+#                                           resolves (dataflowjava)
 set -euo pipefail
 
 # src <name>: the image's or fixture's directory, relative to the
-# repository's root.
+# repository's root: one with a Dockerfile, or a pom.xml and its
+# maven.config that a test resolves itself (#2918).
 src() {
   local d
   for d in test/compat/testdata/$1 testdata/$1; do
-    if [ -f "$d/Dockerfile" ]; then
+    if [ -f "$d/Dockerfile" ] || { [ -f "$d/pom.xml" ] && [ -f "$d/maven.config" ]; }; then
       echo "$d"
       return 0
     fi
   done
-  echo "maven-downloads.sh: no test/compat/testdata/$1 or testdata/$1 with a Dockerfile" >&2
+  echo "maven-downloads.sh: no test/compat/testdata/$1 or testdata/$1 with a Dockerfile, or a pom.xml and a maven.config" >&2
   exit 2
 }
 
@@ -116,7 +124,7 @@ fetch() {
   mkdir -p "$dir"
   DEADLINE=$(( $(date +%s) + ${FETCH_BUDGET:-300} ))
   export DEADLINE DIR=$dir CENTRAL=$central
-  if grep -q "$maven_tar" "$src/Dockerfile"; then
+  if [ -f "$src/Dockerfile" ] && grep -q "$maven_tar" "$src/Dockerfile"; then
     if get "$maven_sha256" "$dir/$maven_tar" "${maven_urls[@]}" &&
       echo "$maven_sha512  $dir/$maven_tar" | sha512sum -c - >/dev/null 2>&1; then
       echo "== $maven_tar"

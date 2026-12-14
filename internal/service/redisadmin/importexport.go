@@ -174,27 +174,57 @@ func (s *Server) ImportInstance(ctx context.Context, req *redispb.ImportInstance
 }
 
 // load replaces the data of the server at addr with the RDB file data.
+//
+// Each exec in the server's pod is bounded (loadExecTimeout, copyTimeout),
+// and so is the wait for the server that serves the file: in main run
+// 49234822310 a self-service move's operation stayed not done for 8
+// minutes, its new server up and never sent REPLICAOF, one of these
+// steps hung under the operation's 30 minute bound (#2620). A copy that
+// hangs is made again, as a short one is; any other step that does not end
+// fails the operation, saying which.
 func (c *instances) load(ctx context.Context, sh Shell, server, bin, addr, auth string, data []byte) error {
 	file := importDir + "/" + importFile
 	cleanup := context.WithoutCancel(ctx)
-	defer sh.Exec(cleanup, server, nil, "rm", "-f", file)
+	defer bounded(cleanup, loadExecTimeout, func(ctx context.Context) ([]byte, error) {
+		return sh.Exec(ctx, server, nil, "rm", "-f", file)
+	})
 	if err := copyWhole(ctx, sh, server, file, data); err != nil {
 		return err
 	}
-	if out, err := sh.Exec(ctx, server, nil, bin+"-check-rdb", file); err != nil {
+	out, err := bounded(ctx, loadExecTimeout, func(ctx context.Context) ([]byte, error) {
+		return sh.Exec(ctx, server, nil, bin+"-check-rdb", file)
+	})
+	if err != nil {
+		if errors.Is(err, errExecTimeout) {
+			return fmt.Errorf("check the file: %w", err)
+		}
 		return apierror.InvalidArgument("the file is not an RDB file this instance's server can load: %s", rdbError(out, err))
 	}
 	port := strconv.Itoa(importPort)
-	if out, err := sh.Exec(ctx, server, nil, bin+"-server", "--port", port, "--bind", "127.0.0.1", "--protected-mode", "no",
-		"--dir", importDir, "--dbfilename", importFile, "--save", "", "--appendonly", "no",
-		"--repl-diskless-sync", "yes", "--repl-diskless-sync-delay", "0", "--daemonize", "yes"); err != nil {
+	if out, err := bounded(ctx, loadExecTimeout, func(ctx context.Context) ([]byte, error) {
+		return sh.Exec(ctx, server, nil, bin+"-server", "--port", port, "--bind", "127.0.0.1", "--protected-mode", "no",
+			"--dir", importDir, "--dbfilename", importFile, "--save", "", "--appendonly", "no",
+			"--repl-diskless-sync", "yes", "--repl-diskless-sync-delay", "0", "--daemonize", "yes")
+	}); err != nil {
 		return fmt.Errorf("start the server that serves the file: %s", lastLine(out, err))
 	}
-	defer sh.Exec(cleanup, server, nil, bin+"-cli", "-p", port, "shutdown", "nosave")
+	defer bounded(cleanup, loadExecTimeout, func(ctx context.Context) ([]byte, error) {
+		return sh.Exec(ctx, server, nil, bin+"-cli", "-p", port, "shutdown", "nosave")
+	})
+	deadline := time.Now().Add(loadExecTimeout)
 	for {
-		out, _ := sh.Exec(ctx, server, nil, bin+"-cli", "-p", port, "ping")
+		out, err := bounded(ctx, loadExecTimeout, func(ctx context.Context) ([]byte, error) {
+			return sh.Exec(ctx, server, nil, bin+"-cli", "-p", port, "ping")
+		})
 		if strings.TrimSpace(string(out)) == "PONG" {
 			break
+		}
+		if strings.Contains(string(out), "LOADING") {
+			// Up, and still reading a large file: no stall.
+			deadline = time.Now().Add(loadExecTimeout)
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the server that serves the file did not answer PING for %s: %s", loadExecTimeout, lastLine(out, err))
 		}
 		select {
 		case <-ctx.Done():
@@ -205,23 +235,63 @@ func (c *instances) load(ctx context.Context, sh Shell, server, bin, addr, auth 
 	return c.dialKey(addr, auth).Load(ctx, "127.0.0.1", importPort)
 }
 
+// loadExecTimeout bounds one exec of load's in the server's pod, other
+// than the file's copy (copyTimeout), and its wait for the server that
+// serves the file to answer.
+var loadExecTimeout = 2 * time.Minute
+
+// copyTimeout bounds one copy of an n byte file into the server's pod:
+// loadExecTimeout, and a second for each 4 MiB.
+func copyTimeout(n int) time.Duration {
+	return loadExecTimeout + time.Duration(n/(4<<20))*time.Second
+}
+
+// errExecTimeout is an exec that did not end within its bound.
+var errExecTimeout = errors.New("did not end")
+
+// bounded runs exec under ctx limited to d, and answers errExecTimeout
+// (wrapped) when the limit, not ctx, ended it.
+func bounded(ctx context.Context, d time.Duration, exec func(context.Context) ([]byte, error)) ([]byte, error) {
+	ectx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	out, err := exec(ectx)
+	if err != nil && ctx.Err() == nil && errors.Is(ectx.Err(), context.DeadlineExceeded) {
+		return out, fmt.Errorf("%w within %s", errExecTimeout, d)
+	}
+	return out, err
+}
+
 // copyWhole writes data to file on server and checks its size: a copy
 // through the exec stream's stdin can end short, and a short RDB file reads
-// as a corrupt one (main run 38919188966). A short copy is made once more.
+// as a corrupt one (main run 38919188966), or not end at all (main run
+// 49234822310, #2620). A short or hung copy is made once more.
 func copyWhole(ctx context.Context, sh Shell, server, file string, data []byte) error {
 	want := strconv.Itoa(len(data))
 	got := ""
+	var hung error
 	for range 2 {
-		if _, err := sh.Exec(ctx, server, data, "sh", "-c", "cat > "+file); err != nil {
-			return fmt.Errorf("copy the file to the server: %w", err)
+		if _, err := bounded(ctx, copyTimeout(len(data)), func(ctx context.Context) ([]byte, error) {
+			return sh.Exec(ctx, server, data, "sh", "-c", "cat > "+file)
+		}); err != nil {
+			if !errors.Is(err, errExecTimeout) {
+				return fmt.Errorf("copy the file to the server: %w", err)
+			}
+			hung = err
+			continue
 		}
-		out, err := sh.Exec(ctx, server, nil, "sh", "-c", "wc -c < "+file)
+		hung = nil
+		out, err := bounded(ctx, loadExecTimeout, func(ctx context.Context) ([]byte, error) {
+			return sh.Exec(ctx, server, nil, "sh", "-c", "wc -c < "+file)
+		})
 		if err != nil {
 			return fmt.Errorf("size the file on the server: %w", err)
 		}
 		if got = strings.TrimSpace(string(out)); got == want {
 			return nil
 		}
+	}
+	if hung != nil {
+		return fmt.Errorf("copy the file to the server: %w", hung)
 	}
 	return fmt.Errorf("copy the file to the server: %s of its %s bytes arrived", got, want)
 }

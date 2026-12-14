@@ -846,6 +846,15 @@ What this is tested to do, and what it is not:
   pulled by the kubelet. Unit tests prove `up --offline` refuses before creating anything when an artifact is
   missing, and that with a complete cache it runs no `docker pull`, no pull inside the node, and
   no download.
+- **Tested on amd64, nightly:** offline.yml's `functions` job prefetches storage and Cloud Run
+  with `--on-demand=buildpacks`, starts `up --offline` behind the kind egress block, and builds,
+  deploys and calls a Go, a Node.js and a Python source on amd64 nodes
+  (`TestFunctionsSubmitBuildRuntimes2696`). The run fails on any attempt to reach Google from the
+  nodes, on any image a node asks for that the cache lacks, and on any Docker pull from off the
+  machine after `up` starts (#2759). A Node.js app with a `start` script is started by Google's
+  buildpack with `npm run start`, as on Google Cloud, and npm's update check then looks up
+  registry.npmjs.org; offline that lookup fails, harmlessly. The nightly job's Node.js source has
+  no start script, so the buildpack runs `node index.js`.
 - **Not tested:** a machine with no network at all. The test cuts the node's network, not the
   Docker daemon's or the CLI's; that those make no request is shown by the unit tests, not by a
   network that refuses them. A Docker network created with `--internal` could not be used: kind's

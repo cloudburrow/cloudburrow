@@ -54,6 +54,27 @@ func dmsBrowserBastion(t *testing.T) string {
 	return strings.TrimSpace(string(out))
 }
 
+// dmsTabNote is the note of a job page's tab (its detail's section id),
+// "" when it has none.
+func dmsTabNote(t *testing.T, body, id string) string {
+	t.Helper()
+	var d struct {
+		Sections []struct {
+			ID   string `json:"id"`
+			Note string `json:"note"`
+		} `json:"sections"`
+	}
+	if err := json.Unmarshal([]byte(body), &d); err != nil {
+		t.Fatalf("the job's page: %v: %s", err, body)
+	}
+	for _, s := range d.Sections {
+		if s.ID == id {
+			return s.Note
+		}
+	}
+	return ""
+}
+
 // TestDataMigrationExistingDestinationThroughThePage (#2257), in the sql
 // shard: Create connection profile's source takes Google's forward-SSH
 // tunnel (hostname, port, username, password) and its Encryption type;
@@ -121,21 +142,29 @@ func TestDataMigrationExistingDestinationThroughThePage(t *testing.T) {
 	job := parent + "/migrationJobs/" + jobID
 	jobPath := "/dbmigrate/migrations/" + url.PathEscape(job) + "?project=" + url.QueryEscape(project)
 
-	// Fetch source objects: the job's Objects lists its databases.
+	// Fetch source objects: the job's Objects lists its databases. The
+	// page's own message is read at once, while the tab is fresh (main
+	// run 49234822310 read it only after 3 minutes, when the tab was past
+	// its limit, and lost it), and the job's Databases tab follows the
+	// fetch's operation (#2926): a failed fetch fails the test at once
+	// with the operation's error.
 	p.navigate(jobPath)
 	p.clickText(p.findAction("Fetch source objects"), "Fetch source objects")
+	var alert string
+	p.eval(`new Promise((r) => setTimeout(() => r([...document.querySelectorAll("[role=alert], .toast, .error")].map((e) => e.textContent.trim()).join(" | ")), 4000))`,
+		&alert, chromedp.EvalAwaitPromise)
 	for deadline := time.Now().Add(3 * time.Minute); ; {
 		body := dmsDetail(t, project, job)
 		if strings.Contains(body, `"Database":"shop"`) && strings.Contains(body, `"NOT_SELECTED"`) {
 			break
 		}
+		note := dmsTabNote(t, body, "objects")
+		if strings.HasPrefix(note, "Fetch source objects failed") {
+			t.Fatalf("%s (the page said %q after the click)", note, alert)
+		}
 		if time.Now().After(deadline) {
-			// The job's detail first: a tab already past its limit fails
-			// the eval, which hid it (PR #2456's run 47207823942, sql 15).
-			t.Errorf("the job's objects after Fetch source objects: %s", body)
-			var alert string
-			p.eval(`[...document.querySelectorAll("[role=alert], .toast, .error")].map((e) => e.textContent.trim()).join(" | ")`, &alert)
-			t.Fatalf("the page says %q", alert)
+			t.Fatalf("the job's objects 3 minutes after Fetch source objects: its Databases tab says %q, the page said %q after the click; the job: %s",
+				note, alert, body)
 		}
 		time.Sleep(3 * time.Second)
 	}

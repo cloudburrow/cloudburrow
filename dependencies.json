@@ -5178,7 +5178,7 @@
         "source": "https://archive.apache.org/dist/hbase/2.6.7/",
         "license": "Apache-2.0 (Apache HBase's binary release); downloaded at test time only, never vendored into the repository or shipped",
         "redistribution": "not-redistributed",
-        "redistributionPlan": "Downloaded by test/compat's HBase template test, checked against Apache's published SHA-512, and copied into a debian-12 Compute Engine VM with gcloud compute scp; never by cloudburrow.",
+        "redistributionPlan": "Downloaded by test/compat's HBase template test (apacheDownload, from dlcdn.apache.org or archive.apache.org; in CI from the copy .github/scripts/apache-downloads.sh fetches once a pin and the nightly carries as an artifact, #2922), checked against Apache's published SHA-512, and copied into a debian-12 Compute Engine VM with gcloud compute scp; never by cloudburrow.",
         "scope": "test-only",
         "usedBy": "test/compat/dataflowhbase2266_test.go (#2266): the HBase (ZooKeeper, master, region server, REST) on a VM of a Dataflow job's network that Google's Bigtable_Change_Streams_to_HBase template writes to; 2.6.7-hadoop3 is the template's HBase client version",
         "verification": "compat-tested",

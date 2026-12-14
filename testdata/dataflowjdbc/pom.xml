@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The PostgreSQL JDBC driver (BSD-2-Clause) the Dataflow JDBC templates
+     are given (driverJars) in test/compat/dataflowjdbc2215_test.go (#2215,
+     putJDBCDriver). Resolved with Maven's dependency plugin (test/compat's
+     mavenCopyDependencies), checked against maven-checksums.sha256 (#2918;
+     `.github/scripts/test-image.sh maven-lock dataflowjdbc` rewrites it). -->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>dev.cloudburrow</groupId>
+  <artifactId>dataflowjdbc</artifactId>
+  <version>1</version>
+  <packaging>pom</packaging>
+  <dependencies>
+    <dependency>
+      <groupId>org.postgresql</groupId>
+      <artifactId>postgresql</artifactId>
+      <version>42.6.1</version>
+      <exclusions>
+        <exclusion>
+          <groupId>*</groupId>
+          <artifactId>*</artifactId>
+        </exclusion>
+      </exclusions>
+    </dependency>
+  </dependencies>
+</project>

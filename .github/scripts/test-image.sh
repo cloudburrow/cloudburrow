@@ -41,7 +41,9 @@
 # pom.xml: it resolves the pom from nothing, with the Maven and JDK the
 # images build with (sqlpscconnectors' javatools stage), recording each
 # artifact's SHA-256 as it downloads it; it prints the tools image's ID, for
-# removal. Nothing of the jars runs.
+# removal. A fixture without a Dockerfile (a pom a compat test resolves in
+# a container it runs, #2918) is resolved in that container's image
+# instead. Nothing of the jars runs.
 #
 # Nothing here falls back: a build that fails three times fails the job, and
 # a load that fails fails the part, naming the image. In CI the tests do not
@@ -118,11 +120,21 @@ maven_lock() {
     echo "test-image.sh: $1 has no maven.config, so no Maven lock" >&2
     exit 2
   fi
-  tools=$(docker build -q --target javatools test/compat/testdata/sqlpscconnectors)
-  echo "== tools image $tools" >&2
+  if [ -f "$dir/Dockerfile" ]; then
+    tools=$(docker build -q --target javatools test/compat/testdata/sqlpscconnectors)
+    echo "== tools image $tools" >&2
+  else
+    # A pom a compat test resolves itself, in a container it runs
+    # (test/compat's mavenCopyDependencies, #2918): with that container's
+    # image, Maven and JDK (beamJavaBuildImage), so the list is what it
+    # resolves.
+    tools=maven:3.9.9-eclipse-temurin-17@sha256:$(sed -n 's/^const mavenTemurin17Digest = "\([0-9a-f]\{64\}\)"$/\1/p' test/compat/dataflowjava2215_test.go)
+    [ "${#tools}" -gt 64 ] || { echo "test-image.sh: no mavenTemurin17Digest in test/compat/dataflowjava2215_test.go" >&2; exit 2; }
+    echo "== image $tools (pulled if not here; docker image rm its ID when done)" >&2
+  fi
   # The pom on stdin; Maven's log on stderr; the recorded list on stdout.
   # shellcheck disable=SC2016 # expanded in the container
-  docker run --rm -i "$tools" sh -c 'mkdir /java && cd /java && cat > pom.xml \
+  docker run --rm -i --entrypoint sh "$tools" -c 'mkdir /java && cd /java && cat > pom.xml \
     && mvn -B -Daether.artifactResolver.postProcessor.trustedChecksums=true \
       -Daether.artifactResolver.postProcessor.trustedChecksums.checksumAlgorithms=SHA-256 \
       -Daether.artifactResolver.postProcessor.trustedChecksums.record=true \

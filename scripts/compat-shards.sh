@@ -1023,11 +1023,16 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # budget is run's 360 s: at 35 parts it plans at most 356 s, past the two
 # parts that are one test each (TestCloudAsset2366Packages 480 s and
 # TestComputeImageImportFromAVirtualDiskThroughTheGoClient 455 s).
+# Landing 219 triage (2026-12-14): that VMDK and VHD test went past its
+# part's 480 s (main run 49234822310, crossservice 2/35; 406 s in
+# 49221467433), so it is two, a VMDK and a VHD, each planned at 300 s.
+# With them every crossservice part planned 361 to 363 s at 35 parts, over
+# its 360 s: crossservice to 36.
 # Landing 214 (2026-12-13): #2880's TestGKENodeLocalDNSDefault2880 (360 s)
 # takes gke's fullest part to 485 s at 37 parts: gke to 38
 # (compat_part_items and compat_part_seconds, each part checked), at
 # most 480 s (gke 6/38).
-COMPAT_SHARD_PARTS="storage:13 served:29 gke:38 gkeupgrade:8 computevms:12 vpcvms:20 run:29 crossservice:35 scale:9 emulators:14 memorystore:18 sql:33 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
+COMPAT_SHARD_PARTS="storage:13 served:29 gke:38 gkeupgrade:8 computevms:12 vpcvms:20 run:29 crossservice:36 scale:9 emulators:14 memorystore:18 sql:33 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
 # COMPAT_PART_SECONDS: the most seconds of tests (compat_part_seconds) a
 # part may plan, unless one test alone plans more (it cannot be split):
 # 480 s, which with a median setup (about 110 s) and `up` (about 60 s)
@@ -1107,11 +1112,28 @@ COMPAT_TEST_IMAGE_TESTS_envdns='^TestEnvResolvesNoGoogleName$'
 # downloads", .github/actions/maven-downloads), once a pin, and the test
 # hands them to its build (test/compat's mavenDownloadsArgs). Main run
 # 49209574142 lost the relayclients build to Maven Central in all three
-# tries. test/repo's TestNoJobFetchesFromMavenCentralBeyondItsCache holds
-# each list to the tests that build the fixture, transitively.
-COMPAT_MAVEN_FIXTURES="relayclients pkgtools"
+# tries. And the poms compat tests resolve with Maven in a container they
+# run (#2918, test/compat's mavenCopyDependencies, which mounts
+# MAVEN_DOWNLOADS_<NAME>): testdata/dataflowjava, dataflowexpansion and
+# dataflowjdbc, whose tests run in nightly-sql-ephemeral.yml's dataflow
+# parts, which fetch them the same way. test/repo's
+# TestNoJobFetchesFromMavenCentralBeyondItsCache holds each list to the
+# tests that build or resolve the fixture, transitively.
+COMPAT_MAVEN_FIXTURES="relayclients pkgtools dataflowjava dataflowexpansion dataflowjdbc"
 COMPAT_MAVEN_FIXTURE_TESTS_relayclients='^TestRelayServesOfficialClientsByName(OnGKE)?2689$'
 COMPAT_MAVEN_FIXTURE_TESTS_pkgtools='^TestCloudAsset2366Packages$'
+COMPAT_MAVEN_FIXTURE_TESTS_dataflowjava='^TestJavaDataflow'
+COMPAT_MAVEN_FIXTURE_TESTS_dataflowexpansion='^Test(PythonDataflow(BigtableRead|BeamYAMLJavaProvider)|GoDataflowBigQuery(Read)?)$'
+COMPAT_MAVEN_FIXTURE_TESTS_dataflowjdbc='^TestDataflowProvidedJdbcToBigQuery$'
+# The compat tests that download a pinned Apache release (#2922, test/compat's
+# apacheDownload: HBase's, for the Bigtable change streams to HBase
+# template): a part with one fetches the Apache downloads first
+# (compat_part_apache_downloads, .github/actions/apache-downloads), once a
+# pin, into APACHE_DOWNLOADS, where the test finds them; the test binary,
+# behind gocage, cannot reach Apache. test/repo's
+# TestNoJobFetchesFromApacheBeyondItsCache holds the list to the tests
+# that reach apacheDownload, transitively.
+COMPAT_APACHE_DOWNLOAD_TESTS='^TestDataflowProvidedBigtableChangeStreamsToHBase$'
 # The AlloyDB server versions each test starts (#2621), which
 # compat_part_alloydb_majors reads.
 ALLOYDB_VERSIONS=${ALLOYDB_VERSIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/test/alloydb-versions.tsv}
@@ -1235,6 +1257,7 @@ COMPAT_CROSSSERVICE_TEST_NAMES="ArtifactRegistryCleanupPolicies
   StorageInsightsActivityViews StorageInsightsDatasetConfigChecks
   StorageInsightsLinkedDataset TerraformStorageInsightsDatasetConfig
   ComputeImageImportFromCloudStorageThroughTheGoClient ComputeImageImportFromAVirtualDiskThroughTheGoClient
+  ComputeImageImportFromAVHDThroughTheGoClient
   VertexAIPipelineJobs VertexAIPipelineSchedules VertexAIPipelineResolverAndLimits
   CloudRunResolvesPrivateZones2350 CloudRunJobResolvesPrivateZones2350 CloudAsset2361ComputeRelationships
   CloudAsset2395KubernetesExportAndFeeds
@@ -2588,6 +2611,13 @@ compat_part_maven_fixtures() {
     if cut -f2 "$1" | grep -Eq "${!v}"; then out="$out${out:+ }$n"; fi
   done
   echo "$out"
+}
+
+# compat_part_apache_downloads <items>: "true" when a part with those items
+# runs a test of COMPAT_APACHE_DOWNLOAD_TESTS, which needs the Apache
+# downloads (.github/actions/apache-downloads), else "false".
+compat_part_apache_downloads() {
+  if cut -f2 "$1" | grep -Eq "$COMPAT_APACHE_DOWNLOAD_TESTS"; then echo true; else echo false; fi
 }
 
 # compat_part_alloydb_majors <items>: the PostgreSQL major versions of the

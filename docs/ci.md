@@ -759,6 +759,19 @@ does (`TestNightlyJobsTimeOutWithin15Minutes`):
   binaries from `cmd/cloudburrow` under `-test.timeout 12m`, with no Go build but the probe's
   (`TestOfflineWorkflowRunsPrebuiltBinaries`). The tests themselves took 4.1 and about 6.5
   minutes.
+  Its `functions` job (#2759) deploys Go, Node.js and Python functions built from source on the
+  runner's amd64 kind nodes under `up --offline`, which the maintainers' arm64 hosts cannot run
+  (Google's builder makes linux/amd64 images only). It runs `compat-binary`'s `compat.test` and
+  `cli`'s CLI: `prefetch --on-demand=buildpacks` for storage and Cloud Run, then `up --offline`
+  behind `scripts/kind-egress-block.sh` with no image cache of the block's own, then
+  `TestFunctionsSubmitBuildRuntimes2696`'s `go`, `nodejs` and `python` subtests. It fails unless all
+  three pass deployed, the block's check has no GOOGLE, BLOCKED, LOCALNAME or UNPREFETCHED line
+  and no registry.k8s.io, and Docker's image events from `up` on show no pull but the built images' from the build's
+  registry on `127.0.0.1` (`TestOfflineWorkflowDeploysFunctionsOnAMD64_2759`). The `nodejs` source has no start
+  script, so Google's Node.js buildpack starts it with `node index.js`. With a start script the
+  buildpack runs `npm run start`, and npm's update check then looks up registry.npmjs.org from the
+  function's pod, which the block refuses (run 49235961955). That path is the
+  `nodejs-npm-start` subtest, which `functions.yml` runs online and this job leaves out.
 - **`footprint.yml`** was one `make footprint` of 18 to 26 minutes, 13 of them `make build` with
   the BigQuery emulator built from source, and about 7 the measurements (run 46546510527). The
   emulator (from `ci.yml`'s cache) and `make build` are jobs of their own, as in `upgrade.yml`.
@@ -1058,6 +1071,20 @@ once a pin:
   with Debian's Maven 3.9 rather than a pom, run that step's `mvn` in the tools image with
   `-Daether.artifactResolver.postProcessor.trustedChecksums.record=true` and an empty local
   repository. Then copy `/opt/trusted/checksums.sha256` out, sorted.
+- **The poms the nightly's Dataflow tests resolve** (#2918). `testdata/dataflowjava` (Apache
+  Beam's Java SDK, Dataflow runner and Google Cloud I/O, for `TestJavaDataflow*`),
+  `testdata/dataflowexpansion` (Beam's expansion service for Google Cloud I/O, for the
+  cross-language tests) and `testdata/dataflowjdbc` (the PostgreSQL JDBC driver, for
+  `TestDataflowProvidedJdbcToBigQuery`) are resolved by test/compat's `mavenCopyDependencies`,
+  with Maven's dependency plugin in a container the test runs. That container mounts the
+  fixture's `MAVEN_DOWNLOADS_<NAME>` read-only at `/downloads`. Its local repository is seeded
+  from `/downloads/m2`, and the fixture's `maven.config` makes Maven check every jar and POM
+  against its `maven-checksums.sha256`, failing on any the list lacks. They are in
+  `COMPAT_MAVEN_FIXTURES` too. Their tests run only in the nightly, so the nightly's dataflow
+  parts fetch them as ci.yml's compat parts fetch the fixtures (`keep: "false"`, `budget: "120"`).
+  The nightly's own `maven-fixtures` job uploads each set afresh on main. Regenerate a list with
+  `test-image.sh maven-lock <name>`. For a fixture without a Dockerfile, that resolves the pom in
+  the tests' own image (`beamJavaBuildImage`); remove that image by ID when done.
 - **The Kafka Connect plugins.** Before its prefetch each `instance-images` job of a shard that
   serves `managedkafka` fetches the newest `kafka-connect-plugins-<hash of
   internal/kafkaconnectimage/kafkaconnectimage.go>` artifact an earlier main run kept into the
@@ -1065,12 +1092,32 @@ once a pin:
   each file against its pin and fetches only the rest. Main's `managedkafka` shard uploads the
   directory again after its prefetch. `httpfetch.File` now bounds an attempt's wait for the
   response by its stall bound (60 s), so an unanswered request is retried rather than held.
+- **The Apache releases tests download** (#2922). The nightly's
+  `TestDataflowProvidedBigtableChangeStreamsToHBase` downloaded HBase's binary release (386 MB)
+  from archive.apache.org in the test binary every night. The binary runs behind gocage, which
+  refused it (nightly run 49085529600, dataflow 9/50: "download HBase: ... EOF"). Test code now
+  gets a pinned Apache release only through test/compat's `apacheDownload`. It reads the file
+  from `APACHE_DOWNLOADS` and checks its SHA-512. Without that copy it downloads the file from
+  `dlcdn.apache.org`, then `archive.apache.org/dist`, waiting out a 429 or 503's `Retry-After`,
+  within 10 minutes (1 when `APACHE_DOWNLOADS` was set). `.github/scripts/apache-downloads.sh`
+  holds the pins (the path under Apache's dist trees, and the SHA-512 Apache publishes) and
+  fetches them the same way, within `FETCH_BUDGET` (600 s). `.github/actions/apache-downloads`
+  restores the newest `apache-downloads-<hash of the pins>` artifact an earlier main run kept,
+  fetches the gaps, and sets `APACHE_DOWNLOADS`. The nightly's dataflow parts whose tests are in
+  `COMPAT_APACHE_DOWNLOAD_TESTS` (`compat_part_apache_downloads`) run it with `keep: "false"`
+  and `budget: "240"`. The nightly's `apache-downloads` job uploads the set afresh on main. To
+  add a release, add it to `apachePins` and the script's `pins`.
+  `TestNoJobFetchesFromApacheBeyondItsCache` (test/repo) fails when a test source under `test/`
+  or `testdata/` names an Apache download host outside `apacheMirrors` (the Dockerfiles' Maven
+  release fallback, inside their `maven-downloads` stage, excepted), and when the pins, the
+  test list or the jobs fall out of step.
 - These are artifacts, not Actions caches, which have no room for them ("The Actions cache
   budget"). `TestNoJobFetchesFromMavenCentralBeyondItsCache` (test/repo) fails when a test image's
   or a fixture's (any Dockerfile under `testdata/` or `test/*/testdata/`) Maven step does not
   mount `maven-downloads`, seed its local repository, turn on trusted checksums, or log its
   transfers; when a compat function builds a fixture without `mavenDownloadsArgs`, or a fixture's
-  test list or parts' fetch falls out of step; when a workflow builds a test image without the
+  test list or parts' fetch falls out of step; when test code runs Maven or Gradle in a container
+  other than through `mavenCopyDependencies`, or names a Maven Central URL; when a workflow builds a test image without the
   action or runs an instance-images prefetch without the plugins' fetch, or when any other
   workflow step names a Maven Central or Apache archive host (the nightly's `spark-jars`, which
   carries its jars the same way, excepted).

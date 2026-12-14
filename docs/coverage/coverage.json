@@ -488,7 +488,7 @@
           "test/compat/functionsfields_test.go:62 TestFunctionsFields",
           "test/compat/runbuilds_test.go:138 TestRunSubmitBuildDockerDeploys",
           "test/compat/runbuilds_test.go:217 TestFunctionsSubmitBuildBuildpacks",
-          "test/compat/runbuildsruntimes2696_test.go:75 TestFunctionsSubmitBuildRuntimes2696",
+          "test/compat/runbuildsruntimes2696_test.go:93 TestFunctionsSubmitBuildRuntimes2696",
           "test/compat/runbuildsruntimes2759_test.go:111 TestFunctionsSubmitBuildPHPFunction2775",
           "test/compat/runbuildsruntimes2759_test.go:79 TestFunctionsSubmitBuildRuntimesMore2759"
         ]
@@ -20554,7 +20554,8 @@
           "test/compat/compute_test.go:384 TestTerraformComputeNetworkAndSubnetwork",
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
           "test/compat/computeimageimport_test.go:42 TestComputeImageImportFromCloudStorageThroughTheGoClient",
-          "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computeimagevdisk_test.go:43 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computeimagevdisk_test.go:55 TestComputeImageImportFromAVHDThroughTheGoClient",
           "test/compat/computevmstools_test.go:30 TestGcloudComputeInstances"
         ]
       },
@@ -20732,7 +20733,8 @@
         "tests": [
           "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
           "test/compat/computeimageimport_test.go:42 TestComputeImageImportFromCloudStorageThroughTheGoClient",
-          "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient"
+          "test/compat/computeimagevdisk_test.go:43 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computeimagevdisk_test.go:55 TestComputeImageImportFromAVHDThroughTheGoClient"
         ]
       },
       {
@@ -20748,7 +20750,8 @@
         "tests": [
           "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
           "test/compat/computeimageimport_test.go:42 TestComputeImageImportFromCloudStorageThroughTheGoClient",
-          "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computeimagevdisk_test.go:43 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computeimagevdisk_test.go:55 TestComputeImageImportFromAVHDThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
         ]
       },
@@ -20772,7 +20775,8 @@
           "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
           "test/compat/computecryptloops2536_test.go:87 TestComputeCryptReleasesLoops2536",
           "test/compat/computeimageimport_test.go:42 TestComputeImageImportFromCloudStorageThroughTheGoClient",
-          "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient"
+          "test/compat/computeimagevdisk_test.go:43 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computeimagevdisk_test.go:55 TestComputeImageImportFromAVHDThroughTheGoClient"
         ]
       },
       {
@@ -21236,7 +21240,8 @@
           "test/compat/computeconcurrentboot2250_test.go:34 TestComputeConcurrentVMBootsAnswerSSH2250",
           "test/compat/computecryptloops2536_test.go:87 TestComputeCryptReleasesLoops2536",
           "test/compat/computeimageimport_test.go:42 TestComputeImageImportFromCloudStorageThroughTheGoClient",
-          "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computeimagevdisk_test.go:43 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computeimagevdisk_test.go:55 TestComputeImageImportFromAVHDThroughTheGoClient",
           "test/compat/computemigrepair2220_test.go:34 TestComputeMIGRepairs2220",
           "test/compat/computepublicimages2759_test.go:24 TestComputeVMFromEachPublicImage2759",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
@@ -21320,7 +21325,8 @@
           "test/compat/cloudsqlreadpools2345_test.go:55 TestCloudSQLReadPoolPrivateServiceConnect",
           "test/compat/computeconcurrentboot2250_test.go:34 TestComputeConcurrentVMBootsAnswerSSH2250",
           "test/compat/computeimageimport_test.go:42 TestComputeImageImportFromCloudStorageThroughTheGoClient",
-          "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computeimagevdisk_test.go:43 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computeimagevdisk_test.go:55 TestComputeImageImportFromAVHDThroughTheGoClient",
           "test/compat/computepublicimages2759_test.go:24 TestComputeVMFromEachPublicImage2759",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
         ]
@@ -21350,7 +21356,8 @@
           "test/compat/computeconcurrentboot2250_test.go:34 TestComputeConcurrentVMBootsAnswerSSH2250",
           "test/compat/computediskciphertext_test.go:51 TestComputeDiskVolumeIsCiphertextWhileTheVMWrites",
           "test/compat/computeimageimport_test.go:42 TestComputeImageImportFromCloudStorageThroughTheGoClient",
-          "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computeimagevdisk_test.go:43 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
+          "test/compat/computeimagevdisk_test.go:55 TestComputeImageImportFromAVHDThroughTheGoClient",
           "test/compat/computepublicimages2759_test.go:24 TestComputeVMFromEachPublicImage2759",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
@@ -31454,11 +31461,11 @@
           "test/compat/dataflowflex2215_test.go:142 TestPythonDataflowFlexTemplate",
           "test/compat/dataflowflexpkg2215_test.go:183 TestPythonDataflowFlexTemplatePackages",
           "test/compat/dataflowflexpkg2215_test.go:275 TestJavaDataflowFlexTemplate",
-          "test/compat/dataflowhbase2266_test.go:192 TestDataflowProvidedBigtableChangeStreamsToHBase",
+          "test/compat/dataflowhbase2266_test.go:153 TestDataflowProvidedBigtableChangeStreamsToHBase",
           "test/compat/dataflowiceberg2408_test.go:111 TestDataflowProvidedPostgreSQLIcebergYaml",
           "test/compat/dataflowiceberg2408_test.go:140 TestDataflowProvidedKafkaToIcebergYaml",
           "test/compat/dataflowiceberg2408_test.go:77 TestDataflowProvidedMySQLIcebergYaml",
-          "test/compat/dataflowjdbc2215_test.go:147 TestDataflowProvidedJdbcToBigQuery",
+          "test/compat/dataflowjdbc2215_test.go:142 TestDataflowProvidedJdbcToBigQuery",
           "test/compat/dataflowjms2266_test.go:169 TestGcloudDataflowProvidedPubSubToJmsAndMqtt",
           "test/compat/dataflowjms2266_test.go:248 TestDataflowProvidedJmsToPubSub",
           "test/compat/dataflowkafka2266_test.go:249 TestDataflowProvidedKafkaToBigQuery",
@@ -31553,11 +31560,11 @@
           "test/compat/dataflowgo2215_test.go:265 TestGoDataflowBigQuery",
           "test/compat/dataflowgo2215_test.go:340 TestGoDataflowBigQueryRead",
           "test/compat/dataflowgo2215_test.go:97 TestGoDataflowWordCount",
-          "test/compat/dataflowjava2215_test.go:112 TestJavaDataflowWordCount",
+          "test/compat/dataflowjava2215_test.go:97 TestJavaDataflowWordCount",
           "test/compat/dataflowjavapubsub2215_test.go:30 TestJavaDataflowPubsub",
           "test/compat/dataflowvpc2266_test.go:261 TestPythonDataflowWorkersTakeConnections",
-          "test/compat/dataflowxlang2215_test.go:129 TestPythonDataflowBeamYAMLJavaProvider",
-          "test/compat/dataflowxlang2215_test.go:77 TestPythonDataflowBigtableRead"
+          "test/compat/dataflowxlang2215_test.go:121 TestPythonDataflowBeamYAMLJavaProvider",
+          "test/compat/dataflowxlang2215_test.go:69 TestPythonDataflowBigtableRead"
         ]
       },
       {
@@ -31566,7 +31573,7 @@
         "tests": [
           "test/compat/dataflow2215_test.go:255 TestPythonDataflowWordCount",
           "test/compat/dataflowgo2215_test.go:97 TestGoDataflowWordCount",
-          "test/compat/dataflowjava2215_test.go:112 TestJavaDataflowWordCount",
+          "test/compat/dataflowjava2215_test.go:97 TestJavaDataflowWordCount",
           "test/compat/pipelinesdataflow2362_test.go:171 TestPythonDataflowPipelineComponents"
         ]
       },
@@ -31616,7 +31623,7 @@
           "test/compat/dataflow2215_test.go:255 TestPythonDataflowWordCount",
           "test/compat/dataflow2215_test.go:548 TestPythonDataflowCommittedAndTentative",
           "test/compat/dataflowgo2215_test.go:97 TestGoDataflowWordCount",
-          "test/compat/dataflowjava2215_test.go:112 TestJavaDataflowWordCount",
+          "test/compat/dataflowjava2215_test.go:97 TestJavaDataflowWordCount",
           "test/compat/dataflowjavapubsub2215_test.go:30 TestJavaDataflowPubsub"
         ]
       },
@@ -31669,7 +31676,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataflowcassandra2266_test.go:78 TestDataflowProvidedCassandraToBigtable",
-          "test/compat/dataflowjdbc2215_test.go:147 TestDataflowProvidedJdbcToBigQuery",
+          "test/compat/dataflowjdbc2215_test.go:142 TestDataflowProvidedJdbcToBigQuery",
           "test/compat/dataflowprovided2215_test.go:176 TestDataflowProvidedWordCount",
           "test/compat/dataflowprovided2215_test.go:208 TestDataflowProvidedGCSTextToBigQuery",
           "test/compat/dataflowprovided2215_test.go:245 TestDataflowProvidedPubSubSubscriptionToBigQuery",

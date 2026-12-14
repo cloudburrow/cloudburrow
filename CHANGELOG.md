@@ -514,6 +514,9 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   beside the `.dsc` (debianutils 5.23.2), instead of failing on it.
 
 ### Developer tools
+- CI: offline.yml's new nightly `functions` job proves Cloud Run functions offline on amd64 nodes. It prefetches the buildpacks group, starts `up --offline` behind the kind egress block, then builds, deploys and calls Go, Node.js and Python sources with `TestFunctionsSubmitBuildRuntimes2696`. The job fails on any GOOGLE, BLOCKED, LOCALNAME or UNPREFETCHED line or registry.k8s.io in the block's check, and on any Docker pull from off the machine after `up` starts (#2759).
+- Tests: `TestFunctionsSubmitBuildRuntimes2696`'s `nodejs` source has no start script, so Google's buildpack starts it with `node index.js`. A new `nodejs-npm-start` subtest keeps the `npm run start` path, which Google uses when `package.json` has a start script. offline.yml's job leaves that subtest out: npm's update check looks up registry.npmjs.org, which an offline instance cannot reach (#2759).
+- Tests: `TestFunctionsSubmitBuildRuntimes2696`'s Python source answers POST, as its Go and Node.js sources do. Its first amd64 deploy, offline in the run above, got 501 "Unsupported method ('POST')": the source had only `do_GET`, and the harness calls functions with POST.
 
 - **`up` loads its offline cache three images at a time (#2620).** The host images (the kind node,
   storage and BigQuery images) and the node images `cloudburrow prefetch` cached load side by side
@@ -686,6 +689,37 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- Memorystore for Redis: an import, a version upgrade or a self-service maintenance move no longer
+  hangs for up to 30 minutes when one step in the server's pod stalls (main run 49234822310: a
+  move's operation stayed not done for 8 minutes, its new server up and never told to load the
+  data). Each exec in the pod is bounded; a copy of the RDB file that hangs is made once more, as a
+  short one is, and a stalled check, start or PING of the server that serves the file fails the
+  operation and says which step stalled. A server that is still loading a large file is waited for.
+
+- CI: `TestComputeImageImportFromAVirtualDiskThroughTheGoClient` imported and booted both a VMDK
+  and a VHD, and overran its 480 s part in main run 49234822310 (crossservice 2/35; 406 s in
+  49221467433). It is now two tests, the VMDK (with the descriptor-only refusal) and
+  `TestComputeImageImportFromAVHDThroughTheGoClient`, each planned at 300 s, with the same checks;
+  crossservice has 36 parts.
+
+- CI: the CLI integration workflow's first shard no longer asks Maven Central for Google's BigQuery
+  connector for Spark 3.5 in every run. `TestCancelledBatchLeavesNoContainers` failed on main
+  7ab917b1e (run 49234822255) when Maven answered the connector's download with 429 Too Many
+  Requests for longer than the CLI's one minute of retries. The jar now goes from run to run as an
+  artifact named by its pin, fetched with ten tries over five minutes only when no earlier run on
+  main kept it, and the test puts it in its instance's `models/spark`, where the CLI checks its
+  SHA-256 (`CLOUDBURROW_TEST_SPARK_JARS`).
+
+- Database Migration Service console: a migration job's **Databases** tab follows its last **Fetch
+  source objects** to the end, as Google's console follows the operations it starts. While the
+  fetch runs the tab says "Fetching source objects…" and reloads itself; when it fails the tab shows
+  "Fetch source objects failed:" and the operation's error. Before, an error that came after the
+  action's first 3 seconds went only to the operation, so the tab stayed empty and said nothing
+  (main run 49234822310, #2926). A source reached through a forward-SSH tunnel is also tried again
+  for up to 30 seconds when the tunnel accepts the connection and then closes it because its sign-in
+  to the SSH host failed (psql's "server closed the connection unexpectedly"), as a refused
+  connection already was, instead of failing the fetch, test or migration at once.
+
 - Cloud Run creates several services at once on a new instance again (main run 49198198654):
   each CreateService applies the shared `cloudburrow-run-k-env` MutatingAdmissionPolicy, and
   when two applied it together one failed with "Error from server (AlreadyExists): error when
@@ -724,6 +758,31 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   names its HTTP status. `TestNoJobFetchesFromMavenCentralBeyondItsCache` now also covers every
   Dockerfile under `testdata/` and `test/*/testdata/`, the compat functions that build them, and
   the parts that run their tests.
+- CI: the nightly's `TestDataflowProvidedBigtableChangeStreamsToHBase` no longer downloads HBase's
+  binary release (386 MB) from archive.apache.org in the test binary every night (#2922). The
+  binary runs behind the egress cage, which refused the download (nightly run 49085529600). The
+  release is now pinned in `.github/scripts/apache-downloads.sh` and test/compat's `apachePins`.
+  The nightly's dataflow parts that run the test fetch an earlier night's copy into
+  `APACHE_DOWNLOADS`, and a new nightly `apache-downloads` job keeps it fresh on main. Gaps come
+  from Apache's CDN, then its archive, waiting out `Retry-After`. test/compat's `apacheDownload`
+  checks the copy's SHA-512, and downloads the file the same way when there is no copy. The new
+  `TestNoJobFetchesFromApacheBeyondItsCache` fails when test code under `test/` or `testdata/`
+  names an Apache download host outside that helper.
+- CI: the nightly's Dataflow tests no longer resolve Apache Beam's jars, Beam's expansion service
+  for Google Cloud I/O and the PostgreSQL JDBC driver from Maven Central every night (#2918).
+  They ran `mvn -q dependency:copy-dependencies` and `dependency:copy` in containers they
+  started, with no pinned list, and fetched the JDBC driver over HTTP from the test binary, which
+  the egress cage refuses. `testdata/dataflowjava`, and the new `testdata/dataflowexpansion` and
+  `testdata/dataflowjdbc` poms, now each pin every jar and POM in a `maven-checksums.sha256`
+  (2,083, 221 and 221 files), which Maven's trusted checksums enforce (`failIfMissing`).
+  test/compat's `mavenCopyDependencies` mounts the fixture's `MAVEN_DOWNLOADS_<NAME>` read-only and
+  seeds the local repository from it. It logs each transfer (no `-q`) and how many files came from
+  Maven Central. The nightly's dataflow parts fetch an earlier night's copy with
+  `.github/actions/maven-downloads`, and a new nightly `maven-fixtures` job keeps it fresh on
+  main. Without the copy, Maven fetches from Maven Central as before, checked against the same
+  list. `TestNoJobFetchesFromMavenCentralBeyondItsCache` now also fails when test code runs Maven
+  or Gradle in a container other than through `mavenCopyDependencies`, or names a Maven Central
+  URL.
 - Managed Kafka Connect's plugin downloads no longer wait forever on a server that never answers
   (#2907): each request's wait for a response is bounded by the same 60 s stall bound as a stalled
   body, and retried, where before it lasted until the caller gave up (main run 49198198654's

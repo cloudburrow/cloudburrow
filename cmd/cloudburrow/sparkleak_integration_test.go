@@ -16,7 +16,9 @@ import (
 	"context"
 	"io"
 	"net"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -50,8 +52,45 @@ func labelled(t *testing.T, instance string) (containers, networks []string) {
 	return containers, strings.Fields(string(out))
 }
 
+// seedSparkJars copies the jars in $CLOUDBURROW_TEST_SPARK_JARS, when it
+// is set, into stateDir's models/spark, where the Spark runner keeps what
+// it fetches from Maven Central (newSparkDocker) and checks each against
+// its pin before use. CI's cli-integration.yml gives it the BigQuery
+// connector there, kept from run to run, so the batch does not wait on
+// Maven Central: main run 49234822255 failed this test when Maven
+// answered the connector's download with 429 Too Many Requests.
+func seedSparkJars(t *testing.T, stateDir string) {
+	t.Helper()
+	src := os.Getenv("CLOUDBURROW_TEST_SPARK_JARS")
+	if src == "" {
+		return
+	}
+	dst := filepath.Join(stateDir, "models", "spark")
+	if err := os.MkdirAll(dst, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ents, err := os.ReadDir(src)
+	if err != nil {
+		t.Fatalf("CLOUDBURROW_TEST_SPARK_JARS: %v", err)
+	}
+	for _, e := range ents {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".jar") {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(src, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dst, e.Name()), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("seeded %s from CLOUDBURROW_TEST_SPARK_JARS", e.Name())
+	}
+}
+
 func TestCancelledBatchLeavesNoContainers(t *testing.T) {
 	name, stateDir := uniqueInstance(t)
+	seedSparkJars(t, stateDir)
 	base := 10000 + int(time.Now().UnixNano()%50)*200
 	args := []string{"--name", name, "--state-dir", stateDir, "--port-control", "0",
 		"--port-base", strconv.Itoa(base), "--services", "bigquery,storage,logging,dataproc"}

@@ -44,6 +44,7 @@ var watchdogJobs = []deadlineJob{
 	{"nightly-sql-ephemeral.yml", "spark"},
 	{"nightly-sql-ephemeral.yml", "dataflow"},
 	{"functions.yml", "functions"},
+	{"offline.yml", "functions"},
 	{"arm64.yml", "cluster"},
 }
 
