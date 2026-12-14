@@ -419,6 +419,9 @@
 # #2667 (2026-12-13): TestCloudSQLPhysicalBackupsMySQL56_2667 and TestCloudSQLPhysicalBackupsMySQL57_2667 (sql) carry twice their time on a Mac (74 and 90 s, one run, emulated amd64), until a CI run gives theirs.
 # Landing 222 triage (2026-12-14): TestCloudSQLPhysicalBackupsMySQL57_2667 took 252.6 s in main run 49317512828 (sql 12/33; 68 to 142 s in
 # earlier runs), past its 180 s row by more than 15 % and 8 s, so it is planned at 110 % of that time, 278 s.
+# Landing 223 triage (2026-12-14): in main run 49342179737's sql 6/33, TestCloudSQLIAMGroupDatabaseRoles1524 took 100.2 s against its
+# 56 s row, so it is planned at 110 s; TestBackupDRComputeRestoresThroughThePages ran its body in 255 s and was still deleting its VMs
+# when the step's deadline stopped it at 260 s, against its 270 s row, so it is planned at 300 s (the larger time, as above).
 # #2445 (2026-12-12): TestCloudSQLPhysicalRestoreHighAvailability2445 and TestCloudSQLPhysicalRestoreReplica2445 (sqlreplicas) carry twice their time on a Mac (152 and 88 s, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # 28 s (given 60), TestInterconnectSiteThroughTheBrowser2383 9 s (given 60: it waits for a site to start).
 # #2412 and #2423, measured locally 2026-12-03 against one instance (images built):
@@ -2535,7 +2538,7 @@ sql	b	TestAlloyDBStudioThroughThePage	85
 sql	b	TestAlloyDBThroughThePage	69
 sql	b	TestAlloyDBVectorSearchThroughThePage2317	124
 sql	b	TestBackupDRAlloyDBRestoresThroughThePages	80
-sql	b	TestBackupDRComputeRestoresThroughThePages	270
+sql	b	TestBackupDRComputeRestoresThroughThePages	300
 sql	b	TestBackupDRConsoleRound2ThroughThePages	69
 sql	b	TestBackupDRDeletesThroughThePage	12
 sql	b	TestBackupDRManagementServerAndDefaultPlanThroughThePage1524	10
@@ -2702,7 +2705,7 @@ sql	c	TestTerraformSQLOldPostgresVersion	71
 sql	c	TestTerraformSQLPostgres12Upgrade	62
 sql	c	TestTerraformSQLProvisionScript	39
 sql	c	TestTerraformSQLSourceRepresentation	10
-sql	c	TestCloudSQLIAMGroupDatabaseRoles1524	56
+sql	c	TestCloudSQLIAMGroupDatabaseRoles1524	110
 sql	c	TestGcloudSQLConnectorEnforcement1524	44
 sql	c	TestTerraformSQLConnectorEnforcement1524	93
 sql	c	TestCloudSQLCrossProjectPointInTimeRestore1524	122

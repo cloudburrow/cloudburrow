@@ -33,6 +33,11 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   (main run 49301631734, memorystore 3/18, TestValkeyMaintenanceV1Beta2467).
 
 ### Testing
+- CI plans TestCloudSQLIAMGroupDatabaseRoles1524 at 110 s (it took 100.2 s in main run 49342179737, against a 56 s
+  row) and the Backup and DR Compute Engine page test (TestBackupDRComputeRestoresThroughThePages) at 300 s (its
+  body took 255 s in that run and its VM cleanup was still running when the 260 s it had left ran out, against a
+  270 s row). That run's sql 6/33 planned 473 s, and the overrun left the page test short of its time. The sql
+  shard stays at 33 parts, each planning at most 479 s of its 480 s budget.
 - CI plans TestCloudSQLPhysicalBackupsMySQL57_2667 at 278 s, 110 % of the 252.6 s it took in main run 49317512828,
   not the 180 s estimated before CI had timed it. That run's sql 12/33 planned 472 s around the 180 s, and its
   compat tests ran so far past it that the browser step had 89 s left and the Database Migration Service page test
