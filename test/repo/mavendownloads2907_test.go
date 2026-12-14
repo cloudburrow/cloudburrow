@@ -1,6 +1,10 @@
 package repo
 
 import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -81,46 +85,10 @@ func TestNoJobFetchesFromMavenCentralBeyondItsCache(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		src := string(b)
-		_, lockErr := os.Stat(filepath.Join(dir, "maven-checksums.sha256"))
-		uses := mavenHostRe.MatchString(src) || regexp.MustCompile(`\bmvn\b`).MatchString(src)
-		if !uses {
-			if lockErr == nil {
-				t.Errorf("%s has a maven-checksums.sha256 but its Dockerfile fetches nothing from Maven", name)
-			}
+		if !checkMavenDockerfile(t, name, dir, string(b), pin) {
 			continue
 		}
 		mavenImages++
-		if lockErr != nil {
-			t.Errorf("%s's Dockerfile fetches from Maven, and it has no maven-checksums.sha256 for maven-downloads.sh to fetch once a pin", name)
-		}
-		if !strings.Contains(src, "\nFROM scratch AS maven-downloads\n") {
-			t.Errorf("%s's Dockerfile has no empty maven-downloads stage (FROM scratch AS maven-downloads) for CI's copy of its Maven downloads", name)
-		}
-		for _, run := range dockerRuns(src) {
-			if !mavenHostRe.MatchString(run) && !regexp.MustCompile(`\bmvn -B\b`).MatchString(run) {
-				continue
-			}
-			if !strings.HasPrefix(run, "RUN --mount=type=bind,from=maven-downloads,target=/downloads ") {
-				t.Errorf("%s's Dockerfile fetches from Maven Central in a step that does not mount the maven-downloads stage first:\n%s", name, run)
-				continue
-			}
-			if mavenHostRe.MatchString(run) {
-				if !strings.Contains(run, "if [ -f /downloads/"+pin[0]+" ]; then cp /downloads/"+pin[0]+" ") {
-					t.Errorf("%s's Dockerfile downloads Maven without taking %s from maven-downloads first:\n%s", name, pin[0], run)
-				}
-				for _, sum := range []string{`echo "` + pin[1] + `  /tmp/maven.tar.gz" | sha512sum -c -`, `echo "` + pin[2] + `  /tmp/maven.tar.gz" | sha256sum -c -`} {
-					if !strings.Contains(run, sum) {
-						t.Errorf("%s's Dockerfile does not check Maven against maven-downloads.sh's pin: no %q", name, sum)
-					}
-				}
-				if !strings.Contains(run, "--retry-max-time") {
-					t.Errorf("%s's Dockerfile's Maven download has no --retry-max-time: curl's backoff gave up on Maven Central's 429s after 31 s (main run 49198198654)", name)
-				}
-			} else if !strings.Contains(run, "if [ -d /downloads/m2 ]; then mkdir -p /root/.m2 && cp -R /downloads/m2 /root/.m2/repository; fi") {
-				t.Errorf("%s's Dockerfile runs mvn without seeding its local repository from maven-downloads:\n%s", name, run)
-			}
-		}
 	}
 	if mavenImages == 0 {
 		t.Error("no test image fetches from Maven: the check above would check nothing")
@@ -150,7 +118,8 @@ func TestNoJobFetchesFromMavenCentralBeyondItsCache(t *testing.T) {
 		`bash .github/scripts/fetch-artifact.sh --from-main "$dir" "$NAME"`,
 		`bash .github/scripts/maven-downloads.sh fetch "$IMAGE" "$dir"`,
 		`echo "MAVEN_DOWNLOADS=$dir" >> "$GITHUB_ENV"`,
-		`if: steps.fetch.outputs.complete == 'true' && github.ref == 'refs/heads/main'`,
+		`if: inputs.keep == 'true' && steps.fetch.outputs.complete == 'true' && github.ref == 'refs/heads/main'`,
+		`echo "MAVEN_DOWNLOADS_${IMAGE^^}=$dir" >> "$GITHUB_ENV"`,
 		`name: ${{ steps.key.outputs.name }}`,
 	} {
 		if !strings.Contains(string(act), want) {
@@ -160,6 +129,9 @@ func TestNoJobFetchesFromMavenCentralBeyondItsCache(t *testing.T) {
 	if strings.Contains(string(act), "actions/cache") {
 		t.Error(".github/actions/maven-downloads uses the Actions cache, which has no room for it (docs/ci.md, \"The Actions cache budget\"); carry the files as artifacts")
 	}
+
+	// The fixture images the compat tests build themselves (#2916).
+	checkMavenFixtures(t, root, strings.Fields(string(out)), pin)
 
 	// The workflows.
 	for _, file := range []string{"ci.yml", "nightly-sql-ephemeral.yml"} {
@@ -230,6 +202,345 @@ func TestNoJobFetchesFromMavenCentralBeyondItsCache(t *testing.T) {
 	} {
 		if !strings.Contains(ci, want) {
 			t.Errorf("ci.yml's instance-images does not keep the Kafka Connect plugin downloads for the next runs: no %q", want)
+		}
+	}
+}
+
+// checkMavenDockerfile holds a Dockerfile (of the image or fixture name,
+// in dir) that fetches from Maven Central to the maven-downloads pattern:
+// a maven-checksums.sha256, an empty maven-downloads stage, every Maven
+// step mounting it first, the Maven release taken from it and checked
+// against maven-downloads.sh's pins, the local repository seeded from it,
+// Maven's trusted checksums on (failing on a file the list lacks), and
+// Maven's transfers logged (no -q: main run 49209574142's refusals said
+// only "exit code: 1"). It reports whether the Dockerfile uses Maven.
+func checkMavenDockerfile(t *testing.T, name, dir, src string, pin []string) bool {
+	t.Helper()
+	_, lockErr := os.Stat(filepath.Join(dir, "maven-checksums.sha256"))
+	runs := dockerRuns(src)
+	uses := false
+	for _, run := range runs {
+		if mavenHostRe.MatchString(run) || mvnRe.MatchString(run) {
+			uses = true
+		}
+		if regexp.MustCompile(`\bgradle\b|gradlew`).MatchString(run) {
+			t.Errorf("%s's Dockerfile runs Gradle, which no maven-downloads set covers:\n%s", name, run)
+		}
+	}
+	if !uses {
+		if lockErr == nil {
+			t.Errorf("%s has a maven-checksums.sha256 but its Dockerfile fetches nothing from Maven", name)
+		}
+		return false
+	}
+	if lockErr != nil {
+		t.Errorf("%s's Dockerfile fetches from Maven, and it has no maven-checksums.sha256 for maven-downloads.sh to fetch once a pin", name)
+	}
+	if !strings.Contains(src, "\nFROM scratch AS maven-downloads\n") {
+		t.Errorf("%s's Dockerfile has no empty maven-downloads stage (FROM scratch AS maven-downloads) for CI's copy of its Maven downloads", name)
+	}
+	mavenConfig := ""
+	if strings.Contains(src, "\nCOPY maven.config /java/.mvn/maven.config\n") {
+		if b, err := os.ReadFile(filepath.Join(dir, "maven.config")); err == nil {
+			mavenConfig = string(b)
+		}
+	}
+	for _, run := range runs {
+		if !mavenHostRe.MatchString(run) && !mvnRe.MatchString(run) {
+			continue
+		}
+		if !strings.HasPrefix(run, "RUN --mount=type=bind,from=maven-downloads,target=/downloads ") {
+			t.Errorf("%s's Dockerfile fetches from Maven Central in a step that does not mount the maven-downloads stage first:\n%s", name, run)
+			continue
+		}
+		if mavenHostRe.MatchString(run) {
+			if !strings.Contains(run, "if [ -f /downloads/"+pin[0]+" ]; then cp /downloads/"+pin[0]+" ") {
+				t.Errorf("%s's Dockerfile downloads Maven without taking %s from maven-downloads first:\n%s", name, pin[0], run)
+			}
+			for _, sum := range []string{`echo "` + pin[1] + `  /tmp/maven.tar.gz" | sha512sum -c -`, `echo "` + pin[2] + `  /tmp/maven.tar.gz" | sha256sum -c -`} {
+				if !strings.Contains(run, sum) {
+					t.Errorf("%s's Dockerfile does not check Maven against maven-downloads.sh's pin: no %q", name, sum)
+				}
+			}
+			if !strings.Contains(run, "--retry-max-time") {
+				t.Errorf("%s's Dockerfile's Maven download has no --retry-max-time: curl's backoff gave up on Maven Central's 429s after 31 s (main run 49198198654)", name)
+			}
+			continue
+		}
+		seed := "if [ -d /downloads/m2 ]; then mkdir -p /root/.m2 && cp -R /downloads/m2 /root/.m2/repository; fi"
+		if m := regexp.MustCompile(`-Dmaven\.repo\.local=(\S+)`).FindStringSubmatch(run); m != nil {
+			seed = "if [ -d /downloads/m2 ]; then cp -R /downloads/m2 " + m[1] + "; fi"
+		}
+		if !strings.Contains(run, seed) {
+			t.Errorf("%s's Dockerfile runs mvn without seeding its local repository from maven-downloads (%q):\n%s", name, seed, run)
+		}
+		for _, on := range []string{"trustedChecksums=true", "trustedChecksums.failIfMissing=true"} {
+			if !strings.Contains(run, "-Daether.artifactResolver.postProcessor."+on) && !strings.Contains(mavenConfig, "-Daether.artifactResolver.postProcessor."+on+"\n") {
+				t.Errorf("%s's Dockerfile runs mvn without %s (in the step, or in the maven.config it copies to /java/.mvn): the seeded files would go unchecked against maven-checksums.sha256", name, on)
+			}
+		}
+		if regexp.MustCompile(`\bmvn\b[^&;|]* -q\b`).MatchString(run) {
+			t.Errorf("%s's Dockerfile runs mvn -q, which hides the HTTP status of a refused download (main run 49209574142):\n%s", name, run)
+		}
+	}
+	return true
+}
+
+// testsReaching is testsUsing, following every reference to a function of
+// the package, not only calls: TestCloudAsset2366Packages reaches the
+// package tools through invPackages, which it passes as a value.
+func testsReaching(t *testing.T, dir string, re *regexp.Regexp) map[string]bool {
+	t.Helper()
+	fset := token.NewFileSet()
+	files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	uses := map[string]bool{}
+	refs := map[string][]string{}
+	var tests []string
+	for _, f := range files {
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		af, err := parser.ParseFile(fset, f, src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range af.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Body == nil || fd.Recv != nil {
+				continue
+			}
+			name := fd.Name.Name
+			body := string(src[fset.Position(fd.Body.Pos()).Offset:fset.Position(fd.Body.End()).Offset])
+			if re.MatchString(body) {
+				uses[name] = true
+			}
+			ast.Inspect(fd.Body, func(n ast.Node) bool {
+				if id, ok := n.(*ast.Ident); ok {
+					refs[name] = append(refs[name], id.Name)
+				}
+				return true
+			})
+			if strings.HasPrefix(name, "Test") {
+				tests = append(tests, name)
+			}
+		}
+	}
+	for changed := true; changed; {
+		changed = false
+		for f, ids := range refs {
+			if uses[f] {
+				continue
+			}
+			for _, id := range ids {
+				if uses[id] {
+					uses[f], changed = true, true
+					break
+				}
+			}
+		}
+	}
+	out := map[string]bool{}
+	for _, name := range tests {
+		if uses[name] {
+			out[name] = true
+		}
+	}
+	return out
+}
+
+// mvnRe matches a Maven run in a Dockerfile step.
+var mvnRe = regexp.MustCompile(`\bmvn -B\b`)
+
+// checkMavenFixtures: every other Dockerfile under testdata/ and
+// test/*/testdata/ (the fixtures compat tests build themselves, such as
+// testdata/relayclients, which main run 49209574142 lost to Maven Central)
+// that fetches from Maven follows the same pattern (checkMavenDockerfile);
+// is in scripts/compat-shards.sh's COMPAT_MAVEN_FIXTURES, which ci.yml's
+// maven-fixtures job keeps the downloads of; every compat function that
+// docker-builds it passes mavenDownloadsArgs(<name>); its
+// COMPAT_MAVEN_FIXTURE_TESTS_<name> is exactly the tests that build it
+// (transitively); and every compat part with such a test fetches its
+// downloads (.github/actions/maven-downloads, keep: "false") before its
+// tests run.
+func checkMavenFixtures(t *testing.T, root string, images []string, pin []string) {
+	t.Helper()
+	var fixtures []string
+	dirs := map[string]string{}
+	for _, top := range []string{"testdata", "test"} {
+		err := filepath.WalkDir(filepath.Join(root, top), func(p string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() && (d.Name() == "node_modules" || d.Name() == ".git") {
+				return filepath.SkipDir
+			}
+			if d.IsDir() || d.Name() != "Dockerfile" {
+				return nil
+			}
+			rel, _ := filepath.Rel(root, p)
+			if top == "test" && !strings.Contains(filepath.ToSlash(rel), "/testdata/") {
+				return nil
+			}
+			dir := filepath.Dir(p)
+			name := filepath.Base(dir)
+			if filepath.Dir(dir) == filepath.Join(root, "test", "compat", "testdata") && slices.Contains(images, name) {
+				return nil // a test image, checked above
+			}
+			b, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			if checkMavenDockerfile(t, filepath.ToSlash(filepath.Dir(rel)), dir, string(b), pin) {
+				fixtures = append(fixtures, name)
+				dirs[name], _ = filepath.Rel(root, dir)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	slices.Sort(fixtures)
+	listed := strings.Fields(compatShardsVar(t, "COMPAT_MAVEN_FIXTURES"))
+	if got := slices.Sorted(slices.Values(listed)); !slices.Equal(got, fixtures) {
+		t.Errorf("COMPAT_MAVEN_FIXTURES (scripts/compat-shards.sh) = %v; the fixtures whose Dockerfiles fetch from Maven are %v", listed, fixtures)
+	}
+	if len(fixtures) == 0 {
+		t.Error("no fixture fetches from Maven: the checks below would check nothing")
+	}
+	for _, n := range fixtures {
+		cmd := exec.Command("bash", filepath.Join(root, ".github", "scripts", "maven-downloads.sh"), "src", n)
+		cmd.Dir = root
+		got, err := cmd.Output()
+		if err != nil || strings.TrimSpace(string(got)) != filepath.ToSlash(dirs[n]) {
+			t.Errorf("maven-downloads.sh src %s = %q, %v; want %s", n, got, err, dirs[n])
+		}
+	}
+
+	// The compat functions that build each fixture, and the tests that
+	// reach them.
+	compatDir := filepath.Join(root, "test", "compat")
+	files, err := filepath.Glob(filepath.Join(compatDir, "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	builders := map[string][]string{}
+	for _, f := range files {
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		af, err := parser.ParseFile(fset, f, src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range af.Decls {
+			fd, ok := d.(*ast.FuncDecl)
+			if !ok || fd.Body == nil {
+				continue
+			}
+			body := string(src[fset.Position(fd.Body.Pos()).Offset:fset.Position(fd.Body.End()).Offset])
+			if !strings.Contains(body, `"docker"`) || !strings.Contains(body, `"build"`) {
+				continue
+			}
+			for _, n := range fixtures {
+				if !strings.Contains(body, `"`+n+`"`) {
+					continue
+				}
+				// A method is reached through its selector; testsUsing
+				// follows plain calls.
+				call := `\b` + fd.Name.Name + `\(`
+				if fd.Recv != nil {
+					call = `\.` + fd.Name.Name + `\(`
+				}
+				builders[n] = append(builders[n], call)
+				if !strings.Contains(body, `mavenDownloadsArgs("`+n+`")`) {
+					t.Errorf("%s (%s) builds the %s fixture without mavenDownloadsArgs(%q): in CI its Maven would fetch every file from Maven Central again (#2916)", fd.Name.Name, filepath.Base(f), n, n)
+				}
+			}
+		}
+	}
+	testNames := compatTestNames(t)
+	for _, n := range fixtures {
+		if len(builders[n]) == 0 {
+			t.Errorf("no compat function docker-builds the %s fixture", n)
+			continue
+		}
+		users := testsReaching(t, compatDir, regexp.MustCompile(strings.Join(builders[n], "|")))
+		if len(users) == 0 {
+			t.Errorf("no compat test builds the %s fixture", n)
+		}
+		listed := regexp.MustCompile(compatShardsVar(t, "COMPAT_MAVEN_FIXTURE_TESTS_"+n))
+		for name := range testNames {
+			if users[name] != listed.MatchString(name) {
+				t.Errorf("%s: builds the %s fixture %v, in COMPAT_MAVEN_FIXTURE_TESTS_%s %v (scripts/compat-shards.sh)", name, n, users[name], n, listed.MatchString(name))
+			}
+		}
+	}
+
+	// ci.yml: the maven-fixtures job keeps each fixture's set, and a compat
+	// part with a test that builds one fetches it after choosing its tests.
+	var wf struct {
+		Jobs map[string]struct {
+			Permissions map[string]string `yaml:"permissions"`
+			Strategy    struct {
+				Matrix any `yaml:"matrix"`
+			} `yaml:"strategy"`
+			Steps []mdStep `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal([]byte(readWorkflow(t, "ci.yml")), &wf); err != nil {
+		t.Fatal(err)
+	}
+	keeper, ok := wf.Jobs["maven-fixtures"]
+	if !ok {
+		t.Fatal("ci.yml has no maven-fixtures job to keep the fixtures' Maven downloads for the next runs")
+	}
+	var kept []string
+	if m, ok := keeper.Strategy.Matrix.(map[string]any); ok {
+		if l, ok := m["image"].([]any); ok {
+			for _, v := range l {
+				kept = append(kept, fmt.Sprint(v))
+			}
+		}
+	}
+	if got := slices.Sorted(slices.Values(kept)); !slices.Equal(got, fixtures) {
+		t.Errorf("ci.yml's maven-fixtures matrix.image = %v; want the fixtures %v", kept, fixtures)
+	}
+	for _, n := range fixtures {
+		parts := 0
+		for _, job := range []string{"compat", "compat-b", "compat-retry"} {
+			j, ok := wf.Jobs[job]
+			if !ok {
+				t.Errorf("ci.yml has no %s job", job)
+				continue
+			}
+			part, fetch := -1, -1
+			for i, s := range j.Steps {
+				if s.ID == "part" && strings.Contains(s.Run, `echo "maven_fixtures=$(compat_part_maven_fixtures "$d/items")"`) {
+					part = i
+				}
+				if s.Uses == "./.github/actions/maven-downloads" && s.With["image"] == n && s.With["keep"] == "false" &&
+					s.If == "contains(format(' {0} ', steps.part.outputs.maven_fixtures), ' "+n+" ')" {
+					fetch = i
+				}
+			}
+			if part < 0 || fetch < part {
+				t.Errorf("ci.yml's %s does not fetch the %s fixture's Maven downloads (.github/actions/maven-downloads, image: %s, keep: \"false\", if its part's maven_fixtures names it) after choosing its tests", job, n, n)
+				continue
+			}
+			if j.Permissions["actions"] != "read" {
+				t.Errorf("ci.yml's %s fetches an earlier main run's artifact without permissions actions: read", job)
+			}
+			parts++
+		}
+		if parts == 0 {
+			t.Errorf("no compat job fetches the %s fixture's Maven downloads", n)
 		}
 	}
 }

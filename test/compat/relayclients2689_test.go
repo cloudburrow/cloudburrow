@@ -58,11 +58,20 @@ func buildRelayClients(ctx context.Context, t *testing.T) {
 		t.Fatalf("compile the Go reader: %v\n%s", err, b)
 	}
 	t.Cleanup(func() { _ = os.Remove(filepath.Join(dir, "goreader")) })
-	if b, err := exec.CommandContext(ctx, "docker", "build", "-q", "-t", relayClientsImage, dir).CombinedOutput(); err != nil {
-		t.Fatalf("build the relay clients image: %v\n%s", err, b)
-	} else {
-		t.Logf("built %s: %s", relayClientsImage, strings.TrimSpace(string(b)))
+	// Its Maven downloads from CI's maven-downloads context when there is
+	// one (#2916), and the build's whole log on a failure, Maven's
+	// transfers included, so a refusal names its HTTP status (main run
+	// 49209574142's said only "exit code: 1").
+	iid := filepath.Join(t.TempDir(), "iid")
+	args := append([]string{"build", "--progress=plain", "--iidfile", iid}, mavenDownloadsArgs("relayclients")...)
+	if b, err := exec.CommandContext(ctx, "docker", append(args, "-t", relayClientsImage, dir)...).CombinedOutput(); err != nil {
+		t.Fatalf("build the relay clients image: %v\n%s", err, lastLines(string(b), 80))
 	}
+	id, err := os.ReadFile(iid)
+	if err != nil {
+		t.Fatalf("the relay clients image's ID: %v", err)
+	}
+	t.Logf("built %s: %s", relayClientsImage, strings.TrimSpace(string(id)))
 }
 
 // relayClientArgs are each official client's command in the image, after
