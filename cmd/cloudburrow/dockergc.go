@@ -27,12 +27,33 @@ func instanceNodeImages(ctx context.Context, instance string) map[string]bool {
 }
 
 // cleanInstanceDocker removes the images and volumes CloudBurrow made for
-// the instance once its cluster is stopped or deleted (#2152). It never
-// fails the stop or delete: what it cannot remove is reported, and
-// `cloudburrow gc` lists it later.
-func cleanInstanceDocker(instance string, used map[string]bool, stdout io.Writer) {
+// the instance once its cluster is stopped or deleted (#2152), and the
+// images its up loaded into Docker from the offline cache that Docker did
+// not hold before (#2913), recorded by ID in dir, the instance's
+// directory. It never fails the stop or delete: what it cannot remove is
+// reported, and `cloudburrow gc` lists it later.
+func cleanInstanceDocker(instance, dir string, used map[string]bool, stdout io.Writer) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
+	// First: CleanInstance would otherwise list them as kept, being no
+	// build of CloudBurrow's.
+	loaded, err := dockergc.RemoveLoaded(ctx, dockerGCRunner, instance, dockergc.LoadsIn(dir))
+	if err != nil {
+		fmt.Fprintf(stdout, "warning: the images loaded from the offline cache were not cleaned up: %v\n", err)
+	}
+	var lsize int64
+	for _, img := range loaded.Removed {
+		lsize += img.Size
+	}
+	if len(loaded.Removed) > 0 {
+		fmt.Fprintf(stdout, "removed %d Docker image(s) (%s) loaded from the offline cache\n", len(loaded.Removed), dockerSize(lsize))
+	}
+	for _, k := range loaded.Kept {
+		fmt.Fprintf(stdout, "kept Docker image %s %v: %s\n", k.Image.Short(), k.Image.Tags, k.Reason)
+	}
+	for _, e := range loaded.Errors {
+		fmt.Fprintf(stdout, "warning: %v\n", e)
+	}
 	res, err := dockergc.CleanInstance(ctx, dockerGCRunner, instance, used)
 	if err != nil {
 		fmt.Fprintf(stdout, "warning: the instance's Docker images were not cleaned up: %v\n", err)
