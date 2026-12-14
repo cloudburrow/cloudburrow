@@ -69,9 +69,9 @@ func TestStorageGRPCCancelResumableWrite2623(t *testing.T) {
 		"-v", filepath.Join(moduleRoot(t), "testdata", "storagegrpcpy", "cancel.py")+":/flow/cancel.py:ro",
 		"-e", "CB_ENDPOINT=host.docker.internal:"+port, "-e", "CB_BUCKET="+bkt,
 		storageGRPCPyImage, "/flow/cancel.py")
-	out, err := run.CombinedOutput()
+	out, combined, err := runForResult(run)
 	if err != nil {
-		t.Fatalf("the Python SDK flow: %v\n%s", err, out)
+		t.Fatalf("the Python SDK flow: %v\n%s", err, combined)
 	}
 	var res struct {
 		UploadID        bool   `json:"uploadId"`
@@ -88,7 +88,7 @@ func TestStorageGRPCCancelResumableWrite2623(t *testing.T) {
 		}
 	}
 	if err := json.Unmarshal([]byte(line), &res); err != nil {
-		t.Fatalf("the flow printed no result (%v):\n%s", err, out)
+		t.Fatalf("the flow printed no result (%v):\n%s", err, combined)
 	}
 	t.Logf("Python SDK flow: %s", line)
 	if !res.UploadID || res.PersistedBefore != 0 {

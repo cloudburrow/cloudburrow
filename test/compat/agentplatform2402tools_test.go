@@ -452,9 +452,9 @@ func TestPythonAgentPlatform2402(t *testing.T) {
 		"-e", "CB_TABLE=bq://"+bqProject+"."+dataset+".users", "-e", "CB_EMBEDDING_MODEL="+embeddingModel,
 		"-e", "GOOGLE_CLOUD_UNIVERSE_DOMAIN=cloudburrow.localhost",
 		aiplatformPyImage, "/flow/agentplatform.py")
-	out, err := run.CombinedOutput()
+	out, combined, err := runForResult(run)
 	if err != nil {
-		t.Fatalf("the Agent Platform flow: %v\n%s", err, out)
+		t.Fatalf("the Agent Platform flow: %v\n%s", err, combined)
 	}
 	var res struct {
 		Tensorboard  string
@@ -479,7 +479,7 @@ func TestPythonAgentPlatform2402(t *testing.T) {
 		}
 	}
 	if err := json.Unmarshal([]byte(line), &res); err != nil {
-		t.Fatalf("the flow printed no result (%v):\n%s", err, out)
+		t.Fatalf("the flow printed no result (%v):\n%s", err, combined)
 	}
 	t.Logf("Python SDK flow: %s", line)
 	parent := runParent(h)

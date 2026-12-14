@@ -282,9 +282,9 @@ func TestPythonAIPlatformModelMonitoring(t *testing.T) {
 		"-e", "CB_CREDENTIALS=/creds/adc.json", "-e", "CB_MODEL_NAME=python-mm-"+suffix, "-e", "CB_BUCKET="+bkt,
 		"-e", "GOOGLE_CLOUD_UNIVERSE_DOMAIN=cloudburrow.localhost",
 		aiplatformPyImage, "/flow/monitor.py")
-	out, err := run.CombinedOutput()
+	out, combined, err := runForResult(run)
 	if err != nil {
-		t.Fatalf("the Python SDK flow: %v\n%s", err, out)
+		t.Fatalf("the Python SDK flow: %v\n%s", err, combined)
 	}
 	var res struct {
 		Model, Monitor, Job, State string
@@ -300,7 +300,7 @@ func TestPythonAIPlatformModelMonitoring(t *testing.T) {
 		}
 	}
 	if err := json.Unmarshal([]byte(line), &res); err != nil {
-		t.Fatalf("the flow printed no result (%v):\n%s", err, out)
+		t.Fatalf("the flow printed no result (%v):\n%s", err, combined)
 	}
 	t.Logf("Python SDK flow: %s", line)
 	parent := runParent(h)

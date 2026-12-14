@@ -490,6 +490,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Agent Platform
 
+- Compat tests that read a Python fixture's `RESULT` line (Agent Platform Pipelines, GCPC,
+  datasets, hyperparameter tuning, Model Registry, Vector Search, Metadata, Storage gRPC cancel)
+  now read it from the fixture's stdout alone (main run 49209574142). `docker run` copies a
+  container's stdout and stderr through separate pipes, so in the combined output the
+  dataset-errors run's "the run failed: Job failed with:" landed inside the RESULT JSON and
+  `TestPythonGCPCDatasets` failed with "invalid character 't' after top-level value". Failure
+  messages still show both streams.
 - The local AI runtime image, `ghcr.io/cloudburrow/litert-lm`, is now built on Google's
   distroless `gcr.io/distroless/cc-debian13` instead of `debian:trixie-slim` (#2718). It holds
   14 Debian packages instead of 80, with no shell, coreutils or package manager. Each

@@ -452,9 +452,9 @@ func TestPythonVertexAIDatasets(t *testing.T) {
 		"-e", "CB_CREDENTIALS=/creds/adc.json", "-e", "CB_TASK_IMAGE="+gcpcPyImage, "-e", "CB_BUCKET="+bucket,
 		"-e", "GOOGLE_CLOUD_UNIVERSE_DOMAIN=cloudburrow.localhost",
 		gcpcPyImage, "/flow/datasets.py")
-	out, err := run.CombinedOutput()
+	out, combined, err := runForResult(run)
 	if err != nil {
-		t.Fatalf("the datasets flow: %v\n%s", err, out)
+		t.Fatalf("the datasets flow: %v\n%s", err, combined)
 	}
 	var res struct {
 		Image struct {
@@ -477,7 +477,7 @@ func TestPythonVertexAIDatasets(t *testing.T) {
 		}
 	}
 	if err := json.Unmarshal([]byte(line), &res); err != nil {
-		t.Fatalf("the flow printed no result (%v):\n%s", err, out)
+		t.Fatalf("the flow printed no result (%v):\n%s", err, combined)
 	}
 	if !strings.Contains(res.Image.Name, "/datasets/") || res.Image.Schema != dsSchema+"metadata/image_1.0.0.yaml" || res.Image.Items != 4 {
 		t.Errorf("ImageDataset = %+v", res.Image)
@@ -495,7 +495,7 @@ func TestPythonVertexAIDatasets(t *testing.T) {
 		t.Errorf("export_data = %v", res.Exported)
 	}
 	if res.Training.State != "PIPELINE_STATE_SUCCEEDED" || res.TabularTraining.State != "PIPELINE_STATE_SUCCEEDED" {
-		t.Fatalf("the training jobs = %+v %+v\n%s", res.Training, res.TabularTraining, out)
+		t.Fatalf("the training jobs = %+v %+v\n%s", res.Training, res.TabularTraining, combined)
 	}
 	var env map[string]string
 	if err := json.Unmarshal([]byte(dsReadObject(t, ctx, gcs, bucket, "tp/model/env.json")), &env); err != nil {
