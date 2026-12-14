@@ -683,6 +683,11 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   100,000 entries, from 20,000, which the script's about 24,000 plans (9.5 GB of csvlog) also
   overran. A 1.1 GiB burst of 256 KiB entries leaves the heap under 512 MB, and lists the entry
   written before it (`TestBurstKeepsEarlierEntries2875`, which fails on Landing 213's store).
+- Console: Communication, Mail and Instance close the Settings and utilities panel they are
+  reached from even when their link is followed before the panel's opening frame. They asked
+  only whether the panel was drawn open, which it is a frame after it is shown, so a quick
+  keyboard user (main run 49172733506, `TestCloudSQLCommunicationPageOptIn2480`) was left with
+  the panel open over the page; they now use `closeSettingsPanel`, which reads its button too.
 - A new Standard GKE cluster is RUNNING only once kube-dns has left its control plane node for
   its nodes again (#2546, #2575): the CLI's Kubernetes Engine backend lacked `SettleSystemPods`,
   so the wait never ran and kube-dns pods kept the control plane's address (main run

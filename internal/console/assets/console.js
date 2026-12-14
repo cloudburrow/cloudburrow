@@ -14464,12 +14464,11 @@ const INSTANCE_SUBTITLE =
   "Each action is the admin API's, with the instance's admin token.";
 
 async function renderInstance(view) {
-  // Reached from Settings and utilities too, whose panel the link leaves open.
-  const settings = document.getElementById("settings-panel");
-  if (settings && overlayOpen(settings)) {
-    hideOverlay(settings);
-    document.getElementById("settings").setAttribute("aria-expanded", "false");
-  }
+  // Reached from Settings and utilities, whose panel the link leaves open.
+  // Open is read from its button too (closeSettingsPanel): a link followed
+  // before the entrance's frame added is-open left the panel open (main run
+  // 49172733506, TestCloudSQLCommunicationPageOptIn2480).
+  closeSettingsPanel();
   const header = () => pageHeader(INSTANCE_TITLE, INSTANCE_SUBTITLE);
   setChildren(view, header(), loadingState(4));
   let info;
@@ -14605,11 +14604,11 @@ const MAIL_SUBTITLE = "Email that services and applications on this instance sen
 const mailTime = (t) => (t ? new Date(t).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "medium" }) : "");
 
 async function renderMail(view, selected) {
-  const settings = document.getElementById("settings-panel");
-  if (settings && overlayOpen(settings)) {
-    hideOverlay(settings);
-    document.getElementById("settings").setAttribute("aria-expanded", "false");
-  }
+  // Reached from Settings and utilities, whose panel the link leaves open.
+  // Open is read from its button too (closeSettingsPanel): a link followed
+  // before the entrance's frame added is-open left the panel open (main run
+  // 49172733506, TestCloudSQLCommunicationPageOptIn2480).
+  closeSettingsPanel();
   const header = () => pageHeader(MAIL_TITLE, MAIL_SUBTITLE);
   setChildren(view, header(), loadingState(4));
   let data;
@@ -14734,11 +14733,11 @@ function rememberCommunicationEmail(v) {
 const communicationEmailValid = (v) => /^[^\s@<>,;"]+@[^\s@<>,;"]+$/.test(v);
 
 async function renderCommunication(view) {
-  const settings = document.getElementById("settings-panel");
-  if (settings && overlayOpen(settings)) {
-    hideOverlay(settings);
-    document.getElementById("settings").setAttribute("aria-expanded", "false");
-  }
+  // Reached from Settings and utilities, whose panel the link leaves open.
+  // Open is read from its button too (closeSettingsPanel): a link followed
+  // before the entrance's frame added is-open left the panel open (main run
+  // 49172733506, TestCloudSQLCommunicationPageOptIn2480).
+  closeSettingsPanel();
   const here = location.pathname;
   const project = currentProject();
   const header = () => pageHeader("Communication",
