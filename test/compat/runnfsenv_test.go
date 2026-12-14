@@ -3,6 +3,7 @@
 package compat
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -86,10 +87,17 @@ spec:
 	// TestGcloudRunDeployNFSVolume (main run 49268166348) each passed
 	// within 30 s of the part's `cloudburrow stop`, whose `docker stop` of
 	// the node never saw it exit.
+	//
+	// A pod still mounting it after the wait has already failed the test;
+	// it is then killed, at once and on its node, before the server goes,
+	// so a failing run cannot leave the node wedged on a dead mount as
+	// #2955's did (cloudburrow-wl223, which only a Docker restart freed).
 	var ip string
 	t.Cleanup(func() {
 		if ip != "" {
-			waitNFSClientsGone(t, kubeconfig, ip, 3*time.Minute)
+			if left := waitNFSClientsGone(t, kubeconfig, ip, 3*time.Minute); len(left) > 0 {
+				killNFSClients(t, kubeconfig, ip, left)
+			}
 		}
 		if raw, err := exec.Command("kubectl", "--kubeconfig", kubeconfig, "delete", "namespace", nfsNamespace, "--wait=true", "--timeout=180s").CombinedOutput(); err != nil {
 			t.Errorf("deleting the NFS server: %v\n%s", err, raw)
@@ -116,8 +124,9 @@ spec:
 // waitNFSClientsGone waits, up to d, until no pod in the cluster that has
 // not finished mounts an export of server, inline or through a claim on
 // a PersistentVolume of it (a Cloud Run service's, internal/adapter/run's
-// nfsClaims), and fails the test if one is still there.
-func waitNFSClientsGone(t *testing.T, kubeconfig, server string, d time.Duration) {
+// nfsClaims), and fails the test if one is still there, which it returns
+// (namespace/name).
+func waitNFSClientsGone(t *testing.T, kubeconfig, server string, d time.Duration) []string {
 	t.Helper()
 	get := func(kind string) ([]byte, error) {
 		return exec.Command("kubectl", "--kubeconfig", kubeconfig, "get", kind, "-A", "-o", "json").Output()
@@ -131,15 +140,78 @@ func waitNFSClientsGone(t *testing.T, kubeconfig, server string, d time.Duration
 		if pvs, err = exec.Command("kubectl", "--kubeconfig", kubeconfig, "get", "pv", "-o", "json").Output(); err == nil {
 			if pods, err = get("pods"); err == nil {
 				if left, err = nfsClients(pvs, pods, server); err == nil && len(left) == 0 {
-					return
+					return nil
 				}
 			}
 		}
 		if time.Now().After(deadline) {
 			t.Errorf("pods still mount the NFS server %s %s after their services and jobs were deleted: %v %v", server, d, left, err)
-			return
+			return left
 		}
 	}
+}
+
+// killNFSClients is a failed run's last resort, once waitNFSClientsGone
+// has failed the test: it deletes each pod of pods (namespace/name) with no
+// grace, kills its containers at once on its kind node (the kubelet, mid-way
+// through a stop begun with a longer grace, would not), and waits for the
+// node to unmount server, so the server can go without leaving a hard mount
+// nothing answers. It never touches the demo instance's node.
+func killNFSClients(t *testing.T, kubeconfig, server string, pods []string) {
+	t.Helper()
+	nodes := map[string]bool{}
+	for _, nn := range pods {
+		ns, name, ok := strings.Cut(nn, "/")
+		if !ok {
+			continue
+		}
+		raw, err := nfsCall(false, "kubectl", "--kubeconfig", kubeconfig, "-n", ns, "get", "pod", name,
+			"-o", "jsonpath={.spec.nodeName} {.metadata.uid}")
+		node, uid, _ := strings.Cut(strings.TrimSpace(string(raw)), " ")
+		if out, derr := nfsCall(true, "kubectl", "--kubeconfig", kubeconfig, "-n", ns, "delete", "pod", name,
+			"--force", "--grace-period=0", "--wait=false", "--ignore-not-found"); derr != nil {
+			t.Logf("force-deleting %s: %v\n%s", nn, derr, out)
+		}
+		if err != nil || node == "" || uid == "" || !strings.HasPrefix(node, "cloudburrow-") || strings.HasPrefix(node, "cloudburrow-demo-") {
+			t.Logf("%s's containers not killed on its node %q: %v", nn, node, err)
+			continue
+		}
+		nodes[node] = true
+		if out, err := nfsCall(true, "docker", "exec", node, "sh", "-c",
+			`for id in $(crictl ps -q --label "io.kubernetes.pod.uid=$1"); do crictl stop --timeout 0 "$id"; done`,
+			"sh", uid); err != nil {
+			t.Logf("killing %s's containers on %s: %v\n%s", nn, node, err, out)
+		}
+	}
+	for node := range nodes {
+		for deadline := time.Now().Add(2 * time.Minute); ; time.Sleep(2 * time.Second) {
+			out, err := nfsCall(false, "docker", "exec", node, "awk", "-v", "s="+server+":", `index($1, s) == 1`, "/proc/mounts")
+			if err == nil && strings.TrimSpace(string(out)) == "" {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Errorf("node %s still mounts the NFS server %s after its clients were killed: %s %v", node, server, out, err)
+				break
+			}
+		}
+	}
+}
+
+// nfsCallTimeout bounds each of killNFSClients' calls: a node wedged on a
+// dead mount must not hang the cleanup.
+const nfsCallTimeout = 30 * time.Second
+
+// nfsCall runs one of killNFSClients' commands within nfsCallTimeout,
+// returning its stdout, or its stdout and stderr when combined.
+func nfsCall(combined bool, name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), nfsCallTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.WaitDelay = 5 * time.Second
+	if combined {
+		return cmd.CombinedOutput()
+	}
+	return cmd.Output()
 }
 
 // nfsClients names the pods of a `kubectl get pods -A -o json` list that

@@ -85,6 +85,9 @@ type runService struct {
 	// nodeUnmount clears a replaced Cloud Storage FUSE mounter's dead
 	// mount from the kind node (#2620).
 	nodeUnmount runadapter.NodeUnmount
+	// nodeRuntime reads and ends a stopping revision pod's containers on
+	// its kind node, 10 s after its drain (#2955).
+	nodeRuntime *runadapter.NodeRuntime
 	// events serves functions' event triggers (#1414); nil without
 	// Pub/Sub, which refuses them.
 	events *eventsConfig
@@ -182,6 +185,16 @@ func (r *runService) register(coord *lifecycle.Coordinator) {
 	coord.Register(r)
 }
 
+// useNodeRuntime lets a drained Cloud Run instance be killed 10 s after its
+// SIGTERM, as Google's are, rather than at the end of Knative's grace
+// (#2955).
+func (r *runService) useNodeRuntime(n *runadapter.NodeRuntime) {
+	if r == nil {
+		return
+	}
+	r.nodeRuntime = n
+}
+
 func (r *runService) Name() string { return "run" }
 
 // Addr returns the host address the Cloud Run API listens on.
@@ -204,7 +217,10 @@ func (r *runService) Start(ctx context.Context) error {
 	r.stopCPU = stopCPU
 	adapter.StartCPUScaling(cpuCtx)
 	// Cloud Run's 10 s from SIGTERM to SIGKILL for a revision's drained
-	// instances (#2945), for as long.
+	// instances (#2945, #2955), for as long, read and ended on the node.
+	if r.nodeRuntime != nil {
+		adapter = adapter.WithNodeRuntime(r.nodeRuntime)
+	}
 	adapter.StartInstanceShutdown(cpuCtx)
 	if r.secrets != nil {
 		adapter = adapter.WithSecrets(r.secrets)

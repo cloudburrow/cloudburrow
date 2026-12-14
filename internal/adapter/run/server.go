@@ -53,6 +53,12 @@ type Server struct {
 	// nodeUnmount clears a replaced mounter's dead mount from the node
 	// (gcsfusereplace.go); nil leaves it.
 	nodeUnmount NodeUnmount
+	// nodeRuntime ends a drained revision pod's containers on its node
+	// 10 s after their SIGTERM (instanceshutdown.go); nil leaves them to
+	// Knative's grace. stopping holds the UIDs of the pods whose stop is
+	// followed, so a pod the watch prints again is followed once.
+	nodeRuntime *NodeRuntime
+	stopping    sync.Map
 	// gcsMu orders the reads and replacements of mounters' pods.
 	gcsMu sync.Mutex
 	// aliases are the metadata server's names for each workload account
@@ -475,9 +481,6 @@ func (s *Server) DeleteService(ctx context.Context, req *runpb.DeleteServiceRequ
 	if err := s.kn.Delete(ctx, existing.Metadata.Name); err != nil {
 		return nil, err
 	}
-	// Its instances get Cloud Run's 10 s from SIGTERM to SIGKILL, not
-	// Knative's request timeout (shutdown.go).
-	s.shortenShutdown(ctx, labelService+"="+existing.Metadata.Name)
 	// Its K_* names (kenv.go); a failure leaves only an unread ConfigMap.
 	_ = s.kn.Kube.Delete(ctx, "configmap", kEnvConfigMapName(existing.Metadata.Name), true)
 	// Its volumes' mount pods and claims, once no other workload uses them.
