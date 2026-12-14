@@ -61,39 +61,57 @@ func (c *Cluster) PodContainers(ctx context.Context, node, uid string) ([]NodeCo
 const podContainersScript = `ids=$(crictl ps -a -q --label "io.kubernetes.pod.uid=$1") || exit 1
 [ -z "$ids" ] || crictl inspect -o json $ids`
 
-// parseInspect reads `crictl inspect -o json`'s documents.
+// inspectDoc is the part of `crictl inspect -o json` read here.
+type inspectDoc struct {
+	Status struct {
+		ID       string `json:"id"`
+		Metadata struct {
+			Name string `json:"name"`
+		} `json:"metadata"`
+		State      string `json:"state"`
+		FinishedAt string `json:"finishedAt"`
+	} `json:"status"`
+}
+
+// parseInspect reads `crictl inspect -o json`'s output: one document for
+// one container, an array of them for several (crictl 1.36).
 func parseInspect(out string) ([]NodeContainer, error) {
 	dec := json.NewDecoder(strings.NewReader(out))
 	var cs []NodeContainer
 	for {
-		var doc struct {
-			Status struct {
-				ID       string `json:"id"`
-				Metadata struct {
-					Name string `json:"name"`
-				} `json:"metadata"`
-				State      string `json:"state"`
-				FinishedAt string `json:"finishedAt"`
-			} `json:"status"`
-		}
-		if err := dec.Decode(&doc); err != nil {
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
 			if errors.Is(err, io.EOF) {
 				return cs, nil
 			}
 			return nil, fmt.Errorf("crictl inspect: %w", err)
 		}
-		st := doc.Status
-		if st.ID == "" {
-			return nil, errors.New("crictl inspect: a container with no id")
-		}
-		nc := NodeContainer{ID: st.ID, Name: st.Metadata.Name, Running: st.State == "CONTAINER_RUNNING"}
-		if !nc.Running && st.FinishedAt != "" {
-			// crictl prints an unset time as the zero Unix time.
-			if t, err := time.Parse(time.RFC3339Nano, st.FinishedAt); err == nil && t.Unix() > 0 {
-				nc.FinishedAt = t
+		var docs []inspectDoc
+		if strings.HasPrefix(strings.TrimSpace(string(raw)), "[") {
+			if err := json.Unmarshal(raw, &docs); err != nil {
+				return nil, fmt.Errorf("crictl inspect: %w", err)
 			}
+		} else {
+			var d inspectDoc
+			if err := json.Unmarshal(raw, &d); err != nil {
+				return nil, fmt.Errorf("crictl inspect: %w", err)
+			}
+			docs = []inspectDoc{d}
 		}
-		cs = append(cs, nc)
+		for _, d := range docs {
+			st := d.Status
+			if st.ID == "" {
+				return nil, errors.New("crictl inspect: a container with no id")
+			}
+			nc := NodeContainer{ID: st.ID, Name: st.Metadata.Name, Running: st.State == "CONTAINER_RUNNING"}
+			if !nc.Running && st.FinishedAt != "" {
+				// crictl prints an unset time as Go's zero time.
+				if t, err := time.Parse(time.RFC3339Nano, st.FinishedAt); err == nil && t.Unix() > 0 {
+					nc.FinishedAt = t
+				}
+			}
+			cs = append(cs, nc)
+		}
 	}
 }
 

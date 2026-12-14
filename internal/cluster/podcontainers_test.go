@@ -7,10 +7,11 @@ import (
 	"time"
 )
 
-// inspected is `crictl inspect -o json` of a Cloud Run revision pod's two
-// containers after its drain: queue-proxy exited, user-container still
-// running (crictl prints an unset finishedAt as the zero Unix time).
-const inspected = `{
+// inspected is `crictl inspect -o json` (crictl 1.36, an array for several
+// containers) of a Cloud Run revision pod's two containers after its
+// drain: queue-proxy exited, user-container still running (crictl prints
+// an unset finishedAt as Go's zero time).
+const inspected = `[{
   "info": {"pid": 4242, "runtimeSpec": {"process": {"args": ["/ko-app/queue"]}}},
   "status": {
     "id": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
@@ -21,7 +22,7 @@ const inspected = `{
     "finishedAt": "2026-12-14T15:10:31.123456789Z",
     "exitCode": 0
   }
-}
+},
 {
   "info": {"pid": 4141},
   "status": {
@@ -30,10 +31,10 @@ const inspected = `{
     "state": "CONTAINER_RUNNING",
     "createdAt": "2026-12-14T15:00:00.000000000Z",
     "startedAt": "2026-12-14T15:00:01.000000000Z",
-    "finishedAt": "1970-01-01T00:00:00Z",
+    "finishedAt": "0001-01-01T00:00:00Z",
     "exitCode": 0
   }
-}
+}]
 `
 
 const testPodUID = "4f1e2d3c-5b6a-4978-8a9b-0c1d2e3f4a5b"
@@ -100,6 +101,11 @@ func TestPodContainersNone(t *testing.T) {
 	}
 	if _, err := parseInspect(`{"status":{}}`); err == nil {
 		t.Error("a container with no id was read")
+	}
+	// One container is one document, not an array.
+	one, err := parseInspect(`{"status":{"id":"abc","metadata":{"name":"queue-proxy"},"state":"CONTAINER_EXITED","finishedAt":"2026-12-14T15:10:31Z"}}`)
+	if err != nil || len(one) != 1 || one[0].Running || one[0].FinishedAt.IsZero() {
+		t.Errorf("one container = %+v, %v", one, err)
 	}
 }
 
