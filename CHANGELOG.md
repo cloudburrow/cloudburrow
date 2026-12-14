@@ -26,6 +26,11 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ## [Unreleased]
 
+### Testing
+- TestBigQueryMLExportModel and TestDocumentAIBatchShardsAndFieldMask bound their calls with three minutes rather
+  than the harness's one minute for the whole test: on a busy runner the TensorFlow steps, and the part's first
+  Document AI call starting the OCR engine, used it up before the last call (main run 49221467433).
+
 ### Kubernetes Engine
 - CI: the "fetch the local AI generation model" job checks out `.github/scripts/fetch-url.sh`, which `scripts/localai-models.sh` calls on a cache miss. The whisper pin changed the cache key, so main run 49145958734 missed the cache and the fetch stopped on the missing script.
 
