@@ -33,6 +33,9 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   (main run 49301631734, memorystore 3/18, TestValkeyMaintenanceV1Beta2467).
 
 ### Testing
+- The browser suite's TestLoopbackGuardCatchesAnOffLoopbackRequest expects the error Chrome logs for its own request
+  to 192.0.2.1 (the sinkhole's 502), which can arrive after the test has seen the request caught and sunk (main run
+  49362052346, storage 6/13). Every other error the page reports still fails the test.
 - CI plans TestCloudSQLIAMGroupDatabaseRoles1524 at 110 s (it took 100.2 s in main run 49342179737, against a 56 s
   row) and the Backup and DR Compute Engine page test (TestBackupDRComputeRestoresThroughThePages) at 300 s (its
   body took 255 s in that run and its VM cleanup was still running when the 260 s it had left ran out, against a
