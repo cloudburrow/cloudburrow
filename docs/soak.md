@@ -124,8 +124,9 @@ sample, for a graph.
 
 Expected, and not a leak:
 
-- Logging keeps the last 20,000 entries; at 20 entries a second the store fills in about 17 minutes,
-  so `logging.read` (which filters every entry kept) is slower in the last window than in the first.
+- Logging keeps the last 100,000 entries (20,000 before main run 49172733506); at 20 entries a
+  second the store fills in about 83 minutes, so `logging.read` (which filters every entry kept) is
+  slower in the last window than in the first.
 - The JVM emulators (Pub/Sub, Firestore) and the BigQuery emulator grow their heaps for the first
   minutes. Firestore's then holds; Pub/Sub's keeps growing by the messages its subscriptions keep
   until they are deleted, about 2 MiB a minute at the soak's rate (#1603, below), and the heap

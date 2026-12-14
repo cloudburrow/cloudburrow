@@ -537,6 +537,10 @@ func (p traceExplorerProvider) traceLogs(project, traceID string) map[string][]t
 		if e.GetTrace() != want && e.GetTrace() != traceID {
 			continue
 		}
+		// A spilled entry's stub has no payload (logging.Server.Full).
+		if whole, err := p.logging.api.Full(e); err == nil {
+			e = whole
+		}
 		out[strings.ToLower(e.GetSpanId())] = append(out[strings.ToLower(e.GetSpanId())], traceEvent{Kind: "log",
 			Time: e.GetTimestamp().AsTime().UTC().Format(time.RFC3339Nano), Severity: e.GetSeverity().String(),
 			Text: entryText(e), Log: e.GetLogName()})

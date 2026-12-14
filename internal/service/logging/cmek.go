@@ -269,7 +269,11 @@ func (s *Server) readBucket(ctx context.Context, ref bucketRef) ([]*loggingpb.Lo
 		if !has && r != nil {
 			// Written while the key could not encrypt: sealed now.
 			if key := s.admin.bucketKey(name); key != "" {
-				if sealed, has = s.seal(ctx, e, name, key); has {
+				whole, err := s.store.full(e)
+				if err != nil {
+					return nil, apierror.Internal(err, "an entry of %s", name)
+				}
+				if sealed, has = s.seal(ctx, whole, name, key); has {
 					s.store.mu.Lock()
 					if r.sealed == nil {
 						r.sealed = map[string]cmek.Sealed{}
@@ -372,9 +376,9 @@ func (s *Store) toRest(e *loggingpb.LogEntry) {
 	for i, x := range s.entries {
 		if x == e {
 			st := stub(e)
-			s.bytes += int64(proto.Size(st) - proto.Size(e))
+			s.forgetLocked(e)
+			s.bytes += int64(proto.Size(st))
 			s.entries[i] = st
-			delete(s.routed, e)
 			s.routed[st] = r
 			return
 		}

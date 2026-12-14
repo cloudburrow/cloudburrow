@@ -672,6 +672,17 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- Cloud Logging keeps a burst's earlier entries again (#2875, main run 49172733506):
+  `TestAlloyDBExtensions2311` failed on all five PostgreSQL versions with "no auto_explain plan
+  line for ae2311-on-… in postgres.log", as the store's 1 GiB bound (Landing 213) dropped the plan
+  the test wrote, the oldest entries, when `postgis_tiger_geocoder`'s script then flooded
+  postgres.log with 256 KiB plans. Cloud Logging keeps a bucket's entries for its retention, whatever
+  their size, so nothing goes by size now: past 256 MiB of entries in memory, the oldest entries'
+  bodies go to an unlinked spill file on disk, zstd-compressed, and every read that needs one reads
+  it back (a listing matches each, and reads only its page's back whole). The count bound is
+  100,000 entries, from 20,000, which the script's about 24,000 plans (9.5 GB of csvlog) also
+  overran. A 1.1 GiB burst of 256 KiB entries leaves the heap under 512 MB, and lists the entry
+  written before it (`TestBurstKeepsEarlierEntries2875`, which fails on Landing 213's store).
 - A new Standard GKE cluster is RUNNING only once kube-dns has left its control plane node for
   its nodes again (#2546, #2575): the CLI's Kubernetes Engine backend lacked `SettleSystemPods`,
   so the wait never ran and kube-dns pods kept the control plane's address (main run
