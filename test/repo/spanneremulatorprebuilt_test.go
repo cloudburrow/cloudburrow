@@ -61,7 +61,9 @@ func TestReleaseFetchesThePinnedSpannerEmulator(t *testing.T) {
 	for _, want := range []string{
 		"third_party/spanner-emulator/prebuilt.json",
 		`"$root/scripts/spanner-emulator-binaries.sh" -version`,
-		`gh release download "$tag"`,
+		// The release's plain download URL, not gh and the REST API
+		// (main run 49198198654; restapibudget_test.go).
+		`/releases/download/$tag/$archive`,
 		`sha256 -c "SHA256SUMS-$arch"`,
 	} {
 		if !strings.Contains(string(script), want) {

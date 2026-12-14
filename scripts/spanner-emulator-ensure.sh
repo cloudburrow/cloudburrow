@@ -91,7 +91,7 @@ error: make build: the patched Spanner emulator $rel
   Without it, \`up\` runs Google's stock Spanner emulator, and every CloudBurrow emulator
   patch (GQL ORDER BY, PROPERTY_EXISTS, ANY CHEAPEST, PostgreSQL placements and roles,
   placement routing, graphs in named schemas) fails with the emulator's own errors.
-  Fetch it (needs gh signed in to GitHub, jq, tar):
+  Fetch it (needs curl, jq, tar):
     $fetch
   then run make build again. Or build it from source (hours): make spanner-binaries
   Or build without it, deliberately (up then warns and runs the stock emulator):

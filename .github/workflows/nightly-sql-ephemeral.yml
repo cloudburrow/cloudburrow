@@ -971,6 +971,12 @@ jobs:
           echo "::error title=alloydb-images::the alloydb-images job ($RESULT) built no AlloyDB server images, which the $SHARD parts load instead of building them; re-run alloydb-images (AlloyDB server images (PostgreSQL N)) and this part"
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The run's artifacts through the Actions results service, as
+      # actions/download-artifact gets them, not the REST API, whose
+      # 1,000 GITHUB_TOKEN requests an hour a run's parts spent (main run
+      # 49198198654): fetch-artifact.sh and wait-artifact.sh refuse to run
+      # without it (docs/ci.md, "Artifacts without the REST API").
+      - uses: ./.github/actions/results-token
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
@@ -1342,6 +1348,12 @@ jobs:
             echo "JOB_DEADLINE=$(( $(date +%s) + 780 ))"
           } >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The run's artifacts through the Actions results service, as
+      # actions/download-artifact gets them, not the REST API, whose
+      # 1,000 GITHUB_TOKEN requests an hour a run's parts spent (main run
+      # 49198198654): fetch-artifact.sh and wait-artifact.sh refuse to run
+      # without it (docs/ci.md, "Artifacts without the REST API").
+      - uses: ./.github/actions/results-token
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
@@ -1764,6 +1776,12 @@ jobs:
             echo "JOB_DEADLINE=$(( $(date +%s) + 780 ))"
           } >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The run's artifacts through the Actions results service, as
+      # actions/download-artifact gets them, not the REST API, whose
+      # 1,000 GITHUB_TOKEN requests an hour a run's parts spent (main run
+      # 49198198654): fetch-artifact.sh and wait-artifact.sh refuse to run
+      # without it (docs/ci.md, "Artifacts without the REST API").
+      - uses: ./.github/actions/results-token
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"

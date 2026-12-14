@@ -22,13 +22,21 @@
 # (an empty sum, or a version other than this checkout's: run
 # spanner-emulator-publish.yml and copy its release's prebuilt.json over
 # the pin); 2 a usage error; 1 anything else (no such release or archive, a
-# sum or contents that do not match). Needs gh (with GH_TOKEN in Actions),
-# bash, jq, tar and sha256sum or shasum.
+# sum or contents that do not match). Needs curl, bash, jq, tar and
+# sha256sum or shasum.
 #
-# The download goes through .github/scripts/bounded.sh: bounded at
-# SPANNER_FETCH_SECONDS (300) a try, tried again when it runs out of time,
-# and a refusal by GitHub's rate limit waited out (#2816; docs/ci.md,
-# "GitHub's rate limit"), not taken for a missing archive.
+# The archive comes from the release's plain download URL,
+# https://github.com/<repo>/releases/download/<tag>/<archive>
+# ($SPANNER_RELEASE_BASE in place of https://github.com in the tests), not
+# the REST API: no token, and no call that counts against GITHUB_TOKEN's
+# 1,000 REST requests an hour for the repository, which gh release
+# download's lookups spent with the run's other jobs (the Landing 217 PR
+# run's build job; main run 49198198654; docs/ci.md, "Artifacts without
+# the REST API"). The pinned SHA-256 is what makes the file the build, as
+# before. The download goes through .github/scripts/bounded.sh, bounded at
+# SPANNER_FETCH_SECONDS (300) a try and tried again when it runs out of
+# time; curl itself retries a transient failure (a 5xx, a 429, a reset),
+# and a 404 is the archive missing from the release.
 set -eu
 
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -77,11 +85,18 @@ fi
 archive="spanner-emulator-$version-linux-$arch.tar.gz"
 mkdir -p "$out"
 cd "$out"
-rm -f "$archive" "SHA256SUMS-$arch"
+rm -f "$archive" "SHA256SUMS-$arch" ".$archive.code"
+url="${SPANNER_RELEASE_BASE:-https://github.com}/$repo/releases/download/$tag/$archive"
 if ! bash "$root/.github/scripts/bounded.sh" -q -t 3 -m "${SPANNER_FETCH_SECONDS:-300}" "$archive of the release $tag" -- \
-  gh release download "$tag" --repo "$repo" --pattern "$archive" --clobber; then
-  fail 1 "Spanner emulator missing" "$archive is not in the release $tag of $repo"
+  curl -sSL --fail --connect-timeout 20 --retry 4 --retry-delay 5 -o "$archive" -w '%{http_code}' "$url" > ".$archive.code"; then
+  code=$(tail -c 3 ".$archive.code" 2>/dev/null || true)
+  rm -f "$archive" ".$archive.code"
+  if [ "$code" = 404 ]; then
+    fail 1 "Spanner emulator missing" "$archive is not in the release $tag of $repo ($url: 404)"
+  fi
+  fail 1 "Spanner emulator download failed" "$archive of the release $tag of $repo could not be downloaded from $url (HTTP ${code:-no answer}; the lines above say why)"
 fi
+rm -f ".$archive.code"
 echo "$sum  $archive" > "SHA256SUMS-$arch"
 if ! sha256 -c "SHA256SUMS-$arch"; then
   rm -f "$archive"

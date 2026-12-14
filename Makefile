@@ -115,7 +115,7 @@ bigquery-patch-tests:
 # make build's step: without the archive in internal/spannerimage/bin, `up`
 # runs Google's stock emulator, so make build fetches the build
 # third_party/spanner-emulator/prebuilt.json pins for SPANNER_ARCH
-# (scripts/spanner-emulator-fetch.sh, needs gh signed in) or fails naming
+# (scripts/spanner-emulator-fetch.sh, needs curl) or fails naming
 # the command. SPANNER_EMULATOR=optional builds without it, with a warning;
 # it is the default in GitHub Actions, whose jobs put the archive in place
 # themselves (ci.yml's build job, release.yml) or run without it.

@@ -809,6 +809,12 @@ jobs:
       - name: Note the job's start
         run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The run's artifacts through the Actions results service, as
+      # actions/download-artifact gets them, not the REST API, whose
+      # 1,000 GITHUB_TOKEN requests an hour a run's parts spent (main run
+      # 49198198654): fetch-artifact.sh and wait-artifact.sh refuse to run
+      # without it (docs/ci.md, "Artifacts without the REST API").
+      - uses: ./.github/actions/results-token
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ matrix.go }}
@@ -1309,6 +1315,12 @@ jobs:
       SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The run's artifacts through the Actions results service, as
+      # actions/download-artifact gets them, not the REST API, whose
+      # 1,000 GITHUB_TOKEN requests an hour a run's parts spent (main run
+      # 49198198654): fetch-artifact.sh and wait-artifact.sh refuse to run
+      # without it (docs/ci.md, "Artifacts without the REST API").
+      - uses: ./.github/actions/results-token
       # The same CLI the shard's parts run (the onnx build for the local AI
       # shards), so the plan is theirs.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1736,6 +1748,12 @@ jobs:
       - name: Note the job's start
         run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The run's artifacts through the Actions results service, as
+      # actions/download-artifact gets them, not the REST API, whose
+      # 1,000 GITHUB_TOKEN requests an hour a run's parts spent (main run
+      # 49198198654): fetch-artifact.sh and wait-artifact.sh refuse to run
+      # without it (docs/ci.md, "Artifacts without the REST API").
+      - uses: ./.github/actions/results-token
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
@@ -2288,6 +2306,12 @@ jobs:
           echo "::error title=alloydb-images::the alloydb-images job ($RESULT) built no AlloyDB server images, which the $SHARD parts load instead of building them; re-run alloydb-images (AlloyDB server images (PostgreSQL N)) and this part"
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The run's artifacts through the Actions results service, as
+      # actions/download-artifact gets them, not the REST API, whose
+      # 1,000 GITHUB_TOKEN requests an hour a run's parts spent (main run
+      # 49198198654): fetch-artifact.sh and wait-artifact.sh refuse to run
+      # without it (docs/ci.md, "Artifacts without the REST API").
+      - uses: ./.github/actions/results-token
       # Go itself, for the Makefile (make cloud-sql-proxy), with no build
       # cache: the parts run the test-binaries job's compat.test and
       # browser.test (test_bin), and restoring setup-go's cache took a
@@ -2660,8 +2684,13 @@ jobs:
             docker load -i "$RUNNER_TEMP/litert-lm.tar"
           else
             # The latest release's image, if its deploy/litert-lm is this
-            # commit's (the same tree object).
-            tag=$(.github/scripts/bounded.sh -m 60 -t 3 "the latest release's tag" -- gh release view -R "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+            # commit's (the same tree object). Its tag from the web page's
+            # redirect (/releases/latest -> /releases/tag/<tag>), not the
+            # REST API, which a run's parts would spend (main run
+            # 49198198654).
+            latest=$(.github/scripts/bounded.sh -m 60 -t 3 "the latest release's tag" -- curl -sS --fail --connect-timeout 20 -o /dev/null -w '%{redirect_url}' "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest")
+            tag=${latest##*/releases/tag/}
+            case $tag in "" | */* | *[!A-Za-z0-9._-]*) echo "::error title=LiteRT-LM image not cached::no latest release's tag from $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/latest (it redirected to '$latest')"; exit 1 ;; esac
             .github/scripts/bounded.sh -m 60 -t 3 "git fetch of $tag" -- git fetch -q --depth=1 origin "refs/tags/$tag:refs/tags/$tag"
             here=$(git rev-parse HEAD:deploy/litert-lm) there=$(git rev-parse "$tag:deploy/litert-lm")
             if [ "$here" != "$there" ]; then

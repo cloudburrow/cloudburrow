@@ -672,6 +672,16 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- CI: a run's jobs no longer spend `GITHUB_TOKEN`'s 1,000 REST API requests an hour on their own
+  downloads. Main run 49198198654 (Landing 216) failed 42 compat parts in setup on GitHub's rate
+  limit, about 14 REST calls a part (two an artifact) over some 360 parts, and the Landing 217 pull
+  request's build job failed its fetch of the pinned Spanner emulator the same way. The run's
+  artifacts now come through the Actions results service with the job's runtime token, as
+  `actions/download-artifact` gets them (the new `.github/actions/results-token` action, before
+  `fetch-artifact.sh` and `wait-artifact.sh`, which refuse to run in Actions without it), and the
+  Spanner emulator from its release's plain download URL; every digest and the pinned SHA-256 are
+  still checked. About 5,000 REST calls a run from these downloads before, none after
+  (`TestCIJobsFetchArtifactsWithoutTheRESTAPI`; docs/ci.md, "Artifacts without the REST API").
 - Cloud Logging keeps a burst's earlier entries again (#2875, main run 49172733506):
   `TestAlloyDBExtensions2311` failed on all five PostgreSQL versions with "no auto_explain plan
   line for ae2311-on-… in postgres.log", as the store's 1 GiB bound (Landing 213) dropped the plan
