@@ -672,6 +672,11 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- `TestGKEAsset2395KubernetesObjects` waits for a GKE node's relationships both ways. One
+  ListAssets reads Compute Engine's instances before the cluster's nodes, so the listing that first
+  had the node's `NODE_TO_COMPUTE_INSTANCE` could still lack the instance's
+  `COMPUTE_INSTANCE_TO_K8S_NODE`, made by the node joining its network in between (main run
+  49184785455, gke 14/38). Both are still required.
 - A new Standard GKE cluster is RUNNING only once kube-dns has left its control plane node for
   its nodes again (#2546, #2575): the CLI's Kubernetes Engine backend lacked `SettleSystemPods`,
   so the wait never ran and kube-dns pods kept the control plane's address (main run
