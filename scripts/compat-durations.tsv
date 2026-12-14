@@ -619,6 +619,10 @@ acceptance	c	TestScaleToZeroHappensWithoutTraffic	63
 acceptance	c	TestSingleRevisionTakesAllTraffic	11
 acceptance	c	TestUnknownHostIsNotRoutedSomewhereElse	11
 alloydb	c	TestAlloyDBAssetInventory2366	220
+# Landing 224 triage (2026-12-14): TestAlloyDBAutoExplainBurst2659 (#2659, Landing 202) had no row, so it was planned at 0 s;
+# it took 240.6 s in main run 49362052346's alloydb 18/22 (253.4 s, failed, in main run 49135698956's), which left
+# TestDataMigrationMySQLToCloudSQL 123 s of its 173 and failed it at go test's deadline: planned at 253, the larger.
+alloydb	c	TestAlloyDBAutoExplainBurst2659	253
 alloydb	c	TestAlloyDBCMEK	116
 alloydb	c	TestAlloyDBCMEKReleasesLoops2519	150
 alloydb	c	TestAlloyDBCMEKVolumeGrows	187
@@ -900,7 +904,10 @@ crossservice	c	TestRunNFSVolumesAndCloudRunEnv	50
 crossservice	c	TestRunNamesPerProject	79
 crossservice	c	TestRunOperationsListAndWait	9
 crossservice	c	TestRunReachesVMsThroughConnectorsAndDirectVPCEgress2140	194
-crossservice	c	TestRunRetiredInstanceStopsTenSecondsAfterItsDrain	150
+# Landing 224 triage (2026-12-14): TestRunRetiredInstanceStopsTenSecondsAfterItsDrain ran 438 s in main run
+# 49362052346's crossservice 26/36 until go test's deadline, the old revision's pod never gone (#2948's re-delete;
+# #2957 kills it on its node instead, 126 s on a Mac): twice that, 252, until a CI run gives its own.
+crossservice	c	TestRunRetiredInstanceStopsTenSecondsAfterItsDrain	252
 crossservice	c	TestRunRevisions	11
 crossservice	c	TestRunServiceCloudSQLMySQLVolume	13
 crossservice	c	TestRunServiceCloudSQLVolume	8
@@ -1898,7 +1905,10 @@ remotehosts	b	TestRemoteComputeConsoleGPUs2209	23
 remotehosts	c	TestRemoteComputeServesACloudRunGPUService2209	60
 remotehosts	c	TestRemoteComputeServesTheDefaultServices	9
 remotehosts	w	TestByocFirstRunWalkThrough	405
-remotehosts	w	TestByocWalkThroughCarriesAServiceAcrossClouds	400
+# Landing 224 triage (2026-12-14): TestByocWalkThroughCarriesAServiceAcrossClouds passed in 436 s (main run 49154379545,
+# remotehosts 4/6) and its own deadline stopped it at 417 s and 430 s (main runs 49135698956 and 49362052346): 436, the
+# larger; alone in its part, so the plan is unchanged.
+remotehosts	w	TestByocWalkThroughCarriesAServiceAcrossClouds	436
 # TestByocWalkThroughMovesAcrossClouds 440 (416): main run 49123174743's
 # remotehosts 2/6 moved 2.3 GiB twice, to the AWS VM in 3m27s and on to the
 # Azure VM in 3m23s, done 7m9s into the test (its post-move checks about 5 s
