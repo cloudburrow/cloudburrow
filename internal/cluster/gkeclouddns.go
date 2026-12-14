@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 )
 
 // Cloud DNS for GKE's data plane on a cluster's nodes (#2350, round 7).
@@ -97,6 +98,25 @@ type NodeDNS struct {
 // nodeDNSFile is where a cluster's NodeDNS is kept, beside its kubeconfig.
 func (g *GKE) nodeDNSFile(kind string) string {
 	return filepath.Join(g.Dir, kind, "clouddns-node.json")
+}
+
+// nodeDNSLocks are lockNodeDNS's, a *sync.Mutex by record file.
+var nodeDNSLocks sync.Map
+
+// lockNodeDNS holds cluster kind's node DNS record and the manifests
+// applied from it (the node DNS server's, NodeLocal DNSCache's) until the
+// returned function is called. Its writers run concurrently (Cloud DNS's
+// target, the Google API relay's address, a node pool's re-creation):
+// unheld, one wrote a record read before another's change, and one's
+// kubectl apply read a manifest file another was rewriting (main run
+// 49184785455: "error: no objects passed to apply"). They hold GKE values
+// of their own (Cloud DNS's and Kubernetes Engine's), so the lock is the
+// record file's, process-wide.
+func (g *GKE) lockNodeDNS(kind string) func() {
+	v, _ := nodeDNSLocks.LoadOrStore(g.nodeDNSFile(kind), &sync.Mutex{})
+	m := v.(*sync.Mutex)
+	m.Lock()
+	return m.Unlock
 }
 
 // nodeDNS is a cluster's NodeDNS, false when it has none.
@@ -209,6 +229,7 @@ func (g *GKE) SetNodeDNS(ctx context.Context, kind string, d NodeDNS, existing b
 	if !strings.HasPrefix(kind, OwnerPrefix) {
 		return fmt.Errorf("%w: %q", ErrNotOwned, kind)
 	}
+	defer g.lockNodeDNS(kind)()
 	prev, _ := g.nodeDNS(kind)
 	if d.Target == "" {
 		d.Target = prev.Target
@@ -308,6 +329,7 @@ func (g *GKE) reconfigureNodes(ctx context.Context, kind string, d NodeDNS) erro
 // the DaemonSet's forward is rewritten when it changes. A cluster with no
 // NodeDNS is left alone.
 func (g *GKE) SetNodeDNSTarget(ctx context.Context, kind, target string) error {
+	defer g.lockNodeDNS(kind)()
 	d, ok := g.nodeDNS(kind)
 	if !ok {
 		return nil
