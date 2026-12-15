@@ -33,6 +33,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   refused by a leader that had not yet applied the deletion (main run 49406700312, managedkafka 5/12,
   TestManagedKafkaAclsAndAuth). Google documents no propagation delay for Kafka ACLs. The wait is bounded at 30 s.
 
+### Pub/Sub
+- When the Pub/Sub front and the emulator restart together, the first call no longer finds the emulator empty.
+  The front now holds calls before it accepts the first one, not just after its servers start. Until now, a call
+  that came in at once could reach the new, empty emulator before the front had created its topics,
+  subscriptions, schemas and snapshots again, and get NOT_FOUND for a subscription that came back a moment later
+  (#2981, main run 49468251769, TestRestoredDefinitionsOutliveTheFront).
+
 ### Memorystore
 - A maintenance event (or a maintenance version update) on a Memorystore for Valkey instance no longer reports the
   ACTIVE instance with no endpoints while its primary is replaced: the new node becomes the instance's primary, and
