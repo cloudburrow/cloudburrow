@@ -1,0 +1,86 @@
+CloudBurrow patch 11 to the Cloud Spanner emulator v1.5.58
+(GoogleCloudPlatform/cloud-spanner-emulator, commit
+a081a7e71aba5f4d05fc8c6b21ef1a269dcbac28, Apache-2.0). It applies after
+0010.
+
+Upstream files: binaries/{emulator_main.cc,BUILD}, gateway/gateway.go.
+
+Why (cloudburrow/cloudburrow#2994): in main CI run 49563218583 the
+patched emulator's process died while TestSpannerQueryStatistics2388 slept
+(the spanner container's lastState: exit 255, reason Error, 14:54:14Z), and
+the container's previous log ends with the gateway's "Shutting down gateway
+server since grpc server is terminated." and nothing from emulator_main.
+gateway_main exits with cmd.ProcessState.ExitCode(), which is -1 (exit 255)
+for a process killed by a signal, and emulator_main installs no failure
+signal handler, so a SIGSEGV or SIGBUS leaves no trace (an absl CHECK or
+RAW_CHECK would have printed its message, as #2959's "Mutex corrupt" did).
+The same silent exit 255, about 12 s after the test's lock workload, failed
+main run 49362052346 (#2959), before patch 0010, and again
+here with 0010 in. Neither crash reproduced locally (arm64 and amd64, the
+test's workload in 40-round loops, malloc perturbation).
+- emulator_main installs absl's failure signal handler with a symbolizer
+  (the binary is not stripped): a fatal signal prints its name, the
+  faulting address and a symbolized stack trace on stderr, which the
+  gateway copies to the container's log, and `cloudburrow diagnose` keeps
+  as kubernetes/previous/<pod>.spanner.txt. The process then dies as
+  before.
+- gateway_main logs how emulator_main ended (its exit status or the signal
+  that killed it, os.ProcessState's String) in its shutdown line.
+No behaviour other than this output changes.
+
+diff --git a/binaries/BUILD b/binaries/BUILD
+index 52bad46..e288970 100644
+--- a/binaries/BUILD
++++ b/binaries/BUILD
+@@ -36,6 +36,8 @@ cc_binary(
+         "//common:config",
+         "//frontend/server",
+         "@com_github_grpc_grpc//:grpc++",
++        "@com_google_absl//absl/debugging:failure_signal_handler",
++        "@com_google_absl//absl/debugging:symbolize",
+         "@com_google_absl//absl/flags:parse",
+         "@com_google_absl//absl/log",
+         "@com_google_absl//absl/status",
+diff --git a/binaries/emulator_main.cc b/binaries/emulator_main.cc
+index 4d04ea3..62bb9d4 100644
+--- a/binaries/emulator_main.cc
++++ b/binaries/emulator_main.cc
+@@ -18,6 +18,8 @@
+ #include <cstdlib>
+ #include <memory>
+ 
++#include "absl/debugging/failure_signal_handler.h"
++#include "absl/debugging/symbolize.h"
+ #include "absl/flags/parse.h"
+ #include "googlesql/base/logging.h"
+ #include "absl/log/log.h"
+@@ -28,6 +30,14 @@
+ using Server = ::google::spanner::emulator::frontend::Server;
+ 
+ int main(int argc, char** argv) {
++  // CloudBurrow (#2994): a fatal signal (SIGSEGV, SIGBUS, SIGILL, SIGFPE,
++  // SIGABRT, SIGTERM, SIGTRAP) prints its name, the faulting address and a
++  // symbolized stack trace on stderr, which the gateway copies to the
++  // container's log, before the process dies as it would have. Without it a
++  // crash left only the gateway's "grpc server is terminated" and exit 255.
++  absl::InitializeSymbolizer(argv[0]);
++  absl::InstallFailureSignalHandler(absl::FailureSignalHandlerOptions());
++
+   // Start the emulator gRPC server.
+   absl::ParseCommandLine(argc, argv);
+ 
+diff --git a/gateway/gateway.go b/gateway/gateway.go
+index bde5a0b..f716962 100644
+--- a/gateway/gateway.go
++++ b/gateway/gateway.go
+@@ -129,7 +129,9 @@ func (gw *Gateway) Run() {
+ 	// Terminate the gateway server if the grpc server is terminated.
+ 	go func() {
+ 		cmd.Wait()
+-		log.Println("Shutting down gateway server since grpc server is terminated.")
++		// CloudBurrow (#2994): how the grpc server ended (its exit status, or
++		// the signal that killed it), which ExitCode's -1 (exit 255) hides.
++		log.Printf("Shutting down gateway server since grpc server is terminated (%v).", cmd.ProcessState)
+ 		os.Exit(cmd.ProcessState.ExitCode())
+ 	}()
+ 

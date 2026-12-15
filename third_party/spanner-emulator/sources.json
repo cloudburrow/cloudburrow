@@ -16,7 +16,8 @@
       "patches/cloud-spanner-emulator/0007-root-placement-table-and-placement-key-rules.patch",
       "patches/cloud-spanner-emulator/0008-wound-wait-locks-and-lock-statistics.patch",
       "patches/cloud-spanner-emulator/0009-row-and-range-locks.patch",
-      "patches/cloud-spanner-emulator/0010-release-a-destroyed-transactions-locks.patch"
+      "patches/cloud-spanner-emulator/0010-release-a-destroyed-transactions-locks.patch",
+      "patches/cloud-spanner-emulator/0011-name-the-signal-that-ends-the-emulator.patch"
     ]
   },
   "googlesql": {
