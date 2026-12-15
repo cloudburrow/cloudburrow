@@ -414,15 +414,18 @@ const stopWait = 5 * time.Second
 // Serve serves the front on l, gRPC and REST alike (mux.go), and sweeps
 // every interval, until ctx ends.
 func (f *Front) Serve(ctx context.Context, l net.Listener, interval time.Duration) error {
+	// Calls wait until the watch has seen the emulator, and created again
+	// what it lost, if it is a new one (restore.go, #1608). They are held
+	// before the first is accepted: held after the servers started, a call
+	// that came first went on to a new, empty emulator and found nothing,
+	// as if the definitions were lost (#2981).
+	f.holdCalls()
 	grpcSrv := f.Server()
 	srv := f.httpServer(grpcSrv)
 	grpcL, httpL := Split(l)
 	errc := make(chan error, 2)
 	go func() { errc <- grpcSrv.Serve(grpcL) }()
 	go func() { errc <- srv.Serve(httpL) }()
-	// Calls wait until the watch has seen the emulator, and created again
-	// what it lost, if it is a new one (restore.go, #1608).
-	f.holdCalls()
 	dial := f.watchDial
 	if dial == nil {
 		dial = func() (net.Conn, error) { return net.DialTimeout("tcp", f.rest, time.Second) }
