@@ -26,6 +26,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ## [Unreleased]
 
+### Managed Service for Apache Kafka
+- An ACL change (CreateAcl, UpdateAcl, DeleteAcl, AddAclEntry, RemoveAclEntry) now returns only once every broker
+  has applied it, not broker 0 alone. A client's request is authorized by the broker it reaches, such as a produce
+  by its partition's leader. So right after RemoveAclEntry deleted a topic's last entry, a produce could still be
+  refused by a leader that had not yet applied the deletion (main run 49406700312, managedkafka 5/12,
+  TestManagedKafkaAclsAndAuth). Google documents no propagation delay for Kafka ACLs. The wait is bounded at 30 s.
+
 ### Memorystore
 - A maintenance event (or a maintenance version update) on a Memorystore for Valkey instance no longer reports the
   ACTIVE instance with no endpoints while its primary is replaced: the new node becomes the instance's primary, and
