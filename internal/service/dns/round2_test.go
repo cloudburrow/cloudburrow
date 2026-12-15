@@ -278,10 +278,10 @@ func (f *fakeTarget) last() string {
 
 // resolver2 starts a resolver whose pods 10.244.0.1..4 are VMs on
 // net-a..net-d and whose targets are ft.
-func resolver2(t *testing.T, s *Server, ft *fakeTarget, closeUnanswered bool, logs func(QueryLog)) *Resolver {
+func resolver2(t *testing.T, s *Server, ft *fakeTarget, refuseUnanswered bool, logs func(QueryLog)) *Resolver {
 	t.Helper()
 	nets := map[string]string{"10.244.0.1": "net-a", "10.244.0.2": "net-b", "10.244.0.3": "net-c", "10.244.0.4": "net-d"}
-	r := s.NewResolver(ResolverOptions{Addr: "127.0.0.1:0", Upstream: []string{nxdomainUpstream(t)}, CloseUnanswered: closeUnanswered,
+	r := s.NewResolver(ResolverOptions{Addr: "127.0.0.1:0", Upstream: []string{nxdomainUpstream(t)}, RefuseUnanswered: refuseUnanswered,
 		Exchange: ft.exchange, Log: logs,
 		Pod: func(ip net.IP) (PodInfo, bool) {
 			if n, ok := nets[ip.String()]; ok {
@@ -496,10 +496,12 @@ func TestGKEClusterScopeComesFirst(t *testing.T) {
 	}
 }
 
-// TestUnansweredClusterQueriesCloseTheConnection: an instance cluster's
-// query nothing answers closes the connection, a Kubernetes Engine
-// cluster's is REFUSED.
-func TestUnansweredClusterQueriesCloseTheConnection(t *testing.T) {
+// TestUnansweredClusterQueriesAreRefused: a query nothing answers is
+// REFUSED, the instance cluster's (#2986) and a Kubernetes Engine
+// cluster's alike, which their CoreDNS's next REFUSED hands to the node's
+// resolver; the connection is never closed, which a CoreDNS forward takes
+// for a failed exchange.
+func TestUnansweredClusterQueriesAreRefused(t *testing.T) {
 	s, svc := newTestServer(t, "")
 	addr := resolver2(t, s, &fakeTarget{addr: "10.50.0.1"}, true, nil).Addr()
 	mustZone(t, svc, &dnsv1.ManagedZone{Name: "z", DnsName: "corp.internal.", Visibility: "private", Description: "",
@@ -509,8 +511,8 @@ func TestUnansweredClusterQueriesCloseTheConnection(t *testing.T) {
 	m.SetEdns0(1232, false)
 	m.IsEdns0().Option = append(m.IsEdns0().Option, vm(2))
 	c := &mdns.Client{Net: "tcp", Timeout: exchangeTimeout}
-	if _, _, err := c.Exchange(m, addr); err == nil {
-		t.Fatal("a query nothing answers was answered, not closed")
+	if resp, _, err := c.Exchange(m, addr); err != nil || resp.Rcode != mdns.RcodeRefused || len(resp.Answer) != 0 {
+		t.Fatalf("the instance cluster's unanswered query: %v %v, want REFUSED", resp, err)
 	}
 	// A .internal name no zone of the asking VM's network holds is
 	// NXDOMAIN here, not sent on (#2755, localnames.go).

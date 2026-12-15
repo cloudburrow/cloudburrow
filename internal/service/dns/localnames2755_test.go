@@ -9,10 +9,9 @@ import (
 
 // #2755: what nothing of Cloud DNS's answers, of the names that never
 // leave the VPC or that public DNS answers NXDOMAIN, is NXDOMAIN here,
-// for a VM and for a pod on no network, rather than a closed connection
-// that sends the cluster's CoreDNS to the node's resolver; a public
-// zone's names under example.com still answer, and any other name is
-// still closed.
+// for a VM and for a pod on no network, rather than REFUSED, which sends
+// the cluster's CoreDNS to the node's resolver; a public zone's names
+// under example.com still answer, and any other name is still REFUSED.
 func TestLocalNamesAnsweredNXDomain2755(t *testing.T) {
 	s, svc := newTestServer(t, "")
 	addr := resolver2(t, s, &fakeTarget{addr: "10.50.0.1"}, true, nil).Addr()
@@ -49,7 +48,7 @@ func TestLocalNamesAnsweredNXDomain2755(t *testing.T) {
 	m.SetEdns0(1232, false)
 	m.IsEdns0().Option = append(m.IsEdns0().Option, vm(1))
 	c := &mdns.Client{Net: "tcp", Timeout: exchangeTimeout}
-	if _, _, err := c.Exchange(m, addr); err == nil {
-		t.Error("www.example.com, public DNS's, was answered, not closed")
+	if resp, _, err := c.Exchange(m, addr); err != nil || resp.Rcode != mdns.RcodeRefused || len(resp.Answer) != 0 {
+		t.Errorf("www.example.com, public DNS's: %v %v, want REFUSED for the node's resolver", resp, err)
 	}
 }

@@ -11,13 +11,31 @@ import (
 )
 
 // Cloud DNS's private zones (#2350) reach a cluster's pods through the
-// cluster's own resolver: its CoreDNS gets one server block per private
-// zone the cluster's pods see, forwarding the zone's names to CloudBurrow's
-// Cloud DNS server over TCP, each query marked with who asked (an EDNS
-// Client Subnet option of the asking pod's address, or a local option
-// naming the cluster). Every other name keeps CoreDNS's own path. The
-// blocks sit between two marker lines of the Corefile and are rewritten
-// whole; CoreDNS's reload plugin picks the new Corefile up.
+// cluster's own resolver: its CoreDNS forwards to CloudBurrow's Cloud DNS
+// server over TCP, each query marked with who asked (an EDNS Client
+// Subnet option of the asking pod's address, or a local option naming the
+// cluster).
+//
+// The instance's cluster, whose pods are the VMs, and every Kubernetes
+// Engine cluster send every name their kubernetes plugin does not answer
+// to Cloud DNS first (Root), as a VM's metadata server and a GKE pod's
+// resolver are Cloud DNS itself; the node's resolver is asked only when
+// Cloud DNS answers REFUSED (forwardViewTo). The instance's Corefile
+// then holds no block of a zone and does not change when a zone is made,
+// bound or deleted (#2986): kind runs two CoreDNS pods, each loading a
+// rewritten Corefile on its own a few seconds apart, and with one block
+// per zone a VM's queries for a zone just made alternated between the
+// pod that had loaded the zone's block (the zone's answer) and the one
+// that had not (the main block's NXDOMAIN for .internal, the node's
+// resolver for any other name): TestCloudDNSRound3FromVMs2350, main run
+// 49494834870, "weighted round robin from the VM: NXDOMAIN" right after
+// the right answer. A done change is answered from the zone by every pod
+// at once.
+//
+// A Kubernetes Engine cluster's Corefile still gets one block per zone
+// its pods see (Zones); the blocks sit between two marker lines of the
+// Corefile and are rewritten whole, and CoreDNS's reload plugin picks the
+// new Corefile up.
 
 const (
 	dnsBlockBegin = "# cloudburrow cloud dns: begin"
@@ -75,23 +93,20 @@ const rootTag = "# cloudburrow-clouddns"
 var mainForward = regexp.MustCompile(`^(\s*)forward \. /etc/resolv\.conf \{\s*$`)
 
 // forwardTo is the forward directive of a Cloud DNS block: Cloud DNS
-// first, over TCP, then the node's resolver, which CoreDNS asks when
-// Cloud DNS closes the connection unanswered (a name none of its zones,
-// policies or rules answers for that pod). max_fails 0 keeps Cloud DNS
-// from being marked down by those closes.
-//
-// A Kubernetes Engine cluster's (view set) asks the node's resolver only
-// when Cloud DNS says so (forwardViewTo).
-func forwardTo(indent, target, tag string, view bool) string {
+// first, over TCP, then the node's resolver only when Cloud DNS answers
+// REFUSED, a name none of its zones, policies or rules answers for that
+// pod (forwardViewTo), for the instance's cluster as for a Kubernetes
+// Engine cluster's. A failed exchange with Cloud DNS is never sent on to
+// the node's resolver: the instance's cluster's forward to Cloud DNS was
+// "policy sequential" with the node's resolver, and Cloud DNS closed the
+// connection of a name it did not answer, so a connection cut for any
+// other reason sent a private zone's name to public DNS too.
+func forwardTo(indent, target, tag string) string {
 	t := ""
 	if tag != "" {
 		t = " " + tag
 	}
-	if view {
-		return forwardViewTo(indent, target, "/etc/resolv.conf", t)
-	}
-	return fmt.Sprintf("%sforward . %s /etc/resolv.conf {%s\n%s    force_tcp%s\n%s    policy sequential%s\n%s    max_fails 0%s\n",
-		indent, target, t, indent, t, indent, t, indent, t)
+	return forwardViewTo(indent, target, "/etc/resolv.conf", t)
 }
 
 // forwardViewTo is a Kubernetes Engine cluster's Cloud DNS forward, open
@@ -144,6 +159,9 @@ func withRoot(corefile string, f DNSForward) string {
 			if i := strings.Index(trim, "forward . "); i >= 0 && strings.Contains(trim, "/etc/resolv.conf {") {
 				b.WriteString(trim[:i] + "forward . /etc/resolv.conf {\n")
 			}
+			if m := rootCache.FindStringSubmatch(trim); m != nil {
+				b.WriteString(m[1] + "cache " + m[2] + "\n")
+			}
 			continue
 		}
 		b.WriteString(l)
@@ -154,18 +172,57 @@ func withRoot(corefile string, f DNSForward) string {
 	}
 	lines = strings.SplitAfter(out, "\n")
 	b.Reset()
-	done := false
+	done, cached, cacheIndent := false, false, ""
 	for _, l := range lines {
 		if m := mainForward.FindStringSubmatch(strings.TrimRight(l, "\n")); m != nil && !done {
 			b.WriteString(rewriteLine(m[1], f, rootTag))
-			b.WriteString(forwardTo(m[1], f.Target, rootTag, f.View != ""))
+			b.WriteString(forwardTo(m[1], f.Target, rootTag))
 			done = true
 			continue
+		}
+		trim := strings.TrimRight(l, "\n")
+		// The instance's cluster caches none of Cloud DNS's answers
+		// (#2986), as its Cloud DNS blocks never did: CoreDNS's cache is
+		// keyed by the question alone, not by the asking pod's address,
+		// so a VM on a network a private zone is not bound to got the
+		// zone's answer another VM's query had left in the cache
+		// (TestCloudDNSPrivateZonesFromVMs2350), and each pod caches its
+		// own, so a name asked before a change made it
+		// (TestCloudDNSRound3FromVMs2350's polls of wrr. before its record
+		// set was added) stayed NXDOMAIN from one pod for up to the
+		// cache's 30 seconds while the other answered the record. kind's
+		// cache is "cache 30" or, from Kubernetes 1.35, a block that
+		// disables both caches for cluster.local; the last disable line
+		// of each kind in a block is the one CoreDNS keeps. A Kubernetes
+		// Engine cluster's (view set) asks Cloud DNS as one cluster and
+		// keeps its cache.
+		if done && !cached && f.View == "" {
+			if m := mainCache.FindStringSubmatch(trim); m != nil {
+				cached = true
+				fmt.Fprintf(&b, "%scache %s { %s\n%s    disable success %s\n%s    disable denial %s\n%s} %s\n", m[1], m[2], rootTag, m[1], rootTag, m[1], rootTag, m[1], rootTag)
+				continue
+			}
+			if m := mainCacheBlock.FindStringSubmatch(trim); m != nil {
+				cached, cacheIndent = true, m[1]
+			}
+		} else if cacheIndent != "" && trim == cacheIndent+"}" {
+			fmt.Fprintf(&b, "%s    disable success %s\n%s    disable denial %s\n", cacheIndent, rootTag, cacheIndent, rootTag)
+			cacheIndent = ""
 		}
 		b.WriteString(l)
 	}
 	return b.String()
 }
+
+// rootCache is the first line of the cache withRoot wrote.
+var rootCache = regexp.MustCompile(`^(\s*)cache (\d+) \{ ` + rootTag + `$`)
+
+// mainCache and mainCacheBlock are the main server block's cache line,
+// as kind writes it: alone, or opening a block.
+var (
+	mainCache      = regexp.MustCompile(`^(\s*)cache (\d+)\s*$`)
+	mainCacheBlock = regexp.MustCompile(`^(\s*)cache \d+ \{\s*$`)
+)
 
 // reloadLine is the reload plugin's line of kind's Corefile.
 var reloadLine = regexp.MustCompile(`(?m)^(\s*)reload\s*$`)
@@ -241,7 +298,7 @@ func CorefileWithDNS(corefile string, f DNSForward) (string, error) {
 		if sealed[strings.ToLower(z)] {
 			b.WriteString(sealedForward("    ", f.Target))
 		} else {
-			b.WriteString(forwardTo("    ", f.Target, "", f.View != ""))
+			b.WriteString(forwardTo("    ", f.Target, ""))
 		}
 		b.WriteString("    }\n}\n")
 	}
@@ -296,9 +353,42 @@ func withoutDNSBlock(corefile, zone string) string {
 
 // SetDNSForwards gives the cluster of kubeconfig's CoreDNS f's blocks.
 // It changes nothing when they are already there.
+//
+// The first write after the cluster is made restarts CoreDNS, as a
+// Kubernetes Engine cluster's does ((*GKE).SetDNSForwards): its pods still
+// check kind's Corefile every 30 seconds with up to 15 seconds' jitter,
+// so for most of a minute one could send a zone's names to the node's
+// resolver while the other sent them to Cloud DNS.
 func SetDNSForwards(ctx context.Context, r Runner, kubeconfig string, f DNSForward) error {
-	_, err := setDNSForwards(ctx, r, kubeconfig, f)
-	return err
+	if r == nil {
+		r = execRunner{}
+	}
+	slow, err := setDNSForwards(ctx, r, kubeconfig, f)
+	if err != nil || !slow {
+		return err
+	}
+	return restartCoreDNS(ctx, r, kubeconfig)
+}
+
+// InstanceDNSForward is what the instance's cluster's CoreDNS forwards to
+// Cloud DNS at target: every name its kubernetes plugin does not answer,
+// first (Root), with the asking pod's address, so the Corefile is the
+// same whatever zones exist (#2986). Of zones (the zones Cloud DNS serves
+// the cluster), only those at or under googleapis.com get a block of
+// their own: the main block answers googleapis.com names itself before
+// its forward (the google template's NXDOMAIN for p.googleapis.com, the
+// rewrite to the Google API relay, CorefileWithGoogle and
+// CorefileWithGoogleAPIs), so a private zone there, Private Service
+// Connect's p.googleapis.com among them, is reached only through its own
+// block.
+func InstanceDNSForward(target string, zones []string) DNSForward {
+	var own []string
+	for _, z := range zones {
+		if l := strings.ToLower(z); l == "googleapis.com." || strings.HasSuffix(l, ".googleapis.com.") {
+			own = append(own, z)
+		}
+	}
+	return DNSForward{Target: target, Root: true, Zones: own}
 }
 
 // setDNSForwards is SetDNSForwards, and whether the Corefile it replaced
