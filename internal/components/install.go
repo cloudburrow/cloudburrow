@@ -261,6 +261,7 @@ func (i *Installer) WaitKnative(ctx context.Context, timeout time.Duration) erro
 		if _, err := i.kubectl(ctx, "", "-n", ns, "wait",
 			"--for=condition=Available", "deployment", "--all",
 			fmt.Sprintf("--timeout=%ds", int(timeout.Seconds()))); err != nil {
+			i.diagnose(ctx, ns, "", "")
 			return fmt.Errorf("%w: %s did not become ready: %w", ErrInstallFailed, ns, err)
 		}
 	}
@@ -345,6 +346,7 @@ func (i *Installer) WaitClusterDNS(ctx context.Context, timeout time.Duration) e
 	i.logf("  waiting for the cluster's DNS...\n")
 	if _, err := i.kubectl(ctx, "", "-n", clusterDNS.namespace, "wait", "--for=condition=Available",
 		"deployment/"+clusterDNS.name, fmt.Sprintf("--timeout=%ds", int(timeout.Seconds()))); err != nil {
+		i.diagnose(ctx, clusterDNS.namespace, clusterDNS.name, "")
 		return fmt.Errorf("%w: the cluster's DNS (%s/%s) did not become ready: %w", ErrInstallFailed,
 			clusterDNS.namespace, clusterDNS.name, err)
 	}
@@ -542,6 +544,7 @@ func (i *Installer) waitRestarted(ctx context.Context, targets []restartTarget, 
 				if err == nil {
 					err = fmt.Errorf("%d of %d new pods Ready", ready, n)
 				}
+				i.diagnose(ctx, t.namespace, t.name, stamp)
 				return fmt.Errorf("%w: %s/%s did not become ready within %s: %w", ErrInstallFailed, t.namespace, t.name, timeout, err)
 			}
 			select {
