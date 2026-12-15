@@ -1049,7 +1049,7 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # takes gke's fullest part to 485 s at 37 parts: gke to 38
 # (compat_part_items and compat_part_seconds, each part checked), at
 # most 480 s (gke 6/38).
-COMPAT_SHARD_PARTS="storage:13 served:29 gke:38 gkeupgrade:8 computevms:12 vpcvms:20 run:29 crossservice:36 scale:9 emulators:14 memorystore:18 sql:33 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
+COMPAT_SHARD_PARTS="storage:13 served:30 gke:39 gkeupgrade:8 computevms:12 vpcvms:20 run:31 crossservice:38 scale:9 emulators:14 memorystore:19 sql:35 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
 # COMPAT_PART_SECONDS: the most seconds of tests (compat_part_seconds) a
 # part may plan, unless one test alone plans more (it cannot be split):
 # 480 s, which with a median setup (about 110 s) and `up` (about 60 s)
@@ -1068,6 +1068,12 @@ COMPAT_SHARD_PART_SECONDS="run:360 crossservice:360"
 # #2542 part 2 (2026-12-12): TestGKEEventWriteQueueOutage2542 (190 s)
 # keeps gke at 28 parts, its fullest part planning 480 s (472 without
 # it; compat_part_items and compat_part_seconds, each part checked).
+# #2971 (2026-12-14): compat-durations.tsv re-timed from main runs
+# 49406700312, 49383339891 and 49362052346 took sql's parts to 495 s at 33,
+# memorystore's to 487 at 18, gke's to 485 at 38, served's to 481 at 29,
+# and run's and crossservice's to 374 and 373 against their 360 s. The
+# fewest parts that fit (one fewer fails each): sql 35 (at most 466 s),
+# memorystore 19, gke 39 (477), served 30, run 31 and crossservice 38 (353).
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 # #2276 (2026-12-12): at 43 parts every dataflow part planned 421 to 480 s
 # (19,444 s in all), but a part's instance and tools take about 5.5
