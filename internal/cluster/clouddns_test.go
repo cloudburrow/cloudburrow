@@ -34,7 +34,7 @@ func TestCorefileWithDNS(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		"a.example.com:53 {\n    rewrite edns0 subnet set 32 128\n    forward . 192.168.65.254:9077 /etc/resolv.conf {\n        force_tcp\n        policy sequential\n        max_fails 0\n    }\n}\ncorp.internal:53 {",
+		"a.example.com:53 {\n    rewrite edns0 subnet set 32 128\n    forward . 192.168.65.254:9077 {\n        force_tcp\n        max_fails 0\n        next REFUSED\n    }\n    forward . /etc/resolv.conf {\n        max_fails 0\n    }\n}\ncorp.internal:53 {",
 		"    reload 2s 1s\n", "kubernetes cluster.local", "forward . /etc/resolv.conf"} {
 		if !strings.Contains(vm, want) {
 			t.Errorf("missing %q in\n%s", want, vm)

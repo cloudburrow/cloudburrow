@@ -145,14 +145,14 @@ func startCloudDNS(ctx context.Context, cfg config.Config, state string, api *co
 	c.health = newDNSHealth(api, srv, logw)
 	if cfg.Endpoints.CloudDNS >= 0 {
 		c.resolver = srv.NewResolver(dns.ResolverOptions{
-			Addr:            net.JoinHostPort(cfg.BindAddress, strconv.Itoa(cfg.Endpoints.CloudDNS)),
-			Pod:             c.pod,
-			CloseUnanswered: true,
-			Exchange:        c.exchange,
-			Log:             c.log,
-			InboundHost:     cfg.BindAddress,
-			Healthy:         c.health.healthy,
-			InternalFrom:    c.internalFrom,
+			Addr:             net.JoinHostPort(cfg.BindAddress, strconv.Itoa(cfg.Endpoints.CloudDNS)),
+			Pod:              c.pod,
+			RefuseUnanswered: true,
+			Exchange:         c.exchange,
+			Log:              c.log,
+			InboundHost:      cfg.BindAddress,
+			Healthy:          c.health.healthy,
+			InternalFrom:     c.internalFrom,
 			// A Kubernetes Engine pod's node's zone (#2350, round 7).
 			PodZone: api.GKEPodZone,
 			Cluster: func(kind string) (string, string, bool) {
@@ -525,14 +525,16 @@ func (c *cloudDNS) reconcile(ctx context.Context) {
 		fwd cluster.DNSForward
 		set func(context.Context, cluster.DNSForward) error
 	}
-	names, root := c.api.ForwardPlan(nil, "")
 	// Compute Engine's internal names and their reverse zones (#2350):
 	// each project's c.PROJECT.internal and the /24 of each VM's address,
 	// so a private zone of the same name answers first, as on Google.
 	internal := c.internalZones()
-	names = mergeZones(names, internal)
-	jobs := []job{{key: c.cfg.KubeconfigPath(), fwd: cluster.DNSForward{Zones: names, Target: target, Root: root, Sealed: sealedZones(names),
-		Local: dns.LocalZones},
+	// The instance's cluster, whose pods are the VMs, sends every name to
+	// Cloud DNS first, as a VM's metadata server is Cloud DNS: its
+	// Corefile is the same whatever zones exist, so its two CoreDNS pods
+	// never answer a zone just made differently (#2986,
+	// cluster.InstanceDNSForward).
+	jobs := []job{{key: c.cfg.KubeconfigPath(), fwd: cluster.InstanceDNSForward(target),
 		set: func(ctx context.Context, f cluster.DNSForward) error {
 			return cluster.SetDNSForwards(ctx, nil, c.cfg.KubeconfigPath(), f)
 		}}}
@@ -573,7 +575,7 @@ func (c *cloudDNS) reconcile(ctx context.Context) {
 			}})
 	}
 	for _, j := range jobs {
-		digest := j.fwd.Target + "|" + j.fwd.View + "|" + strconv.FormatBool(j.fwd.Root) + "|" + strings.Join(j.fwd.Zones, ",") + "|" + strings.Join(j.fwd.Local, ",")
+		digest := j.fwd.Target + "|" + j.fwd.View + "|" + strconv.FormatBool(j.fwd.Root) + "|" + strings.Join(j.fwd.Zones, ",")
 		c.mu.Lock()
 		same := c.applied[j.key] == digest
 		c.mu.Unlock()

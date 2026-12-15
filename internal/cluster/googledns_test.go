@@ -120,7 +120,7 @@ func TestCorefileWithGoogleAndCloudDNSZones2507(t *testing.T) {
 			t.Errorf("%s: no google.internal block:\n%s", name, corefile)
 		}
 		for _, z := range zones {
-			if !strings.Contains(corefile, dnsBlockBegin) || !strings.Contains(corefile, "\n"+strings.TrimSuffix(z, ".")+":53 {\n    rewrite edns0 subnet set 32 128\n    forward . 10.96.0.20:53 /etc/resolv.conf {") {
+			if !strings.Contains(corefile, dnsBlockBegin) || !strings.Contains(corefile, "\n"+strings.TrimSuffix(z, ".")+":53 {\n    rewrite edns0 subnet set 32 128\n    forward . 10.96.0.20:53 {\n        force_tcp\n        max_fails 0\n        next REFUSED\n    }\n    forward . /etc/resolv.conf {") {
 				t.Errorf("%s: no Cloud DNS block forwarding %s:\n%s", name, z, corefile)
 			}
 		}
@@ -158,8 +158,8 @@ func TestCorefileWithGoogleAndCloudDNSZones2507(t *testing.T) {
 	// the code before the fix) is repaired by the next google rewrite.
 	broken := must(CorefileWithGoogle(kindCorefile136))
 	broken = strings.TrimRight(broken, "\n") + "\n" + dnsBlockBegin + "\ngoogle.internal:53 {\n    rewrite edns0 subnet set 32 128\n" +
-		forwardTo("    ", "10.96.0.20:53", "", false) + "    }\n}\nmrpdcorp1.example:53 {\n    rewrite edns0 subnet set 32 128\n" +
-		forwardTo("    ", "10.96.0.20:53", "", false) + "    }\n}\n" + dnsBlockEnd + "\n"
+		forwardTo("    ", "10.96.0.20:53", "") + "    }\n}\nmrpdcorp1.example:53 {\n    rewrite edns0 subnet set 32 128\n" +
+		forwardTo("    ", "10.96.0.20:53", "") + "    }\n}\n" + dnsBlockEnd + "\n"
 	check("repaired", must(CorefileWithGoogle(broken)), "mrpdcorp1.example.")
 
 	// Without the google block (a Kubernetes Engine cluster's CoreDNS),

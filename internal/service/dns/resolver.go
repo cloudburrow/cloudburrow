@@ -17,8 +17,9 @@ import (
 )
 
 // The private zones' path (#2350). A VM or a Kubernetes Engine pod asks
-// its cluster's CoreDNS, which forwards each private zone's names here,
-// over TCP, marked with who asked:
+// its cluster's CoreDNS, which forwards every name its kubernetes plugin
+// does not answer here first (internal/cluster, #2986), over TCP, marked
+// with who asked:
 //   - the instance's cluster (where VMs are pods) adds the asking pod's
 //     address as an EDNS Client Subnet option, which PodNetwork maps to
 //     the network of the VM whose pod has it;
@@ -27,8 +28,8 @@ import (
 //     cluster and its network.
 // The query is then answered from the most specific private zone visible
 // to that network or cluster, as Google's resolver puts private zones
-// before public DNS; with none, it is forwarded to this machine's own
-// resolver, as the cluster's CoreDNS forwards every other name. A query
+// before public DNS; with none, the query is REFUSED and the cluster's
+// CoreDNS asks the node's resolver (RefuseUnanswered). A query
 // carrying neither is a public query, answered authoritatively from the
 // public zones or refused.
 
@@ -63,18 +64,18 @@ type ResolverOptions struct {
 	// Upstream are the servers (host:port) a private query no private zone
 	// answers is forwarded to; empty reads /etc/resolv.conf.
 	Upstream []string
-	// CloseUnanswered closes the TCP connection of a query a cluster's
+	// RefuseUnanswered answers REFUSED to a query over TCP a cluster's
 	// CoreDNS forwarded (marked with who asked) that nothing of Cloud
-	// DNS's answers, rather than asking Upstream: that CoreDNS then asks
-	// its next server, the cluster's own resolver, as Google's resolver
-	// goes on to internal and public DNS. A Kubernetes Engine cluster's
-	// query (marked with its view) is answered REFUSED instead, which
-	// its CoreDNS's forward hands to the node's resolver with next
-	// REFUSED (internal/cluster, forwardViewTo): a closed connection
-	// there is a failed exchange, retried against Cloud DNS, so that a
-	// connection CoreDNS's reload cut never sends a bound zone's name
-	// to public DNS.
-	CloseUnanswered bool
+	// DNS's answers, rather than asking Upstream: that CoreDNS's forward
+	// hands it to the node's resolver with next REFUSED
+	// (internal/cluster, forwardViewTo), as Google's resolver goes on to
+	// public DNS. The instance's cluster's and a Kubernetes Engine
+	// cluster's alike (#2986): a failed exchange (a closed connection) is
+	// never sent on, so a connection cut for any other reason never sends
+	// a bound zone's name to public DNS. The instance's cluster's was a
+	// closed connection, its CoreDNS's forward then asking the node's
+	// resolver on any failure.
+	RefuseUnanswered bool
 	// Exchange sends a forwarded query to a forwarding zone's target or a
 	// server policy's alternative name server; nil sends one not Private
 	// over UDP (TCP when truncated) to port 53 and fails a Private one.
@@ -359,15 +360,9 @@ func (r *Resolver) serve(w mdns.ResponseWriter, req *mdns.Msg, inbound *identity
 			}
 		}
 	}
-	m, answered := r.answer(req, id, proto, r.opts.CloseUnanswered && id.viaCluster && !udp)
+	m, answered := r.answer(req, id, proto, r.opts.RefuseUnanswered && id.viaCluster && !udp)
 	if !answered {
-		// The cluster's CoreDNS asks its next server: on REFUSED for a
-		// Kubernetes Engine cluster's, on the closed connection for
-		// another's.
-		if !id.viaView {
-			_ = w.Close()
-			return
-		}
+		// The cluster's CoreDNS asks its next server on REFUSED.
 		m = new(mdns.Msg)
 		m.SetRcode(req, mdns.RcodeRefused)
 	}
@@ -393,9 +388,9 @@ func (r *Resolver) Answer(req *mdns.Msg) *mdns.Msg {
 	return m
 }
 
-// answer is the response to req from id; false when closeUnanswered and
-// nothing of Cloud DNS's answers it.
-func (r *Resolver) answer(req *mdns.Msg, id identity, proto string, closeUnanswered bool) (*mdns.Msg, bool) {
+// answer is the response to req from id; false when refuseUnanswered (the
+// query is to be REFUSED) and nothing of Cloud DNS's answers it.
+func (r *Resolver) answer(req *mdns.Msg, id identity, proto string, refuseUnanswered bool) (*mdns.Msg, bool) {
 	m := new(mdns.Msg)
 	m.SetReply(req)
 	if len(req.Question) != 1 || req.Opcode != mdns.OpcodeQuery {
@@ -421,7 +416,7 @@ func (r *Resolver) answer(req *mdns.Msg, id identity, proto string, closeUnanswe
 	res := r.resolve(ctx, sn, id, q.Name, q.Qtype, 0)
 	dns64 := q.Qtype == mdns.TypeAAAA && r.dns64Applies(sn, id)
 	if !res.handled {
-		if closeUnanswered && !dns64 {
+		if refuseUnanswered && !dns64 {
 			return nil, false
 		}
 		res = r.upstream(ctx, q.Name, q.Qtype)

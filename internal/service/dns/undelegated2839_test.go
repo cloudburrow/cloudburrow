@@ -8,9 +8,9 @@ import (
 
 // #2839: a name under .local past the cluster's own domain, and CoreDNS's
 // loop check name (a top-level domain of digits only), are NXDOMAIN from
-// Cloud DNS, as public DNS answers them, rather than a closed connection
-// that sends the cluster's CoreDNS (or a node's Cloud DNS data plane, on
-// REFUSED) to the node's resolver; any other name is still closed.
+// Cloud DNS, as public DNS answers them, rather than REFUSED, which sends
+// the cluster's CoreDNS (or a node's Cloud DNS data plane) to the node's
+// resolver; any other name is still REFUSED.
 func TestUndelegatedAnsweredNXDomain2839(t *testing.T) {
 	for name, want := range map[string]bool{
 		"6115738478124811212.4022383186584096102.":                                 true,
@@ -45,7 +45,7 @@ func TestUndelegatedAnsweredNXDomain2839(t *testing.T) {
 	m.SetEdns0(1232, false)
 	m.IsEdns0().Option = append(m.IsEdns0().Option, vm(1))
 	c := &mdns.Client{Net: "tcp", Timeout: exchangeTimeout}
-	if _, _, err := c.Exchange(m, addr); err == nil {
-		t.Error("www.example.com, public DNS's, was answered, not closed")
+	if resp, _, err := c.Exchange(m, addr); err != nil || resp.Rcode != mdns.RcodeRefused || len(resp.Answer) != 0 {
+		t.Errorf("www.example.com, public DNS's: %v %v, want REFUSED for the node's resolver", resp, err)
 	}
 }

@@ -27,13 +27,16 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 ## [Unreleased]
 
 ### Cloud DNS
-- A VM no longer gets NXDOMAIN for a name of a private zone under `.internal` (or `.test`, `.example` and the
-  other local zones) just after the zone is made, after a first right answer. The cluster's two CoreDNS pods load
-  the new Corefile on their own, a few seconds apart. Until a pod had loaded the zone's block, it answered every
-  `.internal` name NXDOMAIN itself, so a VM's answers alternated between the zone's records and NXDOMAIN (main
-  run 49494834870, vpcvms 14/20, TestCloudDNSRound3FromVMs2350). Each local zone now has a block of its own that
-  sends its names to Cloud DNS, so every pod answers a new zone's names from the zone. Cloud DNS still answers
-  NXDOMAIN for a name nothing holds.
+- A VM no longer gets NXDOMAIN, or public DNS's answer, for a name of a private zone just after the zone is made,
+  right after a first correct answer. The cluster's two CoreDNS pods each loaded the new zone's Corefile block on
+  their own, a few seconds apart. The pod without the block answered `.internal` names NXDOMAIN itself and sent
+  other names to the node's resolver (main run 49494834870, vpcvms 14/20, TestCloudDNSRound3FromVMs2350). The
+  instance's cluster now sends every name its Kubernetes plugin doesn't answer to Cloud DNS first, as a Kubernetes
+  Engine cluster already did and as a VM's metadata server does on Google. Its Corefile no longer changes when a
+  zone is made, bound or deleted, so every pod answers from the zone as soon as the change is done. A name Cloud
+  DNS doesn't hold is answered REFUSED and goes on to the node's resolver. A failed exchange with Cloud DNS is
+  never sent on, and CoreDNS no longer caches Cloud DNS's NXDOMAIN and NODATA answers. CoreDNS is restarted once,
+  on the first write after the instance's cluster is made.
 
 ### Managed Service for Apache Kafka
 - An ACL change (CreateAcl, UpdateAcl, DeleteAcl, AddAclEntry, RemoveAclEntry) now returns only once every broker
