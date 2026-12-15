@@ -271,8 +271,17 @@ previous() {
 # FETCH_STALL_SECONDS. Its curl's pid is in <file>.<tag>.curl while it
 # runs, so fetch can stop it once another copy of the chunk is whole or
 # a chunk has failed (the work directory's file "failed").
+#
+# <tag> is p (the chunk's claim) or h (its re-request), and the calling
+# worker's number, so each copy of a chunk has files of its own: main
+# run 49468251769 (Landing 230, #2982) had two copies of a chunk share
+# <file>.p.part and <file>.p.curl. One renamed
+# the .part away under the other ("mv: cannot stat .../c8.p.part"), and
+# one removed the .curl that named the other's curl, so fetch could not
+# stop a crawling copy once the chunk was whole: the fetch then waited
+# out the crawl's FETCH_STALL_SECONDS (60 s) for bytes it already had.
 range() {
-  local url=$1 first=$2 last=$3 file=$4 name=$5 tries=${6:-6} tag=${7:-p} want=$(($3 - $2 + 1)) i secs rc err part pidf c
+  local url=$1 first=$2 last=$3 file=$4 name=$5 tries=${6:-6} tag=${7:-p} want=$(($3 - $2 + 1)) i secs rc err part pidf c got
   part=$file.$tag.part
   pidf=$file.$tag.curl
   err=$file.$tag.err
@@ -289,8 +298,10 @@ range() {
     echo "$c" >"$pidf"
     wait "$c" || rc=$?
     rm -f "$pidf"
-    if [ "$rc" = 0 ] && [ "$(wc -c <"$part" | tr -d ' ')" -eq "$want" ]; then
-      mv -f "$part" "$file"
+    got=$(wc -c <"$part" 2>/dev/null | tr -d ' ') || got=0
+    # Whole: this copy's .part is its own, so the rename cannot lose it;
+    # over a whole copy another made first, it puts the same bytes.
+    if [ "$rc" = 0 ] && [ "${got:-0}" -eq "$want" ] && mv -f "$part" "$file"; then
       rm -f "$err"
       return 0
     fi
@@ -299,7 +310,7 @@ range() {
     # Another chunk failed: the artifact has.
     [ ! -e "${file%/*}/failed" ] || break
     if [ "$rc" = 0 ]; then
-      rc="$(wc -c <"$part" | tr -d ' ') of $want bytes"
+      rc="${got:-0} of $want bytes"
     else
       rc=$(gh_api_why "$rc" "$err")
     fi
@@ -319,7 +330,7 @@ mb() { echo "$(($1 / 1000000)).$(($1 / 100000 % 10))"; }
 held() {
   local f n=0
   for f in "$1"/c[0-9]*; do
-    case $f in *.h.part | *.err | *.curl) continue ;; esac
+    case $f in *.h[0-9]*.part | *.err | *.curl) continue ;; esac
     [ -f "$f" ] || continue
     n=$((n + $(wc -c <"$f" 2>/dev/null || echo 0)))
   done
@@ -376,16 +387,17 @@ stop() {
   done
 }
 
-# worker <work> <url> <size> <chunk> <n> <name>: takes the next chunk no
-# other worker has taken (an atomic mkdir claims it) until none is left,
-# then re-requests the chunk that has been on its way longest, when that
-# is over FETCH_HEDGE_SECONDS (20): one copy of each chunk is enough, so a
-# chunk whose connection crawls ends with the faster copy (main run
+# worker <work> <url> <size> <chunk> <n> <name> <number>: takes the next
+# chunk no other worker has taken (an atomic mkdir claims it) until none
+# is left, then re-requests the chunk that has been on its way longest,
+# when that is over FETCH_HEDGE_SECONDS (20): one copy of each chunk is
+# enough, so a chunk whose connection crawls ends with the faster copy
+# (main run
 # 49089741994's instance-images-memorystore had 1482 of its 1836 MB at
 # 96 s, and the last 350 MB took 327 s more). A re-request is one try, and
 # its failure fails nothing while the first copy goes on.
 worker() {
-  local work=$1 url=$2 size=$3 chunk=$4 n=$5 name=$6 i first last f t now pick age best due
+  local work=$1 url=$2 size=$3 chunk=$4 n=$5 name=$6 me=$7 i first last f t now pick age best due
   for ((i = 0; i < n; i++)); do
     [ ! -e "$work/failed" ] || return 1
     mkdir "$work/k$i" 2>/dev/null || continue
@@ -393,17 +405,20 @@ worker() {
     first=$((i * chunk))
     last=$((first + chunk - 1))
     [ "$last" -lt "$size" ] || last=$((size - 1))
-    range "$url" "$first" "$last" "$work/c$i" "$name" || { : >"$work/failed"; return 1; }
+    range "$url" "$first" "$last" "$work/c$i" "$name" 6 "p$me" || { : >"$work/failed"; return 1; }
   done
   while [ ! -e "$work/failed" ]; do
     now=$(date +%s) pick="" best=-1 due=0
     for ((i = 0; i < n; i++)); do
       f=$work/c$i
       [ ! -f "$f" ] && [ ! -d "$work/kh$i" ] || continue
+      # On its way: the worker that claimed it may not have stamped its
+      # start yet (between its mkdir and its date), and it is still due,
+      # or this worker would return and never request it again.
+      due=1
       t=""
       [ ! -f "$work/k$i/t" ] || read -r t <"$work/k$i/t" || true
-      [ -n "$t" ] || continue
-      due=1
+      case $t in '' | *[!0-9]*) continue ;; esac
       age=$((now - t))
       if [ "$age" -ge "$hedge" ] && [ "$age" -gt "$best" ]; then pick=$i best=$age; fi
     done
@@ -413,7 +428,7 @@ worker() {
       last=$((first + chunk - 1))
       [ "$last" -lt "$size" ] || last=$((size - 1))
       echo "fetch-artifact.sh: $name: range $first-$last: on its way for $best s; requesting it again" >&2
-      range "$url" "$first" "$last" "$work/c$pick" "$name" 1 h || true
+      range "$url" "$first" "$last" "$work/c$pick" "$name" 1 "h$me" || true
       continue
     fi
     sleep 1
@@ -450,7 +465,7 @@ fetch() {
   w=$streams
   [ "$w" -le "$n" ] || w=$n
   for ((i = 0; i < w; i++)); do
-    worker "$work" "$url" "$size" "$chunk" "$n" "$name" &
+    worker "$work" "$url" "$size" "$chunk" "$n" "$name" "$i" &
     pids+=($!)
   done
   progress "$work" "$name" "$size" "$start" &

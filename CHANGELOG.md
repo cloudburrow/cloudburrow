@@ -40,6 +40,11 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   (main run 49301631734, memorystore 3/18, TestValkeyMaintenanceV1Beta2467).
 
 ### Testing
+- CI's `fetch-artifact.sh` gives each copy of a chunk its own `.part`, `.curl` and `.err` files. Two copies of one
+  chunk shared them on main run 49468251769: one renamed the `.part` away under the other (`mv: cannot stat
+  .../c8.p.part`), and one removed the pid file of the other's crawling curl, so the fetch could not stop the crawl
+  once the chunk was whole and waited 60 s for it (#2982). A chunk whose worker has claimed it but not yet stamped
+  its start now keeps the other workers waiting, so it is always requested again if it crawls.
 - The Spanner emulator publish workflow now runs the patches' C++ regression tests (the `patch-tests` stage, lock
   manager, query engine, queryable table and read-write transaction tests) on both linux/amd64 and linux/arm64 before
   it publishes, so a patch whose tests fail is never released, pinned or embedded in the CLI (#2976). The build jobs'
