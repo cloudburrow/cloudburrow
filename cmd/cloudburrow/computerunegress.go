@@ -93,7 +93,7 @@ func (e *runVPCEgress) sync(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	pods, gwPods := runEgressPods(out)
+	pods, gwPods, plain := runEgressPods(out)
 	var gws []compute.Gateway
 	byKey := map[string]int{}
 	podGW := map[string]string{} // pod IP -> gateway key
@@ -136,7 +136,7 @@ func (e *runVPCEgress) sync(ctx context.Context) error {
 			podNets[ip] = n
 		}
 	}
-	e.svc.cloudDNS.setRunPods(podNets)
+	e.svc.cloudDNS.setRunPods(podNets, plain)
 	want := map[string]compute.GatewayState{}
 	for _, st := range states {
 		want["cb-gw-"+st.Token[2:14]] = st
@@ -182,9 +182,11 @@ func (e *runVPCEgress) sync(ctx context.Context) error {
 	return nil
 }
 
-// runEgressPods are the running Cloud Run pods with VPC egress, and the
-// gateway pods that exist, by name.
-func runEgressPods(kubectlJSON string) ([]runPod, map[string]bool) {
+// runEgressPods are the running Cloud Run pods with VPC egress, the
+// gateway pods that exist, by name, and the addresses of the pods without
+// VPC egress (plain), which never gain it: cloudburrow.dev/vpc-egress is
+// on a pod's template, so a pod has it from its creation (#2990).
+func runEgressPods(kubectlJSON string) ([]runPod, map[string]bool, map[string]bool) {
 	var list struct {
 		Items []struct {
 			Metadata struct {
@@ -198,17 +200,20 @@ func runEgressPods(kubectlJSON string) ([]runPod, map[string]bool) {
 			} `json:"status"`
 		} `json:"items"`
 	}
-	gw := map[string]bool{}
+	gw, plain := map[string]bool{}, map[string]bool{}
 	if json.Unmarshal([]byte(kubectlJSON), &list) != nil {
-		return nil, gw
+		return nil, gw, plain
 	}
 	var out []runPod
 	for _, it := range list.Items {
+		raw := it.Metadata.Annotations["cloudburrow.dev/vpc-egress"]
+		if raw == "" && it.Status.PodIP != "" {
+			plain[it.Status.PodIP] = true
+		}
 		if it.Metadata.Labels[runEgressLabel] != "" {
 			gw[it.Metadata.Name] = true
 			continue
 		}
-		raw := it.Metadata.Annotations["cloudburrow.dev/vpc-egress"]
 		if raw == "" || it.Status.Phase != "Running" || it.Status.PodIP == "" {
 			continue
 		}
@@ -226,7 +231,7 @@ func runEgressPods(kubectlJSON string) ([]runPod, map[string]bool) {
 		out = append(out, runPod{ip: it.Status.PodIP, name: a.Name, access: v})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ip < out[j].ip })
-	return out, gw
+	return out, gw, plain
 }
 
 // runGateway is the gateway p's traffic goes through: its connector's

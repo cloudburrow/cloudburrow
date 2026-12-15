@@ -38,8 +38,22 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   on to the node's resolver. A failed exchange with Cloud DNS is never sent on. The instance's CoreDNS no longer
   caches Cloud DNS's answers, since its cache can't tell one VM's network from another's. CoreDNS is restarted
   once, on the first write after the instance's cluster is made.
+- Knative comes back after a warm restart again (#2990). Since the change above, every lookup of every pod in the
+  instance's cluster reaches Cloud DNS first, including a system pod's search walk under the node's search domains.
+  For each query from an address it didn't know, Cloud DNS listed every pod of the cluster to look for a new Cloud
+  Run pod with VPC egress (at most once a second), and the query waited for the list. Knative's activator dials the
+  autoscaler with a 3-second budget that includes the lookup. On a loaded CI runner the list took longer than that,
+  so the activator never became Ready and `up` failed after 5 minutes (main run 49527542965, run 1/31). Cloud DNS
+  now answers a pod that the last list saw without VPC egress at once. Only a pod it hasn't seen yet waits for a new
+  list.
 
 ### Managed Service for Apache Kafka
+- On a Compute Engine VM, a cluster's bootstrap and broker names again resolve to the cluster's endpoint addresses
+  in the VM's subnet, as Google's Private Service Connect endpoints do, rather than the cloudburrow-host Service's
+  cluster IP (main run 49527542965, managedkafka 8/12, TestManagedKafkaFromVMs). Since the instance's cluster sends
+  every name to Cloud DNS first (#2986), those names had no CoreDNS block of their own, so the main block's Kafka
+  rule answered them before its forward to Cloud DNS. A Cloud DNS zone under `cloud.goog`, where that rule's names
+  are, now keeps a block of its own, as a zone under `googleapis.com` does. Every other zone still gets none.
 - An ACL change (CreateAcl, UpdateAcl, DeleteAcl, AddAclEntry, RemoveAclEntry) now returns only once every broker
   has applied it, not broker 0 alone. A client's request is authorized by the broker it reaches, such as a produce
   by its partition's leader. So right after RemoveAclEntry deleted a topic's last entry, a produce could still be

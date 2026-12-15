@@ -56,6 +56,11 @@ type cloudDNS struct {
 	// runPods are Cloud Run's pods with VPC egress, by pod IP: their
 	// network (computerunegress.go), whose private zones they resolve.
 	runPods map[string]string
+	// plainPods are the addresses of the instance cluster's pods without
+	// VPC egress as the last sync of Cloud Run's pods listed them
+	// (runEgressPods): Knative's, CoreDNS's, Cloud Run's other pods, which
+	// pod tells from a pod not seen yet without syncing again (#2990).
+	plainPods map[string]bool
 	// writeLog writes query logs to Cloud Logging; nil without it.
 	writeLog func(context.Context, *loggingpb.WriteLogEntriesRequest) error
 	// entryPoints are the inbound forwarding entry points as last set.
@@ -220,6 +225,19 @@ func (c *cloudDNS) pod(ip net.IP) (dns.PodInfo, bool) {
 	if n, ok := c.producers.Load().network(ip); ok {
 		return dns.PodInfo{Network: n}, true
 	}
+	// A pod the last sync saw without VPC egress has none to look up: it
+	// never gains it (runEgressPods). Since the instance's CoreDNS sends
+	// every name to Cloud DNS first (#2986), every pod's lookups come
+	// here, a search walk's names under the node's search domains among
+	// them; syncing for each, a kubectl list of every pod of the cluster
+	// at most once a second that the query waited for, held Knative's
+	// activator unready after a warm restart (#2990, main run
+	// 49527542965): its connection to the autoscaler, dialled with a 3
+	// second budget that includes the lookup, timed out on every try
+	// while the loaded runner's list took longer than that.
+	if c.plainPod(ip) {
+		return dns.PodInfo{}, false
+	}
 	// A pod not seen yet: a Cloud Run job's execution asks at once, before
 	// the 3-second sync of Cloud Run's pods has seen it (#2350). Sync now,
 	// at most once a second.
@@ -354,13 +372,22 @@ func (c *cloudDNS) internalAs(asker *compute.InternalAsker, network, name string
 	return out, mdns.RcodeSuccess, true
 }
 
-// setRunPods is Cloud Run's pods with VPC egress and their networks.
-func (c *cloudDNS) setRunPods(pods map[string]string) {
+// plainPod is whether the last sync of Cloud Run's pods saw a pod at ip
+// without VPC egress.
+func (c *cloudDNS) plainPod(ip net.IP) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.plainPods[ip.String()]
+}
+
+// setRunPods is Cloud Run's pods with VPC egress and their networks, and
+// the addresses of the pods without (plain).
+func (c *cloudDNS) setRunPods(pods map[string]string, plain map[string]bool) {
 	if c == nil {
 		return
 	}
 	c.mu.Lock()
-	c.runPods = pods
+	c.runPods, c.plainPods = pods, plain
 	c.mu.Unlock()
 }
 
@@ -532,11 +559,12 @@ func (c *cloudDNS) reconcile(ctx context.Context) {
 	internal := c.internalZones()
 	// The instance's cluster, whose pods are the VMs, sends every name to
 	// Cloud DNS first, as a VM's metadata server is Cloud DNS: its
-	// Corefile is the same whatever zones exist (but for googleapis.com's,
-	// which its main block would answer itself), so its two CoreDNS pods
+	// Corefile is the same whatever zones exist (but for the zones whose
+	// names its main block would answer itself: googleapis.com's, and the
+	// Managed Kafka rule's cloud.goog, #2989), so its two CoreDNS pods
 	// never answer a zone just made differently (#2986,
 	// cluster.InstanceDNSForward).
-	jobs := []job{{key: c.cfg.KubeconfigPath(), fwd: cluster.InstanceDNSForward(target, names),
+	jobs := []job{{key: c.cfg.KubeconfigPath(), fwd: cluster.InstanceDNSForward(target, names, managedKafkaDNSDomain),
 		set: func(ctx context.Context, f cluster.DNSForward) error {
 			return cluster.SetDNSForwards(ctx, nil, c.cfg.KubeconfigPath(), f)
 		}}}

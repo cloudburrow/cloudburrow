@@ -374,21 +374,33 @@ func SetDNSForwards(ctx context.Context, r Runner, kubeconfig string, f DNSForwa
 // Cloud DNS at target: every name its kubernetes plugin does not answer,
 // first (Root), with the asking pod's address, so the Corefile is the
 // same whatever zones exist (#2986). Of zones (the zones Cloud DNS serves
-// the cluster), only those at or under googleapis.com get a block of
-// their own: the main block answers googleapis.com names itself before
-// its forward (the google template's NXDOMAIN for p.googleapis.com, the
-// rewrite to the Google API relay, CorefileWithGoogle and
-// CorefileWithGoogleAPIs), so a private zone there, Private Service
-// Connect's p.googleapis.com among them, is reached only through its own
-// block.
-func InstanceDNSForward(target string, zones []string) DNSForward {
-	var own []string
+// the cluster), only those whose names the main block answers itself,
+// before its forward, get a block of their own, since only through it are
+// they reached:
+//   - a zone at or under googleapis.com: the google template's NXDOMAIN
+//     for p.googleapis.com and the rewrite to the Google API relay
+//     (CorefileWithGoogle, CorefileWithGoogleAPIs), so Private Service
+//     Connect's p.googleapis.com among them;
+//   - a zone at or under one of own, the domains of the rules the caller
+//     put in the main block (cmd/cloudburrow's Managed Service for Apache
+//     Kafka rule rewrites every *.managedkafka.PROJECT.cloud.goog name to
+//     the cloudburrow-host Service, own "cloud.goog."): without its block,
+//     a VM on a cluster's connected subnet got that Service's cluster IP
+//     for the bootstrap name rather than the subnet's endpoint address
+//     Cloud DNS answers it (#2989, TestManagedKafkaFromVMs).
+func InstanceDNSForward(target string, zones []string, own ...string) DNSForward {
+	domains := append([]string{"googleapis.com."}, own...)
+	var blocks []string
 	for _, z := range zones {
-		if l := strings.ToLower(z); l == "googleapis.com." || strings.HasSuffix(l, ".googleapis.com.") {
-			own = append(own, z)
+		l := strings.ToLower(z)
+		for _, d := range domains {
+			if d = strings.ToLower(d); l == d || strings.HasSuffix(l, "."+d) {
+				blocks = append(blocks, z)
+				break
+			}
 		}
 	}
-	return DNSForward{Target: target, Root: true, Zones: own}
+	return DNSForward{Target: target, Root: true, Zones: blocks}
 }
 
 // setDNSForwards is SetDNSForwards, and whether the Corefile it replaced
