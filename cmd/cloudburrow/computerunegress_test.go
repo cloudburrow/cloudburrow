@@ -22,9 +22,14 @@ func TestRunEgressPodsAndGateways(t *testing.T) {
  {"metadata":{"name":"pending","annotations":{"cloudburrow.dev/vpc-egress":"{\"name\":\"projects/p/locations/us-central1/services/s\",\"vpcAccess\":{\"connector\":\"c\"}}"}},"status":{"phase":"Pending"}},
  {"metadata":{"name":"plain"},"status":{"phase":"Running","podIP":"10.244.0.22"}},
  {"metadata":{"name":"cb-gw-1","labels":{"cloudburrow.dev/run-gateway":"gwx"}},"status":{"phase":"Running","podIP":"10.244.0.30"}}]}`
-	pods, gw := runEgressPods(list)
+	pods, gw, plain := runEgressPods(list)
 	if len(pods) != 2 || pods[0].ip != "10.244.0.20" || pods[1].access.GetEgress() != runpb.VpcAccess_ALL_TRAFFIC || !gw["cb-gw-1"] {
 		t.Fatalf("pods = %+v, gateways = %v", pods, gw)
+	}
+	// The pods without VPC egress, by address (#2990): never one with it,
+	// running or not.
+	if len(plain) != 2 || !plain["10.244.0.22"] || !plain["10.244.0.30"] {
+		t.Fatalf("plain = %v, want 10.244.0.22 and the gateway's 10.244.0.30", plain)
 	}
 	conn := func(name string) (string, string, string, string, bool) {
 		return "projects/p/global/networks/default", "10.8.0.0/28", "", "us-central1", name == "projects/p/locations/us-central1/connectors/c"
