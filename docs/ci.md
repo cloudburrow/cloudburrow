@@ -472,7 +472,15 @@ before the first publish, or patches changed since the pin), the `build` job rep
 CLI embeds none, and, because the compat job sets `CLOUDBURROW_REQUIRE_PATCHED_SPANNER`, that test
 fails, naming the pin and `spanner-emulator-publish.yml`, instead of skipping; the rest of the run
 still reports. A pull request that changes the patches therefore needs the publish run and the new
-pin before its CI passes. There is no cache: `test/repo`'s `TestCIEmbedsThePatchedSpannerEmulator`
+pin before its CI passes. The publish run's build jobs run the patches' C++ regression tests (the
+`patch-tests` stage of `third_party/spanner-emulator/Dockerfile.tail`, the script's `-test`) on
+each architecture before anything is published (#2976), so a failing patch test blocks the
+release, the pin and every CLI that would embed it. No `ci.yml` job runs that stage, not even for
+a pull request that changes the patches: it needs the same Bazel build first, about 90 minutes
+from nothing, with no cache a job can restore (the output base is many GB in a BuildKit cache
+mount), so it could never fit in 15 minutes, and such a pull request cannot pass CI without the
+publish run that now tests it. The BigQuery patches' equivalent, `make bigquery-patch-tests`, fits
+because it is Go with a restored build cache. There is no cache: `test/repo`'s `TestCIEmbedsThePatchedSpannerEmulator`
 holds `ci.yml` and `release.yml` to the script and to no Spanner emulator cache, and
 `TestSpannerEmulatorFetch` runs the script against a fake `gh` for each outcome. Outside
 GitHub Actions `make build` fetches the archive itself, or fails naming the fetch command (#2392,
@@ -784,7 +792,10 @@ does (`TestNightlyJobsTimeOutWithin15Minutes`):
   requires every listed test to pass, as before. It takes about 3 minutes.
 
 What still runs longer, and why it is not split: `spanner-emulator-publish.yml`'s Spanner
-emulator build (1.5 to 2.5 hours, one Bazel build of Google's sources a platform) and
+emulator build jobs (one Bazel build of Google's sources a platform, 1.5 to 2.5 hours, then the
+patches' C++ regression tests in the same Bazel output base, about 40 minutes on a cold cache
+locally and up to about 1.5 hours on a runner, so up to 6 hours, the job's `timeout-minutes: 360`;
+#2976) and
 `release.yml`'s LiteRT-LM build, runtime images and `verify` (`make check` whole) take far longer,
 as does `litert-lm-image.yml`, which builds the same image for CI's cache; `release.yml`'s
 `require-ci-green` only waits for `ci.yml`'s run, and `sign-macos` waits on Apple's notary
