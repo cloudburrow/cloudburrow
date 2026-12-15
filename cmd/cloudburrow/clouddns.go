@@ -532,11 +532,12 @@ func (c *cloudDNS) reconcile(ctx context.Context) {
 	internal := c.internalZones()
 	// The instance's cluster, whose pods are the VMs, sends every name to
 	// Cloud DNS first, as a VM's metadata server is Cloud DNS: its
-	// Corefile is the same whatever zones exist (but for googleapis.com's,
-	// which its main block would answer itself), so its two CoreDNS pods
+	// Corefile is the same whatever zones exist (but for the zones whose
+	// names its main block would answer itself: googleapis.com's, and the
+	// Managed Kafka rule's cloud.goog, #2989), so its two CoreDNS pods
 	// never answer a zone just made differently (#2986,
 	// cluster.InstanceDNSForward).
-	jobs := []job{{key: c.cfg.KubeconfigPath(), fwd: cluster.InstanceDNSForward(target, names),
+	jobs := []job{{key: c.cfg.KubeconfigPath(), fwd: cluster.InstanceDNSForward(target, names, managedKafkaDNSDomain),
 		set: func(ctx context.Context, f cluster.DNSForward) error {
 			return cluster.SetDNSForwards(ctx, nil, c.cfg.KubeconfigPath(), f)
 		}}}

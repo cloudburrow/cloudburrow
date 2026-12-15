@@ -449,6 +449,14 @@ const (
 	managedKafkaRelayService  = "managedkafka-googleapis"
 )
 
+// managedKafkaDNSDomain is the domain every name managedKafkaDNSRule
+// rewrites is under. The rule sits in the instance's cluster's main
+// CoreDNS block, before the forward to Cloud DNS, so a Cloud DNS zone
+// under it (each cluster's endpoint names, which Cloud DNS answers a
+// connected network's VM with the subnet's address) keeps a server block
+// of its own (cluster.InstanceDNSForward, #2989).
+const managedKafkaDNSDomain = "cloud.goog."
+
 // managedKafkaDNSRule is the CoreDNS rule that resolves every cluster's
 // bootstrap and broker names, *.managedkafka.PROJECT.cloud.goog, to the
 // cloudburrow-host Service, whose port 9092 is the front: a pod connects

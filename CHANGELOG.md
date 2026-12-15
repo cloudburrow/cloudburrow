@@ -40,6 +40,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   once, on the first write after the instance's cluster is made.
 
 ### Managed Service for Apache Kafka
+- On a Compute Engine VM, a cluster's bootstrap and broker names again resolve to the cluster's endpoint addresses
+  in the VM's subnet, as Google's Private Service Connect endpoints do, rather than the cloudburrow-host Service's
+  cluster IP (main run 49527542965, managedkafka 8/12, TestManagedKafkaFromVMs). Since the instance's cluster sends
+  every name to Cloud DNS first (#2986), those names had no CoreDNS block of their own, so the main block's Kafka
+  rule answered them before its forward to Cloud DNS. A Cloud DNS zone under `cloud.goog`, where that rule's names
+  are, now keeps a block of its own, as a zone under `googleapis.com` does. Every other zone still gets none.
 - An ACL change (CreateAcl, UpdateAcl, DeleteAcl, AddAclEntry, RemoveAclEntry) now returns only once every broker
   has applied it, not broker 0 alone. A client's request is authorized by the broker it reaches, such as a produce
   by its partition's leader. So right after RemoveAclEntry deleted a topic's last entry, a produce could still be
