@@ -168,26 +168,71 @@ func TestStatusPersistenceFollowsTheMode(t *testing.T) {
 	}
 }
 
+// The ready line lists the components that took at least a second, slowest
+// first by their exact time, and shows each rounded to the second. The timings
+// are fixed rather than measured, so a loaded runner cannot reorder two
+// components that both round to 1s (#2995).
 func TestReadySummaryListsTheSlowComponents(t *testing.T) {
+	t0 := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	order := []string{"cluster", "fast", "components"}
+	timings := map[string]lifecycle.Timing{
+		"cluster":    {StartedAt: t0, ReadyAfter: 1100 * time.Millisecond},
+		"fast":       {StartedAt: t0.Add(1100 * time.Millisecond)},
+		"components": {StartedAt: t0.Add(1100 * time.Millisecond), ReadyAfter: 1200 * time.Millisecond},
+	}
+	if got, want := formatReadySummary(order, timings), "ready in 2s: components 1s, cluster 1s"; got != want {
+		t.Errorf("summary = %q, want %q", got, want)
+	}
+}
+
+// Ordering is by exact duration, then start order for exact ties; the total
+// spans the earliest start to the latest ready, so components that start
+// together count once.
+func TestReadySummaryOrderIsDeterministic(t *testing.T) {
+	t0 := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	for _, c := range []struct {
+		name    string
+		order   []string
+		timings map[string]lifecycle.Timing
+		want    string
+	}{
+		{"exact tie keeps start order", []string{"b", "a"}, map[string]lifecycle.Timing{
+			"b": {StartedAt: t0, ReadyAfter: 3 * time.Second},
+			"a": {StartedAt: t0, ReadyAfter: 3 * time.Second},
+		}, "ready in 3s: b 3s, a 3s"},
+		{"slower later component comes first", []string{"a", "b", "c"}, map[string]lifecycle.Timing{
+			"a": {StartedAt: t0, ReadyAfter: 1400 * time.Millisecond},
+			"b": {StartedAt: t0, ReadyAfter: 1499 * time.Millisecond},
+			"c": {StartedAt: t0, ReadyAfter: 5 * time.Second},
+		}, "ready in 5s: c 5s, b 1s, a 1s"},
+		{"under a second is left out", []string{"x"}, map[string]lifecycle.Timing{
+			"x": {StartedAt: t0, ReadyAfter: 999 * time.Millisecond},
+		}, "ready in 1s"},
+	} {
+		if got := formatReadySummary(c.order, c.timings); got != c.want {
+			t.Errorf("%s: summary = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// readySummary reads the coordinator's own timings: components that are
+// ready at once take under a second and are not listed.
+func TestReadySummaryReadsTheCoordinator(t *testing.T) {
 	c := lifecycle.New(time.Second)
-	c.Register(sleepy{"cluster", 1100 * time.Millisecond}, sleepy{"fast", 0}, sleepy{"components", 1200 * time.Millisecond})
+	c.Register(instant{"cluster"}, instant{"components"})
 	if err := c.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	got := readySummary(c)
-	if !strings.HasPrefix(got, "ready in 2s: components 1s, cluster 1s") || strings.Contains(got, "fast") {
-		t.Errorf("summary = %q", got)
+	if got := readySummary(c); !strings.HasPrefix(got, "ready in ") || strings.Contains(got, ":") {
+		t.Errorf("summary = %q, want a total and no component listed", got)
 	}
 }
 
-type sleepy struct {
-	name string
-	d    time.Duration
-}
+type instant struct{ name string }
 
-func (s sleepy) Name() string                { return s.name }
-func (s sleepy) Start(context.Context) error { time.Sleep(s.d); return nil }
-func (s sleepy) Stop(context.Context) error  { return nil }
+func (s instant) Name() string                { return s.name }
+func (s instant) Start(context.Context) error { return nil }
+func (s instant) Stop(context.Context) error  { return nil }
 
 // Storage waits for its image and its tunnel (#518, #519), never for a
 // storage-notify component, which no longer exists.
