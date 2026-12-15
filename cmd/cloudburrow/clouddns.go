@@ -525,16 +525,18 @@ func (c *cloudDNS) reconcile(ctx context.Context) {
 		fwd cluster.DNSForward
 		set func(context.Context, cluster.DNSForward) error
 	}
+	names, _ := c.api.ForwardPlan(nil, "")
 	// Compute Engine's internal names and their reverse zones (#2350):
 	// each project's c.PROJECT.internal and the /24 of each VM's address,
 	// so a private zone of the same name answers first, as on Google.
 	internal := c.internalZones()
 	// The instance's cluster, whose pods are the VMs, sends every name to
 	// Cloud DNS first, as a VM's metadata server is Cloud DNS: its
-	// Corefile is the same whatever zones exist, so its two CoreDNS pods
+	// Corefile is the same whatever zones exist (but for googleapis.com's,
+	// which its main block would answer itself), so its two CoreDNS pods
 	// never answer a zone just made differently (#2986,
 	// cluster.InstanceDNSForward).
-	jobs := []job{{key: c.cfg.KubeconfigPath(), fwd: cluster.InstanceDNSForward(target),
+	jobs := []job{{key: c.cfg.KubeconfigPath(), fwd: cluster.InstanceDNSForward(target, names),
 		set: func(ctx context.Context, f cluster.DNSForward) error {
 			return cluster.SetDNSForwards(ctx, nil, c.cfg.KubeconfigPath(), f)
 		}}}

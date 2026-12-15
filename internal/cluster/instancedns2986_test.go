@@ -8,7 +8,7 @@ import (
 // instanceForward2986 is what the instance's cluster's CoreDNS is given
 // while the zones of zones exist (cmd/cloudburrow, reconcile).
 func instanceForward2986(target string, zones []string) DNSForward {
-	return InstanceDNSForward(target)
+	return InstanceDNSForward(target, zones)
 }
 
 // blockOf is the server block of corefile CoreDNS answers name from (the
@@ -85,8 +85,8 @@ func TestANewPrivateZoneIsAnsweredAlikeByEveryCoreDNS2986(t *testing.T) {
 			if strings.Contains(b, "rcode NXDOMAIN") && strings.Contains(b, "template ANY ANY internal ") {
 				t.Errorf("%s, %s: its block %q answers .internal names NXDOMAIN itself:\n%s", name, c.which, z, b)
 			}
-			if strings.Contains(b, "cache ") && !deniesUncached(b) {
-				t.Errorf("%s, %s: its block %q caches Cloud DNS's denials:\n%s", name, c.which, z, b)
+			if strings.Contains(b, "cache ") && !cachesNothing(b) {
+				t.Errorf("%s, %s: its block %q caches Cloud DNS's answers:\n%s", name, c.which, z, b)
 			}
 		}
 	}
@@ -103,37 +103,63 @@ func TestANewPrivateZoneIsAnsweredAlikeByEveryCoreDNS2986(t *testing.T) {
 	}
 }
 
-// deniesUncached is whether block's cache caches no denial: its last
-// "disable denial" line (the one CoreDNS keeps) names no zone, so every
-// zone's.
-func deniesUncached(block string) bool {
-	last := ""
+// cachesNothing is whether block's cache caches no answer: its last
+// "disable success" and "disable denial" lines (the ones CoreDNS keeps)
+// name no zone, so every zone's. CoreDNS's cache is keyed by the question
+// alone, not by the asking pod's address, which Cloud DNS answers by.
+func cachesNothing(block string) bool {
+	last := map[string]string{}
 	for _, l := range strings.Split(block, "\n") {
-		if f := strings.Fields(l); len(f) >= 2 && f[0] == "disable" && f[1] == "denial" {
-			last = strings.Join(f[2:], " ")
-			if i := strings.Index(last, "#"); i >= 0 {
-				last = last[:i]
+		if i := strings.Index(l, "#"); i >= 0 {
+			l = l[:i]
+		}
+		if f := strings.Fields(l); len(f) >= 2 && f[0] == "disable" {
+			z := strings.Join(f[2:], " ")
+			if z == "" {
+				z = "."
 			}
-			last = strings.TrimSpace(last)
-			if last == "" {
-				last = "."
-			}
+			last[f[1]] = z
 		}
 	}
-	return last == "."
+	return last["success"] == "." && last["denial"] == "."
 }
 
-// The main block's cache of kind's Corefile in either form, alone or a
-// block, caches no denial under Root, and is restored as it was without.
-func TestRootCachesNoDenial2986(t *testing.T) {
+// The instance's main block's cache of kind's Corefile in either form,
+// alone or a block, caches none of Cloud DNS's answers under Root, and is
+// restored as it was without; a Kubernetes Engine cluster's keeps its
+// cache. A zone at or under googleapis.com keeps a block of its own,
+// since the main block answers those names itself before its forward.
+func TestInstanceRootCachesNothing2986(t *testing.T) {
 	t.Parallel()
+	f := InstanceDNSForward("10.96.0.1:9053", []string{"corp.", "p.googleapis.com.", "c.p1.internal."})
+	if len(f.Zones) != 1 || f.Zones[0] != "p.googleapis.com." {
+		t.Errorf("the instance's zone blocks: %v, want p.googleapis.com. alone", f.Zones)
+	}
+	g, err := CorefileWithGoogle(kindCorefile136)
+	if err != nil {
+		t.Fatal(err)
+	}
+	psc, err := CorefileWithDNS(g, f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if z, b := blockOf(t, psc, "storage-ep.p.googleapis.com."); z != "p.googleapis.com." || !strings.Contains(b, "forward . 10.96.0.1:9053 {") {
+		t.Errorf("a Private Service Connect name is answered by the block of %q:\n%s", z, b)
+	}
 	for name, base := range map[string]string{"kind 1.36": kindCorefile136, "kind 0.31": kindCorefile} {
-		root, err := CorefileWithDNS(base, InstanceDNSForward("10.96.0.1:9053"))
+		root, err := CorefileWithDNS(base, InstanceDNSForward("10.96.0.1:9053", nil))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, b := blockOf(t, root, "x.corp."); !deniesUncached(b) {
-			t.Errorf("%s: the main block caches denials:\n%s", name, b)
+		if _, b := blockOf(t, root, "x.corp."); !cachesNothing(b) {
+			t.Errorf("%s: the main block caches Cloud DNS's answers:\n%s", name, b)
+		}
+		gke, err := CorefileWithDNS(base, DNSForward{Target: "10.96.0.1:9053", View: "gke=k", Root: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, b := blockOf(t, gke, "x.corp."); strings.Contains(b, "disable success "+rootTag) || strings.Contains(b, "disable denial "+rootTag) {
+			t.Errorf("%s: a Kubernetes Engine cluster's cache changed:\n%s", name, b)
 		}
 		undone, err := CorefileWithDNS(root, DNSForward{Target: "10.96.0.1:9053"})
 		if err != nil {

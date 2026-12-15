@@ -181,28 +181,32 @@ func withRoot(corefile string, f DNSForward) string {
 			continue
 		}
 		trim := strings.TrimRight(l, "\n")
-		// Cloud DNS's denials are not cached (#2986): CoreDNS's pods each
-		// cache their own, so a name asked before a change made it
+		// The instance's cluster caches none of Cloud DNS's answers
+		// (#2986), as its Cloud DNS blocks never did: CoreDNS's cache is
+		// keyed by the question alone, not by the asking pod's address,
+		// so a VM on a network a private zone is not bound to got the
+		// zone's answer another VM's query had left in the cache
+		// (TestCloudDNSPrivateZonesFromVMs2350), and each pod caches its
+		// own, so a name asked before a change made it
 		// (TestCloudDNSRound3FromVMs2350's polls of wrr. before its record
-		// set was added) could stay NXDOMAIN from one pod for up to the
-		// cache's 30 seconds while the other answered the record. Answers
-		// are still cached, each for its TTL at most ("Resolvers might
-		// cache and serve responses ... until the resource record's time
-		// to live (TTL) expires", dns/docs/routing-policies-overview).
-		// kind's cache is "cache 30" or, from Kubernetes 1.35, a block
-		// that disables both caches for cluster.local; the last disable
-		// denial line of a block is the one CoreDNS keeps.
-		if done && !cached {
+		// set was added) stayed NXDOMAIN from one pod for up to the
+		// cache's 30 seconds while the other answered the record. kind's
+		// cache is "cache 30" or, from Kubernetes 1.35, a block that
+		// disables both caches for cluster.local; the last disable line
+		// of each kind in a block is the one CoreDNS keeps. A Kubernetes
+		// Engine cluster's (view set) asks Cloud DNS as one cluster and
+		// keeps its cache.
+		if done && !cached && f.View == "" {
 			if m := mainCache.FindStringSubmatch(trim); m != nil {
 				cached = true
-				fmt.Fprintf(&b, "%scache %s { %s\n%s    disable denial %s\n%s} %s\n", m[1], m[2], rootTag, m[1], rootTag, m[1], rootTag)
+				fmt.Fprintf(&b, "%scache %s { %s\n%s    disable success %s\n%s    disable denial %s\n%s} %s\n", m[1], m[2], rootTag, m[1], rootTag, m[1], rootTag, m[1], rootTag)
 				continue
 			}
 			if m := mainCacheBlock.FindStringSubmatch(trim); m != nil {
 				cached, cacheIndent = true, m[1]
 			}
 		} else if cacheIndent != "" && trim == cacheIndent+"}" {
-			fmt.Fprintf(&b, "%s    disable denial %s\n", cacheIndent, rootTag)
+			fmt.Fprintf(&b, "%s    disable success %s\n%s    disable denial %s\n", cacheIndent, rootTag, cacheIndent, rootTag)
 			cacheIndent = ""
 		}
 		b.WriteString(l)
@@ -368,10 +372,23 @@ func SetDNSForwards(ctx context.Context, r Runner, kubeconfig string, f DNSForwa
 
 // InstanceDNSForward is what the instance's cluster's CoreDNS forwards to
 // Cloud DNS at target: every name its kubernetes plugin does not answer,
-// first (Root), with the asking pod's address, and no block of any zone,
-// so the Corefile is the same whatever zones exist (#2986).
-func InstanceDNSForward(target string) DNSForward {
-	return DNSForward{Target: target, Root: true}
+// first (Root), with the asking pod's address, so the Corefile is the
+// same whatever zones exist (#2986). Of zones (the zones Cloud DNS serves
+// the cluster), only those at or under googleapis.com get a block of
+// their own: the main block answers googleapis.com names itself before
+// its forward (the google template's NXDOMAIN for p.googleapis.com, the
+// rewrite to the Google API relay, CorefileWithGoogle and
+// CorefileWithGoogleAPIs), so a private zone there, Private Service
+// Connect's p.googleapis.com among them, is reached only through its own
+// block.
+func InstanceDNSForward(target string, zones []string) DNSForward {
+	var own []string
+	for _, z := range zones {
+		if l := strings.ToLower(z); l == "googleapis.com." || strings.HasSuffix(l, ".googleapis.com.") {
+			own = append(own, z)
+		}
+	}
+	return DNSForward{Target: target, Root: true, Zones: own}
 }
 
 // setDNSForwards is SetDNSForwards, and whether the Corefile it replaced
