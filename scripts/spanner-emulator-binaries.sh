@@ -103,7 +103,10 @@ for f in emulator_main gateway_main licenses.txt.gz; do
   [ -s "$bin/$f" ] || { echo "the build has no $f" >&2; exit 1; }
 done
 if [ "$test" = 1 ]; then
+  # A failing test stops here, before any archive is written (#2976).
+  tests_start=$(date +%s)
   docker buildx build "${common[@]}" --target patch-tests "$src" >&2
+  echo "== the patch tests took $(( $(date +%s) - tests_start )) s" >&2
 fi
 mkdir -p "$out"
 archive="$out/spanner-emulator-$version-linux-$arch.tar.gz"

@@ -40,6 +40,10 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   (main run 49301631734, memorystore 3/18, TestValkeyMaintenanceV1Beta2467).
 
 ### Testing
+- The Spanner emulator publish workflow now runs the patches' C++ regression tests (the `patch-tests` stage, lock
+  manager, query engine, queryable table and read-write transaction tests) on both linux/amd64 and linux/arm64 before
+  it publishes, so a patch whose tests fail is never released, pinned or embedded in the CLI (#2976). The build jobs'
+  timeout rises from 330 to 360 minutes to cover them.
 - `scripts/compat-durations.tsv` is re-timed from main push runs 49406700312, 49383339891 and 49362052346 (Landings
   227, 225 and 224, #2971): the 95 tests that ran more than 15% and 8 s past their rows now plan 110% of their longest
   CI time (the Filestore NFS volume test 50 to 99 s), and 29 tests timed at 2 s or more get rows of their own. To keep
