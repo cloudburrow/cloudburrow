@@ -26,6 +26,15 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ## [Unreleased]
 
+### Cloud DNS
+- A VM no longer gets NXDOMAIN for a name of a private zone under `.internal` (or `.test`, `.example` and the
+  other local zones) just after the zone is made, after a first right answer. The cluster's two CoreDNS pods load
+  the new Corefile on their own, a few seconds apart. Until a pod had loaded the zone's block, it answered every
+  `.internal` name NXDOMAIN itself, so a VM's answers alternated between the zone's records and NXDOMAIN (main
+  run 49494834870, vpcvms 14/20, TestCloudDNSRound3FromVMs2350). Each local zone now has a block of its own that
+  sends its names to Cloud DNS, so every pod answers a new zone's names from the zone. Cloud DNS still answers
+  NXDOMAIN for a name nothing holds.
+
 ### Managed Service for Apache Kafka
 - An ACL change (CreateAcl, UpdateAcl, DeleteAcl, AddAclEntry, RemoveAclEntry) now returns only once every broker
   has applied it, not broker 0 alone. A client's request is authorized by the broker it reaches, such as a produce

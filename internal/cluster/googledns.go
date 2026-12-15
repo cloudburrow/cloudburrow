@@ -71,7 +71,11 @@ import (
 //     of its own (CorefileWithDNS), more specific than the main block, so
 //     it answers first. With Root (a server policy's alternative name
 //     servers take every query) the template is left out: Cloud DNS then
-//     sees every name first and answers these itself.
+//     sees every name first and answers these itself. Once Cloud DNS
+//     has given the instance's CoreDNS its blocks, the template's first
+//     zones (internal, invalid, ...) each have a block of their own that
+//     asks Cloud DNS (DNSForward.Local, #2986), so the template answers
+//     them only before that.
 //
 // The google.internal and reverse blocks sit between two marker lines and
 // the main block's template lines end with googleTag or localTag, so each

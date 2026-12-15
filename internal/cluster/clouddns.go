@@ -59,6 +59,24 @@ type DNSForward struct {
 	// these names itself (compute/docs/internal-dns); here a failed
 	// exchange is SERVFAIL, which a resolver's search walk goes past.
 	Sealed []string
+	// Local are the zones every name of which Cloud DNS answers itself
+	// (internal/service/dns, LocalZones: .internal, .invalid, .test, ...),
+	// each given a block of its own, sealed, whether or not a private
+	// zone lies under it (#2986). A private zone under one (a zone of
+	// rt.internal.) then reaches Cloud DNS from every CoreDNS pod as
+	// soon as it is made: a pod that has not yet loaded the Corefile with
+	// the zone's own block asks Cloud DNS through the Local block, rather
+	// than the main block's template, which answers every .internal name
+	// NXDOMAIN (localTemplate). kind runs two CoreDNS pods behind the
+	// kube-dns Service, each reloading the Corefile on its own (the
+	// kubelet's ConfigMap refresh, then reload's 2 s check with 1 s of
+	// jitter), so a VM's queries for a zone just made alternated between
+	// the zone's answer and NXDOMAIN for a few seconds
+	// (TestCloudDNSRound3FromVMs2350, main run 49494834870: "weighted
+	// round robin from the VM: "NXDOMAIN"" right after the right
+	// answer). Google's resolver answers a zone's names from the zone
+	// once the change is done, and never NXDOMAIN for a name it holds.
+	Local []string
 }
 
 // sealedForward is the forward of a Sealed zone's block, open for the
@@ -215,19 +233,31 @@ func CorefileWithDNS(corefile string, f DNSForward) (string, error) {
 	// or bound afterwards, a peered DNS domain's among them (#2507),
 	// reached the cluster's pods.
 	served := servedZones(out)
+	sealed := map[string]bool{}
+	for _, z := range f.Sealed {
+		sealed[strings.ToLower(z)] = true
+	}
 	var zones []string
-	for _, z := range f.Zones {
-		if !served[strings.ToLower(z)] {
+	seen := map[string]bool{}
+	add := func(z string) {
+		k := strings.ToLower(z)
+		if !served[k] && !seen[k] {
+			seen[k] = true
 			zones = append(zones, z)
+		}
+	}
+	for _, z := range f.Zones {
+		add(z)
+	}
+	if f.Target != "" {
+		for _, z := range f.Local {
+			sealed[strings.ToLower(z)] = true
+			add(z)
 		}
 	}
 	sort.Strings(zones)
 	if len(zones) == 0 {
 		return out, nil
-	}
-	sealed := map[string]bool{}
-	for _, z := range f.Sealed {
-		sealed[strings.ToLower(z)] = true
 	}
 	var b strings.Builder
 	b.WriteString(strings.TrimRight(out, "\n"))

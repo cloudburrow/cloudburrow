@@ -531,7 +531,8 @@ func (c *cloudDNS) reconcile(ctx context.Context) {
 	// so a private zone of the same name answers first, as on Google.
 	internal := c.internalZones()
 	names = mergeZones(names, internal)
-	jobs := []job{{key: c.cfg.KubeconfigPath(), fwd: cluster.DNSForward{Zones: names, Target: target, Root: root, Sealed: sealedZones(names)},
+	jobs := []job{{key: c.cfg.KubeconfigPath(), fwd: cluster.DNSForward{Zones: names, Target: target, Root: root, Sealed: sealedZones(names),
+		Local: dns.LocalZones},
 		set: func(ctx context.Context, f cluster.DNSForward) error {
 			return cluster.SetDNSForwards(ctx, nil, c.cfg.KubeconfigPath(), f)
 		}}}
@@ -572,7 +573,7 @@ func (c *cloudDNS) reconcile(ctx context.Context) {
 			}})
 	}
 	for _, j := range jobs {
-		digest := j.fwd.Target + "|" + j.fwd.View + "|" + strconv.FormatBool(j.fwd.Root) + "|" + strings.Join(j.fwd.Zones, ",")
+		digest := j.fwd.Target + "|" + j.fwd.View + "|" + strconv.FormatBool(j.fwd.Root) + "|" + strings.Join(j.fwd.Zones, ",") + "|" + strings.Join(j.fwd.Local, ",")
 		c.mu.Lock()
 		same := c.applied[j.key] == digest
 		c.mu.Unlock()
