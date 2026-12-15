@@ -26,6 +26,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ## [Unreleased]
 
+### Managed Service for Apache Kafka
+- An ACL change (CreateAcl, UpdateAcl, DeleteAcl, AddAclEntry, RemoveAclEntry) now returns only once every broker
+  has applied it, not broker 0 alone. A client's request is authorized by the broker it reaches, such as a produce
+  by its partition's leader. So right after RemoveAclEntry deleted a topic's last entry, a produce could still be
+  refused by a leader that had not yet applied the deletion (main run 49406700312, managedkafka 5/12,
+  TestManagedKafkaAclsAndAuth). Google documents no propagation delay for Kafka ACLs. The wait is bounded at 30 s.
+
 ### Memorystore
 - A maintenance event (or a maintenance version update) on a Memorystore for Valkey instance no longer reports the
   ACTIVE instance with no endpoints while its primary is replaced: the new node becomes the instance's primary, and
@@ -33,6 +40,11 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   (main run 49301631734, memorystore 3/18, TestValkeyMaintenanceV1Beta2467).
 
 ### Testing
+- `scripts/compat-durations.tsv` is re-timed from main push runs 49406700312, 49383339891 and 49362052346 (Landings
+  227, 225 and 224, #2971): the 95 tests that ran more than 15% and 8 s past their rows now plan 110% of their longest
+  CI time (the Filestore NFS volume test 50 to 99 s), and 29 tests timed at 2 s or more get rows of their own. To keep
+  every part within its budget, sql goes to 35 parts, crossservice to 38, gke to 39, run to 31, served to 30 and
+  memorystore to 19.
 - The tunnel tests' fake kubectl now refuses a port it cannot bind in kubectl's own words ("Unable to listen on
   port N ..."), which Start reads to move kubectl to another port. Its own wording ("unable to listen: ...") made
   Start give up on a kubectl port another process had taken meanwhile (main run 49362052346, unit tests rest-1,

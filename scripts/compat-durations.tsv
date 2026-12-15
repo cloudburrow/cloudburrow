@@ -652,8 +652,8 @@ alloydb	c	TestAlloyDBPoolingNotOverPublicIP2574	60
 alloydb	c	TestAlloyDBReadPoolNodes2277	91
 alloydb	c	TestAlloyDBResetDuringAnAutoscale	400
 alloydb	c	TestAlloyDBSecondaryClusters	78
-alloydb	c	TestAlloyDBUpgradePaths2291	119
-alloydb	c	TestBackupDRAlloyDBCMEKVault	64
+alloydb	c	TestAlloyDBUpgradePaths2291	166
+alloydb	c	TestBackupDRAlloyDBCMEKVault	88
 alloydb	c	TestBackupDRAlloyDBRoundTrip	93
 alloydb	c	TestDataMigrationCloudSQLDestinationCMEK	88
 alloydb	c	TestDataMigrationGenerateSshScriptRuns	130
@@ -712,7 +712,7 @@ computevms	c	TestComputeDiskAsyncReplicationThroughTheGoClient	193
 computevms	c	TestComputeDiskCMEKSealedAndKeyStateThroughTheGoClient	161
 computevms	c	TestComputeDiskCSEKStartWithEncryptionKeyThroughTheGoClient	171
 computevms	c	TestComputeDiskVolumeIsCiphertextWhileTheVMWrites	208
-computevms	c	TestComputeHyperdiskBalancedHAThroughTheGoClient	327
+computevms	c	TestComputeHyperdiskBalancedHAThroughTheGoClient	418
 computevms	c	TestComputeInstanceScheduleStartsTheVMThroughTheGoClient	265
 computevms	c	TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient	222
 computevms	c	TestComputeOpsAgentWritesLogsAndMetrics	173
@@ -740,7 +740,7 @@ crossservice	b	TestColabEnterpriseExecutionsThroughThePages	180
 crossservice	b	TestColabEnterpriseRuntimesThroughThePages	186
 crossservice	b	TestColabRuntimeJupyterLabFromTheConsole	173
 crossservice	b	TestDataformBigQueryStudioCodeAssetsThroughThePage	34
-crossservice	b	TestDataformBigQueryStudioDataCanvasBoardThroughThePage	19
+crossservice	b	TestDataformBigQueryStudioDataCanvasBoardThroughThePage	38
 crossservice	b	TestDataformBigQueryStudioDataCanvasNodesThroughThePage	33
 crossservice	b	TestDataformBigQueryStudioDataPreparationSuggestions	18
 crossservice	b	TestDataformBigQueryStudioDataPreparationThroughThePage	37
@@ -770,14 +770,14 @@ crossservice	b	TestDocumentAIProcessorsThroughThePage	15
 crossservice	b	TestDocumentAIUploadTestOptionsThroughThePage	14
 crossservice	b	TestEventarcAdvancedDeliveryThroughTheBrowser	45
 crossservice	b	TestEventarcAdvancedPagesThroughTheBrowser	4
-crossservice	b	TestEventarcAdvancedScreensMeetWCAG	27
+crossservice	b	TestEventarcAdvancedScreensMeetWCAG	42
 crossservice	b	TestEventarcCreatePipelineWithEnrollmentsAndCloudRun	35
 crossservice	b	TestEventarcCreateTriggerNewFieldsThroughTheBrowser	31
 crossservice	b	TestEventarcTriggersPageThroughTheBrowser	19
 crossservice	b	TestKMSAutokeyConfigurationSourceThroughTheBrowser	15
 crossservice	b	TestKMSAutokeyThroughTheBrowser	6
 crossservice	b	TestKMSCreateKeyOptionsThroughTheForm	14
-crossservice	b	TestKMSCreateKeyPageAndGooglesPrompts	50
+crossservice	b	TestKMSCreateKeyPageAndGooglesPrompts	66
 crossservice	b	TestKMSCreateKeyRingThroughTheForm	5
 crossservice	b	TestKMSEditKeyLabelsThroughTheForm	9
 crossservice	b	TestKMSEditKeyRotationThroughTheForm	9
@@ -792,7 +792,7 @@ crossservice	b	TestKMSUsageTrackingAndControlsThroughTheBrowser	47
 crossservice	b	TestLoggingAdminCreatesACMEKBucketThroughThePage	3
 crossservice	b	TestLoggingAdminMetricsThroughTheBrowser	2
 crossservice	b	TestLoggingAdminSinkExportErrorsThroughTheBrowser	4
-crossservice	b	TestLoggingAppHubDimensions	32
+crossservice	b	TestLoggingAppHubDimensions	57
 crossservice	b	TestLoggingConsoleRound4	22
 crossservice	b	TestLoggingConsoleRound5	27
 crossservice	b	TestLoggingConsoleRound6	20
@@ -843,10 +843,10 @@ crossservice	c	TestCloudAsset2366Sources	134
 crossservice	c	TestCloudAsset2395KubernetesExportAndFeeds	110
 crossservice	c	TestCloudAssetAnalyzeIamPolicyLongrunningBigQuery	8
 crossservice	c	TestCloudAssetAnalyzeIamPolicyServiceResources	11
-crossservice	c	TestCloudRunJobResolvesPrivateZones2350	191
+crossservice	c	TestCloudRunJobResolvesPrivateZones2350	263
 crossservice	c	TestCloudRunResolvesPrivateZones2350	150
 crossservice	c	TestComputeImageImportFromCloudStorageThroughTheGoClient	278
-crossservice	c	TestEventarcAdvancedBusToCloudRun	45
+crossservice	c	TestEventarcAdvancedBusToCloudRun	65
 crossservice	c	TestEventarcAdvancedPipelineRunsAJob	6
 crossservice	c	TestEventarcAdvancedPipelineStartsAWorkflow	3
 crossservice	c	TestEventarcAuditLogTriggers	85
@@ -869,7 +869,7 @@ crossservice	c	TestGcloudPubSubTopicStoragePolicyUpdate	70
 crossservice	c	TestGcloudRunDeployCloudSQL	85
 crossservice	c	TestGcloudRunDeployCloudStorageVolume	71
 crossservice	c	TestGcloudRunDeployImage	33
-crossservice	c	TestGcloudRunDeployNFSVolume	32
+crossservice	c	TestGcloudRunDeployNFSVolume	95
 crossservice	c	TestGcloudRunDeploySource	72
 crossservice	c	TestGcloudRunDeployUseHTTP2	51
 crossservice	c	TestGcloudRunDomainMappings	60
@@ -887,7 +887,7 @@ crossservice	c	TestRunCloudStorageFUSEVolumes	22
 crossservice	c	TestRunCloudStorageVolumeObjectsGoWithTheirLastWorkload	116
 crossservice	c	TestRunCloudStorageVolumeTracesReachTheLocalCloudTrace2620	20
 crossservice	c	TestRunCloudStorageMounterOfAnOlderVersionIsReplaced2620	150
-crossservice	c	TestRunDirectVPCEgressReachesAnOnPremSite2417	156
+crossservice	c	TestRunDirectVPCEgressReachesAnOnPremSite2417	202
 crossservice	c	TestRunH2CPortServesGRPC	38
 crossservice	c	TestRunInstanceLifecycle	12
 crossservice	c	TestRunJobCloudSQLVolume	11
@@ -899,8 +899,8 @@ crossservice	c	TestRunJobMountsTwoVersionsInOneVolume	8
 crossservice	c	TestRunJobReadsASecretManagerSecret	7
 crossservice	c	TestRunJobSubPathAndStoredSettings	27
 crossservice	c	TestRunMountsASecretUnderACustomerManagedKey	24
-crossservice	c	TestRunNFSVolumeObjectsGoWithTheirLastService	76
-crossservice	c	TestRunNFSVolumesAndCloudRunEnv	50
+crossservice	c	TestRunNFSVolumeObjectsGoWithTheirLastService	97
+crossservice	c	TestRunNFSVolumesAndCloudRunEnv	99
 crossservice	c	TestRunNamesPerProject	79
 crossservice	c	TestRunOperationsListAndWait	9
 crossservice	c	TestRunReachesVMsThroughConnectorsAndDirectVPCEgress2140	194
@@ -908,7 +908,7 @@ crossservice	c	TestRunReachesVMsThroughConnectorsAndDirectVPCEgress2140	194
 # 49362052346's crossservice 26/36 until go test's deadline, the old revision's pod never gone (#2948's re-delete;
 # #2957 kills it on its node instead, 126 s on a Mac): twice that, 252, until a CI run gives its own.
 crossservice	c	TestRunRetiredInstanceStopsTenSecondsAfterItsDrain	252
-crossservice	c	TestRunRevisions	11
+crossservice	c	TestRunRevisions	22
 crossservice	c	TestRunServiceCloudSQLMySQLVolume	13
 crossservice	c	TestRunServiceCloudSQLVolume	8
 crossservice	c	TestRunServiceFieldsAreMappedOrRefused	11
@@ -967,7 +967,7 @@ crossservice	c	TestTerraformRunWorkerPoolIAM	98
 crossservice	c	TestTerraformStorageInsightsDatasetConfig	16
 crossservice	c	TestVertexAIPipelineJobs	12
 crossservice	c	TestVertexAIPipelineResolverAndLimits	11
-crossservice	c	TestVertexAIPipelineSchedules	53
+crossservice	c	TestVertexAIPipelineSchedules	68
 dataflow	c	TestDataflowProvidedBigQueryToParquet	150
 dataflow	c	TestDataflowProvidedBigQueryToTFRecord	71
 dataflow	c	TestDataflowProvidedBigtableChangeStreamsToBigQuery	210
@@ -1102,7 +1102,7 @@ emulators	b	TestBigQueryCreateTableInsertRowsAndDeleteThroughTheForms	3
 emulators	b	TestBigQueryDataGovernanceTagsOnTheSchemaTab	9
 emulators	b	TestBigQueryDifferentialPrivacyBudgetOnTheViewPage	3
 emulators	b	TestBigQueryEditDatasetThroughTheForm	14
-emulators	b	TestBigQueryEditorRunsAScriptWithIF	2
+emulators	b	TestBigQueryEditorRunsAScriptWithIF	24
 emulators	b	TestBigQueryEditorRunsExecuteImmediate	2
 emulators	b	TestBigQueryExportModelThroughThePage	65
 emulators	b	TestBigQueryExportTransformModelThroughThePage	51
@@ -1543,7 +1543,7 @@ gke	c	TestGKEDualStackNodeAutoRepairKeepsItsRanges2499	320
 gke	c	TestGKEIPMasqAgentAndPodSecondaryRange2444	300
 gke	c	TestGKEILBIPv6HoldAndEndpointType2542	95
 gke	c	TestGKEEventWriteQueueOutage2542	190
-gke	c	TestGKEServicesAndPodRanges2546	100
+gke	c	TestGKEServicesAndPodRanges2546	140
 gke	c	TestGKEMaxPodsPerNode2575	210
 gke	c	TestTerraformContainerMaxPodsPerNode2575	255
 gke	c	TestGKEAdditionalPodRanges2665	180
@@ -1551,18 +1551,18 @@ gke	c	TestTerraformContainerAdditionalPodRanges2665	450
 gke	c	TestTerraformContainerMixedProtocolService2365	220
 gke	c	TestTerraformContainerCloudDNS2350	180
 gke	c	TestTerraformContainerCloudDNSClusterScope2350	180
-gke	c	TestTerraformContainerClusterAndNodePool	152
+gke	c	TestTerraformContainerClusterAndNodePool	202
 gke	c	TestTerraformContainerPrivateCluster2365	170
 gkeupgrade	c	TestGKEAutoUpgradePausesPastItsWindow	194
 gkeupgrade	c	TestGKEBlueGreenCompleteNodePoolUpgrade	150
-gkeupgrade	c	TestGKERollbackNodePoolUpgrade	165
+gkeupgrade	c	TestGKERollbackNodePoolUpgrade	209
 gkeupgrade	c	TestGKERollbackSafeUpgrade	140
 gkeupgrade	c	TestGKERollbackSafeUpgradeRollback	240
 gkeupgrade	c	TestGKERollbackSafeUpgradeComplete	190
 gkeupgrade	c	TestGKERotationLocationsAndUpgradeInfo	142
 gkeupgrade	c	TestGKEUpgradeMasterThenNodePool	180
 gkeupgrade	c	TestGcloudContainerClustersUpgrade	180
-gkeupgrade	c	TestGcloudContainerNodePoolsCompleteUpgrade	118
+gkeupgrade	c	TestGcloudContainerNodePoolsCompleteUpgrade	179
 gkeupgrade	c	TestGcloudContainerNodePoolsRollback	174
 gkeupgrade	c	TestGcloudContainerRotationLocationsAndUpgradeInfo	148
 iam	c	TestCloudAssetAnalyzeIamPolicyEveryAssetType	9
@@ -1618,7 +1618,7 @@ localai	c	TestBigQueryAICountTokens	40
 localai	c	TestBigQueryAIEmbed	4
 localai	c	TestBigQueryAIGenerate	22
 localai	c	TestBigQueryAIGenerateStructured	51
-localai	c	TestBigQueryAIManagedFunctions	42
+localai	c	TestBigQueryAIManagedFunctions	67
 localai	c	TestBigQueryAutonomousEmbeddingsAndAISearch	47
 localai	c	TestBigQueryMLAnnotateImage	6
 localai	c	TestBigQueryMLAnnotateImageDetections	7
@@ -1627,23 +1627,23 @@ localai	c	TestBigQueryMLProcessDocument	9
 localai	c	TestBigQueryMLProcessDocumentLongPDF	51
 localai	c	TestBigQueryMLRemoteDefaultConnection	7
 localai	c	TestBigQueryMLRemoteGenerateText	14
-localai	c	TestBigQueryMLRemoteGenerationOptions	29
+localai	c	TestBigQueryMLRemoteGenerationOptions	73
 localai	c	TestBigQueryMLTensorFlowImportGenerated	56
-localai	c	TestBigQueryMLTensorFlowKeras	60
+localai	c	TestBigQueryMLTensorFlowKeras	79
 localai	c	TestBigQueryMLTensorFlowRuntime	47
-localai	c	TestBigQueryMLTranslate	29
+localai	c	TestBigQueryMLTranslate	55
 localai	c	TestBigQueryMLUnderstandText	121
 localai	c	TestBigQueryObjectRefAIFunctions	38
 localai	c	TestBigQueryObjectRefEmbeddingsAndSearch	205
 localai	c	TestBigQueryVectorSearchAutonomousEmbeddings	25
 localai	c	TestCachedContentsThroughTheOfficialSDK	22
 localai	c	TestConsoleLocalModelsLoadEmbedUnload	7
-localai	c	TestConsoleLocalModelsUnloadDeleteDownloadLoad	9
+localai	c	TestConsoleLocalModelsUnloadDeleteDownloadLoad	20
 localai	c	TestCountTokensAndComputeTokensThroughTheOfficialSDK	5
 localai	c	TestDocumentAIBatchProcess	19
 localai	c	TestDocumentAIBatchShardsAndFieldMask	39
 localai	c	TestDocumentAICustomProcessorsThroughTheOfficialClients	44
-localai	c	TestDocumentAICustomSplitterThroughTheOfficialClient	24
+localai	c	TestDocumentAICustomSplitterThroughTheOfficialClient	41
 localai	c	TestDocumentAIFormParserAndExtractors	60
 localai	c	TestDocumentAILayoutParserOffice	5
 localai	c	TestDocumentAIProcessors	7
@@ -1762,7 +1762,7 @@ memorystore	b	TestMemorystoreSelfServiceMaintenanceThroughThePage2447	72
 memorystore	b	TestMemorystoreSelfServiceApplyThroughThePage2452	128
 memorystore	b	TestMemorystoreTokenAuthBackupsAndACLThroughThePage	57
 memorystore	b	TestMemorystoreTurnOnTokenAuthThroughThePage1524	39
-memorystore	b	TestMemorystoreValkeyChooseVersion91	16
+memorystore	b	TestMemorystoreValkeyChooseVersion91	40
 memorystore	b	TestMemorystoreValkeyMigrationThroughThePage	96
 memorystore	b	TestMemorystoreValkeySecondaryThroughThePage	58
 memorystore	b	TestValkeySelfServiceApplyThroughThePage2458	90
@@ -1781,7 +1781,7 @@ memorystore	c	TestGcloudMemorystoreInTransitEncryption	69
 memorystore	c	TestGcloudMemorystoreTokenAuthBackups	72
 memorystore	c	TestGcloudMemorystoreTurnOnTokenAuth1524	40
 memorystore	c	TestGcloudMemorystoreValkey	75
-memorystore	c	TestGcloudRedis	24
+memorystore	c	TestGcloudRedis	37
 memorystore	c	TestGcloudBetaRedisCluster	48
 memorystore	c	TestGcloudBetaRedisInstances	18
 memorystore	c	TestGcloudRedisMaintenanceVersion2435	36
@@ -1814,11 +1814,11 @@ memorystore	c	TestMemorystoreLocationsOperationsMaintenance	12
 memorystore	c	TestMemorystoreMaintenanceWindowSchedules	28
 memorystore	c	TestMemorystoreRDBAcrossRestart	9
 memorystore	c	TestMemorystoreRDBPersistence	12
-memorystore	c	TestMemorystoreRedisCluster	66
+memorystore	c	TestMemorystoreRedisCluster	128
 memorystore	c	TestMemorystoreRedisClusterHostAndPodClients	27
 memorystore	c	TestMemorystoreRedisClusterInTransitEncryption	27
 memorystore	c	TestMemorystoreRedisClusterNodeTypes1524	120
-memorystore	c	TestMemorystoreRedisClusterTokenAuthBackups	39
+memorystore	c	TestMemorystoreRedisClusterTokenAuthBackups	58
 memorystore	c	TestMemorystoreRedisClusterTurnOnTokenAuth1524	30
 memorystore	c	TestMemorystoreRescheduleMaintenance	34
 memorystore	c	TestMemorystoreReservedIPRanges	22
@@ -1840,7 +1840,7 @@ memorystore	c	TestMemorystoreValkeyCrossInstanceReplicationTLS	27
 memorystore	c	TestMemorystoreValkeyDefaultVersion	13
 memorystore	c	TestMemorystoreValkeyEngineVersions	70
 memorystore	c	TestMemorystoreValkeyInTransitEncryption	37
-memorystore	c	TestMemorystoreValkeyInstance	70
+memorystore	c	TestMemorystoreValkeyInstance	145
 memorystore	c	TestMemorystoreValkeyKmsKey	34
 memorystore	c	TestMemorystoreValkeyMigration	30
 memorystore	c	TestMemorystoreValkeyMigrationIntoTLS1524	112
@@ -1849,14 +1849,14 @@ memorystore	c	TestMemorystoreValkeyReaderAndFailover	31
 memorystore	c	TestMemorystoreValkeyServerCA	31
 memorystore	c	TestMemorystoreValkeyTokenAuthBackups	49
 memorystore	c	TestMemorystoreValkeyTurnOnTokenAuth1524	32
-memorystore	c	TestMemorystoreValkeyUpgrade80To91	40
+memorystore	c	TestMemorystoreValkeyUpgrade80To91	61
 memorystore	c	TestMemorystoreValkeyUpgrade90To91	49
-memorystore	c	TestMemorystoreValkeyUpgradeKeepsWrites	34
+memorystore	c	TestMemorystoreValkeyUpgradeKeepsWrites	56
 memorystore	c	TestMemorystoreVersionsAndUpgrade	25
 memorystore	c	TestMemorystoreZoneDistribution	52
 memorystore	c	TestPinnedToolsGainNoUnmappedEndpoint	6
 memorystore	c	TestRedisClusterAutoAndUserEndpoints1578	90
-memorystore	c	TestRedisClusterAutomaticFailover	33
+memorystore	c	TestRedisClusterAutomaticFailover	86
 memorystore	c	TestRedisClusterCrossClusterReplication	92
 memorystore	c	TestRedisClusterDiscoveryEndpointFixed2746	60
 memorystore	c	TestRedisClusterNodeTypeAlone2713	160
@@ -1866,7 +1866,7 @@ memorystore	c	TestRedisClusterServerCAModes	32
 memorystore	c	TestRedisClusterServerCertRotation	34
 memorystore	c	TestRedisClusterTargetNodeType2458	62
 memorystore	c	TestRedisClusterV1Beta1	20
-memorystore	c	TestRedisInstanceOperationsV1Beta1	40
+memorystore	c	TestRedisInstanceOperationsV1Beta1	85
 memorystore	c	TestRedisInstancesV1Beta1	20
 memorystore	c	TestRedisDiscoveryFields2435	26
 memorystore	c	TestRedisEveryLineMaintenanceRelease2458	120
@@ -1887,7 +1887,7 @@ memorystore	c	TestTerraformRedisInTransitEncryptionBefore60	32
 memorystore	c	TestTerraformRedisInstance	33
 memorystore	c	TestTerraformRedisMaintenancePolicy	34
 memorystore	c	TestTerraformRedisStandardTier	64
-memorystore	c	TestValkeyClusterModeAutomaticFailover	48
+memorystore	c	TestValkeyClusterModeAutomaticFailover	87
 memorystore	c	TestValkeyMaintenanceVersions2458	256
 memorystore	c	TestRedisInstanceTags2457	66
 memorystore	c	TestValkeyMaintenanceV1Beta2467	232
@@ -1903,7 +1903,7 @@ mgtimesfm1	c	TestModelGardenTimesFM25Covariates2292	135
 remotehosts	b	TestRemoteComputeConsole	12
 remotehosts	b	TestRemoteComputeConsoleGPUs2209	23
 remotehosts	c	TestRemoteComputeServesACloudRunGPUService2209	60
-remotehosts	c	TestRemoteComputeServesTheDefaultServices	9
+remotehosts	c	TestRemoteComputeServesTheDefaultServices	27
 remotehosts	w	TestByocFirstRunWalkThrough	405
 # Landing 224 triage (2026-12-14): TestByocWalkThroughCarriesAServiceAcrossClouds passed in 436 s (main run 49154379545,
 # remotehosts 4/6) and its own deadline stopped it at 417 s and 430 s (main runs 49135698956 and 49362052346): 436, the
@@ -1943,7 +1943,7 @@ run	b	TestCloudRunGooglePagesThroughTheBrowser	14
 run	b	TestCloudRunInstancePermissionsThroughTheTab	22
 run	b	TestCloudRunJobCreatedExecutedAndDeletedInTheBrowser	13
 run	b	TestCloudRunJobExecuteWithOverridesThroughTheForm	18
-run	b	TestCloudRunJobNFSAndStorageVolumesThroughTheBrowser	4
+run	b	TestCloudRunJobNFSAndStorageVolumesThroughTheBrowser	16
 run	b	TestCloudRunManageTrafficThroughTheBrowser	43
 run	b	TestCloudRunPredictorAnswersOnlinePredictionInTheBrowser	44
 run	b	TestCloudRunServiceScalingThroughTheForms	35
@@ -1959,7 +1959,7 @@ run	c	TestAPodReachesTheCLIHostedServices	55
 run	c	TestAgentPlatformModelMonitoringInputsAndAlerts	2
 run	c	TestAppHubDiscoversDataform	8
 run	c	TestAppHubDiscoversGKEAndWorkerPools	59
-run	c	TestAppHubDiscoversLoadBalancers2363	26
+run	c	TestAppHubDiscoversLoadBalancers2363	49
 run	c	TestAppHubDiscoversOtherProducts	18
 run	c	TestAppHubLifecycle	25
 run	c	TestAppHubMultiRegional	29
@@ -1969,7 +1969,7 @@ run	c	TestArtifactRegistryDockerRegistry	29
 run	c	TestArtifactRegistryLanguagePackageLicenses	33
 run	c	TestArtifactRegistryNpmRepository	6
 run	c	TestArtifactRegistryPythonRepository	4
-run	c	TestArtifactRegistryRemoteDockerRepository	18
+run	c	TestArtifactRegistryRemoteDockerRepository	35
 run	c	TestArtifactRegistryRemotePackageRepositories	6
 run	c	TestArtifactRegistryVulnerabilityScanning	3
 run	c	TestCallEventTriggeredFunctions	96
@@ -1983,45 +1983,45 @@ run	c	TestCloudBuildPubsubTrigger	12
 run	c	TestCloudBuildPullRequestTriggers	43
 run	c	TestCloudBuildRepositories2ndGen	12
 run	c	TestCloudBuildSecretsScriptAndAllowFailure	20
-run	c	TestCloudBuildServiceAccount	35
+run	c	TestCloudBuildServiceAccount	76
 run	c	TestCloudBuildSourceManagerTriggerFilters	13
-run	c	TestCloudBuildTriggersAndWorkerPools	5
+run	c	TestCloudBuildTriggersAndWorkerPools	42
 run	c	TestCloudRunContinuousDeployFromRepository	43
 run	c	TestCloudRunLogsInCloudLogging	122
 run	c	TestCloudRunRequestTraces	120
 run	c	TestCloudRunRevisionDialingTheBigQueryServiceGetsTheFront	114
-run	c	TestCloudRunRevisionGetsBigQueryRefusalsThroughTheFront	105
-run	c	TestCloudRunRevisionReachesStorageAndPubSubWithNoClientOptions	104
+run	c	TestCloudRunRevisionGetsBigQueryRefusalsThroughTheFront	138
+run	c	TestCloudRunRevisionReachesStorageAndPubSubWithNoClientOptions	148
 run	c	TestCloudRunRevisionReadsASecretManagerSecret	25
 run	c	TestCloudRunRevisionUsesInjectedMetadataADCAndServedEndpoints	139
 run	c	TestCloudRunWorkloadIsToldItsServiceAccount	133
 run	c	TestColabEnterpriseNotebookExecutions	160
 run	c	TestColabEnterpriseRuntimeJupyterServer	169
 run	c	TestColabEnterpriseRuntimes	179
-run	c	TestColabEnterpriseSchedules	168
+run	c	TestColabEnterpriseSchedules	222
 run	c	TestComputeExternalHTTPLoadBalancerThroughTheGoClient	129
 run	c	TestConsoleDiagnoseBundleHoldsNoCredentials	5
 run	c	TestConsoleDirectRawPredictThroughTheConsoleAPI	55
-run	c	TestConsolePermissionsOnARunServiceAndJob	14
+run	c	TestConsolePermissionsOnARunServiceAndJob	25
 run	c	TestConsoleReadsHoldNoCredentials	20
 run	c	TestConsoleRunCreateServiceFromSource	20
 run	c	TestConsoleRunEditAndDeployNewRevision	24
 run	c	TestConsoleRunInstanceCreateStopStartDelete	24
 run	c	TestConsoleRunJobLabelsSecretsAndOverrides	10
-run	c	TestConsoleRunJobsCreateExecuteAndCancel	21
-run	c	TestConsoleRunNFSVolume	40
+run	c	TestConsoleRunJobsCreateExecuteAndCancel	39
+run	c	TestConsoleRunNFSVolume	75
 run	c	TestConsoleRunServiceLabelsAndSecrets	24
 run	c	TestConsoleRunStoredSettings	23
 run	c	TestConsoleRunVolumesAndServiceAccount	42
 run	c	TestConsoleRunWorkerPoolDeployEditScaleDelete	27
 run	c	TestDataformCommitPathsAndMergeConflicts2299	8
-run	c	TestDataformCompileAndInvoke	28
+run	c	TestDataformCompileAndInvoke	44
 run	c	TestDataformCustomerManagedKey	7
 run	c	TestDataformDataPreparationMergeValidationAndYAML	26
 run	c	TestDataformDeveloperConnectBranchChoice2299	6
-run	c	TestDataformInstallNpmPackages	19
+run	c	TestDataformInstallNpmPackages	32
 run	c	TestDataformInvocationRunOptions	29
-run	c	TestDataformLongRunningCompileAndCancel	21
+run	c	TestDataformLongRunningCompileAndCancel	36
 run	c	TestDataformNotebookOnRuntimeTemplate	147
 run	c	TestDataformNotebooksTestsAndDataPreparations	177
 run	c	TestDataformPipelineConfig	420
@@ -2052,7 +2052,7 @@ run	c	TestGcloudBuildsSecretsAndScript	25
 run	c	TestGcloudBuildsServiceAccount	10
 run	c	TestGcloudBuildsStepsAndList	10
 run	c	TestGcloudBuildsSubmit	69
-run	c	TestGcloudBuildsSubmitDefaultLogsBucket	8
+run	c	TestGcloudBuildsSubmitDefaultLogsBucket	33
 run	c	TestGcloudBuildsTriggersAndWorkerPools	25
 run	c	TestGcloudBuildsTriggersSourceManagerFiles	51
 run	c	TestGcloudDeveloperConnect	56
@@ -2069,7 +2069,7 @@ run	c	TestHarnessGuards	5
 run	c	TestIAMConditionsOnServicePolicies	7
 run	c	TestIAMDeletedServiceAccountInOtherServicesPolicies	8
 run	c	TestIAMDeletedServiceAccountInRunShardPolicies	23
-run	c	TestKindNodesBlockGoogleAtTheNetworkLayer	81
+run	c	TestKindNodesBlockGoogleAtTheNetworkLayer	137
 run	c	TestLoggingFilterAppHub	3
 run	c	TestPinnedToolsGainNoUnmappedEndpoint	7
 run	c	TestPythonAIPlatformVectorSearch	90
@@ -2160,7 +2160,7 @@ scale	c	TestHarnessGuards	6
 scale	c	TestModelRegistryDeploysACustomContainer	143
 scale	c	TestModelRegistryExportsTheImageToArtifactRegistry	78
 scale	c	TestPinnedToolsGainNoUnmappedEndpoint	6
-scale	c	TestPipelineTemplates	4
+scale	c	TestPipelineTemplates	22
 scale	c	TestPredictionClientReachesACustomEndpoint	25
 scale	c	TestPredictionClientReachesAModelsGRPCServer	49
 scale	c	TestPredictionDeadlineBoundsASlowPrediction	28
@@ -2210,7 +2210,7 @@ served	b	TestComputeEngineMIGConfigThroughTheBrowser2319	15
 served	b	TestComputeEngineMIGCreationRetriesThroughTheBrowser2220	59
 served	b	TestComputeEngineMIGErrorsMeetWCAG2220	23
 served	b	TestComputeEngineMIGRemoveFromGroupThroughTheBrowser2319	64
-served	b	TestComputeEngineMIGTargetPoolsThroughTheBrowser2319	35
+served	b	TestComputeEngineMIGTargetPoolsThroughTheBrowser2319	53
 served	b	TestComputeEngineParityScreens2139	11
 served	b	TestComputeEngineParityScreensMeetWCAG2139	45
 served	b	TestComputeEngineScreensMeetWCAG	25
@@ -2236,7 +2236,7 @@ served	b	TestGKEServedClusterThroughTheBrowser	154
 served	b	TestGKEServedFeatureManagerThroughTheBrowser2357	17
 served	b	TestGKEServedRepairDelayThroughTheBrowser2538	20
 served	b	TestGKEServedRollbackThroughTheBrowser	175
-served	b	TestGKEServedSettingsThroughTheBrowser	128
+served	b	TestGKEServedSettingsThroughTheBrowser	174
 served	b	TestGKEServedUpgradeThroughTheBrowser	386
 served	b	TestGKEServedZonesRotationAndTelemetryThroughTheBrowser	171
 served	b	TestKubernetesEnginePagesObjectBrowserTreeThroughTheBrowser	11
@@ -2313,7 +2313,7 @@ served	c	TestGcloudFleetServiceDirectory2357	40
 served	c	TestGcloudNetworkConnectivity2400	45
 served	c	TestGcloudServiceDirectory	60
 served	c	TestGcloudForwardingRuleServiceDirectory2357	40
-served	c	TestGcloudFilestore	56
+served	c	TestGcloudFilestore	74
 served	c	TestGcloudKMS	58
 served	c	TestGcloudKMSDeleteKeyRing	5
 served	c	TestGcloudKMSEkmIamPolicy	8
@@ -2378,7 +2378,7 @@ served	c	TestKMSRotationSchedule	7
 served	c	TestKMSSecp256k1SignsAndVerifiesWithThePublicKey	8
 served	c	TestKMSSingleTenantHsm	39
 served	c	TestKMSTinkEnvelopeEncryption	6
-served	c	TestKMSTrustedKeyWrapping	28
+served	c	TestKMSTrustedKeyWrapping	42
 served	c	TestKMSUpdateCryptoKey	7
 served	c	TestKMSUpdateCryptoKeyVersion	5
 served	c	TestKMSVersionCanStartDisabled	2
@@ -2556,7 +2556,7 @@ sql	b	TestBackupDRMultiRegionLockAndJobsThroughThePages	11
 sql	b	TestBackupDRProtectedTrialAndComplianceThroughThePage	38
 sql	b	TestBackupDRRestoreToANewInstanceAndJobsThroughThePages	38
 sql	b	TestBackupDRScheduleAndRestoreThroughThePages	28
-sql	b	TestBackupDRRestoreEncryptionThroughThePage1524	118
+sql	b	TestBackupDRRestoreEncryptionThroughThePage1524	170
 sql	b	TestBackupDRVaultAndPlanThroughThePage	7
 sql	b	TestCloudSQLAndBackupDRScreensMeetWCAG	49
 sql	b	TestCloudSQLConsoleBackupLocation	17
@@ -2565,8 +2565,8 @@ sql	b	TestCloudSQLConsoleReadPoolConnections	104
 sql	b	TestCloudSQLConsoleReadPoolOperations	25
 sql	b	TestCloudSQLConsoleRound3DialogsAndCreateGroups	56
 sql	b	TestCloudSQLConsoleStopStartConnectionsAndPasswordPolicy	56
-sql	b	TestCloudSQLConsoleUserPasswordPolicyAndRetainedPassword	39
-sql	b	TestCloudSQLDemoteThroughThePage	59
+sql	b	TestCloudSQLConsoleUserPasswordPolicyAndRetainedPassword	61
+sql	b	TestCloudSQLDemoteThroughThePage	78
 sql	b	TestCloudSQLExternalPrimaryThroughThePage	31
 sql	b	TestCloudSQLInstanceActionsThroughThePage	71
 sql	b	TestCloudSQLMaintenanceThroughThePage	41
@@ -2604,19 +2604,19 @@ sql	c	TestAlloyDBOmniRefusedWithoutAcceptance	8
 sql	c	TestAlloyDBPasswordAuthentication	9
 sql	c	TestAlloyDBSecondaryClusters	33
 sql	c	TestBackupDRAlloyDBRoundTrip	40
-sql	c	TestBackupDRCloudSQLRestore	115
+sql	c	TestBackupDRCloudSQLRestore	151
 sql	c	TestBackupDRFetchUnderFolders	30
 sql	c	TestBackupDRJobLogsStoredBytesAndOnDemandRetention	39
 sql	c	TestBackupDRManagementServersAndInitialize1524	74
 sql	c	TestBackupDRRestoreEncryptionKeys1524	276
 sql	c	TestBackupDRRestoreToANewInstance	129
-sql	c	TestBackupDRUpdatesAndViews	29
+sql	c	TestBackupDRUpdatesAndViews	43
 sql	c	TestBackupDRVaultEncryptionConfig	5
 sql	c	TestBackupDRVaultLocationsAndRetentionLock	3
 sql	c	TestCloudAsset2366ShardSources	60
-sql	c	TestCloudSQLAuthProxyBinary	52
+sql	c	TestCloudSQLAuthProxyBinary	67
 sql	c	TestCloudSQLBackupLocationsAndReencryption	71
-sql	c	TestCloudSQLBackups	79
+sql	c	TestCloudSQLBackups	120
 sql	c	TestCloudSQLCloneToBinLogCoordinates	60
 sql	c	TestCloudSQLCustomerManagedCA	30
 sql	c	TestCloudSQLDataAPIAndFinalBackup	57
@@ -2641,7 +2641,7 @@ sql	c	TestCloudSQLMySQLVectorIndexDDL2464	106
 sql	c	TestCloudSQLMySQLVectorOn84_2460	55
 sql	c	TestCloudSQLMySQLVectorModifyAndSnapshot2716	44
 sql	c	TestCloudSQLMySQLVectorPreviewProcedures2666	103
-sql	c	TestCloudSQLMySQLVectorNearestTo2666	78
+sql	c	TestCloudSQLMySQLVectorNearestTo2666	101
 sql	c	TestCloudSQLInstanceWrites	78
 sql	c	TestCloudSQLLogsToStorage	100
 sql	c	TestCloudSQLMySQL56	260
@@ -2660,14 +2660,14 @@ sql	c	TestCloudSQLRescheduleMaintenance	21
 sql	c	TestCloudSQLSelfServiceMaintenance2416	87
 sql	c	TestCloudSQLMaintenanceScheduleAndRestore2432	93
 sql	c	TestCloudSQLDenyPeriodOnOldMaintenanceVersion2440	84
-sql	c	TestCloudSQLMySQLMaintenanceAndNotifications2441	130
+sql	c	TestCloudSQLMySQLMaintenanceAndNotifications2441	174
 sql	c	TestCloudSQLMaintenanceNotification2441	68
-sql	c	TestCloudSQLServerCertRotationDuringMaintenance	26
+sql	c	TestCloudSQLServerCertRotationDuringMaintenance	39
 sql	c	TestCloudSQLServerCertificates	28
 sql	c	TestCloudSQLStopAndStart	77
-sql	c	TestCloudSQLStorageShrink	25
-sql	c	TestCloudSQLUserPasswordPolicy	48
-sql	c	TestConsoleCloudSQLDataAPIAndProjectBackups	16
+sql	c	TestCloudSQLStorageShrink	38
+sql	c	TestCloudSQLUserPasswordPolicy	66
+sql	c	TestConsoleCloudSQLDataAPIAndProjectBackups	34
 sql	c	TestConsoleCloudSQLImportAndExport	3
 sql	c	TestConsoleCloudSQLInstanceEditAndBackups	33
 sql	c	TestConsoleCloudSQLInstancesCreateRestartAndDelete	15
@@ -2688,7 +2688,7 @@ sql	c	TestGcloudSQLConnectInContainer	160
 sql	c	TestGcloudSQLDatabaseVersions	107
 sql	c	TestGcloudSQLImportAndExport	53
 sql	c	TestSQLAdminFlagsOldPostgreSQL1524	6
-sql	c	TestGcloudSQLInstances	25
+sql	c	TestGcloudSQLInstances	64
 sql	c	TestGcloudSQLLogsToStorage	160
 sql	c	TestGcloudSQLOldPostgresVersion	78
 sql	c	TestGcloudSQLParallelExportAndBinlogClone	82
@@ -2704,15 +2704,15 @@ sql	c	TestTerraformBackupDRDataSources	20
 sql	c	TestTerraformBackupDRVaultAndPlanUpdates	16
 sql	c	TestTerraformNetworkConnectivityServiceConnectionPolicy	13
 sql	c	TestTerraformServiceNetworkingConnection2476	25
-sql	c	TestTerraformSQLBackupLocation	52
+sql	c	TestTerraformSQLBackupLocation	71
 sql	c	TestTerraformSQLDataSources	16
 sql	c	TestTerraformSQLDatabaseAndUser	12
 sql	c	TestTerraformSQLDatabaseInstance	52
 sql	c	TestTerraformSQLDatabaseInstanceEncryptionKey	51
 sql	c	TestTerraformSQLDatabaseVersion	104
-sql	c	TestTerraformSQLLatestRecoveryTime	49
+sql	c	TestTerraformSQLLatestRecoveryTime	64
 sql	c	TestTerraformSQLOldPostgresVersion	71
-sql	c	TestTerraformSQLPostgres12Upgrade	62
+sql	c	TestTerraformSQLPostgres12Upgrade	94
 sql	c	TestTerraformSQLProvisionScript	39
 sql	c	TestTerraformSQLSourceRepresentation	10
 sql	c	TestCloudSQLIAMGroupDatabaseRoles1524	110
@@ -2726,16 +2726,16 @@ sqlreplicas	c	TestCloudSQLBlueGreenDeployment	151
 sqlreplicas	c	TestCloudSQLBlueGreenDeploymentHA	151
 sqlreplicas	c	TestCloudSQLCascadingAndCrossRegionReplicas	79
 sqlreplicas	c	TestCloudSQLConnectionPoolingMetrics	133
-sqlreplicas	c	TestCloudSQLDemote	82
+sqlreplicas	c	TestCloudSQLDemote	115
 sqlreplicas	c	TestCloudSQLDemotePostgres	81
 sqlreplicas	c	TestCloudSQLDemoteSkipReplicationSetup	56
 sqlreplicas	c	TestCloudSQLExternalMySQL57Physical	307
 sqlreplicas	c	TestCloudSQLExternalMySQLDumpFileAndOffline	82
 sqlreplicas	c	TestCloudSQLExternalMySQLPhysical	280
 sqlreplicas	c	TestCloudSQLExternalPostgresPrimary	92
-sqlreplicas	c	TestCloudSQLExternalPrimaryReplica	62
+sqlreplicas	c	TestCloudSQLExternalPrimaryReplica	84
 sqlreplicas	c	TestCloudSQLExternalReplicaRegionalByPatch1524	350
-sqlreplicas	c	TestCloudSQLHighAvailability	140
+sqlreplicas	c	TestCloudSQLHighAvailability	185
 sqlreplicas	c	TestCloudSQLHighAvailabilityBeforePostgres13	146
 sqlreplicas	c	TestCloudSQLManagedConnectionPooling	67
 sqlreplicas	c	TestCloudSQLMySQLManagedConnectionPooling	34
@@ -2750,7 +2750,7 @@ sqlreplicas	c	TestCloudSQLPhysicalRestoreHighAvailability2445	305
 sqlreplicas	c	TestCloudSQLPhysicalRestoreReplica2445	176
 sqlreplicas	c	TestCloudSQLPrivateIPAndPSCReachableFromAVM	200
 sqlreplicas	c	TestCloudSQLReadPoolAutoscaling	130
-sqlreplicas	c	TestCloudSQLReadPoolConnectorPSCMySQL	143
+sqlreplicas	c	TestCloudSQLReadPoolConnectorPSCMySQL	238
 sqlreplicas	c	TestCloudSQLReadPoolConnectorPSCPostgres	150
 sqlreplicas	c	TestCloudSQLReadPoolManagedConnectionPooling	78
 sqlreplicas	c	TestCloudSQLReadPoolMaintenance	45
@@ -2759,7 +2759,7 @@ sqlreplicas	c	TestCloudSQLReadPoolRepair	154
 sqlreplicas	c	TestCloudSQLReadPoolSwitchover	76
 sqlreplicas	c	TestCloudSQLResetDuringAReadPoolReshape	70
 sqlreplicas	c	TestCloudSQLReadPools	218
-sqlreplicas	c	TestCloudSQLReadReplicas	72
+sqlreplicas	c	TestCloudSQLReadReplicas	93
 sqlreplicas	c	TestCloudSQLReadReplicasBeforePostgres12	75
 sqlreplicas	c	TestCloudSQLReplicaOfReplicaOfUpsServer1524	142
 sqlreplicas	c	TestCloudSQLReplicaOfUpsServer	32
@@ -2918,7 +2918,7 @@ storage	b	TestTasksTabMenuAndMetricsAsGoogles	10
 storage	b	TestTerminalRunsACommandAndKeepsTheSession	40
 storage	b	TestTerminalTabsKeepTheirOwnShellsAcrossAReload	37
 storage	b	TestToolbarPanelsCloseOnEscapeAndGiveFocusBack	11
-storage	b	TestViewportsDrawerBadgeAndTableScroll	5
+storage	b	TestViewportsDrawerBadgeAndTableScroll	16
 storage	c	TestAContainerListsBucketsFromPlainEnvFile	7
 storage	c	TestBillingBudgetNotifications	5
 storage	c	TestCloudAsset2361ExportToStorage	8
@@ -3175,7 +3175,7 @@ vpcvms	b	TestIPv6OnlySubnetAndInstanceThroughTheBrowser2140	18
 vpcvms	b	TestLoadBalancerEditThroughTheBrowser2160	4
 vpcvms	b	TestMutualTLSPagesMeetWCAG2160	18
 vpcvms	b	TestNetworkSecurityRound4MeetsWCAG2160	18
-vpcvms	b	TestOrganizationAddressGroupsThroughTheBrowser2160	3
+vpcvms	b	TestOrganizationAddressGroupsThroughTheBrowser2160	14
 vpcvms	b	TestPrivateNATMeetsWCAG2140	6
 vpcvms	b	TestPrivateServiceConnectAndSharedVPCMeetWCAG2140	12
 vpcvms	b	TestPrivateServiceConnectAndSharedVPCThroughTheBrowser2140	2
@@ -3204,7 +3204,7 @@ vpcvms	c	TestCloudNATGivesVMsWithoutExternalIPsEgress	116
 vpcvms	c	TestCloudNATTranslatesVMTraffic2140	143
 vpcvms	c	TestCloudRouterBGPWithARouterApplianceVM2140	240
 vpcvms	c	TestComputeIPv6ThroughTheGoClient	179
-vpcvms	c	TestComputeVMNetworkingThroughTheGoClient	169
+vpcvms	c	TestComputeVMNetworkingThroughTheGoClient	223
 vpcvms	c	TestFirewallPolicyContextsTagsLogsAndLBOnVMs2359	286
 vpcvms	c	TestFirewallPoliciesEnforcedOnVMs2359	160
 vpcvms	c	TestGcloudDNSRound5	15
@@ -3221,8 +3221,8 @@ vpcvms	c	TestInterconnectAttachmentMTUsThroughTheGoClient2423	200
 vpcvms	c	TestHAVPNOverInterconnectThroughTheGoClient2419	178
 vpcvms	c	TestGcloudHAVPNOverInterconnect2419	60
 vpcvms	c	TestHAVPNOverPartnerInterconnectThroughTheGoClient2451	178
-vpcvms	c	TestPacketMirroringToACollectorVM2562	58
-vpcvms	c	TestPacketMirroringGKENodes2562	70
+vpcvms	c	TestPacketMirroringToACollectorVM2562	165
+vpcvms	c	TestPacketMirroringGKENodes2562	127
 vpcvms	c	TestTerraformHAVPNOverInterconnect2451	94
 vpcvms	c	TestInterconnectToAnOnPremSiteThroughTheGoClient2383	320
 vpcvms	c	TestInternalLBAndPSCEndpointCarryVMTraffic2140	164
@@ -3260,10 +3260,10 @@ run	c	TestSecretVersionLifecycle	2
 served	b	TestComputeEngineMIGLifecycleMeetsWCAG2220	19
 served	b	TestComputeEngineMIGLifecycleThroughTheBrowser2220	10
 served	b	TestComputeEngineMIGRepairZoneMeetsWCAG2275	16
-served	b	TestComputeEngineMIGRepairZoneThroughTheBrowser2275	3
-served	b	TestComputeEngineMIGStandbyPoolMeetsWCAG2283	9
+served	b	TestComputeEngineMIGRepairZoneThroughTheBrowser2275	16
+served	b	TestComputeEngineMIGStandbyPoolMeetsWCAG2283	27
 served	b	TestComputeEngineMIGStandbyPoolThroughTheBrowser2283	10
-served	c	TestComputeMIGRepairZone2275	85
+served	c	TestComputeMIGRepairZone2275	125
 served	c	TestComputeMIGRepairs2220	192
 served	c	TestComputeMIGStandbyPool2283	146
 served	c	TestGcloudComputeMIGRepairZone2275	10
@@ -3340,7 +3340,7 @@ gke	c	TestGKEPodResolvesServiceNetworkingDNSZone2508	76
 gke	c	TestGKEPodsMasqueradeToAPublicSitePrefix2443	370
 gke	c	TestGKEPodsOverVLANAttachments2443	170
 gke	c	TestGKEControlPlaneToNodesUnderTheFirewall2563	300
-served	c	TestServiceNetworkingPeeredDNSDomainFromFilestore2514	30
+served	c	TestServiceNetworkingPeeredDNSDomainFromFilestore2514	48
 sql	c	TestCloudSQLLogsEnterprisePlus2550	110
 sql	c	TestCloudSQLLogsUpgradeSwitch2550	150
 # #2621 (2026-12-06, no job over 12 minutes): every row is raised to its
@@ -3374,9 +3374,9 @@ sqlreplicas	c	TestCloudSQLLogsSwitchReplicaRefused2550	107
 sql	b	TestCloudSQLUpgradeEditionThroughThePage2550	33
 crossservice	c	TestRunCancelOperationAsGoogle	2
 crossservice	c	TestRunPrivateRangesOnlyDropsUncoveredPrivateDestinations2443	200
-crossservice	c	TestRunAllTrafficAndAConnectorReachAPublicSitePrefix2443	140
+crossservice	c	TestRunAllTrafficAndAConnectorReachAPublicSitePrefix2443	199
 crossservice	c	TestRunDirectVPCEgressOverVLANAttachments2443	210
-emulators	b	TestBigQueryStudioSplitsTabsIntoTwoPanes	2
+emulators	b	TestBigQueryStudioSplitsTabsIntoTwoPanes	16
 emulators	b	TestDatastoreNameIDColumnTellsANameFromAnID	2
 emulators	b	TestSpannerEmulatorBuildOnTheInstancePage2392	2
 emulators	c	TestBigQueryAlterTable	2
@@ -3445,15 +3445,15 @@ computevms	c	TestComputeManagedGroupsSurface2623	60
 # as TestRunWorkerPoolMountsACloudStorageVolume, its pattern, took 4-9 s locally and 12 s on CI.
 # TestRunCloudStorageMounterOfAnOlderVersionIsReplaced2620 took 97 s on a Mac (two worker pools, a
 # mount pod deleted and made again twice); 150 allows for CI's runners.
-sqlreplicas	c	TestCloudSQLMySQLVectorPrivateIPFromAVM2545	104
+sqlreplicas	c	TestCloudSQLMySQLVectorPrivateIPFromAVM2545	177
 sql	c	TestCloudSQLMySQLVectorMySQLClient2545	133
 sql	b	TestCloudSQLMySQLVectorStudioThroughThePage2545	53
-sql	b	TestCloudSQLMySQLVectorRunSQLAndTerminalThroughThePage2545	35
+sql	b	TestCloudSQLMySQLVectorRunSQLAndTerminalThroughThePage2545	105
 run	c	TestMetadataRedirectRestartSetup2687	60
 run	c	TestMetadataRedirectAcrossRestart2687	30
 # #2550 (2026-12-12): TestCloudSQLPITRFromStoreLegacy2550 took 102 s locally (5.7 55 s,
 # 5.6 47 s, through Rosetta); planned at 120.
-sql	c	TestCloudSQLPITRFromStoreLegacy2550	120
+sql	c	TestCloudSQLPITRFromStoreLegacy2550	178
 # #2538 (2026-12-12, a local instance with gke): TestGKEServedRepairDelayThroughTheBrowser2538 took 6 s on a Mac
 # (its dialog's WCAG audit included, no cluster); 20 allows for CI's runners.
 # #2737 (2026-12-12): TestCloudSQLMySQLReplicaRestart2737 took 135 s locally (its
@@ -3467,7 +3467,7 @@ sqlreplicas	c	TestCloudSQLMySQLReplicaRestart2737	160
 # took 51 s (a one-node cluster, the image imported into its node); planned at 150.
 # TestConsoleTerminalGcloudByNameThroughTheRelay2689 took 3 s with the terminal running; 60 allows for its first start.
 run	c	TestRelayServesOfficialClientsByName2689	240
-run	c	TestRelayServesOfficialClientsByNameOnGKE2689	150
+run	c	TestRelayServesOfficialClientsByNameOnGKE2689	259
 storage	c	TestConsoleTerminalGcloudByNameThroughTheRelay2689	60
 # TestComputeVMGuestCurlsGoogleAPIsByName2689 took 23 s (a debian-12 VM booting and answering SSH) with compute,
 # storage, logging and monitoring behind the block; 90 allows for a slower runner booting the VM.
@@ -3489,3 +3489,40 @@ gke	c	TestGKENodeLocalDNSDefault2880	360
 # once) and the virtual disk's writing and upload, until a CI run gives their own.
 crossservice	c	TestComputeImageImportFromAVirtualDiskThroughTheGoClient	300
 crossservice	c	TestComputeImageImportFromAVHDThroughTheGoClient	300
+# #2971 (2026-12-14): every row re-timed from the --- PASS lines (a test's own, or its subtests' where longer) in main
+# push runs 49406700312 (Landing 227), 49383339891 (Landing 225) and 49362052346 (Landing 224), read from each compat
+# job's log. A test whose longest time there ran more than 15% and more than 8 s past its row now has 110% of that
+# time (95 rows; none shortened), among them crossservice's TestRunNFSVolumesAndCloudRunEnv (50 to 99: 90 s) and
+# run's TestConsoleRunNFSVolume (40 to 75). The BYOC walk-throughs stay: their longest, 411 s (TestByocFirstRunWalkThrough)
+# and 430 s (TestByocWalkThroughCarriesAServiceAcrossClouds, a FAIL in 49362052346), are within their rows. The rows
+# below are the tests those runs timed at 2 s or more that had none, at their longest time; the remotehosts stand-in
+# tests stay in the standin step's x row (their 333 s in all within its 386).
+crossservice	c	TestEventarcDestinations	2
+crossservice	c	TestRunCloudStorageFUSETelemetryStaysInEachProject2677	22
+crossservice	c	TestRunCloudStorageVolumeMetricsReachTheLocalCloudMonitoring2798	10
+emulators	b	TestFirestoreStartASubcollectionOnADocumentPage	2
+emulators	c	TestAnalyticsHubEgressStorageReadAndQueryResults	2
+emulators	c	TestBigQueryIngestionTime	2
+emulators	c	TestBigQueryJobsByFolderAndOrganization	2
+emulators	c	TestBigQueryMLImportedXGBoostModel	2
+emulators	c	TestBigQueryParquetExtract	2
+emulators	c	TestBigQueryViewNamesAndColumns	2
+emulators	c	TestConsoleBigQueryLoadHiveCSVAndManifest	3
+emulators	c	TestConsoleSpannerSchemaConfigurationsAndPartitions	2
+run	c	TestConsoleSecretReplicationPolicy	2
+run	c	TestDataformV1beta1LineageEmissionMode2772	41
+run	c	TestDataformV1beta1WorkspacesAndBranches	3
+run	c	TestSecretManagerVersionAliases	3
+served	c	TestComputeVMFromEachPublicImage2759	174
+served	c	TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient	2
+sql	c	TestConsoleCloudSQLMySQLSchemaAndReadOnlyQuery	2
+storage	b	TestFilterMenuOptionsAreNeverTabStops	2
+storage	b	TestIAMCreateGroupWithMembers	2
+storage	b	TestIAMPageGrantEditAndRemoveAccess	2
+storage	b	TestLoggingViewPermissionsThroughTheBrowser	2
+storage	b	TestLoopbackGuardCatchesAnOffLoopbackRequest	10
+storage	b	TestPubSubEditSubscriptionThroughTheForm	2
+storage	c	TestCloudIdentityInboundSSO1959	2
+storage	c	TestMonitoringGroupsMatchResourceMetadata	2
+storage	c	TestOrgPolicyCustomConstraintsPubSubSchemasSnapshots	2
+vpcvms	b	TestSharedVPCIndividualSubnetsThroughTheBrowser2140	10

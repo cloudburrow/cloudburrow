@@ -23,6 +23,7 @@ import (
 
 	mkpb "cloud.google.com/go/managedkafka/apiv1/managedkafkapb"
 	"github.com/twmb/franz-go/pkg/kerr"
+	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/types/known/emptypb"
@@ -253,7 +254,16 @@ func splitAcl(name string) (cluster string, p pattern, err error) {
 }
 
 // describe reads the bindings of one pattern, or of every pattern (p nil).
+// It asks broker 0, the controller's: each broker applies the controller's
+// ACL records on its own, so asking whichever broker is at hand could read
+// a write back stale after settle saw it.
 func (a *admin) describe(ctx context.Context, p *pattern) (map[pattern][]binding, error) {
+	return a.describeOn(ctx, a.cl.Broker(0), p)
+}
+
+// describeOn reads the bindings of p (every pattern when nil) as broker br
+// has applied them.
+func (a *admin) describeOn(ctx context.Context, br *kgo.Broker, p *pattern) (map[pattern][]binding, error) {
 	req := kmsg.NewPtrDescribeACLsRequest()
 	req.ResourceType = kmsg.ACLResourceTypeAny
 	req.ResourcePatternType = kmsg.ACLResourcePatternTypeAny
@@ -263,10 +273,7 @@ func (a *admin) describe(ctx context.Context, p *pattern) (map[pattern][]binding
 		req.ResourceType, req.ResourcePatternType = p.typ, p.pat
 		req.ResourceName = kmsg.StringPtr(p.name)
 	}
-	// Always broker 0, the controller's: each broker applies the
-	// controller's ACL records on its own, so asking whichever broker is
-	// at hand could read a write back stale after settle saw it.
-	resp, err := req.RequestWith(ctx, a.cl.Broker(0))
+	resp, err := req.RequestWith(ctx, br)
 	if err != nil {
 		return nil, err
 	}
@@ -334,28 +341,65 @@ func (a *admin) remove(ctx context.Context, p pattern, bs []binding) error {
 	return nil
 }
 
-// settle waits until a read of p shows want, the brokers having applied a
-// change from their metadata log, so a read after a write sees it.
+// aclSettleTimeout bounds how long an ACL write waits for every broker to
+// apply it. Google documents no propagation delay for Kafka ACLs: neither
+// https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/access-control-kafka-acls
+// nor .../docs/kafka-acls/update-kafka-acls nor the REST reference's
+// removeAclEntry (read 2026-12-14) mentions one, so a change is in force
+// on the whole cluster when the call returns.
+const aclSettleTimeout = 30 * time.Second
+
+// settle waits until every broker reads p as want, and returns broker 0's
+// read. Each broker applies the controller's ACL records from its own copy
+// of the metadata log, and a request is authorized by the broker it
+// reaches (a produce by its partition's leader), so a write is in force
+// only once all of them have it. Before #2970 settle asked broker 0 alone:
+// RemoveAclEntry deleted a topic's last entry, and the partition leader
+// still refused bob's produce.
 func (a *admin) settle(ctx context.Context, p pattern, want []binding) []binding {
 	wantKey := etag(want, false)
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(aclSettleTimeout)
+	last := want
 	for {
-		got, err := a.describe(ctx, &p)
-		if err == nil {
-			bs := got[p]
-			sortBindings(bs)
-			if etag(bs, false) == wantKey || time.Now().After(deadline) {
-				return bs
-			}
-		} else if time.Now().After(deadline) {
-			return want
+		bs, read, done := a.settledOnEvery(ctx, p, wantKey)
+		if read {
+			last = bs
+		}
+		if done || time.Now().After(deadline) {
+			return last
 		}
 		select {
 		case <-ctx.Done():
-			return want
-		case <-time.After(200 * time.Millisecond):
+			return last
+		case <-time.After(100 * time.Millisecond):
 		}
 	}
+}
+
+// settledOnEvery reads p on every live broker. read says broker 0 (the
+// lowest ID) answered, with bs its bindings; done, that every broker's
+// bindings make wantKey.
+func (a *admin) settledOnEvery(ctx context.Context, p pattern, wantKey string) (bs []binding, read, done bool) {
+	md, err := a.adm.BrokerMetadata(ctx)
+	if err != nil || len(md.Brokers) == 0 {
+		return nil, false, false
+	}
+	done = true
+	for i, b := range md.Brokers {
+		got, err := a.describeOn(ctx, a.cl.Broker(int(b.NodeID)), &p)
+		if err != nil {
+			return bs, read, false
+		}
+		mine := got[p]
+		sortBindings(mine)
+		if i == 0 {
+			bs, read = mine, true
+		}
+		if etag(mine, false) != wantKey {
+			done = false
+		}
+	}
+	return bs, read, done
 }
 
 func aclErr(err error, name string) error {
