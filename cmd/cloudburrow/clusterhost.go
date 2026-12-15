@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
@@ -81,6 +82,11 @@ type clusterHost struct {
 	// carries, by the address the cluster reaches each at
 	// (clusterhostreach.go): one relay per listener.
 	relayed map[string]string
+	// early and earlyRelay are what Reach discovered before Start
+	// (reachAddress), earlyTried when it last tried (#2990).
+	early      string
+	earlyRelay bool
+	earlyTried time.Time
 	// clusterIP is the Service's, which a Cloud SQL Auth Proxy dials (#1346).
 	clusterIP string
 	// serviceIPs are the dedicated services' Services' cluster IPs (#2290).
@@ -302,6 +308,14 @@ func (h *clusterHost) Start(ctx context.Context) error {
 			_ = r.Close()
 		}
 	}
+	// The relays Reach started before Start (Cloud DNS's, #2990) are kept
+	// and used: a service on the same listener gets that relay.
+	h.mu.Lock()
+	early := h.relays
+	for l, at := range h.relayed {
+		relayed[l] = at
+	}
+	h.mu.Unlock()
 	services := h.services()
 	names := make([]string, 0, len(services))
 	for name := range services {
@@ -391,8 +405,18 @@ func (h *clusterHost) Start(ctx context.Context) error {
 		}
 	}
 	h.mu.Lock()
+	// Reach may have started another relay meanwhile: every one is kept,
+	// for Stop.
+	for _, r := range h.relays[len(early):] {
+		relays = append(relays, r)
+	}
+	for l, at := range h.relayed {
+		if _, ok := relayed[l]; !ok {
+			relayed[l] = at
+		}
+	}
 	h.address, h.mode, h.ports, h.targets, h.relays, h.relayed, h.clusterIP, h.serviceIPs =
-		address, mode, ports, targets, relays, relayed, clusterIP, serviceIPs
+		address, mode, ports, targets, append(append([]*hostrelay.Relay{}, early...), relays...), relayed, clusterIP, serviceIPs
 	h.mu.Unlock()
 	names = names[:0]
 	for n := range ports {

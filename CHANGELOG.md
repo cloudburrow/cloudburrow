@@ -46,6 +46,17 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   so the activator never became Ready and `up` failed after 5 minutes (main run 49527542965, run 1/31). Cloud DNS
   now answers a pod that the last list saw without VPC egress at once. Only a pod it hasn't seen yet waits for a new
   list.
+- On Docker Engine (Linux), Knative's activator becomes Ready after a warm restart again (#2990, main runs
+  49527542965 and 49563218583, run 1/31). The instance's CoreDNS forwards to Cloud DNS through a relay on the kind
+  network's gateway, and that relay started only with the cluster host, after `up` had waited for Knative. During
+  the restart nothing listened at the port the Corefile names, and since a failed exchange with Cloud DNS is never
+  sent on, each lookup of a name outside the cluster (the last step of a search walk under the runner's search
+  domain) spent CoreDNS's 5 seconds before SERVFAIL. The activator's dial of the autoscaler never got through. The
+  relay now starts as soon as Cloud DNS asks for it, before the cluster's pods start. Docker Desktop, where pods
+  reach this machine through host.docker.internal, was not affected.
+- When a readiness wait of `up` runs out, `up.log` now holds why: the pods that are not Ready (their description
+  without the containers' environment, their last log lines, current and previous), the namespace's last events,
+  the cluster's CoreDNS Corefile and CoreDNS's last lines. `up --detach` prints that block when it fails.
 
 ### Managed Service for Apache Kafka
 - On a Compute Engine VM, a cluster's bootstrap and broker names again resolve to the cluster's endpoint addresses
