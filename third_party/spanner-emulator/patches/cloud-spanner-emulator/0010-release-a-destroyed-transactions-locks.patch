@@ -1,0 +1,301 @@
+CloudBurrow patch 10 to the Cloud Spanner emulator v1.5.58
+(GoogleCloudPlatform/cloud-spanner-emulator, commit
+a081a7e71aba5f4d05fc8c6b21ef1a269dcbac28, Apache-2.0). It applies after
+0009 (which it fixes).
+
+Upstream files: backend/locking/{handle.h,handle.cc,manager.h,manager.cc,
+manager_test.cc}, backend/transaction/{read_write_transaction.h,
+read_write_transaction.cc}, frontend/entities/{session.cc,transaction.h,
+transaction.cc}.
+
+Why (cloudburrow/cloudburrow#2959; upstream's
+GoogleCloudPlatform/cloud-spanner-emulator#416 is the same bug class):
+- 0009's lock manager keeps a raw LockHandle pointer for each transaction
+  holding or waiting for a lock, and only Commit, Rollback and a reset
+  call UnlockAll. A read-write transaction destroyed without them (its
+  session deleted, a multiplexed session's old transactions cleared, its
+  database dropped) left its entry behind: its row locks were never
+  released, where Spanner releases a deleted session's transaction's locks
+  (sessions.delete: "Ends a session, releasing server resources associated
+  with it"), and the next conflicting writer dereferenced the freed handle
+  (a use-after-free: the emulator aborted with "Mutex corrupt", exit 255,
+  or hung).
+- ~LockHandle now calls LockManager::Forget, which, under the manager's
+  mutex, clears the handle's abort function and drops its holder and
+  waiter entries (releasing its locks and waking waiters) and its pending
+  commit, so no pointer to it remains.
+- ReadWriteTransaction destroys its lock handle first, so a wound can never
+  call TryAbort on a half-destroyed transaction.
+- frontend::Transaction holds its session's std::shared_ptr<Database>,
+  declared before the backend transaction, so the database's lock manager
+  outlives every handle that points to it.
+
+Tests: manager_test's DestroyedHandleReleasesItsLocks and
+DestroyedHandleFreesWaitersAndCommits (the patch-tests stage), and
+CloudBurrow's compat test TestSpannerDeletedSessionReleasesLocks2959.
+
+diff --git a/backend/locking/handle.cc b/backend/locking/handle.cc
+index d314c11..425ddf9 100644
+--- a/backend/locking/handle.cc
++++ b/backend/locking/handle.cc
+@@ -38,8 +38,11 @@ LockHandle::LockHandle(LockManager* manager, TransactionID tid,
+       priority_(priority) {}
+ 
+ LockHandle::~LockHandle() {
+-  absl::MutexLock lock(mu_);
+-  try_abort_transaction_fn_ = nullptr;
++  // CloudBurrow (#2959): a handle destroyed without UnlockAll (its
++  // transaction's session deleted, or the transaction dropped, before a
++  // commit or rollback) releases its locks, as Spanner releases an abandoned
++  // transaction's, and leaves no pointer to it in the lock manager.
++  manager_->Forget(this);
+ }
+ 
+ void LockHandle::EnqueueLock(const LockRequest& request) {
+@@ -90,6 +93,11 @@ bool LockHandle::CanBeWounded() {
+   return try_abort_transaction_fn_ != nullptr;
+ }
+ 
++void LockHandle::ClearAbortFn() {
++  absl::MutexLock lock(mu_);
++  try_abort_transaction_fn_ = nullptr;
++}
++
+ void LockHandle::Reset() {
+   absl::MutexLock lock(mu_);
+   status_ = absl::OkStatus();
+diff --git a/backend/locking/handle.h b/backend/locking/handle.h
+index a263142..111fa38 100644
+--- a/backend/locking/handle.h
++++ b/backend/locking/handle.h
+@@ -127,6 +127,10 @@ class LockHandle {
+   // Resets the state of this handle.
+   void Reset() ABSL_LOCKS_EXCLUDED(mu_);
+ 
++  // CloudBurrow (#2959): makes the handle one that can no longer be wounded
++  // (its transaction is going away); LockManager::Forget calls it.
++  void ClearAbortFn() ABSL_LOCKS_EXCLUDED(mu_);
++
+   // The LockManager which this LockHandle interacts with.
+   LockManager* const manager_;
+ 
+diff --git a/backend/locking/manager.cc b/backend/locking/manager.cc
+index 4cb0e3e..855b2af 100644
+--- a/backend/locking/manager.cc
++++ b/backend/locking/manager.cc
+@@ -401,6 +401,32 @@ void LockManager::UnlockAll(LockHandle* handle) {
+   handle->Reset();
+ }
+ 
++void LockManager::Forget(LockHandle* handle) {
++  absl::MutexLock lock(mu_);
++  // Under mu_, nothing can be wounding this handle (Wound runs under mu_),
++  // and once its entries are gone nothing can reach it.
++  handle->ClearAbortFn();
++  bool released = false;
++  auto h = holders_.find(handle->tid());
++  if (h != holders_.end() && h->second.handle == handle) {
++    holders_.erase(h);
++    released = true;
++  }
++  auto w = waiters_.find(handle->tid());
++  if (w != waiters_.end() && w->second.handle == handle) {
++    waiters_.erase(w);
++    released = true;
++  }
++  if (committing_ && committing_tid_ == handle->tid()) {
++    // A transaction destroyed between ReserveCommitTimestamp and
++    // MarkCommitted never commits: let the next commit run.
++    pending_commit_timestamp_ = absl::InfiniteFuture();
++    committing_ = false;
++    pending_commit_cvar_.SignalAll();
++  }
++  if (released) lock_released_cvar_.SignalAll();
++}
++
+ absl::StatusOr<absl::Time> LockManager::ReserveCommitTimestamp(
+     LockHandle* handle) {
+   absl::MutexLock lock(mu_);
+diff --git a/backend/locking/manager.h b/backend/locking/manager.h
+index 1976daf..a37afe7 100644
+--- a/backend/locking/manager.h
++++ b/backend/locking/manager.h
+@@ -107,6 +107,11 @@ class LockManager {
+       ABSL_LOCKS_EXCLUDED(mu_);
+   absl::Status MarkCommitted(LockHandle* handle) ABSL_LOCKS_EXCLUDED(mu_);
+   void WaitForSafeRead(absl::Time read_time) ABSL_LOCKS_EXCLUDED(mu_);
++  // CloudBurrow (#2959): called by ~LockHandle. Releases the handle's locks
++  // and drops every entry that points to it (its holder and waiter entries,
++  // and its commit if it was committing), all under mu_, so no other
++  // transaction can reach the handle once it is destroyed.
++  void Forget(LockHandle* handle) ABSL_LOCKS_EXCLUDED(mu_);
+ 
+   // CloudBurrow (#2388): locks are held per row and key range, by many
+   // transactions at once, as Spanner's are: a request waits only for the
+diff --git a/backend/locking/manager_test.cc b/backend/locking/manager_test.cc
+index f39f656..e5e1f16 100644
+--- a/backend/locking/manager_test.cc
++++ b/backend/locking/manager_test.cc
+@@ -468,6 +468,62 @@ TEST_F(LockManagerTest, SchemaChangeLockConflictsWithEveryRow) {
+   txn->UnlockAll();
+ }
+ 
++// CloudBurrow (#2959): a handle destroyed while it holds a row lock (its
++// session deleted before a commit or rollback) releases the lock, as Spanner
++// releases an abandoned transaction's, and leaves no pointer to it behind: a
++// younger writer of the row gets it at once, without waiting or wounding.
++TEST_F(LockManagerTest, DestroyedHandleReleasesItsLocks) {
++  std::atomic<int> wounded(0);
++  auto busy = [&]() {
++    ++wounded;
++    return absl::AbortedError("busy");
++  };
++  std::unique_ptr<LockHandle> older =
++      manager()->CreateHandle(TransactionID(1), busy, TransactionPriority(1));
++  older->EnqueueLock(Row(LockMode::kExclusive, "SingerInfo", 1));
++  GOOGLESQL_EXPECT_OK(older->Wait());
++  older.reset();
++
++  std::unique_ptr<LockHandle> younger =
++      manager()->CreateHandle(TransactionID(2), busy, TransactionPriority(2));
++  ResetLockWaitsForThisThread();
++  younger->EnqueueLock(Row(LockMode::kExclusive, "SingerInfo", 1));
++  GOOGLESQL_EXPECT_OK(younger->Wait());
++  EXPECT_TRUE(TakeLockWaitsForThisThread().empty());
++  EXPECT_EQ(wounded, 0);
++  younger->UnlockAll();
++}
++
++// CloudBurrow (#2959): a waiting writer is let through when the holder's
++// handle is destroyed, and a handle destroyed mid-commit lets the next
++// commit run.
++TEST_F(LockManagerTest, DestroyedHandleFreesWaitersAndCommits) {
++  auto busy = []() { return absl::AbortedError("busy"); };
++  std::unique_ptr<LockHandle> older =
++      manager()->CreateHandle(TransactionID(1), busy, TransactionPriority(1));
++  std::unique_ptr<LockHandle> younger =
++      manager()->CreateHandle(TransactionID(2), busy, TransactionPriority(2));
++  older->EnqueueLock(Row(LockMode::kExclusive, "SingerInfo", 1));
++  GOOGLESQL_EXPECT_OK(older->Wait());
++  GOOGLESQL_EXPECT_OK(older->ReserveCommitTimestamp().status());
++
++  std::atomic<bool> granted(false);
++  std::atomic<bool> reserved(false);
++  std::thread waiter([&]() {
++    younger->EnqueueLock(Row(LockMode::kExclusive, "SingerInfo", 1));
++    granted = younger->Wait().ok();
++    reserved = younger->ReserveCommitTimestamp().ok();
++  });
++  absl::SleepFor(absl::Milliseconds(200));
++  EXPECT_FALSE(granted);
++  older.reset();
++  waiter.join();
++  EXPECT_TRUE(granted);
++  EXPECT_TRUE(reserved);
++  GOOGLESQL_EXPECT_OK(younger->MarkCommitted());
++  younger->UnlockAll();
++}
++
+ }  // namespace
+ 
+ }  // namespace backend
+diff --git a/backend/transaction/read_write_transaction.cc b/backend/transaction/read_write_transaction.cc
+index 8ca3b9c..f250b77 100644
+--- a/backend/transaction/read_write_transaction.cc
++++ b/backend/transaction/read_write_transaction.cc
+@@ -737,6 +737,13 @@ absl::Status ReadWriteTransaction::Rollback() {
+   });
+ }
+ 
++ReadWriteTransaction::~ReadWriteTransaction() {
++  // TryAbort, which a lock manager calls to wound this transaction, reads
++  // mu_ and state_: destroy the handle (which leaves the lock manager under
++  // its mutex, so no wound is running or can start) before them.
++  lock_handle_.reset();
++}
++
+ absl::Status ReadWriteTransaction::TryAbort() {
+   if (!mu_.try_lock()) {
+     return error::CouldNotObtainTransactionMutex(id());
+diff --git a/backend/transaction/read_write_transaction.h b/backend/transaction/read_write_transaction.h
+index 5a52b73..65b3c5b 100644
+--- a/backend/transaction/read_write_transaction.h
++++ b/backend/transaction/read_write_transaction.h
+@@ -106,6 +106,10 @@ class ReadWriteTransaction : public RowReader, public RowWriter {
+   // OK only if the transaction could successfully be aborted.
+   absl::Status TryAbort() ABSL_LOCKS_EXCLUDED(mu_);
+ 
++  // CloudBurrow (#2959): releases the transaction's locks first (its lock
++  // handle's destructor), before any member TryAbort reads is destroyed.
++  ~ReadWriteTransaction();
++
+   absl::Status Invalidate() ABSL_LOCKS_EXCLUDED(mu_);
+ 
+   absl::StatusOr<absl::Time> GetCommitTimestamp() ABSL_LOCKS_EXCLUDED(mu_);
+diff --git a/frontend/entities/session.cc b/frontend/entities/session.cc
+index 46714ac..a6c09c4 100644
+--- a/frontend/entities/session.cc
++++ b/frontend/entities/session.cc
+@@ -219,7 +219,7 @@ absl::StatusOr<std::unique_ptr<Transaction>> Session::CreateReadOnly(
+       database_->backend()->CreateReadOnlyTransaction(read_only_options));
+   return std::make_unique<Transaction>(std::move(read_only_transaction),
+                                        database_->backend()->query_engine(),
+-                                       options, usage);
++                                       options, usage, database_);
+ }
+ 
+ absl::StatusOr<std::unique_ptr<Transaction>> Session::CreateReadWrite(
+@@ -238,7 +238,7 @@ absl::StatusOr<std::unique_ptr<Transaction>> Session::CreateReadWrite(
+ 
+   return std::make_unique<Transaction>(std::move(read_write_transaction),
+                                        database_->backend()->query_engine(),
+-                                       options, usage);
++                                       options, usage, database_);
+ }
+ 
+ absl::StatusOr<std::shared_ptr<Transaction>> Session::FindAndUseTransaction(
+diff --git a/frontend/entities/transaction.cc b/frontend/entities/transaction.cc
+index cec9cbc..eb4d5e1 100644
+--- a/frontend/entities/transaction.cc
++++ b/frontend/entities/transaction.cc
+@@ -97,8 +97,10 @@ Transaction::Transaction(
+                  std::unique_ptr<backend::ReadOnlyTransaction>>
+         backend_transaction,
+     const backend::QueryEngine* query_engine,
+-    const spanner_api::TransactionOptions& options, const Usage& usage)
+-    : transaction_(std::move(backend_transaction)),
++    const spanner_api::TransactionOptions& options, const Usage& usage,
++    std::shared_ptr<Database> database)
++    : database_(std::move(database)),
++      transaction_(std::move(backend_transaction)),
+       query_engine_(query_engine),
+       usage_type_(usage),
+       type_(TypeFromTransactionOptions(options)),
+diff --git a/frontend/entities/transaction.h b/frontend/entities/transaction.h
+index 1585be7..5972e36 100644
+--- a/frontend/entities/transaction.h
++++ b/frontend/entities/transaction.h
+@@ -111,7 +111,8 @@ class Transaction {
+                   backend_transaction,
+               const backend::QueryEngine* query_engine,
+               const spanner_api::TransactionOptions& options,
+-              const Usage& usage);
++              const Usage& usage,
++              std::shared_ptr<Database> database = nullptr);
+ 
+   // Mark the transaction as closed. This indicates that the transaction is no
+   // longer valid in the context of its owning session.  For example, prior
+@@ -247,6 +248,13 @@ class Transaction {
+   // Returns true if the transaction is in the given state.
+   bool HasState(const backend::ReadWriteTransaction::State& state) const;
+ 
++  // CloudBurrow (#2959): the database the transaction runs in. Declared
++  // before transaction_, so it is destroyed after it: the backend
++  // transaction's lock handle points to the database's lock manager, which
++  // must outlive it (a multiplexed session keeps transactions after a
++  // DropDatabase).
++  std::shared_ptr<Database> database_;
++
+   // The underlying backend transaction.
+   std::variant<std::unique_ptr<backend::ReadWriteTransaction>,
+                std::unique_ptr<backend::ReadOnlyTransaction>>

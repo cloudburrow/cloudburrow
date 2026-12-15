@@ -3526,3 +3526,6 @@ storage	c	TestCloudIdentityInboundSSO1959	2
 storage	c	TestMonitoringGroupsMatchResourceMetadata	2
 storage	c	TestOrgPolicyCustomConstraintsPubSubSchemasSnapshots	2
 vpcvms	b	TestSharedVPCIndividualSubnetsThroughTheBrowser2140	10
+# #2959 (2026-12-14, an estimate until a CI run measures it): five rounds of a held row lock, its session deleted, five sessions
+# made and deleted and a second writer that commits, a few RPCs each, on the database spannerDataClient makes.
+emulators	c	TestSpannerDeletedSessionReleasesLocks2959	5
