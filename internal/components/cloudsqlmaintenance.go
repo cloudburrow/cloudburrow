@@ -79,6 +79,7 @@ var CloudSQLMaintenanceReleases = map[string][]CloudSQLRelease{
 		{"MYSQL_8_4_11.R20260912.00_00", CloudSQLMySQL8411PriorImage},
 		{"MYSQL_8_4_11.R20260921.00_00", CloudSQLMySQLImage},
 	},
+	"MYSQL_9_7": {{"MYSQL_9_7_4.R20261214.00_00", CloudSQLMySQL97Image}},
 }
 
 // CloudSQLMaintenanceImage is the image of version's maintenance version

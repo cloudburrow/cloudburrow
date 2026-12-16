@@ -109,7 +109,9 @@
 //     https://docs.cloud.google.com/sql/docs/postgres/flags and
 //     https://docs.cloud.google.com/sql/docs/mysql/flags, whole "Supported
 //     flags" table). Covered versions: POSTGRES_13 ... POSTGRES_18 and
-//     MYSQL_8_0, MYSQL_8_4. A row with no version note applies to every
+//     MYSQL_8_0, MYSQL_8_4, MYSQL_9_7 (#2829, re-read 2026-12-16: "removed
+//     in MySQL 9.7" -> myUpTo84, "supported in MySQL 9.7 and later" ->
+//     my97). A row with no version note applies to every
 //     covered version (pgAll / mysqlAll); "Supported in PostgreSQL N and
 //     later" -> pgFrom(N) (notes with N <= 13 mean all); "renamed in 16" /
 //     "deprecated for PostgreSQL 17" -> pgUpTo(15) / pgUpTo(16); MySQL notes
@@ -175,8 +177,13 @@ func pgUpTo(n int) []string { return pgRange(pgFirst, n) }
 
 var (
 	pgAll    = pgRange(pgFirst, pgLast)
-	mysqlAll = []string{"MYSQL_8_0", "MYSQL_8_4"}
+	mysqlAll = []string{"MYSQL_8_0", "MYSQL_8_4", "MYSQL_9_7"}
 	my80     = []string{"MYSQL_8_0"}
+	// myUpTo84 is a flag MySQL 9.7 removed ("The flag is removed in MySQL
+	// 9.7", "Flag not supported in MySQL 9.7 and later"); my97 one it
+	// added ("supported in MySQL 9.7 and later for Cloud SQL"), #2829.
+	myUpTo84 = []string{"MYSQL_8_0", "MYSQL_8_4"}
+	my97     = []string{"MYSQL_9_7"}
 )
 
 const maxInt32 = 2147483647
@@ -420,7 +427,7 @@ var documentedFlags = []flagDef{
 	{Name: "wal_writer_flush_after", Type: "INTEGER", AppliesTo: pgAll, MinValue: i64(0), MaxValue: i64(maxInt32)},
 	{Name: "work_mem", Type: "INTEGER", AppliesTo: pgAll, MinValue: i64(64), MaxValue: i64(maxInt32)},
 
-	// ---------------- MySQL 8.0 / 8.4 ----------------
+	// ---------------- MySQL 8.0 / 8.4 / 9.7 ----------------
 	{Name: "activate_all_roles_on_login", Type: "BOOLEAN", AppliesTo: mysqlAll},
 	{Name: "autocommit", Type: "BOOLEAN", AppliesTo: mysqlAll},
 	{Name: "auto_increment_increment", Type: "INTEGER", AppliesTo: mysqlAll, MinValue: i64(1), MaxValue: i64(65535)},
@@ -503,7 +510,7 @@ var documentedFlags = []flagDef{
 	{Name: "innodb_io_capacity_max", Type: "INTEGER", AppliesTo: mysqlAll, MinValue: i64(100), MaxValue: i64(100000)},
 	{Name: "innodb_lock_wait_timeout", Type: "INTEGER", AppliesTo: mysqlAll, MinValue: i64(1), MaxValue: i64(1073741824)},
 	{Name: "innodb_log_buffer_size", Type: "INTEGER", AppliesTo: mysqlAll, MinValue: i64(262144), MaxValue: i64(4294967295), RequiresRestart: true},
-	{Name: "innodb_log_file_size", Type: "INTEGER", AppliesTo: mysqlAll, MinValue: i64(4194304), MaxValue: i64(274877906944), RequiresRestart: true},
+	{Name: "innodb_log_file_size", Type: "INTEGER", AppliesTo: myUpTo84, MinValue: i64(4194304), MaxValue: i64(274877906944), RequiresRestart: true},
 	{Name: "innodb_lru_scan_depth", Type: "INTEGER", AppliesTo: mysqlAll, MinValue: i64(100), MaxValue: i64(9223372036854775807)},
 	{Name: "innodb_max_dirty_pages_pct", Type: "FLOAT", AppliesTo: mysqlAll, MinValue: i64(0)}, // documented 0 ... 99.99
 	{Name: "innodb_old_blocks_pct", Type: "INTEGER", AppliesTo: mysqlAll, MinValue: i64(5), MaxValue: i64(95)},
@@ -568,8 +575,8 @@ var documentedFlags = []flagDef{
 	{Name: "read_only", Type: "BOOLEAN", AppliesTo: mysqlAll},
 	{Name: "read_rnd_buffer_size", Type: "INTEGER", AppliesTo: mysqlAll, MinValue: i64(1), MaxValue: i64(maxInt32)},
 	{Name: "replica_net_timeout", Type: "INTEGER", AppliesTo: mysqlAll, MinValue: i64(1), MaxValue: i64(31536000)},
-	{Name: "replica_parallel_type", Type: "STRING", AppliesTo: mysqlAll, AllowedStringValues: []string{"DATABASE", "LOGICAL_CLOCK"}}, // row says "only available for MySQL 8.4 and later" but gives 8.0.26/8.0.27 defaults; see header
-	{Name: "replica_parallel_workers", Type: "INTEGER", AppliesTo: mysqlAll},                                                         // same "8.4 and later" note as replica_parallel_type; see header
+	{Name: "replica_parallel_type", Type: "STRING", AppliesTo: myUpTo84, AllowedStringValues: []string{"DATABASE", "LOGICAL_CLOCK"}}, // row says "only available for MySQL 8.4 and later" but gives 8.0.26/8.0.27 defaults; see header
+	{Name: "replica_parallel_workers", Type: "INTEGER", AppliesTo: myUpTo84},                                                         // same "8.4 and later" note as replica_parallel_type; see header
 	{Name: "replica_preserve_commit_order", Type: "BOOLEAN", AppliesTo: mysqlAll},
 	{Name: "replica_skip_errors", Type: "STRING", AppliesTo: mysqlAll, RequiresRestart: true},
 	{Name: "replica_type_conversions", Type: "STRING", AppliesTo: mysqlAll, AllowedStringValues: []string{"ALL_LOSSY", "ALL_NON_LOSSY", "ALL_SIGNED", "ALL_UNSIGNED"}},
@@ -610,6 +617,19 @@ var documentedFlags = []flagDef{
 	{Name: "updatable_views_with_limit", Type: "INTEGER", AppliesTo: mysqlAll, MinValue: i64(0), MaxValue: i64(1)},
 	{Name: "wait_timeout", Type: "INTEGER", AppliesTo: mysqlAll, MinValue: i64(1), MaxValue: i64(31536000)},
 	{Name: "windowing_use_high_precision", Type: "BOOLEAN", AppliesTo: mysqlAll},
+
+	// MySQL 9.7 and later only (#2829): the rows noted "supported in MySQL
+	// 9.7 and later for Cloud SQL", which the 9.7 release note's flag table
+	// (2026-08-13) adds (both re-read 2026-12-16).
+	{Name: "activate_mandatory_roles", Type: "BOOLEAN", AppliesTo: my97},
+	{Name: "caching_sha2_password_enforce_storage_format", Type: "BOOLEAN", AppliesTo: my97},
+	{Name: "caching_sha2_password_proxy_users", Type: "BOOLEAN", AppliesTo: my97},
+	{Name: "caching_sha2_password_storage_format", Type: "STRING", AppliesTo: my97, AllowedStringValues: []string{"CRYPT5", "PBKDF2_SHA512"}},
+	{Name: "connection_memory_status_limit", Type: "INTEGER", AppliesTo: my97, MinValue: i64(16777216), MaxValue: i64(9223372036854775807)},
+	{Name: "global_connection_memory_status_limit", Type: "INTEGER", AppliesTo: my97, MinValue: i64(16777216), MaxValue: i64(9223372036854775807)},
+	{Name: "innodb_native_foreign_keys", Type: "BOOLEAN", AppliesTo: my97},
+	{Name: "performance_schema_max_logger_classes", Type: "INTEGER", AppliesTo: my97, MinValue: i64(0), MaxValue: i64(200), RequiresRestart: true},
+	{Name: "table_open_cache_triggers", Type: "INTEGER", AppliesTo: my97, MinValue: i64(1), MaxValue: i64(524288), RequiresRestart: true},
 }
 
 const (

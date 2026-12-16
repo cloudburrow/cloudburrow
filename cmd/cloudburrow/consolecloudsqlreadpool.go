@@ -328,14 +328,14 @@ func readPoolNodesSection(in *sqladminapi.DatabaseInstance) (console.Section, bo
 }
 
 // sqlEditionOf is in's edition: settings.edition, or Cloud SQL's default
-// for its version (Enterprise Plus for MySQL 8.4 and PostgreSQL 16 and
-// later), as the Admin API takes it.
+// for its version (Enterprise Plus for MySQL 8.4 and 9.7 and PostgreSQL 16
+// and later), as the Admin API takes it.
 func sqlEditionOf(in *sqladminapi.DatabaseInstance) string {
 	if in.Settings != nil && in.Settings.Edition != "" {
 		return in.Settings.Edition
 	}
 	switch in.DatabaseVersion {
-	case "MYSQL_8_4", "POSTGRES_16", "POSTGRES_17", "POSTGRES_18":
+	case "MYSQL_8_4", "MYSQL_9_7", "POSTGRES_16", "POSTGRES_17", "POSTGRES_18":
 		return "ENTERPRISE_PLUS"
 	}
 	return "ENTERPRISE"

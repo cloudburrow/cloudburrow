@@ -454,6 +454,15 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Databases
 
+- Cloud SQL for MySQL 9.7: `MYSQL_9_7` is a database version (#2829), as Google documents it: 9.7.4
+  on the official `mysql:9.7.4` image, maintenance version `MYSQL_9_7_4.R20261214.00_00`,
+  Enterprise Plus by default, reached through the connectors and the Auth Proxy, and in the
+  console's version picker. MySQL 8.4 upgrades to it (an 8.0 instance goes to 8.4 first);
+  `flags.list` gives it 9.7's flags (those 9.7 removed are gone, the ones it added are there), a
+  flag of another MySQL version is refused, and accounts that still use `mysql_native_password`
+  are kept by the upgrade but cannot sign in, which the upgrade precheck reports. Vector search,
+  the Vertex AI integration and `skip_character_set_client_handshake` on 9.7 are 501 for now
+  (#3027).
 - Spanner: deleting a session while its read-write transaction holds row locks now releases those
   locks, as Spanner does, and the next transaction to write the same rows proceeds at once. Before,
   the locks were never released and the next writer used freed memory: the patched emulator crashed

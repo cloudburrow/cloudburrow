@@ -386,6 +386,9 @@ func (s *Server) preCheckMajorVersionUpgrade(r *http.Request, base, project stri
 		responses = append(responses, map[string]any{"messageType": "ERROR", "message": checkErr.Error(),
 			"actionsRequired": []any{"Resolve the error, then upgrade with instances.patch."}})
 	}
+	if checkErr == nil {
+		responses = append(responses, mysql97PrecheckFindings(r.Context(), e, target)...)
+	}
 	op := s.done(base, project, e, "PRE_CHECK_MAJOR_VERSION_UPGRADE", e.Instance())
 	pc := map[string]any{"kind": "sql#preCheckMajorVersionUpgradeContext", "targetDatabaseVersion": target, "preCheckResponse": responses}
 	s.mu.Lock()

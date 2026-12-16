@@ -127,9 +127,10 @@ func (s Spec) VectorIterative() (on bool, maxNeighbors int64) {
 }
 
 // mysql8036 reports whether a MySQL version is 8.0.36 or later: MYSQL_8_0
-// is 8.0.46 here (components.CloudSQLMySQL80Image).
+// is 8.0.46 here (components.CloudSQLMySQL80Image), and MYSQL_9_7 (#2829)
+// is later.
 func mysql8036(v string) bool {
-	if v == "MYSQL_8_0" || v == "MYSQL_8_4" || strings.HasPrefix(v, "MYSQL_8_4_") {
+	if v == "MYSQL_8_0" || v == "MYSQL_8_4" || strings.HasPrefix(v, "MYSQL_8_4_") || mysql97(v) {
 		return true
 	}
 	if minor, ok := strings.CutPrefix(v, "MYSQL_8_0_"); ok {
@@ -150,6 +151,19 @@ func vectorRefusal(spec Spec) error {
 		if !mysql8036(spec.DatabaseVersion) {
 			return Errorf(http.StatusBadRequest, "Invalid request: flag %s is supported only in MySQL 8.0.36 and later, not %s.", f.Name, spec.DatabaseVersion)
 		}
+		if mysql97(spec.DatabaseVersion) {
+			return unimplemented("flag "+f.Name+" on "+spec.DatabaseVersion, mysql97VectorWhy)
+		}
 	}
 	return nil
 }
+
+// mysql97 is whether v is MySQL 9.7 (#2829).
+func mysql97(v string) bool { return v == "MYSQL_9_7" || strings.HasPrefix(v, "MYSQL_9_7_") }
+
+// mysql97VectorWhy is why MySQL 9.7's vector search and Vertex AI
+// integration are 501 (#3027): Cloud SQL for MySQL 9.7 stores embeddings
+// in MySQL's own VECTOR type, whose built-in functions the 8.0 and 8.4
+// builds' vector functions would collide with, and that build is not made.
+const mysql97VectorWhy = "MySQL 9.7's vector search (the community VECTOR type) and Vertex AI integration are not built yet (#3027); " +
+	"MYSQL_8_0 and MYSQL_8_4 have both"

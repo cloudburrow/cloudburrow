@@ -28,6 +28,7 @@ func TestComponentImagesArePinnedByDigest(t *testing.T) {
 		"CloudSQLPostgres1710Image":   CloudSQLPostgres1710Image,
 		"CloudSQLPostgres184Image":    CloudSQLPostgres184Image,
 		"CloudSQLMySQL8411PriorImage": CloudSQLMySQL8411PriorImage,
+		"CloudSQLMySQL97Image":        CloudSQLMySQL97Image,
 		"CloudSQLPostgres96Image":     CloudSQLPostgres96Image, "CloudSQLPostgres10Image": CloudSQLPostgres10Image,
 		"CloudSQLPostgres11Image": CloudSQLPostgres11Image, "CloudSQLPostgres12Image": CloudSQLPostgres12Image,
 		"XtraBackup80Image": XtraBackup80Image, "XtraBackup24Image": XtraBackup24Image,

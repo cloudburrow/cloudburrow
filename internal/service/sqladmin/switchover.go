@@ -77,15 +77,16 @@ var drReplicateFlags = map[string]bool{"replicate_do_db": true, "replicate_ignor
 	"replicate_wild_do_table": true, "replicate_ignore_table": true, "replicate_wild_ignore_table": true}
 
 // editionOf is spec's edition: settings.edition, or Cloud SQL's default,
-// Enterprise Plus for MySQL 8.4 and PostgreSQL 16 and later ("PostgreSQL
-// 16, 17 and 18: Enterprise Plus", docs.cloud.google.com/sql/docs/postgres/
-// editions-intro) and Enterprise for the others.
+// Enterprise Plus for MySQL 8.4 and 9.7 and PostgreSQL 16 and later
+// ("PostgreSQL 16, 17 and 18: Enterprise Plus", docs.cloud.google.com/sql/
+// docs/postgres/editions-intro; "MySQL 9.7: Enterprise Plus", .../mysql/
+// editions-intro, re-read 2026-12-16, #2829) and Enterprise for the others.
 func editionOf(spec Spec) string {
 	if ed, _ := spec.Settings["edition"].(string); ed != "" {
 		return ed
 	}
 	switch spec.DatabaseVersion {
-	case "MYSQL_8_4", "POSTGRES_16", "POSTGRES_17", "POSTGRES_18":
+	case "MYSQL_8_4", "MYSQL_9_7", "POSTGRES_16", "POSTGRES_17", "POSTGRES_18":
 		return "ENTERPRISE_PLUS"
 	}
 	return "ENTERPRISE"
