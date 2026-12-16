@@ -1058,6 +1058,7 @@ dataflow	c	TestDataflowProvidedCdcDataGeneratorSpanner	115
 dataflow	c	TestDataflowProvidedCdcDataGeneratorMySQL	145
 dataflow	c	TestDataflowProvidedSpannerToSourceDb	95
 dataflow	c	TestDataflowProvidedBigtableChangeStreamsToHBase	392
+dataflow	c	TestDataflowProvidedBigtableChangeStreamsToVectorSearch	120
 dataflow	c	TestDataflowProvidedKafkaToBigQuerySecure	364
 dataflow	c	TestDataflowProvidedKafkaToBigQueryYaml	191
 dataflow	c	TestDataflowProvidedKafkaToBigtableYaml	120

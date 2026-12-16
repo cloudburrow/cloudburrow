@@ -7494,6 +7494,7 @@
         "method": "google.cloud.aiplatform.v1.IndexService/RemoveDatapoints",
         "status": "Verified",
         "tests": [
+          "test/compat/dataflowvectorsearch2569_test.go:42 TestDataflowProvidedBigtableChangeStreamsToVectorSearch",
           "test/compat/vectorsearch2360_test.go:433 TestGcloudAIVectorSearch",
           "test/compat/vectorsearch2360_test.go:719 TestPythonAIPlatformVectorSearch",
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
@@ -7513,6 +7514,7 @@
         "method": "google.cloud.aiplatform.v1.IndexService/UpsertDatapoints",
         "status": "Verified",
         "tests": [
+          "test/compat/dataflowvectorsearch2569_test.go:42 TestDataflowProvidedBigtableChangeStreamsToVectorSearch",
           "test/compat/vectorsearch2360_test.go:433 TestGcloudAIVectorSearch",
           "test/compat/vectorsearch2360_test.go:719 TestPythonAIPlatformVectorSearch",
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch",
@@ -31522,6 +31524,7 @@
           "test/compat/dataflowspannermigration2266_test.go:128 TestDataflowProvidedSourceDbToSpannerMySQL",
           "test/compat/dataflowspannermigration2266_test.go:211 TestGcloudDataflowProvidedSourceDbToSpannerPostgres",
           "test/compat/dataflowspannermigration2266_test.go:256 TestDataflowProvidedSpannerToSourceDb",
+          "test/compat/dataflowvectorsearch2569_test.go:42 TestDataflowProvidedBigtableChangeStreamsToVectorSearch",
           "test/compat/dataflowvpc2266_test.go:120 TestDataflowProvidedKafkaToKafkaOnItsVPC",
           "test/compat/dataflowvpc2266_test.go:173 TestDataflowProvidedKafkaToKafkaFirewallDenies",
           "test/compat/dataflowyaml2255_test.go:80 TestGcloudDataflowYAMLRun",
