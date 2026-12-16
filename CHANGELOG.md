@@ -890,6 +890,10 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- Console terminal: a newly opened drawer tab no longer sometimes says "Reattached" in place of "Connected"
+  (#3010). The shell starts sending output as soon as it opens, and when its first prompt arrived before the tab
+  attached, the console counted that waiting output as a resume. Only a later attach to the same shell, by its
+  session id, is reported as resumed now; the first prompt is still shown.
 - Filestore: an instance's NFS server no longer sometimes exits at start with "Cannot bind NLM tcp6 socket, error 98
   (Address already in use)", which failed CreateInstance (#3004). Its lock manager was on 32803, inside Linux's
   ephemeral port range, and the NSM status monitor, started before it, listened on a port the kernel picks from that
