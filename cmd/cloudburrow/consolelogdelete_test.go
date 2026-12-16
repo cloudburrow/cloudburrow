@@ -25,7 +25,7 @@ import (
 // API is called, and a failure carries the API's own message.
 func TestConsoleDeleteLogThroughDeleteLog(t *testing.T) {
 	ctx := context.Background()
-	store := logging.NewStore(logging.DefaultLimit)
+	store := logging.NewStore()
 	svc := &loggingService{store: store, api: logging.NewServer(store)}
 
 	srv := console.New("127.0.0.1:0", func(context.Context) console.Status { return console.Status{} })

@@ -1,18 +1,21 @@
 // Package logging implements the Cloud Logging write and read API
 // (google.logging.v2.LoggingServiceV2) for local development (#304).
 //
-// Google publishes no Logging emulator. This keeps entries in a bounded
-// in-memory store: WriteLogEntries, ListLogEntries with a documented filter
-// subset (see filter.go), ListLogs, DeleteLog, TailLogEntries (tail.go) and
-// ListMonitoredResourceDescriptors (descriptors.go). Log-based metrics, sinks,
-// exclusions, buckets, views, links and settings are stored by Admin
-// (admin.go, buckets.go, links.go). Entries may belong to any of the four
-// parents (parent.go, #1395). Entries do not survive a restart, in any mode.
+// Google publishes no Logging emulator. This keeps entries in a store that
+// ages them out by each bucket's retention (retention.go), their bodies
+// spilled to disk past a memory budget (spill.go): WriteLogEntries,
+// ListLogEntries with a documented filter subset (see filter.go), ListLogs,
+// DeleteLog, TailLogEntries (tail.go) and ListMonitoredResourceDescriptors
+// (descriptors.go). Log-based metrics, sinks, exclusions, buckets, views,
+// links and settings are stored by Admin (admin.go, buckets.go, links.go).
+// Entries may belong to any of the four parents (parent.go, #1395).
+// Entries do not survive a restart, in any mode.
 package logging
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -37,20 +40,15 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/resource"
 )
 
-// DefaultLimit is how many entries the store keeps before the oldest go.
-// Cloud Logging keeps a bucket's entries for its retention, however many;
-// this is CloudBurrow's own bound, for the in-memory index of entries
-// whose bodies are on disk (spill.go). It was 20,000 until main run
-// 49172733506: postgis_tiger_geocoder's script under auto_explain wrote
-// about 24,000 plans, and pushed out the plans a client wrote before them.
-const DefaultLimit = 100000
-
-// Store is a bounded, ordered log store. It holds DefaultResidentBytes of
-// entries in memory and spills the oldest entries' bodies to disk past
-// that (spill.go); only its count bound drops entries.
+// Store is an ordered log store. Cloud Logging keeps a bucket's entries
+// for the bucket's retention, however many there are, so the store has no
+// count bound: an entry goes when every bucket holding it has aged it out
+// (retention.go, #2895), or by DeleteLog, a project's purge or a reset.
+// It holds DefaultResidentBytes of entries in memory and spills the oldest
+// entries' bodies to disk past that (spill.go), keeping a small stub of
+// each in memory.
 type Store struct {
-	mu    sync.Mutex
-	limit int
+	mu sync.Mutex
 	// residentLimit is how many bytes of entries stay in memory.
 	residentLimit int64
 	// bytes is the in-memory entries' wire size, proto.Size's sum (a
@@ -65,6 +63,12 @@ type Store struct {
 	spillDir    string
 	spillFailed bool
 	cold        int
+	// pins are the reads that read spilled bodies back after they let go
+	// of mu (pin); dead are the spilled entries the store forgot while
+	// one was open, so such a read skips them rather than taking a stub
+	// for the entry (spill.go).
+	pins int
+	dead map[*loggingpb.LogEntry]struct{}
 	// routed is where sinks sent an entry beyond its own parent's _Default
 	// bucket (#1395), for the entries that went anywhere else.
 	routed map[*loggingpb.LogEntry]*route
@@ -102,12 +106,9 @@ func (s *Store) subscribe(fn func(*loggingpb.LogEntry)) (cancel func()) {
 	return func() { s.mu.Lock(); delete(s.tails, id); s.mu.Unlock() }
 }
 
-// NewStore returns a store keeping at most limit entries.
-func NewStore(limit int) *Store {
-	if limit <= 0 {
-		limit = DefaultLimit
-	}
-	return &Store{limit: limit, residentLimit: DefaultResidentBytes}
+// NewStore returns an empty store.
+func NewStore() *Store {
+	return &Store{residentLimit: DefaultResidentBytes}
 }
 
 // Observe sets who is told about each written entry.
@@ -127,6 +128,14 @@ type route struct {
 func (s *Store) Reset() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.pins > 0 {
+		for _, e := range s.entries {
+			if s.dead == nil {
+				s.dead = map[*loggingpb.LogEntry]struct{}{}
+			}
+			s.dead[e] = struct{}{}
+		}
+	}
 	s.entries, s.routed, s.bytes = nil, nil, 0
 	s.spilled, s.cold, s.spillFailed = nil, 0, false
 	s.compactLocked()
@@ -179,7 +188,6 @@ func (s *Store) appendAs(es []*loggingpb.LogEntry, routes map[*loggingpb.LogEntr
 	for e, r := range routes {
 		s.routed[e] = r
 	}
-	s.evictLocked()
 	s.spillLocked(len(es))
 	obs := s.observe
 	tails := make([]func(*loggingpb.LogEntry), 0, len(s.tails))
@@ -195,26 +203,6 @@ func (s *Store) appendAs(es []*loggingpb.LogEntry, routes map[*loggingpb.LogEntr
 			fn(e)
 		}
 	}
-}
-
-// evictLocked drops the oldest entries while the store holds more than
-// its limit of entries. The caller holds s.mu.
-func (s *Store) evictLocked() {
-	over := max(len(s.entries)-s.limit, 0)
-	if over == 0 {
-		return
-	}
-	for _, e := range s.entries[:over] {
-		s.forgetLocked(e)
-	}
-	s.cold = max(s.cold-over, 0)
-	defer s.compactLocked()
-	// In place, so a full store's every write does not allocate the
-	// whole slice again (#1594): the soak's 20 entries a second each
-	// copied 20,000 pointers into a new array once the store was full.
-	n := copy(s.entries, s.entries[over:])
-	clear(s.entries[n:])
-	s.entries = s.entries[:n]
 }
 
 func (s *Store) snapshot() []*loggingpb.LogEntry {
@@ -244,10 +232,22 @@ func (s *Store) inBucket(ref bucketRef, e *loggingpb.LogEntry) bool {
 // _Default bucket, the parent's own entries an exclusion did not keep out,
 // and, in any bucket, the entries sinks routed to it (#1395, #1404).
 func (s *Store) bucketEntries(ref bucketRef) []*loggingpb.LogEntry {
-	name := ref.name()
-	own := ref.location == "global" && builtinBucket(ref.bucket)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.bucketEntriesLocked(ref)
+}
+
+// pinnedBucketEntries is bucketEntries, pinned (spill.go's pin) for a read
+// that reads the entries' bodies back one at a time.
+func (s *Store) pinnedBucketEntries(ref bucketRef) ([]*loggingpb.LogEntry, func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.bucketEntriesLocked(ref), s.pin()
+}
+
+func (s *Store) bucketEntriesLocked(ref bucketRef) []*loggingpb.LogEntry {
+	name := ref.name()
+	own := ref.location == "global" && builtinBucket(ref.bucket)
 	var out []*loggingpb.LogEntry
 	for _, e := range s.entries {
 		r := s.routed[e]
@@ -281,6 +281,10 @@ type Server struct {
 	d deliverer
 	// vol counts what sinks route and log buckets take (volume.go, #2021).
 	vol volumes
+	// sweep is held while entries are aged out (retention.go, #2895);
+	// nextSweep is when writes next do it, by the Logging clock.
+	sweep     sync.Mutex
+	nextSweep time.Time
 }
 
 // UseAdmin makes the project exclusions admin stores apply to writes: an
@@ -291,21 +295,12 @@ type Server struct {
 // by in a linked dataset (#1602).
 func (s *Server) UseAdmin(a *Admin) {
 	s.admin = a
-	a.useEntries(func(ref bucketRef) ([]*loggingpb.LogEntry, error) {
-		es, err := s.readBucket(context.Background(), ref)
-		if err != nil {
-			return nil, err
-		}
-		out := make([]*loggingpb.LogEntry, len(es))
-		for i, e := range es {
-			if out[i], err = s.store.full(e); err != nil {
-				return nil, apierror.Internal(err, "reading %s", ref.name())
-			}
-		}
-		return out, nil
+	a.useEntries(func(ref bucketRef) (entryStream, func(), error) {
+		return s.streamBucket(context.Background(), ref)
 	})
 	a.copies.mu.Lock()
 	a.clock = s.clock
+	a.copies.spoolDir = func() string { s.store.mu.Lock(); defer s.store.mu.Unlock(); return s.store.spillDir }
 	a.copies.mu.Unlock()
 }
 
@@ -318,12 +313,17 @@ func (s *Server) CountMatching(project, filter string, since time.Time) (int, er
 		return 0, err
 	}
 	n := 0
+	release := s.store.hold()
+	defer release()
 	for _, e := range s.store.snapshot() {
 		p, _, err := resource.ParseLogName(e.GetLogName())
 		if err != nil || p != project || e.GetTimestamp().AsTime().Before(since) {
 			continue
 		}
 		whole, err := s.store.full(e)
+		if errors.Is(err, errEntryGone) {
+			continue
+		}
 		if err != nil {
 			return 0, err
 		}
@@ -547,6 +547,7 @@ func (s *Server) WriteLogEntries(ctx context.Context, req *loggingpb.WriteLogEnt
 		s.deliver(deliveries)
 		s.linkWrites(out, routes, gens) // #1423, analytics.go
 		s.countIngestion(out, routes)
+		s.expireDue(now) // retention.go, #2895
 	}
 	if !req.GetDryRun() {
 		s.countHits(hits)
@@ -667,10 +668,11 @@ func (s *Server) ListLogEntries(ctx context.Context, req *loggingpb.ListLogEntri
 	seen := map[cursor]bool{}
 	now := s.clock()
 	for _, src := range sources {
-		es, err := s.readBucket(ctx, src.bucket)
+		es, release, err := s.readBucket(ctx, src.bucket)
 		if err != nil {
 			return nil, apierror.Wrap(err)
 		}
+		defer release()
 		m, err := src.matcher(req.GetFilter(), match, now)
 		if err != nil {
 			return nil, apierror.Wrap(err)
@@ -681,8 +683,12 @@ func (s *Server) ListLogEntries(ctx context.Context, req *loggingpb.ListLogEntri
 				continue
 			}
 			// A spilled entry is read back to be matched, and only its
-			// stub kept until its page is cut (spill.go).
+			// stub kept until its page is cut (spill.go). One aged out or
+			// deleted since the snapshot is not listed.
 			whole, err := s.store.full(e)
+			if errors.Is(err, errEntryGone) {
+				continue
+			}
 			if err != nil {
 				return nil, apierror.Internal(err, "listing entries")
 			}
@@ -714,6 +720,9 @@ func (s *Server) ListLogEntries(ctx context.Context, req *loggingpb.ListLogEntri
 	page := make([]*loggingpb.LogEntry, 0, end-start)
 	for _, e := range found[start:end] {
 		whole, err := s.store.full(e)
+		if errors.Is(err, errEntryGone) {
+			continue
+		}
 		if err != nil {
 			return nil, apierror.Internal(err, "listing entries")
 		}

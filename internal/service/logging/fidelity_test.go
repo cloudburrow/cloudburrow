@@ -31,7 +31,7 @@ func texts(st *Store) []string {
 // With partial_success, the valid entries are written and the invalid one is
 // reported by index in WriteLogEntriesPartialErrors, as the proto documents.
 func TestPartialSuccessWritesTheValidEntries(t *testing.T) {
-	st := NewStore(100)
+	st := NewStore()
 	s := NewServer(st)
 	noResource := textEntry("orphan")
 	req := &loggingpb.WriteLogEntriesRequest{
@@ -85,7 +85,7 @@ func TestPartialSuccessWritesTheValidEntries(t *testing.T) {
 }
 
 func TestEntryAndRequestLimits(t *testing.T) {
-	st := NewStore(100)
+	st := NewStore()
 	s := NewServer(st)
 	fixed := time.Date(2026, 9, 26, 12, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return fixed }
@@ -152,7 +152,7 @@ func list(t *testing.T, s *Server, filter, order, token string) *loggingpb.ListL
 }
 
 func TestPageTokenIsScopedToTheListing(t *testing.T) {
-	st := NewStore(100)
+	st := NewStore()
 	s := NewServer(st)
 	for i := 0; i < 5; i++ {
 		if _, err := s.WriteLogEntries(context.Background(), &loggingpb.WriteLogEntriesRequest{
@@ -189,7 +189,7 @@ func TestPageTokenIsScopedToTheListing(t *testing.T) {
 func TestWriteBetweenPagesNeitherDuplicatesNorSkips(t *testing.T) {
 	for _, order := range []string{"timestamp asc", "timestamp desc"} {
 		t.Run(order, func(t *testing.T) {
-			st := NewStore(100)
+			st := NewStore()
 			s := NewServer(st)
 			clock := time.Date(2026, 9, 26, 12, 0, 0, 0, time.UTC)
 			s.now = func() time.Time { clock = clock.Add(time.Second); return clock }

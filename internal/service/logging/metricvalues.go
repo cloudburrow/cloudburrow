@@ -2,6 +2,7 @@ package logging
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -85,6 +86,8 @@ func (s *Server) MetricSamples(project, name string, from, to time.Time) ([]Metr
 	if err != nil {
 		return nil, err
 	}
+	release := s.store.hold()
+	defer release()
 	var entries []*loggingpb.LogEntry
 	if b := m.GetBucketName(); b != "" {
 		ref, err := parseBucket("bucket_name", b)
@@ -119,6 +122,9 @@ func (s *Server) MetricSamples(project, name string, from, to time.Time) ([]Metr
 			continue
 		}
 		e, err := s.store.full(e)
+		if errors.Is(err, errEntryGone) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -262,6 +268,8 @@ func (s *Server) MatchEntries(project, filter string, extractors map[string]stri
 		}
 		labels[k] = x
 	}
+	release := s.store.hold()
+	defer release()
 	var out []MetricSample
 	for _, e := range s.store.snapshot() {
 		p, _, err := resource.ParseLogName(e.GetLogName())
@@ -276,6 +284,9 @@ func (s *Server) MatchEntries(project, filter string, extractors map[string]stri
 			continue
 		}
 		e, err := s.store.full(e)
+		if errors.Is(err, errEntryGone) {
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}

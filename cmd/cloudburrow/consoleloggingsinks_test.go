@@ -23,7 +23,7 @@ import (
 func sinksConsole(t *testing.T) (*httptest.Server, *loggingService, hierarchyProvider, string) {
 	t.Helper()
 	reg := resourcemanager.New(store.NewMemory())
-	st := logging.NewStore(100)
+	st := logging.NewStore()
 	svc := &loggingService{store: st, api: logging.NewServer(st), admin: logging.NewAdmin(store.NewMemory()), hierarchy: reg}
 	svc.api.UseAdmin(svc.admin)
 	svc.admin.UseHierarchy(loggingHierarchy{reg})

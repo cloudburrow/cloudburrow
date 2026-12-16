@@ -17,7 +17,7 @@ import (
 // 1 MB extension script) reaches postgres.log truncated to fit, not
 // refused with InvalidArgument; a short line is written whole.
 func TestAlloyDBLogWriterTruncates2659(t *testing.T) {
-	srv := logging.NewServer(logging.NewStore(100))
+	srv := logging.NewServer(logging.NewStore())
 	write := alloyDBLogWriter(func() *logging.Server { return srv })
 	at := time.Now().UTC()
 	base := alloydb.LogLine{Instance: "projects/proj-1/locations/us-central1/clusters/c/instances/i", Project: "proj-1",

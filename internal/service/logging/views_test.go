@@ -18,7 +18,7 @@ import (
 // A view's filter and a bucket's retention apply when it is read (#1410).
 func TestViewFilterAndRetentionOnRead(t *testing.T) {
 	ctx := context.Background()
-	srv := NewServer(NewStore(0))
+	srv := NewServer(NewStore())
 	a := NewAdmin(store.NewMemory())
 	srv.UseAdmin(a)
 	cs := a.ConfigServer()

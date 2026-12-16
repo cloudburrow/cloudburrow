@@ -86,7 +86,7 @@ func TestSettingsCMEK(t *testing.T) {
 func TestCMEKEntriesAtRest(t *testing.T) {
 	ctx := context.Background()
 	k := kms.NewServer(store.NewMemory())
-	srv := NewServer(NewStore(0))
+	srv := NewServer(NewStore())
 	a := NewAdmin(store.NewMemory())
 	srv.UseAdmin(a)
 	a.UseKeys(cmek.Keys{KMS: func() cmek.KMS { return cmek.InProcess(k) }})

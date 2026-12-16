@@ -72,6 +72,7 @@ import (
 	"cloud.google.com/go/logging/apiv2/loggingpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
@@ -463,22 +464,34 @@ func (a *Admin) logNow() time.Time {
 // linkedRows are es, those inside the retention at now, as rows of the
 // bucket's dataset, each listing the views that hold it.
 func linkedRows(es []*loggingpb.LogEntry, views []bucketView, now time.Time, days int32) (rows []map[string]any, ids []string) {
-	cutoff := now.Add(-time.Duration(days) * 24 * time.Hour)
+	cutoff := retentionCutoff(now, days)
 	for _, e := range es {
-		if e.GetTimestamp().AsTime().Before(cutoff) {
-			continue
+		if row, ok := linkedViewRow(e, views, cutoff); ok {
+			rows, ids = append(rows, row), append(ids, e.GetInsertId())
 		}
-		in := []any{}
-		for _, v := range views {
-			if v.match == nil || v.match(e) {
-				in = append(in, v.id)
-			}
-		}
-		row := linkedRow(e)
-		row[LinkedViewsColumn] = in
-		rows, ids = append(rows, row), append(ids, e.GetInsertId())
 	}
 	return rows, ids
+}
+
+func retentionCutoff(now time.Time, days int32) time.Time {
+	return now.Add(-time.Duration(days) * 24 * time.Hour)
+}
+
+// linkedViewRow is e as a row of the bucket's dataset, listing the views
+// that hold it, and false for an entry past the retention's cutoff.
+func linkedViewRow(e *loggingpb.LogEntry, views []bucketView, cutoff time.Time) (map[string]any, bool) {
+	if e.GetTimestamp().AsTime().Before(cutoff) {
+		return nil, false
+	}
+	in := []any{}
+	for _, v := range views {
+		if v.match == nil || v.match(e) {
+			in = append(in, v.id)
+		}
+	}
+	row := linkedRow(e)
+	row[LinkedViewsColumn] = in
+	return row, true
 }
 
 // appendRows streams rows into a dataset, in insertAll's recommended
@@ -491,6 +504,57 @@ func appendRows(ctx context.Context, l LinkedDatasets, project, dataset string, 
 			first = err
 		}
 	}
+	return first
+}
+
+// streamBatchBytes is the most entry bytes streamRows puts in one batch:
+// tabledata.insertAll's 10 MB request limit
+// (docs.cloud.google.com/bigquery/quotas#streaming_inserts).
+const streamBatchBytes = 10_000_000
+
+// streamRows fills a dataset from a bucket's stream (#2895), a batch of
+// insertAll's recommended 500 rows, or of 10 MB of entries, at a time, so
+// it holds one batch's entries, not the bucket's. As appendRows, a failed
+// batch does not stop the rest, and the first failure is returned; a
+// failed read of the bucket stops it.
+func streamRows(ctx context.Context, l LinkedDatasets, project, dataset string, each entryStream, views []bucketView, now time.Time, days int32) error {
+	if each == nil {
+		return nil
+	}
+	cutoff := retentionCutoff(now, days)
+	rows, ids := make([]map[string]any, 0, 500), make([]string, 0, 500)
+	var first error
+	batch := 0
+	flush := func() {
+		if len(rows) == 0 {
+			return
+		}
+		batch = 0
+		if err := l.Append(ctx, project, dataset, rows, ids); err != nil && first == nil {
+			first = err
+		}
+		// New slices: Append may keep the ones it was given.
+		rows, ids = make([]map[string]any, 0, 500), make([]string, 0, 500)
+	}
+	err := each(func(e *loggingpb.LogEntry) error {
+		row, ok := linkedViewRow(e, views, cutoff)
+		if !ok {
+			return nil
+		}
+		n := proto.Size(e)
+		if batch+n > streamBatchBytes {
+			flush()
+		}
+		rows, ids = append(rows, row), append(ids, e.GetInsertId())
+		if batch += n; len(rows) == 500 {
+			flush()
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	flush()
 	return first
 }
 
@@ -536,15 +600,18 @@ func (a *Admin) syncLink(ctx context.Context, ref bucketRef, l *loggingpb.Link, 
 		a.linkSync.gen = map[string]uint64{}
 	}
 	a.linkSync.gen[key]++
-	var entries []*loggingpb.LogEntry
+	// The entries are snapshotted under the lock, and read after it.
+	var each entryStream
+	release := func() {}
 	if entriesOf != nil {
 		var err error
-		if entries, err = entriesOf(ref); err != nil {
+		if each, release, err = entriesOf(ref); err != nil {
 			a.linkSync.snap.Unlock()
 			return err
 		}
 	}
 	a.linkSync.snap.Unlock()
+	defer release()
 	if !fresh {
 		if err := a.linked.Delete(ctx, project, dataset); err != nil {
 			return linkError(project, dataset, err)
@@ -557,8 +624,7 @@ func (a *Admin) syncLink(ctx context.Context, ref bucketRef, l *loggingpb.Link, 
 		a.linkSync.skew = map[string]time.Duration{}
 	}
 	a.linkSync.skew[key] = skew
-	rows, ids := linkedRows(entries, views, a.logNow(), days)
-	if err := appendRows(ctx, a.linked, project, dataset, rows, ids); err != nil {
+	if err := streamRows(ctx, a.linked, project, dataset, each, views, a.logNow(), days); err != nil {
 		if fresh {
 			_ = a.linked.Delete(ctx, project, dataset)
 		}

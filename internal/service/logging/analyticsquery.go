@@ -78,13 +78,14 @@ func (a *Admin) AnalyticsDataset(ctx context.Context, bucket, fallback string) (
 	l, p := a.linked, project
 	drop = func() { _ = l.Delete(context.WithoutCancel(ctx), p, dataset) }
 	if entriesOf != nil {
-		es, err := entriesOf(ref)
+		each, release, err := entriesOf(ref)
 		if err != nil {
 			drop()
 			return "", "", nil, err
 		}
-		rows, ids := linkedRows(es, views, a.logNow(), days)
-		if err := appendRows(ctx, a.linked, project, dataset, rows, ids); err != nil {
+		err = streamRows(ctx, a.linked, project, dataset, each, views, a.logNow(), days)
+		release()
+		if err != nil {
 			drop()
 			return "", "", nil, linkError(project, dataset, err)
 		}

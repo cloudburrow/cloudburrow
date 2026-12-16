@@ -1,6 +1,7 @@
 package logging
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -164,6 +165,41 @@ func (s *Store) forgetLocked(e *loggingpb.LogEntry) {
 		delete(s.spilled, e)
 		s.spill.live -= int64(ref.n)
 	}
+	if s.pins > 0 {
+		if s.dead == nil {
+			s.dead = map[*loggingpb.LogEntry]struct{}{}
+		}
+		s.dead[e] = struct{}{}
+	}
+}
+
+// hold pins (pin) a read that snapshots entries after it, until release.
+func (s *Store) hold() (release func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.pin()
+}
+
+// errEntryGone is full's error for an entry the store forgot (aged out,
+// deleted) after a pinned read took it: for a spilled one, its stub.
+var errEntryGone = errors.New("the entry is no longer stored")
+
+// pin marks a read that took entries' stubs under s.mu and reads their
+// bodies back after letting go of it: an entry forgotten meanwhile is then
+// errEntryGone to full, and a spilled one never handed out as its stub. The caller holds s.mu, and
+// calls the returned unpin, once, when the read is done.
+func (s *Store) pin() (unpin func()) {
+	s.pins++
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			s.mu.Lock()
+			if s.pins--; s.pins == 0 {
+				s.dead = nil
+			}
+			s.mu.Unlock()
+		})
+	}
 }
 
 // compactLocked rewrites the spill file without its dead records once they
@@ -216,6 +252,10 @@ func (s *Store) compactLocked() {
 // store spilled, the entry read back from disk.
 func (s *Store) full(e *loggingpb.LogEntry) (*loggingpb.LogEntry, error) {
 	s.mu.Lock()
+	if _, gone := s.dead[e]; gone {
+		s.mu.Unlock()
+		return nil, errEntryGone
+	}
 	ref, ok := s.spilled[e]
 	if !ok {
 		s.mu.Unlock()

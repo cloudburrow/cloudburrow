@@ -30,7 +30,7 @@ func TestConsoleSchedulerLogsAndEditSteps(t *testing.T) {
 	}))
 	t.Cleanup(target.Close)
 
-	st := logging.NewStore(logging.DefaultLimit)
+	st := logging.NewStore()
 	logs := &loggingService{store: st, api: logging.NewServer(st)}
 	svc := &schedulerService{cfg: config.Config{BindAddress: "127.0.0.1", Mode: config.ModeEphemeral}}
 	svc.useLogging(func(ctx context.Context, e *loggingpb.LogEntry) error {

@@ -94,7 +94,7 @@ func TestMetricsPersistAcrossAdmins(t *testing.T) {
 }
 
 func TestExclusionsDropEntriesAndCountMatching(t *testing.T) {
-	st := NewStore(100)
+	st := NewStore()
 	srv := NewServer(st)
 	a := NewAdmin(store.NewMemory())
 	srv.UseAdmin(a)
@@ -162,7 +162,7 @@ func sevOf(s string) ltype.LogSeverity { return ltype.LogSeverity(ltype.LogSever
 // reads a metric over JSON, through the transcoder cmd/cloudburrow builds.
 func TestRESTMetricsAreTranscoded(t *testing.T) {
 	a := NewAdmin(store.NewMemory())
-	api := NewServer(NewStore(10))
+	api := NewServer(NewStore())
 	srv := httptest.NewServer(NewRESTHandler(func(g grpc.ServiceRegistrar) { api.Register(g); a.Register(g) }))
 	defer srv.Close()
 	ctx := context.Background()

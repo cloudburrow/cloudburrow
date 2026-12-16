@@ -22,7 +22,7 @@ import (
 // Logging API answers 501, and the page draws no picker. The picker's choice
 // is the resource filter, which a log's entries carry as their resource.
 func TestConsoleLogNamePicker(t *testing.T) {
-	st := logging.NewStore(100)
+	st := logging.NewStore()
 	svc := &loggingService{store: st, api: logging.NewServer(st), admin: logging.NewAdmin(store.NewMemory())}
 	svc.api.UseAdmin(svc.admin)
 	srv := console.New("127.0.0.1:0", nil)

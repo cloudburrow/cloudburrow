@@ -19,7 +19,7 @@ import (
 // ingestion counts each entry once per project bucket that stores it.
 func TestSinkVolumes(t *testing.T) {
 	ctx := context.Background()
-	s := NewServer(NewStore(0))
+	s := NewServer(NewStore())
 	a := NewAdmin(store.NewMemory())
 	s.UseAdmin(a)
 	f := newFakeDest()

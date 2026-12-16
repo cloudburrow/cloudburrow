@@ -46,7 +46,7 @@ func (m *memObjects) WriteObject(_ context.Context, bucket, name, _ string, data
 // copy CANCELLED, and a failed write ends it FAILED.
 func TestCopyLogEntries(t *testing.T) {
 	ctx := context.Background()
-	st := NewStore(0)
+	st := NewStore()
 	srv := NewServer(st)
 	a := NewAdmin(store.NewMemory())
 	srv.UseAdmin(a)
@@ -217,7 +217,7 @@ func httpCode(err error) int {
 // the account, read back through its Operations binding.
 func TestCopyLogEntriesFromBillingAccount(t *testing.T) {
 	ctx := context.Background()
-	st := NewStore(0)
+	st := NewStore()
 	srv := NewServer(st)
 	a := NewAdmin(store.NewMemory())
 	srv.UseAdmin(a)

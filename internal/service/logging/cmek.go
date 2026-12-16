@@ -240,11 +240,82 @@ func (s *Server) seal(ctx context.Context, e *loggingpb.LogEntry, name, key stri
 
 // readBucket is what ref holds, as a read sees it: for a bucket with a
 // customer-managed key, each entry opened from its sealed copy, and a
-// refusal while the key cannot be used.
-func (s *Server) readBucket(ctx context.Context, ref bucketRef) ([]*loggingpb.LogEntry, error) {
-	es := s.store.bucketEntries(ref)
+// refusal while the key cannot be used. The snapshot is pinned (spill.go)
+// until release is called: an entry the store forgets meanwhile is
+// errEntryGone to full.
+func (s *Server) readBucket(ctx context.Context, ref bucketRef) (es []*loggingpb.LogEntry, release func(), err error) {
+	es, release = s.store.pinnedBucketEntries(ref)
+	r, err := s.bucketReader(ctx, ref)
+	if err != nil {
+		release()
+		return nil, nil, err
+	}
+	if r == nil {
+		return es, release, nil
+	}
+	out := make([]*loggingpb.LogEntry, 0, len(es))
+	for _, e := range es {
+		opened, err := r(e)
+		if err != nil {
+			release()
+			return nil, nil, err
+		}
+		out = append(out, opened)
+	}
+	return out, release, nil
+}
+
+// entryStream calls fn with each entry of a snapshot of a bucket, whole,
+// one at a time; fn's error stops it and is returned. It is called at most
+// once.
+type entryStream func(fn func(*loggingpb.LogEntry) error) error
+
+// streamBucket snapshots what ref holds now and streams it (#2895): each
+// spilled body is read back from disk for fn and let go of after it, and
+// each sealed copy opened, so a read of a large bucket (CopyLogEntries, a
+// linked dataset, a Log Analytics query) holds one entry's body at a time,
+// not the bucket's. An entry aged out or deleted after the snapshot is
+// skipped. The caller calls release once it is done, streamed or not.
+func (s *Server) streamBucket(ctx context.Context, ref bucketRef) (each entryStream, release func(), err error) {
+	es, unpin := s.store.pinnedBucketEntries(ref)
+	r, err := s.bucketReader(ctx, ref)
+	if err != nil {
+		unpin()
+		return nil, nil, err
+	}
+	each = func(fn func(*loggingpb.LogEntry) error) error {
+		for i, e := range es {
+			es[i] = nil // the snapshot lets go of what it has handed out
+			if r != nil {
+				opened, err := r(e)
+				if err != nil {
+					return err
+				}
+				e = opened
+			}
+			whole, err := s.store.full(e)
+			if errors.Is(err, errEntryGone) {
+				continue
+			}
+			if err != nil {
+				return apierror.Internal(err, "reading %s", ref.name())
+			}
+			if err := fn(whole); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return each, unpin, nil
+}
+
+// bucketReader is how a read of ref sees each of its stored entries: nil
+// for a bucket without a customer-managed key, where it sees them as
+// stored, else the entry opened from its sealed copy. It refuses while the
+// key cannot be used.
+func (s *Server) bucketReader(ctx context.Context, ref bucketRef) (func(*loggingpb.LogEntry) (*loggingpb.LogEntry, error), error) {
 	if s.admin == nil {
-		return es, nil
+		return nil, nil
 	}
 	if err := s.admin.readable(ctx, ref); err != nil {
 		return nil, err
@@ -252,12 +323,11 @@ func (s *Server) readBucket(ctx context.Context, ref bucketRef) ([]*loggingpb.Lo
 	_, ok := s.admin.bucketProbe(ref)
 	keys := s.admin.cmekKeys()
 	if !ok {
-		return es, nil
+		return nil, nil
 	}
 	name := ref.name()
 	agent := serviceAccount(ref.parent)
-	out := make([]*loggingpb.LogEntry, 0, len(es))
-	for _, e := range es {
+	return func(e *loggingpb.LogEntry) (*loggingpb.LogEntry, error) {
 		s.store.mu.Lock()
 		r := s.store.routed[e]
 		var sealed cmek.Sealed
@@ -270,6 +340,9 @@ func (s *Server) readBucket(ctx context.Context, ref bucketRef) ([]*loggingpb.Lo
 			// Written while the key could not encrypt: sealed now.
 			if key := s.admin.bucketKey(name); key != "" {
 				whole, err := s.store.full(e)
+				if errors.Is(err, errEntryGone) {
+					return e, nil
+				}
 				if err != nil {
 					return nil, apierror.Internal(err, "an entry of %s", name)
 				}
@@ -285,8 +358,7 @@ func (s *Server) readBucket(ctx context.Context, ref bucketRef) ([]*loggingpb.Lo
 			}
 		}
 		if !has {
-			out = append(out, e)
-			continue
+			return e, nil
 		}
 		raw, err := keys.Open(ctx, ref.parent.id, agent, sealed, []byte(name))
 		if err != nil {
@@ -296,9 +368,8 @@ func (s *Server) readBucket(ctx context.Context, ref bucketRef) ([]*loggingpb.Lo
 		if err := proto.Unmarshal(raw, opened); err != nil {
 			return nil, apierror.Internal(err, "an entry of %s", name)
 		}
-		out = append(out, opened)
-	}
-	return out, nil
+		return opened, nil
+	}, nil
 }
 
 // At rest (#1972): an entry that only customer-managed buckets hold (an
