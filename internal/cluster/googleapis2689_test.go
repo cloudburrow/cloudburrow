@@ -112,7 +112,7 @@ func TestSetGoogleDNSGoogleAPIs2689(t *testing.T) {
 	if !strings.Contains(joined, "rewrite stop name regex") || !strings.Contains(joined, relayTarget2689) {
 		t.Errorf("the patch lacks the rule:\n%s", joined)
 	}
-	if n := strings.Count(joined, "rollout restart deployment coredns"); n != 1 {
+	if n := strings.Count(joined, coreDNSRestartCall); n != 1 {
 		t.Errorf("%d restarts", n)
 	}
 	done := must(CorefileWithGoogleAPIs(must(CorefileWithGoogle(kindCorefile136)), relayTarget2689))
