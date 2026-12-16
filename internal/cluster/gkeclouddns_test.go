@@ -69,7 +69,7 @@ func TestGKEFirstDNSForwardsRestartCoreDNS(t *testing.T) {
 		if err := g.SetDNSForwards(context.Background(), kind, f); err != nil {
 			t.Fatal(err)
 		}
-		if got := r.ran("rollout restart deployment coredns"); got != tc.restart {
+		if got := r.ran(coreDNSRestartCall); got != tc.restart {
 			t.Errorf("restarted %v, want %v; calls %v", got, tc.restart, r.calls)
 		}
 		if tc.restart && !r.ran("rollout status deployment coredns") {

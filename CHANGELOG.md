@@ -54,6 +54,16 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   domain) spent CoreDNS's 5 seconds before SERVFAIL. The activator's dial of the autoscaler never got through. The
   relay now starts as soon as Cloud DNS asks for it, before the cluster's pods start. Docker Desktop, where pods
   reach this machine through host.docker.internal, was not affected.
+- `up` no longer fails to serve the metadata server to the instance's cluster because CoreDNS was restarted twice in
+  one second (#2998, main run 49711450474, memorystore 14/19 and computevms 7/12: "restart CoreDNS: ... if restart
+  has already been triggered within the past second"). Since the change above, Cloud DNS makes its first write to
+  CoreDNS while `up` sets the metadata server's. Both read the Corefile, wrote their own edit of it and ran
+  `kubectl rollout restart`, which marks a restart to the second and refuses a second one in the same second; the
+  later write could also drop the other's lines. Every change to a cluster's CoreDNS (its Corefile and its restarts)
+  now goes through one path, one change at a time per cluster: each edits the Corefile the one before it left, and
+  a restart waits for the one before it to roll out. A restart marks CoreDNS's pod template with the Corefile's
+  digest and the time to the nanosecond, so one right after another is a new rollout, never refused, and CoreDNS
+  ends up running the newest Corefile.
 - When a readiness wait of `up` runs out, `up.log` now holds why: the pods that are not Ready (their description
   without the containers' environment, their last log lines, current and previous), the namespace's last events,
   the cluster's CoreDNS Corefile and CoreDNS's last lines. `up --detach` prints that block when it fails.
