@@ -111,6 +111,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   (main run 49301631734, memorystore 3/18, TestValkeyMaintenanceV1Beta2467).
 
 ### Testing
+- The compat tests that run the mysql client through the Cloud SQL Auth Proxy in a container
+  (TestCloudSQLMySQLVectorNearestTo2666, TestCloudSQLMySQLVectorPreviewProcedures2666 and
+  TestCloudSQLMySQLVectorMySQLClient2545) read the container's stdout and stderr apart, stdout first, then stderr.
+  With no terminal the client buffers its stdout but not its stderr, so one shared buffer took an error's `ERROR`
+  mid-line ahead of rows still to be flushed, and the error parser missed it (main run 49763715780, sql 13/35,
+  #3013). Every expected line, the warning, the fallback count and the three errors in order are checked as before.
 - The Bigtable request-log compat test (TestBigtableCallsReachMetricsAndTheRequestLog) waits up to 20 s for the
   refused GetClientConfiguration call's INVALID_ARGUMENT entry in `/admin/events`, as it already did for the other
   calls, and now requires the method and the code in the same entry. The CLI reads the Bigtable front's call log
