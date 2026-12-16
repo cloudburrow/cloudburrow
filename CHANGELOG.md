@@ -34,6 +34,14 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   pod (after a flag change, say) is read the same way. Before, its utilization was the difference between the old
   pod's counter and the new one's, which was wrong.
 
+### Dataform
+- Pull from (and Push to) a remote branch over SSH no longer fails now and then with "No ED25519 host key is known
+  ... Host key verification failed" (main run 49749187297, crossservice 35/38,
+  TestDataformRemoteBranchesThroughThePage2299, #3007). Every call that reaches the remote wrote the repository's
+  SSH key and known_hosts again, truncating them first, while git's ssh in another call (the page's ahead/behind
+  read, say) read them, and found them empty. They are now rewritten only when they change, through a temporary
+  file renamed over the old one, so ssh always reads them whole.
+
 ### Cloud DNS
 - A VM no longer gets NXDOMAIN, or public DNS's answer, for a name of a private zone just after the zone is made,
   right after a first correct answer. The cluster's two CoreDNS pods each loaded the new zone's Corefile block on
