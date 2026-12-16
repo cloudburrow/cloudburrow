@@ -477,7 +477,8 @@ for n in "${SELECTED[@]}"; do
     # instance holds it; docs/alloydb.md), so empty is its normal value.
     # CLOUDSQL_CONNECTOR likewise: `env` exports the Cloud SQL connectors'
     # listener only when --cloudsql-connector moved it off 127.0.0.1:3307
-    # (#1364), and the tests dial 3307 when it is unset. The managedkafka
+    # (#1364), and the tests dial 3307 when it is unset, only after the
+    # instance under test's own report says it holds 3307 (#3031). The managedkafka
     # shard, which names it and passes no --cloudsql-connector, failed here
     # before any test ran (main's run 47033607547, PR #2456's 47207823942).
     if [ -z "$VALUE" ]; then

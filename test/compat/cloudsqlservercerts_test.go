@@ -43,7 +43,7 @@ func presentedServerCert(t *testing.T, svc *sqladmin.Service, project, instance 
 		t.Fatal(err)
 	}
 	b, _ := pem.Decode([]byte(eph.EphemeralCert.Cert))
-	addr := os.Getenv(EnvCloudSQLConnector)
+	addr := cloudSQLConnectorRedirect(t)
 	if addr == "" {
 		addr = net.JoinHostPort(cs.IpAddresses[0].IpAddress, "3307")
 	}

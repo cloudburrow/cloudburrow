@@ -30,6 +30,10 @@ func TestConnectorBindFailureNamesTheHolder(t *testing.T) {
 	if _, err := os.Stat(record); err != nil {
 		t.Fatalf("the listener recorded no holder: %v", err)
 	}
+	// The compat harness reads the holder by name (#3031).
+	if got := ConnectorHolder(held); got != "first" {
+		t.Errorf("ConnectorHolder(%s) = %q, want first", held, got)
+	}
 
 	second := NewServer("127.0.0.1:0", newFake())
 	if err := second.EnableConnector(held, t.TempDir()); err != nil {
@@ -58,6 +62,9 @@ func TestConnectorBindFailureNamesTheHolder(t *testing.T) {
 	}
 	if _, err := os.Stat(record); !os.IsNotExist(err) {
 		t.Errorf("the holder record outlived its listener: %v", err)
+	}
+	if got := ConnectorHolder(held); got != "" {
+		t.Errorf("ConnectorHolder(%s) after the holder stopped = %q, want none", held, got)
 	}
 	// A taken address with no record says it is not a CloudBurrow instance.
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

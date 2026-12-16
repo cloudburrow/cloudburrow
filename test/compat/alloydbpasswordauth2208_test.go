@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -40,7 +39,7 @@ func alloyDBIAMDialerOptions(h *Harness) []alloydbconn.Option {
 		// The host reaches an instance at its public IP (#2455).
 		alloydbconn.WithDefaultDialOptions(alloydbconn.WithPublicIP()),
 	}
-	if listener := os.Getenv(EnvAlloyDBConnector); listener != "" {
+	if listener := alloyDBConnectorRedirect(h.t); listener != "" {
 		opts = append(opts, alloydbconn.WithDialFunc(func(ctx context.Context, network, addr string) (net.Conn, error) {
 			if _, port, _ := net.SplitHostPort(addr); port != "5433" {
 				return nil, fmt.Errorf("the connector dialed %s, want port 5433", addr)
