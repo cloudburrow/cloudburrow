@@ -88,7 +88,11 @@ jobs:
           # arm runner's 16 GB ran out at 4 (killed, exit 137, compiling
           # GoogleSQL's resolved_ast_rewrite_visitor_*.cc, run 47052245831
           # twice); amd64 finished the same build at 4 in 1h32.
-          - { arch: amd64, runner: ubuntu-24.04, bazel_jobs: "4" }
+          # amd64 at 3 (2026-12-16): at 4 its runner stopped answering twice
+          # in a row, the last log line compiling GoogleSQL's
+          # resolved_ast_comparator.cc with 4 compilers running (run
+          # 49782978650, "The hosted runner lost communication").
+          - { arch: amd64, runner: ubuntu-24.04, bazel_jobs: "3" }
           - { arch: arm64, runner: ubuntu-24.04-arm, bazel_jobs: "2" }
     # Each architecture on its own runner: a C++ build under emulation
     # would not finish.
