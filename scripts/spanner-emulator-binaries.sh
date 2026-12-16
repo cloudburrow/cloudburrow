@@ -11,7 +11,12 @@
 #
 # It writes internal/spannerimage/bin/spanner-emulator-<version>-linux-<arch>.tar.gz
 # (emulator_main, gateway_main and the licence bundle), where <version> is internal/spannerimage.Version: the upstream
-# release and a hash of the patches, so a CLI ignores a build of other patches.
+# release and a hash of the patches and of what else decides the archive's
+# contents (Dockerfile.tail and licences/), so a CLI ignores a build of
+# other patches. The licence bundle holds the licences of the code the two
+# binaries link (licences/bundle.sh, #2719); before writing the archive the
+# script fails if it holds a GPL-family text (go run ./tools/spannerlicences
+# -check), so it needs Go.
 #
 # Usage: scripts/spanner-emulator-binaries.sh -arch amd64|arm64 [-out dir] [-test|-test-only] [-check]
 #        scripts/spanner-emulator-binaries.sh -version
@@ -57,9 +62,14 @@ commit=$(jq -r .emulator.commit "$src_json")
 dockerfile=$(jq -r .emulator.dockerfile "$src_json")
 bazel_patch=$(jq -r .googlesql.bazelPatch "$src_json")
 
-# The version names the upstream tag and a hash of every patch, in order.
-hash=$( { jq -r '.emulator.patches[], .googlesql.patches[]' "$src_json" | while read -r p; do
-  cat "$dir/$p"; done; } | shasum -a 256 | cut -c1-12)
+# The version names the upstream tag and a hash of every patch, in order,
+# then of Dockerfile.tail and every file under licences/ in byte order of
+# their paths (#2719: they decide the archive's licence bundle, and a
+# published version is never rebuilt). internal/spannerimage.PatchHash's
+# test hashes the same files.
+hash=$( { jq -r '.emulator.patches[], .googlesql.patches[]' "$src_json"; echo Dockerfile.tail;
+  (cd "$dir" && find licences -type f | LC_ALL=C sort); } | while read -r p; do
+  cat "$dir/$p"; done | shasum -a 256 | cut -c1-12)
 version="${tag#v}-cb.$hash"
 if [ "$print_version" = 1 ]; then
   echo "$version"
@@ -89,6 +99,13 @@ jq -r '.googlesql.patches[]' "$src_json" | while read -r p; do
   sed -n '/^diff --git /,$p' "$dir/$p" >> "$src/$bazel_patch"
 done
 
+# The licence bundle's script and the upstream licences it adds, and the
+# emulator's own LICENSE, which its .dockerignore keeps out of the build
+# context (licences/bundle.sh).
+cp -R "$dir/licences" "$src/cloudburrow_licences"
+mkdir -p "$src/cloudburrow_licences/cloud-spanner-emulator"
+cp "$src/LICENSE" "$src/cloudburrow_licences/cloud-spanner-emulator/LICENSE"
+
 # the upstream Dockerfile up to its Bazel step, then CloudBurrow's tail
 df="$build/Dockerfile"
 sed '/^# Build GoogleSQL to cache it/,$d' "$src/$dockerfile" > "$df"
@@ -113,6 +130,9 @@ docker buildx build "${common[@]}" --target binaries --output "type=local,dest=$
 for f in emulator_main gateway_main licenses.txt.gz; do
   [ -s "$bin/$f" ] || { echo "the build has no $f" >&2; exit 1; }
 done
+# No GPL-family text in the licence bundle (#2719), as tools/clilicences
+# -check holds the CLI's modules.
+(cd "$root" && GOOS='' GOARCH='' go run ./tools/spannerlicences -check "$bin/licenses.txt.gz") >&2
 if [ "$test" = 1 ]; then
   # A failing test stops here, before any archive is written (#2976).
   tests_start=$(date +%s)

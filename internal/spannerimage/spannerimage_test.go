@@ -9,9 +9,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -20,9 +22,10 @@ import (
 )
 
 // TestPatchHashMatchesThePatchSeries holds PatchHash to the patches
-// sources.json lists, in order, as scripts/spanner-emulator-binaries.sh hashes
-// them: a changed patch must change the archive's name, so a CLI ignores a
-// build of other patches.
+// sources.json lists, in order, then Dockerfile.tail and the files under
+// licences/ (#2719), as scripts/spanner-emulator-binaries.sh hashes them: a
+// changed patch or build must change the archive's name, so a CLI ignores
+// a build of other patches.
 func TestPatchHashMatchesThePatchSeries(t *testing.T) {
 	dir := filepath.Join("..", "..", "third_party", "spanner-emulator")
 	raw, err := os.ReadFile(filepath.Join(dir, "sources.json"))
@@ -44,8 +47,23 @@ func TestPatchHashMatchesThePatchSeries(t *testing.T) {
 	if src.Emulator.Tag != "v"+Upstream {
 		t.Errorf("sources.json pins %s, Upstream is %s", src.Emulator.Tag, Upstream)
 	}
+	files := append(src.Emulator.Patches, src.GoogleSQL.Patches...)
+	files = append(files, "Dockerfile.tail")
+	var licences []string
+	if err := filepath.WalkDir(filepath.Join(dir, "licences"), func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(dir, p)
+		licences = append(licences, filepath.ToSlash(rel))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(licences) // the script's LC_ALL=C sort
+	files = append(files, licences...)
 	h := sha256.New()
-	for _, p := range append(src.Emulator.Patches, src.GoogleSQL.Patches...) {
+	for _, p := range files {
 		b, err := os.ReadFile(filepath.Join(dir, p))
 		if err != nil {
 			t.Fatal(err)
@@ -53,7 +71,7 @@ func TestPatchHashMatchesThePatchSeries(t *testing.T) {
 		h.Write(b)
 	}
 	if got := hex.EncodeToString(h.Sum(nil))[:12]; got != PatchHash {
-		t.Errorf("the patches hash to %s; PatchHash is %s", got, PatchHash)
+		t.Errorf("the patches, Dockerfile.tail and licences/ hash to %s; PatchHash is %s", got, PatchHash)
 	}
 }
 

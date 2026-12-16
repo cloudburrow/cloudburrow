@@ -1705,7 +1705,8 @@ release no longer builds it (#2332):
   publishes them as this repository's prerelease `spanner-emulator-<version>`, never marked
   latest: the two archives, the licence bundle of each as `LICENSES-spanner-emulator-linux-<arch>.txt`,
   `SHA256SUMS` and a `prebuilt.json`. `<version>` is `scripts/spanner-emulator-binaries.sh
-  -version`, `internal/spannerimage.Version`: the upstream tag and a hash of the patches. It
+  -version`, `internal/spannerimage.Version`: the upstream tag and a hash of the patches,
+  `Dockerfile.tail` and `licences/` (whose `bundle.sh` writes the licence bundle, #2719). It
   refuses a version that already has a release or tag, so a published build is never replaced. Its
   two build jobs are the only jobs over 15 minutes on this path, and unavoidably: Bazel's output
   base is many gigabytes in a BuildKit cache mount that no later job can resume from. Nothing

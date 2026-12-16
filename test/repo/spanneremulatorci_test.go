@@ -122,19 +122,21 @@ func TestSpannerEmulatorFetch(t *testing.T) {
 	// A copy of the repository's parts the scripts read.
 	root := t.TempDir()
 	for _, p := range []string{"scripts/spanner-emulator-fetch.sh", "scripts/spanner-emulator-binaries.sh", "third_party/spanner-emulator/sources.json",
-		".github/scripts/bounded.sh", ".github/scripts/gh-api.sh"} {
+		"third_party/spanner-emulator/Dockerfile.tail", ".github/scripts/bounded.sh", ".github/scripts/gh-api.sh"} {
 		copyFile(t, filepath.Join(repoRoot, p), filepath.Join(root, p))
 	}
-	patches := filepath.Join(repoRoot, "third_party", "spanner-emulator", "patches")
-	if err := filepath.WalkDir(patches, func(p string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return err
+	// The patches and licences/, which the version hashes too (#2719).
+	for _, sub := range []string{"patches", "licences"} {
+		if err := filepath.WalkDir(filepath.Join(repoRoot, "third_party", "spanner-emulator", sub), func(p string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			rel, _ := filepath.Rel(repoRoot, p)
+			copyFile(t, p, filepath.Join(root, rel))
+			return nil
+		}); err != nil {
+			t.Fatal(err)
 		}
-		rel, _ := filepath.Rel(repoRoot, p)
-		copyFile(t, p, filepath.Join(root, rel))
-		return nil
-	}); err != nil {
-		t.Fatal(err)
 	}
 
 	// The releases the fake gh serves: <releases>/<tag>/<file>.

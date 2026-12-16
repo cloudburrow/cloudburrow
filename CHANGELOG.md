@@ -845,6 +845,16 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- Releases: `LICENSES-spanner-emulator.txt` now holds the licences of the code the embedded Spanner emulator links,
+  54 files instead of about 300 (#2719). It was collected as Google's emulator build collects it, every `LICENSE`
+  and `COPYING` file of every repository Bazel fetched, so it also held the GPL texts of tools that only build it
+  (GNU m4, Make, Bison, pkg-config, the JDKs of Bazel's Java toolchain, LZ4's command-line program). It now also
+  holds licences the old bundle missed: the emulator's own, PostgreSQL's (its PostgreSQL dialect), zstd's,
+  differential-privacy's, LZ4's library's, c-ares', nlohmann/json's, BoringSSL's fiat-crypto's, golang.org/x/text's,
+  and the gRPC and gRPC-Go `NOTICE` files. Each build, its publication and
+  each release check that it holds no GPL, LGPL, AGPL or SSPL text (`go run ./tools/spannerlicences -check`), as
+  `tools/clilicences -check` does for the CLI. The emulator is rebuilt as 1.5.58-cb.60d531c55959; its behaviour is
+  unchanged.
 - Cloud Run: an instance that stops, for a deleted service or revision, scale-in, scale to zero or an old revision's
   retirement, gets Cloud Run's 10 seconds from SIGTERM to SIGKILL once its requests are drained (#2945, #2955).
   Knative gives a revision's pods its request timeout (300 s by default) as one grace for the drain and the SIGTERM

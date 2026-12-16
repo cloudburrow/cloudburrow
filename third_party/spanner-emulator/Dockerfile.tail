@@ -7,7 +7,11 @@
 # emulator, and --jobs bounds the compilers' memory (BAZEL_JOBS). The
 # `binaries` stage is what the script exports; `up` layers it on a pinned
 # distroless base as upstream's release stage does (internal/spannerimage).
-# The `patch-tests` stage runs the patches' regression tests.
+# The `patch-tests` stage runs the patches' regression tests. The licence
+# bundle holds only what the two binaries link (#2719): upstream's collects
+# every LICENSE and COPYING file of every external repository, build tools'
+# GPL texts included; licences/bundle.sh, which the build script copies
+# into the sources as cloudburrow_licences/, says how.
 WORKDIR /src
 
 # Copy over the emulator code base into the container.
@@ -32,10 +36,11 @@ RUN --mount=type=cache,id=cloudburrow-spanner-emulator-bazel,target=/root/.cache
       //binaries:gateway_main \
     && mkdir -p /out \
     && cp bazel-bin/binaries/emulator_main bazel-bin/binaries/gateway_main_/gateway_main /out/ \
-    && for file in $(find -L bazel-src/external -name "LICENSE" -o -name "COPYING"); do \
-         echo "----"; echo $file; echo "----"; cat $file; \
-       done > /out/licenses.txt \
-    && gzip /out/licenses.txt
+    && bash cloudburrow_licences/bundle.sh /src/cloudburrow_licences -c opt -- \
+      //binaries:emulator_main \
+      //binaries:gateway_main \
+      > /out/licenses.txt \
+    && gzip -n /out/licenses.txt
 
 # The patches' regression tests (patches/cloud-spanner-emulator/0003,
 # 0008's and 0009's lock manager tests, and the upstream query engine and
