@@ -96,3 +96,24 @@ func TestCPURateRefusesWhatItCannotMeasure(t *testing.T) {
 		}
 	})
 }
+
+// TestKubeletSummaryKeepsAPodsStartTime2999: a pod's startTime, from which
+// its CPU time counts, as the kubelet's summary sends it (read from a kind
+// node's /stats/summary on 2026-12-16): AlloyDB's first CPU reading of a
+// new server is over the time since it.
+func TestKubeletSummaryKeepsAPodsStartTime2999(t *testing.T) {
+	t.Parallel()
+	raw := `{"pods":[{"podRef":{"name":"local-path-provisioner-56c4685b7c-s9z5s","namespace":"local-path-storage"},
+		"startTime":"2026-12-16T05:33:50Z","cpu":{"time":"2026-12-16T05:40:00Z","usageCoreNanoSeconds":3449267000}}]}`
+	var s kubeletSummary
+	if err := json.Unmarshal([]byte(raw), &s); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(s.Pods) != 1 {
+		t.Fatalf("pods = %d", len(s.Pods))
+	}
+	at, err := time.Parse(time.RFC3339, s.Pods[0].StartTime)
+	if err != nil || !at.Equal(time.Date(2026, 12, 16, 5, 33, 50, 0, time.UTC)) {
+		t.Errorf("the pod's start time = %q (%v)", s.Pods[0].StartTime, err)
+	}
+}

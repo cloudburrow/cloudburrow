@@ -26,6 +26,14 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ## [Unreleased]
 
+### AlloyDB
+- System insights' CPU utilization has a reading at the first sample after an instance's server starts serving, a
+  minute at most, as the page says. Before, the first sample only set a baseline, so a new instance showed "No
+  readings yet" for up to two minutes (main run 49711450474, sql 12/35, TestAlloyDBInsightsThroughThePage2251). A
+  server's pod started since the last sample now has its CPU time over the time since the pod started. A restarted
+  pod (after a flag change, say) is read the same way. Before, its utilization was the difference between the old
+  pod's counter and the new one's, which was wrong.
+
 ### Cloud DNS
 - A VM no longer gets NXDOMAIN, or public DNS's answer, for a name of a private zone just after the zone is made,
   right after a first correct answer. The cluster's two CoreDNS pods each loaded the new zone's Corefile block on

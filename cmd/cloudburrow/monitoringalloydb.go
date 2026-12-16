@@ -14,6 +14,7 @@ package main
 import (
 	"context"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	alloydbpb "cloud.google.com/go/alloydb/apiv1/alloydbpb"
@@ -103,6 +104,7 @@ func (m monitoringAlloyDB) readNode(ctx context.Context, srv *alloydb.Server, mi
 	// SERVER-<replica set hash>-<id> (a read pool's other nodes' servers,
 	// SERVER-<n>, have one more hyphen).
 	pod := 0
+	var started time.Time
 	for name, st := range pods {
 		rest, found := strings.CutPrefix(name, server+"-")
 		if !found || strings.Count(rest, "-") != 1 {
@@ -111,9 +113,14 @@ func (m monitoringAlloyDB) readNode(ctx context.Context, srv *alloydb.Server, mi
 		pod++
 		r.HasPod = true
 		r.CPUSeconds += st.cpuSeconds
+		started = st.started
 		r.MemoryUsed += st.working
 		r.RxBytes += int64(st.rx)
 		r.TxBytes += int64(st.tx)
+	}
+	if pod == 1 {
+		// One pod: its CPU time counts from its start (#2999).
+		r.PodStarted = started
 	}
 	if pod == 1 && i < len(mi.NodeIDs) && (len(mi.Servers) > 1 || mi.Nodes == 1) {
 		// One pod, the node's server.
