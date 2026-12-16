@@ -154,6 +154,14 @@ clusters` no longer lists the cluster. That proves the cluster is deleted even w
 The first job also runs the action's unit tests (`node --test action/lib.test.js`), which cover
 which flags each CLI version gets.
 
+The two `version: source` jobs still build the CLI and its storage binaries from the checkout, but
+from a warm Go build cache (#3019). Cold, that build took about 8 of their 10 to 14 minutes and ran
+one past 15 on a slow runner (Landing 241). Four `build cache` jobs side by side first compile the
+same things cold: `make storage-binaries` with the self-test's test package, and the three groups of
+`scripts/race-warm.sh pkgs` built the way the action builds the CLI. Their build caches reach the
+action jobs as artifacts, not through `actions/cache` (see "The Actions cache budget"). With a
+release tag nothing is compiled, and these jobs are skipped.
+
 The release workflow calls the same self-test once a tag is published, with `version` set to that
 tag, so each release is tested with the action at its own ref (#679).
 
