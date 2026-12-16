@@ -145,7 +145,9 @@ func TestConcurrentCoreDNSWritersMergeAndRestartInTurn2998(t *testing.T) {
 		return s
 	}
 	fwd := InstanceDNSForward("10.96.0.20:53", []string{"googleapis.com."}, "cloud.goog.")
-	google := func(c string) string { return must(CorefileWithGoogleAPIs(must(CorefileWithGoogle(c)), relayTarget2689)) }
+	google := func(c string) string {
+		return must(CorefileWithGoogleAPIs(must(CorefileWithGoogle(c)), relayTarget2689))
+	}
 	googleFirst := must(CorefileWithDNS(google(kindCorefile136), fwd))
 	dnsFirst := google(must(CorefileWithDNS(kindCorefile136, fwd)))
 	for i := range 30 {
