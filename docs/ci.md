@@ -160,7 +160,9 @@ one past 15 on a slow runner (Landing 241). Four `build cache` jobs side by side
 same things cold: `make storage-binaries` with the self-test's test package, and the three groups of
 `scripts/race-warm.sh pkgs` built the way the action builds the CLI. Their build caches reach the
 action jobs as artifacts, not through `actions/cache` (see "The Actions cache budget"). With a
-release tag nothing is compiled, and these jobs are skipped.
+release tag nothing is compiled, and these jobs are skipped. On the pull request's first run (49922305458) the
+parts took 3 to 4.5 minutes; in selftest `make storage-binaries` then took 14 s, the CLI 2.6
+minutes, and the whole job 5.6 minutes (failing-test 4.6).
 
 The release workflow calls the same self-test once a tag is published, with `version` set to that
 tag, so each release is tested with the action at its own ref (#679).
