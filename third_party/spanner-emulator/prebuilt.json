@@ -1,9 +1,9 @@
 {
   "$comment": "The prebuilt patched Spanner emulator release.yml embeds (#2332). spanner-emulator-publish.yml builds it once per version (scripts/spanner-emulator-binaries.sh, hours of Bazel an architecture) and publishes the archives to this repository's GitHub release named by release; release.yml and ci.yml's build job download them with scripts/spanner-emulator-fetch.sh (#2336), which fails unless each archive's SHA-256 is the one pinned here and version is what this checkout's sources.json and patches give (scripts/spanner-emulator-binaries.sh -version), and never builds or falls back to anything else. After a change to the patches, run that workflow and copy the prebuilt.json it publishes over this file. An empty sum means no build is pinned yet: a release fails, and so does CI's test of the patched emulator.",
-  "version": "1.5.58-cb.39d1160e1d9c",
-  "release": "spanner-emulator-1.5.58-cb.39d1160e1d9c",
+  "version": "1.5.58-cb.eb24b3d40b97",
+  "release": "spanner-emulator-1.5.58-cb.eb24b3d40b97",
   "sha256": {
-    "amd64": "4caa8a66113787177fada71fc54464f2f9007b608389f1297654a567cfab4a27",
-    "arm64": "82f70652734e23f22aa4f8f153e30f959d689173a6d49ff4052837f85813713b"
+    "amd64": "3f2b4d08990b1e4ffee509b14aadc1804b70aa99d4c971d6b177ecbdf4375cd6",
+    "arm64": "f69954ba4c1ed9c4a0d1cd2bf3e36f5531b0b21f7fbea8cf96b6cd699c2f4bf5"
   }
 }
