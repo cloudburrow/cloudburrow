@@ -792,10 +792,10 @@ does (`TestNightlyJobsTimeOutWithin15Minutes`):
   requires every listed test to pass, as before. It takes about 3 minutes.
 
 What still runs longer, and why it is not split: `spanner-emulator-publish.yml`'s Spanner
-emulator build jobs (one Bazel build of Google's sources a platform, 1.5 to 2.5 hours, then the
-patches' C++ regression tests in the same Bazel output base, about 40 minutes on a cold cache
-locally and up to about 1.5 hours on a runner, so up to 6 hours, the job's `timeout-minutes: 360`;
-#2976) and
+emulator build jobs (one Bazel build of Google's sources a platform, 1.5 to 3.5 hours) and its
+test jobs, which run the patches' C++ regression tests beside them, each a Bazel build of the test
+binaries of its own (#2976; separate jobs since #2994, when the arm64 build and tests together ran
+past 6 hours), each job's `timeout-minutes: 360`, and
 `release.yml`'s LiteRT-LM build, runtime images and `verify` (`make check` whole) take far longer,
 as does `litert-lm-image.yml`, which builds the same image for CI's cache; `release.yml`'s
 `require-ci-green` only waits for `ci.yml`'s run, and `sign-macos` waits on Apple's notary

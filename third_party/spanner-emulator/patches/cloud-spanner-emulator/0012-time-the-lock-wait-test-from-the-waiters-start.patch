@@ -1,0 +1,43 @@
+CloudBurrow patch 12 to the Cloud Spanner emulator v1.5.58
+(GoogleCloudPlatform/cloud-spanner-emulator, commit
+a081a7e71aba5f4d05fc8c6b21ef1a269dcbac28, Apache-2.0). It applies after
+0011.
+
+Upstream file: backend/locking/manager_test.cc (a test 0008 added).
+
+Why (cloudburrow/cloudburrow#2994): spanner-emulator-publish.yml run
+49615268735 failed its linux/amd64 patch-tests stage on
+LockManagerTest.YoungerTransactionWaitsForOlderOne: "Expected:
+(waits[0].wait_seconds) >= (0.2), actual: 0.199360565 vs 0.2". The test
+held the lock for 200 ms counted from when it created the waiter's thread,
+but the lock manager times a wait from when the waiter asks for the lock,
+which on a loaded runner came 0.6 ms later. The test now waits until the
+waiter's thread runs, then holds the lock 250 ms, and still requires the
+recorded wait to be at least 200 ms. The lock manager is unchanged.
+
+diff --git a/backend/locking/manager_test.cc b/backend/locking/manager_test.cc
+index e5e1f16..3c52695 100644
+--- a/backend/locking/manager_test.cc
++++ b/backend/locking/manager_test.cc
+@@ -223,14 +223,20 @@ TEST_F(LockManagerTest, YoungerTransactionWaitsForOlderOne) {
+   GOOGLESQL_EXPECT_OK(older->Wait());
+ 
+   std::atomic<bool> granted(false);
++  std::atomic<bool> started(false);
+   std::vector<LockWait> waits;
+   std::thread waiter([&]() {
+     ResetLockWaitsForThisThread();
++    started = true;
+     younger->EnqueueLock(Labeled(LockMode::kShared, "SingerInfo"));
+     granted = younger->Wait().ok();
+     waits = TakeLockWaitsForThisThread();
+   });
+-  absl::SleepFor(absl::Milliseconds(200));
++  // The wait is timed from when the waiter asks for the lock, not from when
++  // the thread was created: hold the lock 250 ms past the waiter's start, so
++  // the 200 ms it must record does not depend on how soon the thread ran.
++  while (!started) absl::SleepFor(absl::Milliseconds(1));
++  absl::SleepFor(absl::Milliseconds(250));
+   EXPECT_FALSE(granted);
+   EXPECT_FALSE(younger->IsAborted());
+   older->UnlockAll();
