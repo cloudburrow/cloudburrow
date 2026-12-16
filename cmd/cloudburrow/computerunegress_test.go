@@ -16,20 +16,24 @@ import (
 // are keyed by what they carry, and the nodes' script routes each pod's
 // traffic to its gateway's table.
 func TestRunEgressPodsAndGateways(t *testing.T) {
-	list := `{"items":[
+	list := `{"metadata":{"resourceVersion":"812"},"items":[
  {"metadata":{"name":"a","annotations":{"cloudburrow.dev/vpc-egress":"{\"name\":\"projects/p/locations/us-central1/services/s\",\"vpcAccess\":{\"connector\":\"projects/p/locations/us-central1/connectors/c\"}}"}},"status":{"phase":"Running","podIP":"10.244.0.20"}},
  {"metadata":{"name":"b","annotations":{"cloudburrow.dev/vpc-egress":"{\"name\":\"projects/p/locations/us-central1/services/d\",\"vpcAccess\":{\"egress\":\"ALL_TRAFFIC\",\"networkInterfaces\":[{\"network\":\"default\",\"tags\":[\"web\",\"api\"]}]}}"}},"status":{"phase":"Running","podIP":"10.244.0.21"}},
  {"metadata":{"name":"pending","annotations":{"cloudburrow.dev/vpc-egress":"{\"name\":\"projects/p/locations/us-central1/services/s\",\"vpcAccess\":{\"connector\":\"c\"}}"}},"status":{"phase":"Pending"}},
- {"metadata":{"name":"plain"},"status":{"phase":"Running","podIP":"10.244.0.22"}},
- {"metadata":{"name":"cb-gw-1","labels":{"cloudburrow.dev/run-gateway":"gwx"}},"status":{"phase":"Running","podIP":"10.244.0.30"}}]}`
-	pods, gw, plain := runEgressPods(list)
+ {"metadata":{"name":"plain","uid":"u-plain"},"status":{"phase":"Running","podIP":"10.244.0.22"}},
+ {"metadata":{"name":"stopping","uid":"u-stopping","deletionTimestamp":"2026-12-16T10:00:00Z"},"status":{"phase":"Running","podIP":"10.244.0.23"}},
+ {"metadata":{"name":"done","uid":"u-done"},"status":{"phase":"Succeeded","podIP":"10.244.0.24"}},
+ {"metadata":{"name":"cb-gw-1","uid":"u-gw","labels":{"cloudburrow.dev/run-gateway":"gwx"}},"status":{"phase":"Running","podIP":"10.244.0.30"}}]}`
+	pods, gw, plain, rv := runEgressPods(list)
 	if len(pods) != 2 || pods[0].ip != "10.244.0.20" || pods[1].access.GetEgress() != runpb.VpcAccess_ALL_TRAFFIC || !gw["cb-gw-1"] {
 		t.Fatalf("pods = %+v, gateways = %v", pods, gw)
 	}
-	// The pods without VPC egress, by address (#2990): never one with it,
-	// running or not.
-	if len(plain) != 2 || !plain["10.244.0.22"] || !plain["10.244.0.30"] {
-		t.Fatalf("plain = %v, want 10.244.0.22 and the gateway's 10.244.0.30", plain)
+	// The live pods without VPC egress, by address, with their UIDs
+	// (#2990, #2992): never one with it, running or not, nor one being
+	// deleted or done, whose address may be another pod's next; and the
+	// list's resourceVersion, which the pod watch starts from.
+	if len(plain) != 2 || plain["10.244.0.22"] != "u-plain" || plain["10.244.0.30"] != "u-gw" || rv != "812" {
+		t.Fatalf("plain = %v at %q, want 10.244.0.22 and the gateway's 10.244.0.30 at 812", plain, rv)
 	}
 	conn := func(name string) (string, string, string, string, bool) {
 		return "projects/p/global/networks/default", "10.8.0.0/28", "", "us-central1", name == "projects/p/locations/us-central1/connectors/c"

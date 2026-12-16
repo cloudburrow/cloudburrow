@@ -29,10 +29,10 @@ func TestCloudDNSAsksNoSyncForAPodWithoutVPCEgress2990(t *testing.T) {
 	syncs := 0
 	c.setRunRefresh(func(context.Context) {
 		syncs++
-		c.setRunPods(map[string]string{"10.244.0.40": "projects/p/global/networks/n"},
-			map[string]bool{"10.244.0.9": true, "10.244.0.41": true})
+		c.setRunPods(map[string]string{"10.244.0.40": "projects/p/global/networks/n"})
+		c.seedPlainPods(map[string]string{"10.244.0.9": "activator", "10.244.0.41": "other"})
 	})
-	c.setRunPods(nil, map[string]bool{"10.244.0.9": true})
+	c.seedPlainPods(map[string]string{"10.244.0.9": "activator"})
 
 	// The activator, seen without VPC egress: never a sync, however often
 	// it asks.

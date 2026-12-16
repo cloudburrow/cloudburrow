@@ -56,11 +56,17 @@ type cloudDNS struct {
 	// runPods are Cloud Run's pods with VPC egress, by pod IP: their
 	// network (computerunegress.go), whose private zones they resolve.
 	runPods map[string]string
-	// plainPods are the addresses of the instance cluster's pods without
-	// VPC egress as the last sync of Cloud Run's pods listed them
-	// (runEgressPods): Knative's, CoreDNS's, Cloud Run's other pods, which
-	// pod tells from a pod not seen yet without syncing again (#2990).
-	plainPods map[string]bool
+	// plainPods are the addresses of the instance cluster's live pods
+	// without VPC egress, each the UID of the pod that has it: Knative's,
+	// CoreDNS's, Cloud Run's other pods, which pod tells from a pod not
+	// seen yet without syncing again (#2990). plainUIDs is the same by
+	// UID. While podWatch is set, a watch of the cluster's pods started
+	// from a sync's list keeps them current (runpodwatch.go, #2992), so an
+	// address a deleted pod freed is forgotten before another pod can be
+	// given it; without the watch each sync's list replaces them.
+	plainPods map[string]string
+	plainUIDs map[string]string
+	podWatch  bool
 	// writeLog writes query logs to Cloud Logging; nil without it.
 	writeLog func(context.Context, *loggingpb.WriteLogEntriesRequest) error
 	// entryPoints are the inbound forwarding entry points as last set.
@@ -225,8 +231,9 @@ func (c *cloudDNS) pod(ip net.IP) (dns.PodInfo, bool) {
 	if n, ok := c.producers.Load().network(ip); ok {
 		return dns.PodInfo{Network: n}, true
 	}
-	// A pod the last sync saw without VPC egress has none to look up: it
-	// never gains it (runEgressPods). Since the instance's CoreDNS sends
+	// A live pod without VPC egress has none to look up: it never gains
+	// it (runEgressPods); the pod watch forgets its address once it is
+	// deleted or done, before another pod can be given it (#2992). Since the instance's CoreDNS sends
 	// every name to Cloud DNS first (#2986), every pod's lookups come
 	// here, a search walk's names under the node's search domains among
 	// them; syncing for each, a kubectl list of every pod of the cluster
@@ -372,22 +379,20 @@ func (c *cloudDNS) internalAs(asker *compute.InternalAsker, network, name string
 	return out, mdns.RcodeSuccess, true
 }
 
-// plainPod is whether the last sync of Cloud Run's pods saw a pod at ip
-// without VPC egress.
+// plainPod is whether a live pod without VPC egress has ip (plainPods).
 func (c *cloudDNS) plainPod(ip net.IP) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.plainPods[ip.String()]
+	return c.plainPods[ip.String()] != ""
 }
 
-// setRunPods is Cloud Run's pods with VPC egress and their networks, and
-// the addresses of the pods without (plain).
-func (c *cloudDNS) setRunPods(pods map[string]string, plain map[string]bool) {
+// setRunPods is Cloud Run's pods with VPC egress and their networks.
+func (c *cloudDNS) setRunPods(pods map[string]string) {
 	if c == nil {
 		return
 	}
 	c.mu.Lock()
-	c.runPods, c.plainPods = pods, plain
+	c.runPods = pods
 	c.mu.Unlock()
 }
 

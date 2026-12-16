@@ -62,6 +62,14 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   so the activator never became Ready and `up` failed after 5 minutes (main run 49527542965, run 1/31). Cloud DNS
   now answers a pod that the last list saw without VPC egress at once. Only a pod it hasn't seen yet waits for a new
   list.
+- A Cloud Run pod with Direct VPC egress or a connector resolves its network's private zones from its first query,
+  even when it is given the address of a pod without VPC egress that was just deleted (#2992). Since the change
+  above, Cloud DNS remembers the addresses the last list of the cluster's pods saw without VPC egress, and until the
+  next list (about 3 seconds) it took a new pod at such an address for the old one, so it didn't answer the private
+  zones bound to the new pod's network. A watch of the cluster's pods, started from that list, now forgets an
+  address when its pod is marked for deletion, is deleted or finishes, or when another pod is given it. A pod's
+  deletion is written before its node frees the address, so the watch sees it first. If the watch fails, each list
+  replaces the addresses as before, until the next list starts the watch again.
 - On Docker Engine (Linux), Knative's activator becomes Ready after a warm restart again (#2990, main runs
   49527542965 and 49563218583, run 1/31). The instance's CoreDNS forwards to Cloud DNS through a relay on the kind
   network's gateway, and that relay started only with the cluster host, after `up` had waited for Knative. During
