@@ -17,6 +17,14 @@ COPY . .
 RUN find third_party/spanner_pg -name "nodes.h" -exec sed -i 's/enum NodeTag : int/enum NodeTag/g' {} +
 
 ENV EXTRA_BAZEL_ARGS="--tool_java_runtime_version=local_jdk"
+
+# The binaries and the patch tests are separate stages on the sources, so
+# spanner-emulator-publish.yml can run each in a job of its own (#2994: on
+# the arm64 runner, at 2 Bazel jobs, the build took 3h20 and the tests over
+# 2h30 more, past a hosted job's 6 hours). On one machine they share the
+# Bazel output base (the cache mount), so whichever runs second compiles
+# only what the first did not.
+FROM build AS compile
 ARG BAZEL_JOBS=4
 RUN --mount=type=cache,id=cloudburrow-spanner-emulator-bazel,target=/root/.cache/bazel \
     bazel build -c opt --jobs=${BAZEL_JOBS} \
@@ -32,8 +40,7 @@ RUN --mount=type=cache,id=cloudburrow-spanner-emulator-bazel,target=/root/.cache
 # The patches' regression tests (patches/cloud-spanner-emulator/0003,
 # 0008's and 0009's lock manager tests, and the upstream query engine and
 # read-write transaction tests that 0009's row locks and key-filtered scans
-# change), in the same Bazel output base, so only the test binaries are
-# compiled.
+# change).
 FROM build AS patch-tests
 ARG BAZEL_JOBS=4
 RUN --mount=type=cache,id=cloudburrow-spanner-emulator-bazel,target=/root/.cache/bazel \
@@ -46,4 +53,4 @@ RUN --mount=type=cache,id=cloudburrow-spanner-emulator-bazel,target=/root/.cache
       //backend/transaction:read_write_transaction_test
 
 FROM scratch AS binaries
-COPY --from=build /out/ /
+COPY --from=compile /out/ /

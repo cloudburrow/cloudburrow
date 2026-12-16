@@ -96,41 +96,52 @@ func TestReleaseFetchesThePinnedSpannerEmulator(t *testing.T) {
 		t.Error("spanner-emulator-publish.yml does not build each architecture with scripts/spanner-emulator-binaries.sh")
 	}
 	// The patches' C++ regression tests (the patch-tests stage, the
-	// script's -test) run on each architecture's build job, before the
-	// archive, so a failing test leaves the publish job, which needs both,
-	// unrun (#2976). Nothing may let the job go on past a failure.
-	if !regexp.MustCompile(`(?m)^\s+bash scripts/spanner-emulator-binaries\.sh -arch "\$\{\{ matrix\.arch \}\}" -out "\$RUNNER_TEMP/spanner-emulator" -test$`).MatchString(pub["build"]) {
-		t.Error("spanner-emulator-publish.yml's build job does not run the patch tests (scripts/spanner-emulator-binaries.sh -test) before it publishes (#2976)")
+	// script's -test-only) run in a test job for each architecture, beside
+	// the build jobs (#2994: together they ran past a hosted job's 6 hours on
+	// arm64), and the publish job needs every build and test job, so a
+	// failing test leaves it unrun (#2976). Nothing may let a job go on past
+	// a failure.
+	if !regexp.MustCompile(`(?m)^\s+run: bash scripts/spanner-emulator-binaries\.sh -arch "\$\{\{ matrix\.arch \}\}" -test-only$`).MatchString(pub["test"]) {
+		t.Error("spanner-emulator-publish.yml has no test job running the patch tests (scripts/spanner-emulator-binaries.sh -test-only) before it publishes (#2976)")
 	}
-	for _, bad := range []string{"continue-on-error", "|| true"} {
-		if strings.Contains(pub["build"], bad) {
-			t.Errorf("spanner-emulator-publish.yml's build job has %q: a failing patch test must block the release", bad)
+	for _, job := range []string{"build", "test"} {
+		for _, bad := range []string{"continue-on-error", "|| true"} {
+			if strings.Contains(pub[job], bad) {
+				t.Errorf("spanner-emulator-publish.yml's %s job has %q: a failing build or patch test must block the release", job, bad)
+			}
+		}
+		for _, arch := range []string{"amd64", "arm64"} {
+			if !strings.Contains(pub[job], "- { arch: "+arch+", runner: ") {
+				t.Errorf("spanner-emulator-publish.yml's %s matrix has no native %s job", job, arch)
+			}
 		}
 	}
-	for _, arch := range []string{"amd64", "arm64"} {
-		if !strings.Contains(pub["build"], "- { arch: "+arch+", runner: ") {
-			t.Errorf("spanner-emulator-publish.yml's build matrix has no native %s job, so its patch tests never run", arch)
+	if !regexp.MustCompile(`(?m)^    needs: \[plan, build, test\]$`).MatchString(pub["publish"]) {
+		t.Error("spanner-emulator-publish.yml's publish job does not need the build and test jobs, so it could publish past a failed patch test")
+	}
+	// Over 15 minutes, the exception docs/ci.md states: a Bazel build each,
+	// up to a hosted runner's 360.
+	var timeout string
+	for _, job := range []string{"build", "test"} {
+		m = regexp.MustCompile(`(?m)^    timeout-minutes: (\d+)$`).FindStringSubmatch(pub[job])
+		if m == nil {
+			t.Fatalf("spanner-emulator-publish.yml's %s job has no timeout-minutes", job)
 		}
-	}
-	if !regexp.MustCompile(`(?m)^    needs: \[plan, build\]$`).MatchString(pub["publish"]) {
-		t.Error("spanner-emulator-publish.yml's publish job does not need the build jobs, so it could publish past a failed patch test")
-	}
-	// Over 15 minutes, the exception docs/ci.md states: the build and the
-	// patch tests, up to a hosted runner's 360.
-	m = regexp.MustCompile(`(?m)^    timeout-minutes: (\d+)$`).FindStringSubmatch(pub["build"])
-	if m == nil {
-		t.Fatal("spanner-emulator-publish.yml's build job has no timeout-minutes")
-	}
-	if n, _ := strconv.Atoi(m[1]); n < 300 || n > 360 {
-		t.Errorf("spanner-emulator-publish.yml's build job may run %d minutes, want 300 to 360: the build and the patch tests, within a hosted runner's 6 hours", n)
+		if n, _ := strconv.Atoi(m[1]); n < 300 || n > 360 {
+			t.Errorf("spanner-emulator-publish.yml's %s job may run %d minutes, want 300 to 360: a Bazel build from nothing, within a hosted runner's 6 hours", job, n)
+		}
+		if timeout != "" && m[1] != timeout {
+			t.Errorf("spanner-emulator-publish.yml's build and test jobs' timeout-minutes differ (%s, %s); docs/ci.md states one", timeout, m[1])
+		}
+		timeout = m[1]
 	}
 	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "ci.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(doc), "patches' C++ regression tests in the same Bazel output base") ||
-		!strings.Contains(string(doc), "`timeout-minutes: "+m[1]+"`") {
-		t.Errorf("docs/ci.md's exception to the 15-minute rule does not cover the publish build jobs' patch tests and their timeout-minutes: %s", m[1])
+	if !strings.Contains(string(doc), "patches' C++ regression tests beside them") ||
+		!strings.Contains(string(doc), "`timeout-minutes: "+timeout+"`") {
+		t.Errorf("docs/ci.md's exception to the 15-minute rule does not cover the publish build and test jobs and their timeout-minutes: %s", timeout)
 	}
 	for _, want := range []string{`gh release create "$TAG"`, "--prerelease --latest=false", "SHA256SUMS prebuilt.json", "LICENSES-spanner-emulator-linux-amd64.txt"} {
 		if !strings.Contains(pub["publish"], want) {
