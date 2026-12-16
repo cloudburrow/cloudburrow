@@ -45,6 +45,9 @@ type sqlPodStats struct {
 	rx, tx             uint64
 	volumeUsed         int64
 	hasVolume, running bool
+	// started is when the pod started (the zero time when the kubelet
+	// did not say): its CPU time counts from then (#2999).
+	started time.Time
 }
 
 // pods reads every node's summary, the namespace's pods by name.
@@ -75,6 +78,9 @@ func (m monitoringSQL) pods(ctx context.Context) map[string]sqlPodStats {
 			}
 			st := sqlPodStats{cpuSeconds: float64(p.CPU.UsageCoreNanoSeconds) / 1e9, working: p.Memory.WorkingSetBytes,
 				usage: p.Memory.UsageBytes, rx: p.Network.RxBytes, tx: p.Network.TxBytes, running: true}
+			if at, err := time.Parse(time.RFC3339, p.StartTime); err == nil {
+				st.started = at
+			}
 			for _, v := range p.Volume {
 				if v.PVCRef != nil {
 					st.volumeUsed += v.UsedBytes
