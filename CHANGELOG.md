@@ -406,6 +406,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   (exit 255) or the writer hung (#2959; upstream GoogleCloudPlatform/cloud-spanner-emulator#416).
   Emulator patch 0010 releases a destroyed transaction's locks; the emulator build is
   `1.5.58-cb.39d1160e1d9c`.
+- Spanner: when the patched emulator process dies from a signal, the `spanner` container's log
+  (and `cloudburrow diagnose`'s previous-container log) now names the signal, the faulting address
+  and a symbolized stack trace, and the gateway's shutdown line names the signal. Before, a crash
+  left only "grpc server is terminated" and exit 255, as in #2994, where every database of the
+  instance vanished mid-test. Emulator patches 0011 and 0012; the emulator build is
+  `1.5.58-cb.eb24b3d40b97`.
 - AlloyDB: `TestAlloyDBInsightsExecutions2261` now waits for the Ultra Fast Cache hit rates
   (`instance/` and `node/postgres/ultrafastcache_hitrate`) for up to Google's documented 60 s
   sampling period plus its 180 s visibility delay. The hit rate is a rate between two samples, but
