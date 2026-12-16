@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/emulatorbuild"
 	"github.com/cloudburrow/cloudburrow/internal/hooks"
@@ -584,6 +585,7 @@ func runDetached(args []string, timeout time.Duration, offline bool, stdout, std
 	}
 	printReadiness(stdout, r)
 	fmt.Fprintf(stderr, "\nlast lines of %s:\n", upLogPath(cfg))
+	printDiagnostics(stderr, upLogPath(cfg), 40)
 	printTail(stderr, upLogPath(cfg), 40)
 	if code == exitTimeout {
 		return &exitError{code: code, err: fmt.Errorf("instance %q was not ready after %s; not ready: %s",
@@ -594,6 +596,50 @@ func runDetached(args []string, timeout time.Duration, offline bool, stdout, std
 
 // detachedEnv marks the background child, so it records itself as detached.
 const detachedEnv = "CLOUDBURROW_DETACHED"
+
+// maxDiagnosticsLines bounds printDiagnostics.
+const maxDiagnosticsLines = 600
+
+// printDiagnostics prints the last block of readiness diagnostics in the
+// log at path (components.DiagnosticsBegin to DiagnosticsEnd), unless it
+// starts within the last tail lines, which printTail prints anyway: a
+// component whose pods never turned Ready wrote them just before its
+// error, and 40 lines showed only their end, so CI's job log had none of
+// them (#2990). At most maxDiagnosticsLines lines.
+func printDiagnostics(w io.Writer, path string, tail int) {
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer func() { _ = f.Close() }()
+	var block []string
+	in, total, begin := false, 0, 0
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 64*1024), 1024*1024)
+	for sc.Scan() {
+		l := sc.Text()
+		total++
+		switch {
+		case strings.Contains(l, components.DiagnosticsBegin):
+			in, block, begin = true, []string{l}, total
+		case in:
+			block = append(block, l)
+			if strings.Contains(l, components.DiagnosticsEnd) {
+				in = false
+			}
+		}
+	}
+	if len(block) == 0 || total-begin < tail {
+		return
+	}
+	fmt.Fprintf(w, "\nreadiness diagnostics from %s:\n", path)
+	if len(block) > maxDiagnosticsLines {
+		block = append(block[:maxDiagnosticsLines], "  ...")
+	}
+	for _, l := range block {
+		fmt.Fprintf(w, "  %s\n", l)
+	}
+}
 
 func printTail(w io.Writer, path string, n int) {
 	f, err := os.Open(path)

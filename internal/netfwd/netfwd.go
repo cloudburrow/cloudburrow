@@ -664,6 +664,17 @@ func (f *Forwarder) supervise(ctx context.Context) {
 			switch {
 			case !alive:
 				f.logf("tunnel %s: pod/%s is gone; re-establishing", f.Name(), pod)
+			case containers == "" && now != "":
+				// The launch could not read the pod's containers (an API
+				// server under load): the first identity read since is the
+				// baseline, or no container restart behind this tunnel
+				// would ever be noticed (#2991).
+				f.mu.Lock()
+				if f.pod == pod && f.containers == "" {
+					f.containers = now
+				}
+				f.mu.Unlock()
+				continue
 			case containers != "" && now != "" && now != containers && !sameSandbox(containers, now):
 				// The pod is back with new containers: a crash, or the node
 				// restarting under `stop`/`up` (#566). The stream to the old

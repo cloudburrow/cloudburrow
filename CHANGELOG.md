@@ -46,6 +46,17 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   so the activator never became Ready and `up` failed after 5 minutes (main run 49527542965, run 1/31). Cloud DNS
   now answers a pod that the last list saw without VPC egress at once. Only a pod it hasn't seen yet waits for a new
   list.
+- On Docker Engine (Linux), Knative's activator becomes Ready after a warm restart again (#2990, main runs
+  49527542965 and 49563218583, run 1/31). The instance's CoreDNS forwards to Cloud DNS through a relay on the kind
+  network's gateway, and that relay started only with the cluster host, after `up` had waited for Knative. During
+  the restart nothing listened at the port the Corefile names, and since a failed exchange with Cloud DNS is never
+  sent on, each lookup of a name outside the cluster (the last step of a search walk under the runner's search
+  domain) spent CoreDNS's 5 seconds before SERVFAIL. The activator's dial of the autoscaler never got through. The
+  relay now starts as soon as Cloud DNS asks for it, before the cluster's pods start. Docker Desktop, where pods
+  reach this machine through host.docker.internal, was not affected.
+- When a readiness wait of `up` runs out, `up.log` now holds why: the pods that are not Ready (their description
+  without the containers' environment, their last log lines, current and previous), the namespace's last events,
+  the cluster's CoreDNS Corefile and CoreDNS's last lines. `up --detach` prints that block when it fails.
 
 ### Managed Service for Apache Kafka
 - On a Compute Engine VM, a cluster's bootstrap and broker names again resolve to the cluster's endpoint addresses
@@ -163,6 +174,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 - TestCustomerManagedKey (Memorystore) waits for the instance its restart restores to be READY, not only provisioned:
   Restore's background run then still rendered the instance, and raced with TestClusterMaintenanceInProcess2447's
   change to the package's release list, failing that test under -race on macOS (main run 49301631734).
+- The tunnel tests' fake kubectl world is now changed by writing a new file and renaming it over the old one.
+  `os.WriteFile` truncates before it writes, and a `get pod` read in between saw an empty file, a pod of one other
+  container: the supervisor took every container as replaced and re-established the tunnel, so it never saw the
+  in-place restart TestATunnelIsKeptWhenOneContainerRestartsInPlace makes (main run 49527542965, unit tests rest-1,
+  #2991). Rewriting the unchanged pod for two seconds before the restart failed 10 of 10 runs this way, and 0 of 10
+  with the rename.
 
 ### Kubernetes Engine
 - CI: the "fetch the local AI generation model" job checks out `.github/scripts/fetch-url.sh`, which `scripts/localai-models.sh` calls on a cache miss. The whisper pin changed the cache key, so main run 49145958734 missed the cache and the fetch stopped on the missing script.
@@ -658,6 +675,9 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   beside the `.dsc` (debianutils 5.23.2), instead of failing on it.
 
 ### Developer tools
+- A host tunnel (`up`'s port forwards) whose launch could not read its pod's containers, because the API server
+  did not answer in time, now takes the next answer as its baseline. Before, it never noticed its pod's containers
+  restarting for as long as it ran, so a tunnel to a restarted emulator hung instead of being re-established (#2991).
 - `cloudburrow diagnose`: the bundle now holds the previous run's log (its last 2000 lines) of every container that restarted, in any pod, init containers included, as `kubernetes/previous/<pod>.<container>.txt`. Before, only a VM's serial console kept its previous run, so an emulator's crash output (a CHECK failure, a heap corruption message) was lost when its container restarted: `logs.txt` has only the new run's lines (#2959).
 - CI: offline.yml's new nightly `functions` job proves Cloud Run functions offline on amd64 nodes. It prefetches the buildpacks group, starts `up --offline` behind the kind egress block, then builds, deploys and calls Go, Node.js and Python sources with `TestFunctionsSubmitBuildRuntimes2696`. The job fails on any GOOGLE, BLOCKED, LOCALNAME or UNPREFETCHED line or registry.k8s.io in the block's check, and on any Docker pull from off the machine after `up` starts (#2759).
 - Tests: `TestFunctionsSubmitBuildRuntimes2696`'s `nodejs` source has no start script, so Google's buildpack starts it with `node index.js`. A new `nodejs-npm-start` subtest keeps the `npm run start` path, which Google uses when `package.json` has a start script. offline.yml's job leaves that subtest out: npm's update check looks up registry.npmjs.org, which an offline instance cannot reach (#2759).

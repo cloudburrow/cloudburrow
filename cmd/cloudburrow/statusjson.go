@@ -318,14 +318,22 @@ func writeStatusJSON(w io.Writer, r statusReport, code int) error {
 // readySummary is the one line `up` prints when ready: the total and the
 // components that took at least a second, slowest first (#312).
 func readySummary(c *lifecycle.Coordinator) string {
-	timings := c.Timings()
+	return formatReadySummary(c.TimingOrder(), c.Timings())
+}
+
+// formatReadySummary builds the ready line from the components' timings in
+// start order. Components are ordered by their exact time to ready, slowest
+// first, and only then shown rounded to the second, so two components that
+// both print as "1s" still appear in the order they really took; exact ties
+// keep start order. The result depends only on its inputs (#2995).
+func formatReadySummary(order []string, timings map[string]lifecycle.Timing) string {
 	var first, last time.Time
 	type part struct {
 		name string
 		d    time.Duration
 	}
 	var parts []part
-	for _, name := range c.TimingOrder() {
+	for _, name := range order {
 		t := timings[name]
 		if first.IsZero() || t.StartedAt.Before(first) {
 			first = t.StartedAt
