@@ -717,11 +717,28 @@ func RemoveVolumes(ctx context.Context, r Runner, instance string) error {
 	return errors.Join(errs...)
 }
 
+// Filestore's server ports, the TCP ports Google's firewall guide has a
+// client reach (https://docs.cloud.google.com/filestore/docs/configuring-firewall:
+// 111, 2046, 2049, 2050, 4045): rpcbind, the NSM status monitor
+// (rpc.statd -p in image/entrypoint.sh), NFS, mountd and the NLM lock
+// manager. Each is fixed and below Linux's ephemeral range (32768-60999),
+// so no socket of the server's own network namespace (rpc.statd's, a
+// readiness probe's rpcinfo) can hold it when NFS-Ganesha binds it: with
+// NLM on 32803 it sometimes did, and the server exited at start (#3004).
+const (
+	RPCBindPort = 111
+	StatdPort   = 2046
+	NFSPort     = 2049
+	MountdPort  = 2050
+	NLMPort     = 4045
+)
+
 // Config is NFS-Ganesha's configuration for spec: NFSv3 over TCP (UDP is
-// not taken, as Filestore takes none) with mount paths by the pseudo path
-// /SHARE, as Filestore's clients mount, and NFSv4.1 when spec asks; each
-// share an export of /export/data/SHARE with its export options as client
-// blocks, every client read-write without root squash when it has none.
+// not taken, as Filestore takes none) on Filestore's ports with mount paths
+// by the pseudo path /SHARE, as Filestore's clients mount, and NFSv4.1 when
+// spec asks; each share an export of /export/data/SHARE with its export
+// options as client blocks, every client read-write without root squash
+// when it has none.
 func Config(spec filestore.Spec) string {
 	var b strings.Builder
 	protocols := "3"
@@ -730,9 +747,9 @@ func Config(spec filestore.Spec) string {
 	}
 	fmt.Fprintf(&b, `NFS_CORE_PARAM {
   Protocols = %s;
-  NFS_Port = 2049;
-  MNT_Port = 20048;
-  NLM_Port = 32803;
+  NFS_Port = %d;
+  MNT_Port = %d;
+  NLM_Port = %d;
   Enable_RQUOTA = false;
   Enable_UDP = false;
   Mount_Path_Pseudo = true;
@@ -742,7 +759,7 @@ NFSv4 {
   Graceless = true;
   RecoveryBackend = fs;
 }
-`, protocols)
+`, protocols, NFSPort, MountdPort, NLMPort)
 	for i, sh := range spec.Shares {
 		fmt.Fprintf(&b, `EXPORT {
   Export_Id = %d;
