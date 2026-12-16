@@ -882,6 +882,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- Filestore: an instance's NFS server no longer sometimes exits at start with "Cannot bind NLM tcp6 socket, error 98
+  (Address already in use)", which failed CreateInstance (#3004). Its lock manager was on 32803, inside Linux's
+  ephemeral port range, and the NSM status monitor, started before it, listened on a port the kernel picks from that
+  range, so now and then it took NLM's port in the server's own network namespace. The server now listens on
+  Filestore's documented ports, all fixed and outside that range: 111 (rpcbind), 2046 (the status monitor), 2049 (NFS),
+  2050 (mountd) and 4045 (NLM), as Google's firewall guide has clients reach them (mountd was on 20048).
+
 - Cloud Run: an instance that stops, for a deleted service or revision, scale-in, scale to zero or an old revision's
   retirement, gets Cloud Run's 10 seconds from SIGTERM to SIGKILL once its requests are drained (#2945, #2955).
   Knative gives a revision's pods its request timeout (300 s by default) as one grace for the drain and the SIGTERM

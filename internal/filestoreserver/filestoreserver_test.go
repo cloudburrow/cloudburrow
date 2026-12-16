@@ -3,7 +3,10 @@ package filestoreserver
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -25,6 +28,41 @@ func TestConfigServesTheSharesAsFilestoreClientsMountThem(t *testing.T) {
 		if !strings.Contains(conf, want) {
 			t.Errorf("config lacks %q:\n%s", want, conf)
 		}
+	}
+}
+
+// TestServerPortsAreFilestoresAndNeverEphemeral3004: the server listens
+// on the ports Google's firewall guide names (111, 2046, 2049, 2050, 4045),
+// each fixed and below Linux's ephemeral range. NLM on 32803, inside that
+// range, was sometimes held by another socket of the server's network
+// namespace when NFS-Ganesha bound it, and the server exited at start.
+func TestServerPortsAreFilestoresAndNeverEphemeral3004(t *testing.T) {
+	const ephemeralLow = 32768 // net.ipv4.ip_local_port_range's default low end
+	google := map[int]bool{111: true, 2046: true, 2049: true, 2050: true, 4045: true}
+	ports := map[string]int{"rpcbind": RPCBindPort, "statd": StatdPort, "nfs": NFSPort, "mountd": MountdPort, "nlm": NLMPort}
+	for name, p := range ports {
+		if !google[p] {
+			t.Errorf("%s on %d, not one of Filestore's ports", name, p)
+		}
+		if p >= ephemeralLow {
+			t.Errorf("%s on %d, inside the ephemeral range", name, p)
+		}
+	}
+	conf := Config(filestore.Spec{NFSv41: true, Shares: []filestore.Share{{Name: "vol1"}}})
+	for _, want := range []string{fmt.Sprintf("NFS_Port = %d;", NFSPort), fmt.Sprintf("MNT_Port = %d;", MountdPort),
+		fmt.Sprintf("NLM_Port = %d;", NLMPort), "Enable_RQUOTA = false;"} {
+		if !strings.Contains(conf, want) {
+			t.Errorf("config lacks %q:\n%s", want, conf)
+		}
+	}
+	// Every port the configuration names is fixed and outside the range.
+	for _, m := range regexp.MustCompile(`(?m)^\s*(\w+_Port) = (\d+);`).FindAllStringSubmatch(conf, -1) {
+		if p, _ := strconv.Atoi(m[2]); p == 0 || p >= ephemeralLow {
+			t.Errorf("%s = %s: not a fixed port below %d", m[1], m[2], ephemeralLow)
+		}
+	}
+	if want := fmt.Sprintf("rpc.statd --no-notify -p %d\n", StatdPort); !strings.Contains(string(entrypoint), want) {
+		t.Errorf("the entrypoint does not start the status monitor on %d (%q)", StatdPort, want)
 	}
 }
 
