@@ -15,6 +15,7 @@ package dataform
 // and port, and verifies the host against the configured key alone.
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -93,7 +94,7 @@ func (s *Server) sshConf(repo, remoteURL string, c *dfpb.Repository_GitRemoteSet
 	}
 	keyFile, known := filepath.Join(dir, "id"), filepath.Join(dir, "known_hosts")
 	k := strings.TrimSpace(string(key)) + "\n"
-	if err := os.WriteFile(keyFile, []byte(k), 0o600); err != nil {
+	if err := replaceFile(keyFile, []byte(k)); err != nil {
 		return nil, err
 	}
 	m := hostKeyRE.FindStringSubmatch(strings.TrimSpace(c.GetHostPublicKey()))
@@ -101,12 +102,49 @@ func (s *Server) sshConf(repo, remoteURL string, c *dfpb.Repository_GitRemoteSet
 	if port != "" && port != "22" {
 		name = "[" + host + "]:" + port
 	}
-	if err := os.WriteFile(known, []byte(name+" "+m[1]+" "+m[2]+"\n"), 0o600); err != nil {
+	if err := replaceFile(known, []byte(name+" "+m[1]+" "+m[2]+"\n")); err != nil {
 		return nil, err
 	}
 	cmd := "ssh -F /dev/null -i " + shellQuote(keyFile) + " -o IdentitiesOnly=yes -o IdentityAgent=none -o BatchMode=yes" +
 		" -o StrictHostKeyChecking=yes -o UserKnownHostsFile=" + shellQuote(known) + " -o GlobalKnownHostsFile=/dev/null"
 	return []string{"core.sshCommand=" + cmd}, nil
+}
+
+// replaceFile gives path the contents, mode 0600, without a reader ever
+// seeing it empty or half written (#3007). Every call that reaches the
+// remote (the console's ahead/behind read, Pull, Push, the branch list)
+// resolves the remote and so writes the key and known_hosts again, while
+// git's ssh in another call reads them: os.WriteFile truncates first, and
+// an ssh that opened known_hosts in between found no host key ("No
+// ED25519 host key is known ... Host key verification failed") and the
+// Pull failed. Unchanged contents are left alone; new contents are
+// written to a temporary file and renamed over the old one, which
+// readers see whole or not at all.
+func replaceFile(path string, b []byte) error {
+	if cur, err := os.ReadFile(path); err == nil && bytes.Equal(cur, b) {
+		if st, err := os.Stat(path); err == nil && st.Mode().Perm() == 0o600 {
+			return nil
+		}
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	_, werr := f.Write(b)
+	if cerr := f.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr == nil {
+		werr = os.Chmod(tmp, 0o600)
+	}
+	if werr == nil {
+		werr = os.Rename(tmp, path)
+	}
+	if werr != nil {
+		_ = os.Remove(tmp)
+	}
+	return werr
 }
 
 func shellQuote(s string) string {
