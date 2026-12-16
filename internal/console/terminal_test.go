@@ -536,3 +536,64 @@ func TestTerminalTabCapIsEnforced(t *testing.T) {
 		t.Errorf("GET /api/terminal = %d %s; want the cap", code, body)
 	}
 }
+
+// A shell prints its prompt as soon as it opens, which can reach the backlog
+// before the tab that opened it attaches. That tab still has a new shell, so
+// it is not told Resumed; it gets the prompt, and only a later attach by id
+// is a resume (#3010). The prompt is made to land first here, which the
+// bridge only sometimes does.
+func TestTerminalFirstAttachIsNotResumedWhenOutputCameFirst(t *testing.T) {
+	t.Parallel()
+	shell, err := (&fakeTerminal{}).Open("proj-one", 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := &terminalSessions{byID: map[string]*terminalSession{}}
+	sess := ts.add(shell, "proj-one")
+	t.Cleanup(func() { sess.end("the test ended") })
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		sess.mu.Lock()
+		n := len(sess.backlog)
+		sess.mu.Unlock()
+		if n > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the prompt never reached the backlog")
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	srv := httptest.NewServer(websocket.Handler(func(ws *websocket.Conn) {
+		if !sess.attach(ws) {
+			return
+		}
+		defer sess.detach(ws)
+		var f frame
+		for frameCodec.Receive(ws, &f) == nil {
+		}
+	}))
+	t.Cleanup(srv.Close)
+	open := func() *websocket.Conn {
+		ws, err := websocket.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), "", srv.URL)
+		if err != nil {
+			t.Fatalf("dial: %v", err)
+		}
+		t.Cleanup(func() { _ = ws.Close() })
+		_ = ws.SetDeadline(time.Now().Add(10 * time.Second))
+		return ws
+	}
+
+	first := open()
+	if m := message(t, next(t, first, control("session"))); m.ID != sess.id || m.Resumed {
+		t.Errorf("first attach = %+v; want session %s, not resumed", m, sess.id)
+	}
+	next(t, first, output("cloudburrow (proj-one)$ "))
+
+	again := open()
+	if m := message(t, next(t, again, control("session"))); m.ID != sess.id || !m.Resumed {
+		t.Errorf("second attach = %+v; want session %s resumed", m, sess.id)
+	}
+	next(t, again, output("cloudburrow (proj-one)$ "))
+}
