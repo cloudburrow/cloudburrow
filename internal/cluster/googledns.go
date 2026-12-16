@@ -302,46 +302,22 @@ func CorefileWithGoogle(corefile string) (string, error) {
 //
 // googleAPIs, when set, is the Service every googleapis.com name is
 // answered with (CorefileWithGoogleAPIs, #2689).
+//
+// It changes CoreDNS after, never alongside, Cloud DNS's change to it
+// (changeCoreDNS, #2998).
 func SetGoogleDNS(ctx context.Context, r Runner, kubeconfig, googleAPIs string) (bool, error) {
-	if r == nil {
-		r = execRunner{}
-	}
-	kc := []string{"--kubeconfig", kubeconfig, "-n", "kube-system"}
-	out, err := r.Run(ctx, "kubectl", append(kc, "get", "configmap", "coredns", "-o", "json")...)
-	if err != nil {
-		return false, fmt.Errorf("read CoreDNS's Corefile: %w", err)
-	}
-	var cm struct {
-		Data map[string]string `json:"data"`
-	}
-	if err := json.Unmarshal([]byte(out), &cm); err != nil {
-		return false, fmt.Errorf("read CoreDNS's Corefile: %w", err)
-	}
-	cur, ok := cm.Data["Corefile"]
-	if !ok {
-		return false, fmt.Errorf("CoreDNS's ConfigMap has no Corefile")
-	}
-	next, err := CorefileWithGoogle(cur)
-	if err != nil {
-		return false, err
-	}
-	if next, err = CorefileWithGoogleAPIs(next, googleAPIs); err != nil {
-		return false, err
-	}
-	if next == cur {
-		return false, nil
-	}
-	patch, _ := json.Marshal(map[string]any{"data": map[string]string{"Corefile": next}})
-	if _, err := r.Run(ctx, "kubectl", append(kc, "patch", "configmap", "coredns", "--type", "merge", "-p", string(patch))...); err != nil {
-		return false, fmt.Errorf("write CoreDNS's Corefile: %w", err)
-	}
-	if _, err := r.Run(ctx, "kubectl", append(kc, "rollout", "restart", "deployment", "coredns")...); err != nil {
-		return true, fmt.Errorf("restart CoreDNS: %w", err)
-	}
-	if out, err := r.Run(ctx, "kubectl", append(kc, "rollout", "status", "deployment", "coredns", "--timeout="+googleDNSRollout)...); err != nil {
-		return true, fmt.Errorf("CoreDNS's restart did not roll out within %s: %w %s", googleDNSRollout, err, strings.TrimSpace(out))
-	}
-	return true, nil
+	cur, next, err := changeCoreDNS(ctx, r, kubeconfig, coreDNSChange{
+		edit: func(cur string) (string, error) {
+			next, err := CorefileWithGoogle(cur)
+			if err != nil {
+				return "", err
+			}
+			return CorefileWithGoogleAPIs(next, googleAPIs)
+		},
+		restart: func(cur, next string) bool { return next != cur },
+		wait:    googleDNSRollout,
+	})
+	return next != cur, err
 }
 
 // googleDNSRollout bounds SetGoogleDNS's wait for CoreDNS's new pods: two
@@ -692,14 +668,13 @@ func (g *GKE) SetGoogleAPIs(ctx context.Context, kind, address string, port int)
 	if err != nil || net.ParseIP(ip) == nil {
 		return "", errors.Join(fmt.Errorf("read the relay's Service's cluster IP %q", ip), err)
 	}
-	slow, err := patchCorefile(ctx, r, kc, func(cur string) (string, error) { return CorefileWithGKEGoogleAPIs(cur, ip) })
-	if err != nil {
+	if _, _, err := changeCoreDNS(ctx, r, kc, coreDNSChange{
+		edit:    func(cur string) (string, error) { return CorefileWithGKEGoogleAPIs(cur, ip) },
+		mark:    true,
+		restart: firstWriteRestarts,
+		wait:    dnsForwardsRollout,
+	}); err != nil {
 		return "", err
-	}
-	if slow {
-		if err := restartCoreDNS(ctx, r, kc); err != nil {
-			return "", err
-		}
 	}
 	if err := g.setNodeDNSGoogleAPIs(ctx, kind, ip); err != nil {
 		return "", err

@@ -2,8 +2,6 @@ package cluster
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"regexp"
 	"sort"
@@ -360,14 +358,7 @@ func withoutDNSBlock(corefile, zone string) string {
 // so for most of a minute one could send a zone's names to the node's
 // resolver while the other sent them to Cloud DNS.
 func SetDNSForwards(ctx context.Context, r Runner, kubeconfig string, f DNSForward) error {
-	if r == nil {
-		r = execRunner{}
-	}
-	slow, err := setDNSForwards(ctx, r, kubeconfig, f)
-	if err != nil || !slow {
-		return err
-	}
-	return restartCoreDNS(ctx, r, kubeconfig)
+	return setDNSForwards(ctx, r, kubeconfig, f)
 }
 
 // InstanceDNSForward is what the instance's cluster's CoreDNS forwards to
@@ -403,54 +394,36 @@ func InstanceDNSForward(target string, zones []string, own ...string) DNSForward
 	return DNSForward{Target: target, Root: true, Zones: blocks}
 }
 
-// setDNSForwards is SetDNSForwards, and whether the Corefile it replaced
-// still had kind's plain reload line: CoreDNS then checks the file every
-// 30 seconds with up to 15 seconds' jitter, so each pod takes up to 45
-// seconds, each on its own, to load f's blocks.
-func setDNSForwards(ctx context.Context, r Runner, kubeconfig string, f DNSForward) (bool, error) {
-	return patchCorefile(ctx, r, kubeconfig, func(cur string) (string, error) { return CorefileWithDNS(cur, f) })
+// setDNSForwards writes f's blocks to the Corefile of the cluster of
+// kubeconfig's CoreDNS, and restarts CoreDNS when the Corefile it
+// replaced still had kind's plain reload line (firstWriteRestarts).
+func setDNSForwards(ctx context.Context, r Runner, kubeconfig string, f DNSForward) error {
+	_, _, err := changeCoreDNS(ctx, r, kubeconfig, coreDNSChange{
+		edit:    func(cur string) (string, error) { return CorefileWithDNS(cur, f) },
+		mark:    true,
+		restart: firstWriteRestarts,
+		wait:    dnsForwardsRollout,
+	})
+	return err
 }
 
+// firstWriteRestarts restarts CoreDNS when the Corefile replaced still had
+// kind's plain reload line: CoreDNS then checks the file every 30 seconds
+// with up to 15 seconds' jitter, so each pod would take up to 45 seconds,
+// each on its own, to load the new one. Restarted, its pods load it, which
+// checks every 2 seconds, at once.
+func firstWriteRestarts(cur, _ string) bool { return reloadLine.MatchString(cur) }
+
+// dnsForwardsRollout bounds the wait for CoreDNS's restart after the first
+// Cloud DNS write (Cloud DNS's loop gives each write 30 seconds).
+const dnsForwardsRollout = "25s"
+
 // patchCorefile writes edit's Corefile for the cluster of kubeconfig's
-// CoreDNS, when it differs, and marks CoreDNS's pods with its digest. It
-// returns whether the Corefile it replaced still had kind's plain reload
-// line (setDNSForwards).
-func patchCorefile(ctx context.Context, r Runner, kubeconfig string, edit func(string) (string, error)) (bool, error) {
-	if r == nil {
-		r = execRunner{}
-	}
-	kc := []string{"--kubeconfig", kubeconfig, "-n", "kube-system"}
-	out, err := r.Run(ctx, "kubectl", append(kc, "get", "configmap", "coredns", "-o", "json", "--request-timeout=30s")...)
-	if err != nil {
-		return false, fmt.Errorf("read CoreDNS's Corefile: %w", err)
-	}
-	var cm struct {
-		Data map[string]string `json:"data"`
-	}
-	if err := json.Unmarshal([]byte(out), &cm); err != nil {
-		return false, fmt.Errorf("read CoreDNS's Corefile: %w", err)
-	}
-	cur, ok := cm.Data["Corefile"]
-	if !ok {
-		return false, fmt.Errorf("CoreDNS's ConfigMap has no Corefile")
-	}
-	next, err := edit(cur)
-	if err != nil {
-		return false, err
-	}
-	if next != cur {
-		patch, _ := json.Marshal(map[string]any{"data": map[string]string{"Corefile": next}})
-		if _, err := r.Run(ctx, "kubectl", append(kc, "patch", "configmap", "coredns", "--type", "merge", "-p", string(patch))...); err != nil {
-			return false, fmt.Errorf("write CoreDNS's Corefile: %w", err)
-		}
-	}
-	sum := sha256.Sum256([]byte(next))
-	digest := fmt.Sprintf("%x", sum[:8])
-	if _, err := r.Run(ctx, "kubectl", append(kc, "annotate", "pods", "-l", "k8s-app=kube-dns", "--overwrite",
-		dnsAnnotation+"="+digest)...); err != nil {
-		return false, fmt.Errorf("refresh CoreDNS's Corefile: %w", err)
-	}
-	return reloadLine.MatchString(cur), nil
+// CoreDNS, when it differs, and marks CoreDNS's pods with its digest,
+// without restarting CoreDNS (changeCoreDNS).
+func patchCorefile(ctx context.Context, r Runner, kubeconfig string, edit func(string) (string, error)) error {
+	_, _, err := changeCoreDNS(ctx, r, kubeconfig, coreDNSChange{edit: edit, mark: true})
+	return err
 }
 
 // SetDNSForwards gives the Kubernetes Engine cluster kind's CoreDNS f's
@@ -459,12 +432,6 @@ func (g *GKE) SetDNSForwards(ctx context.Context, kind string, f DNSForward) err
 	if !strings.HasPrefix(kind, OwnerPrefix) {
 		return fmt.Errorf("%w: %q", ErrNotOwned, kind)
 	}
-	r := g.runner()
-	kc := g.kubeconfig(kind)
-	slow, err := setDNSForwards(ctx, r, kc, f)
-	if err != nil || !slow {
-		return err
-	}
 	// The first write after the cluster is made: its CoreDNS pods still
 	// check the Corefile every 30 seconds (up to 45 with the jitter),
 	// so one could answer from kubeadm's Corefile, every name to the
@@ -472,19 +439,7 @@ func (g *GKE) SetDNSForwards(ctx context.Context, kind string, f DNSForward) err
 	// (TestGKEPodsResolveCloudDNSPrivateZones2350, main run 47593152474:
 	// "the cluster's own zone after the rebinding: 198.18.0.1", while
 	// the other pod had loaded the zone's block). Restarted, they load
-	// the new Corefile, which checks every 2 seconds, at once.
-	return restartCoreDNS(ctx, r, kc)
-}
-
-// restartCoreDNS restarts the CoreDNS of the cluster of kubeconfig and
-// waits for it.
-func restartCoreDNS(ctx context.Context, r Runner, kubeconfig string) error {
-	kcs := []string{"--kubeconfig", kubeconfig, "-n", "kube-system"}
-	if _, err := r.Run(ctx, "kubectl", append(kcs, "rollout", "restart", "deployment", "coredns")...); err != nil {
-		return fmt.Errorf("restart CoreDNS: %w", err)
-	}
-	if _, err := r.Run(ctx, "kubectl", append(kcs, "rollout", "status", "deployment", "coredns", "--timeout=25s")...); err != nil {
-		return fmt.Errorf("restart CoreDNS: %w", err)
-	}
-	return nil
+	// the new Corefile, which checks every 2 seconds, at once
+	// (firstWriteRestarts).
+	return setDNSForwards(ctx, g.runner(), g.kubeconfig(kind), f)
 }

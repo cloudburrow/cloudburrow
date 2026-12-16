@@ -113,7 +113,7 @@ func TestSetGoogleAPIs2689(t *testing.T) {
 	}
 	joined := strings.Join(r.calls, "\n")
 	for _, want := range []string{"apply -f " + filepath.Join(dir, kind, GKEGoogleAPIsService+".yaml"), "patch configmap coredns",
-		"IN A 10.96.44.7", "rollout restart deployment coredns", "apply -f " + filepath.Join(dir, kind, nodeDNSName+".json")} {
+		"IN A 10.96.44.7", coreDNSRestartCall, "apply -f " + filepath.Join(dir, kind, nodeDNSName+".json")} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("no %q in:\n%s", want, joined)
 		}
