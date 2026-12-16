@@ -13,10 +13,12 @@
 # (emulator_main, gateway_main and the licence bundle), where <version> is internal/spannerimage.Version: the upstream
 # release and a hash of the patches, so a CLI ignores a build of other patches.
 #
-# Usage: scripts/spanner-emulator-binaries.sh -arch amd64|arm64 [-out dir] [-test] [-check]
+# Usage: scripts/spanner-emulator-binaries.sh -arch amd64|arm64 [-out dir] [-test|-test-only] [-check]
 #        scripts/spanner-emulator-binaries.sh -version
 #   -out      where the archive goes (default internal/spannerimage/bin)
 #   -test     also run the patches' C++ regression tests (the patch-tests stage)
+#   -test-only  only run those tests: build no binaries and write no archive
+#             (spanner-emulator-publish.yml's test jobs, #2994)
 #   -check    only clone, verify and apply the patches; build nothing.
 #   -version  only print <version> for these sources and patches (#2332).
 # Env: SPANNER_EMULATOR_BUILD_DIR (default third_party/spanner-emulator/build),
@@ -31,12 +33,14 @@ out="$root/internal/spannerimage/bin"
 arch=""
 check=0
 test=0
+test_only=0
 print_version=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -arch) arch="$2"; shift 2 ;;
     -out) out="$2"; shift 2 ;;
     -test) test=1; shift ;;
+    -test-only) test_only=1; shift ;;
     -check) check=1; shift ;;
     -version) print_version=1; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -97,6 +101,13 @@ if [ "$check" = 1 ]; then
 fi
 
 common=(--file "$df" --platform "linux/$arch" --progress plain --build-arg "BAZEL_JOBS=${BAZEL_JOBS:-4}")
+if [ "$test_only" = 1 ]; then
+  # A failing test fails the script, and the publish job never runs (#2976).
+  tests_start=$(date +%s)
+  docker buildx build "${common[@]}" --target patch-tests "$src" >&2
+  echo "== the patch tests took $(( $(date +%s) - tests_start )) s" >&2
+  exit 0
+fi
 bin="$build/out-$arch"
 docker buildx build "${common[@]}" --target binaries --output "type=local,dest=$bin" "$src" >&2
 for f in emulator_main gateway_main licenses.txt.gz; do

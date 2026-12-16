@@ -15,26 +15,26 @@ name: Spanner emulator publish
 # a version that already has a release or tag: a published build is never
 # replaced, so a pinned sum always names the bytes the release holds.
 #
-# Each build job also runs the patches' C++ regression tests, the
-# patch-tests stage of third_party/spanner-emulator/Dockerfile.tail (the
-# script's -test, `make spanner-binaries SPANNER_PATCH_TESTS=1`), on its own
-# architecture, after the binaries and before the archive is written (#2976).
-# A failing test fails that build job, so the publish job, which needs both,
-# never runs: a patch set is never published, pinned or embedded without its
-# tests passing. No ci.yml job runs the stage: it is the same Bazel build
-# plus the tests, far over ci.yml's 15 minutes, and a pull request that
-# changes the patches cannot pass CI without this run's release anyway
+# A test job for each architecture runs the patches' C++ regression tests,
+# the patch-tests stage of third_party/spanner-emulator/Dockerfile.tail (the
+# script's -test-only; `make spanner-binaries SPANNER_PATCH_TESTS=1` runs
+# them after the binaries), on its own architecture's native runner
+# (#2976). The publish job needs every build and test job, so a failing
+# test leaves it unrun: a patch set is never published, pinned or embedded
+# without its tests passing. The tests run beside the build, not after it
+# in the same job (#2994): on the arm64 runner, at 2 Bazel jobs, the build
+# took 3h20 and the tests over 2h30 more, past a hosted job's 6 hours (run
+# 49666803412, cancelled twice). No ci.yml job runs the stage: it is a
+# Bazel build of its own, far over ci.yml's 15 minutes, and a pull request
+# that changes the patches cannot pass CI without this run's release anyway
 # (docs/ci.md, "The patched Spanner emulator").
 #
-# The build jobs are over 15 minutes (docs/ci.md, "No job over 15
-# minutes"): Bazel builds GoogleSQL and the emulator from nothing, 1h40 to
-# 2h20 an architecture on a standard runner, and the patch tests then
-# compile and run the test binaries in the same output base (about 40
-# minutes on a cold cache locally, so up to about 1h30 on a runner's 4 CPUs,
-# arm64 at 2 Bazel jobs). The build cannot be split into shorter jobs (its
-# output base, many GB, lives in a BuildKit cache mount no job can hand
-# on), and the tests need that output base. They run only by hand, once a
-# version, and no merge or release waits on them.
+# The build and test jobs are over 15 minutes (docs/ci.md, "No job over 15
+# minutes"): Bazel builds GoogleSQL and the emulator, or the test binaries,
+# from nothing, 1h30 to 3h30 a job on a standard runner (arm64 at 2 Bazel
+# jobs is the slowest). Neither can be split into shorter jobs (the output
+# base, many GB, lives in a BuildKit cache mount no job can hand on). They
+# run only by hand, once a version, and no merge or release waits on them.
 on:
   workflow_dispatch:
 
@@ -94,9 +94,8 @@ jobs:
     # would not finish.
     runs-on: ${{ matrix.runner }}
     # Over 15 minutes, outside ci.yml and off every merge and release path
-    # (see the top of this file): hours on a standard runner's 4 CPUs, the
-    # build (up to 2h20) and the patch tests (up to about 1h30). 360, a
-    # hosted runner's limit for a job.
+    # (see the top of this file): hours on a standard runner's 4 CPUs (up to
+    # 3h40 on arm64). 360, a hosted runner's limit for a job.
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -104,16 +103,15 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift
           df -h /
-      # -test: the patch-tests stage, after the binaries and before the
-      # archive; a failing test fails the job, and nothing is published.
-      - name: Build the emulator and run the patches' tests
+      # The patch tests run in the test jobs, beside this one (#2994).
+      - name: Build the emulator
         env:
           SPANNER_EMULATOR_BUILD_DIR: ${{ runner.temp }}/spanner-emulator-build
           BAZEL_JOBS: ${{ matrix.bazel_jobs }}
         run: |
           start=$(date +%s)
-          bash scripts/spanner-emulator-binaries.sh -arch "${{ matrix.arch }}" -out "$RUNNER_TEMP/spanner-emulator" -test
-          echo "== the build and the patch tests took $(( $(date +%s) - start )) s"
+          bash scripts/spanner-emulator-binaries.sh -arch "${{ matrix.arch }}" -out "$RUNNER_TEMP/spanner-emulator"
+          echo "== the build took $(( $(date +%s) - start )) s"
       - name: Write the archive's SHA-256 sum
         env:
           VERSION: ${{ needs.plan.outputs.version }}
@@ -128,9 +126,38 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  test:
+    name: test the Spanner emulator patches linux/${{ matrix.arch }}
+    needs: plan
+    strategy:
+      matrix:
+        include:
+          # The build jobs' runners and Bazel jobs (arm64's 16 GB at 2).
+          - { arch: amd64, runner: ubuntu-24.04, bazel_jobs: "4" }
+          - { arch: arm64, runner: ubuntu-24.04-arm, bazel_jobs: "2" }
+    # Each architecture's tests on its own native runner (#2976).
+    runs-on: ${{ matrix.runner }}
+    # Over 15 minutes, outside ci.yml and off every merge and release path
+    # (see the top of this file): the test binaries' Bazel build, hours on a
+    # standard runner's 4 CPUs. 360, a hosted runner's limit for a job.
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Make room for Bazel's output base
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift
+          df -h /
+      # -test-only: the patch-tests stage alone; a failing test fails the
+      # job, and the publish job, which needs it, never runs.
+      - name: Run the patches' tests
+        env:
+          SPANNER_EMULATOR_BUILD_DIR: ${{ runner.temp }}/spanner-emulator-build
+          BAZEL_JOBS: ${{ matrix.bazel_jobs }}
+        run: bash scripts/spanner-emulator-binaries.sh -arch "${{ matrix.arch }}" -test-only
+
   publish:
     name: publish the Spanner emulator release
-    needs: [plan, build]
+    needs: [plan, build, test]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

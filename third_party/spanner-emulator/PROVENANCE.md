@@ -71,11 +71,12 @@ Each patch begins with a header naming the upstream files it changes and why. Th
 
 `-check` stops after step 2. `SPANNER_ARCH=amd64` builds for another architecture (natively, on a
 Docker of that architecture: under emulation it would not finish). `SPANNER_PATCH_TESTS=1` (the
-script's `-test`) also runs the patches' regression tests in the same Bazel output base (the
-tail's `patch-tests` stage): `//backend/locking:manager_test`, `//backend/query:query_engine_test`
+script's `-test`) also runs the patches' regression tests, after the binaries in the same Bazel
+output base (the tail's `patch-tests` stage): `//backend/locking:manager_test`, `//backend/query:query_engine_test`
 (and its `*Gql*:*DescribeAccess*` pass), `//backend/query:queryable_table_test` and
-`//backend/transaction:read_write_transaction_test`. `spanner-emulator-publish.yml` runs it on both
-architectures before it publishes (#2976), so no release holds a build whose patch tests fail.
+`//backend/transaction:read_write_transaction_test`. `spanner-emulator-publish.yml` runs them on
+both architectures, in test jobs beside the build jobs (the script's `-test-only`, #2994), and
+publishes only when all pass (#2976), so no release holds a build whose patch tests fail.
 
 At `up`, `internal/spannerimage` checks the embedded archive (exactly those three files, the
 binaries ELF executables for the nodes' architecture), tags the image by the archive's and the
