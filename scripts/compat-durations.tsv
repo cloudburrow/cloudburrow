@@ -3529,3 +3529,6 @@ vpcvms	b	TestSharedVPCIndividualSubnetsThroughTheBrowser2140	10
 # #2959 (2026-12-14, an estimate until a CI run measures it): five rounds of a held row lock, its session deleted, five sessions
 # made and deleted and a second writer that commits, a few RPCs each, on the database spannerDataClient makes.
 emulators	c	TestSpannerDeletedSessionReleasesLocks2959	5
+# #2838 (2026-12-16, an estimate until a CI run measures it): five VMs, one with two interfaces, two collectors' load balancers and
+# policies; 133 s on a Mac, about half again on CI's runners.
+vpcvms	c	TestMultiNICPacketMirroring2838	200

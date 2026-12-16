@@ -110,8 +110,8 @@ jobs:
       - id: matrix
         run: |
           . scripts/compat-shards.sh
-          echo "compat=$(compat_matrix storage served gke gkeupgrade computevms vpcvms run crossservice scale)" >> "$GITHUB_OUTPUT"
-          echo "compat_b=$(compat_matrix emulators memorystore sql sqlreplicas alloydb alloydbmetrics acceptance iam localai localaispeech alloydbai bqforecast mgtimesfm mgtimesfm1 managedkafka remotehosts)" >> "$GITHUB_OUTPUT"
+          echo "compat=$(compat_matrix storage served gke gkeupgrade computevms vpcvms run crossservice)" >> "$GITHUB_OUTPUT"
+          echo "compat_b=$(compat_matrix scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics acceptance iam localai localaispeech alloydbai bqforecast mgtimesfm mgtimesfm1 managedkafka remotehosts)" >> "$GITHUB_OUTPUT"
           for k in compat compat_b; do
             n=$(sed -n "s/^$k=//p" "$GITHUB_OUTPUT" | jq '.include | length')
             echo "$k: $n parts"

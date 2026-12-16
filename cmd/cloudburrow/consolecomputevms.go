@@ -549,6 +549,13 @@ func (p computeInstancesProvider) createFields(schedules, networks []string) []c
 		{Name: "externalIP", Label: "External IPv4 address", Type: "select", Section: nw, Default: "Ephemeral", Options: []string{"Ephemeral", "None"}, ShowWhen: "stackType=IPV4_ONLY|IPV4_IPV6",
 			Help: "Ephemeral gives the instance an external IP of its own from 192.0.2.0/24 (promote it to static on the IP addresses page); its port 22 is forwarded to a port on 127.0.0.1."},
 		{Name: "networkTier", Label: "Network Service Tier", Type: "radio", Section: nw, Default: "Premium", Options: []string{"Premium", "Standard"}, VisibleWhen: external},
+		{Name: "extraNICs", Label: "Additional network interfaces", Type: console.GroupFieldType, Section: nw, AddLabel: "Add a network interface",
+			Help: "nic1 and on (#2838): each on another VPC network, its own subnet in the instance's region; the machine type's vCPUs set how many (2 up to 2 vCPUs, then one per vCPU, at most 10).",
+			Group: []console.Field{
+				{Name: "network", Label: "Network", Type: "text", Required: true},
+				{Name: "subnetwork", Label: "Subnetwork", Type: "text", Help: "Empty uses the network's subnet in the region."},
+				{Name: "internalIP", Label: "Primary internal IPv4 address", Type: "text", Pattern: `^$|^[0-9.]+$`},
+			}},
 		{Name: "opsAgent", Label: "Install Ops Agent for Monitoring and Logging", Type: "checkbox", Section: ob, Default: "true",
 			Help: "Google's Ops Agent is installed in every image here (#2139): the VM's syslog reaches Cloud Logging and its metrics Cloud Monitoring while they are served, whether or not this is checked."},
 		{Name: "serviceAccount", Label: "Service account", Type: "select", Section: sec, Default: "Compute Engine default service account",
@@ -666,11 +673,17 @@ func (p computeInstancesProvider) createBody(project string, values map[string]s
 		delete(nic, "networkIP")
 		delete(nic, "accessConfigs")
 	}
+	nics := []any{nic}
+	extra, err := extraNICsBody(values["extraNICs"], zone)
+	if err != nil {
+		return nil, err
+	}
+	nics = append(nics, extra...)
 	body := map[string]any{"name": name, "machineType": "zones/" + zone + "/machineTypes/" + strings.TrimSpace(vpcOr(values["machineType"], "e2-medium")),
 		"disks": []any{map[string]any{"boot": true, "autoDelete": true, "deviceName": name, "initializeParams": map[string]any{
 			"sourceImage": "projects/" + proj + "/global/images/family/" + fam, "diskSizeGb": strconv.Itoa(size),
 			"diskType": "zones/" + zone + "/diskTypes/" + vpcOr(values["bootDiskType"], "pd-balanced")}}},
-		"networkInterfaces": []any{nic}, "deletionProtection": values["deletionProtection"] == "true"}
+		"networkInterfaces": nics, "deletionProtection": values["deletionProtection"] == "true"}
 	labels, err := console.ParseMap(values["labels"])
 	if err != nil {
 		return nil, err
@@ -735,6 +748,32 @@ func (p computeInstancesProvider) createBody(project string, values map[string]s
 		body["metadata"] = map[string]any{"items": items}
 	}
 	return body, nil
+}
+
+// extraNICsBody is the Additional network interfaces group's rows as
+// networkInterfaces[1:] (#2838): each network, its subnet in the zone's
+// region and its internal IP, when given.
+func extraNICsBody(group, zone string) ([]any, error) {
+	rows, err := console.ParseGroup(group)
+	if err != nil {
+		return nil, fmt.Errorf("additional network interfaces: %w", err)
+	}
+	var out []any
+	for i, r := range rows {
+		network := strings.TrimSpace(r["network"])
+		if network == "" {
+			return nil, fmt.Errorf("additional network interface %d: a network is required", i+1)
+		}
+		nic := map[string]any{"network": "global/networks/" + network}
+		if s := strings.TrimSpace(r["subnetwork"]); s != "" {
+			nic["subnetwork"] = "regions/" + zone[:strings.LastIndex(zone, "-")] + "/subnetworks/" + s
+		}
+		if ip := strings.TrimSpace(r["internalIP"]); ip != "" {
+			nic["networkIP"] = ip
+		}
+		out = append(out, nic)
+	}
+	return out, nil
 }
 
 // metadataBody is a metadata group field's rows as the API's items, with

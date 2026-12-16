@@ -91,16 +91,34 @@ type vmNet struct {
 	// reaches through its relay (vpcservices.go), which its egress
 	// firewall rules apply to on lo.
 	relay6 []string
+	// nic is the interface's index (#2838): 0 for nic0, whose device is
+	// vpc0; an additional interface nicN is on vpcN.
+	nic int
+	// subnet is the interface's subnetwork.
+	subnet string
+	// others are the VM's additional interfaces' devices on the data
+	// path (vpc1 ...), which nic0's firewall table leaves to theirs.
+	others []string
 }
 
+// dev is the guest's device of the interface: vpc0 for nic0, vpcN for
+// nicN.
+func (v vmNet) dev() string { return "vpc" + strconv.Itoa(v.nic) }
+
 func vmNetOf(rel string, o obj) (vmNet, bool) {
+	return vmNetOfNIC(rel, o, 0)
+}
+
+// vmNetOfNIC is the instance's place on the network of its interface i.
+func vmNetOfNIC(rel string, o obj, i int) (vmNet, bool) {
 	nics, _ := o["networkInterfaces"].([]any)
-	if len(nics) == 0 {
+	if len(nics) <= i {
 		return vmNet{}, false
 	}
-	nic, _ := nics[0].(map[string]any)
+	nic, _ := nics[i].(map[string]any)
 	v := vmNet{rel: rel, name: str(o, "name"), zone: lastSeg(str(o, "zone")), project: strings.Split(rel, "/")[1],
-		network: str(nic, "network"), ip: str(nic, "networkIP"), running: str(o, "status") == stRunning, ip6: str(nic, "ipv6Address")}
+		network: str(nic, "network"), ip: str(nic, "networkIP"), running: str(o, "status") == stRunning, ip6: str(nic, "ipv6Address"),
+		nic: i, subnet: str(nic, "subnetwork")}
 	for _, a := range listOf(nic["ipv6AccessConfigs"]) {
 		if ac, ok := a.(map[string]any); ok && v.ip6 == "" {
 			v.ip6 = str(ac, "externalIpv6")
@@ -274,7 +292,10 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 	var peerPods []string
 	now := s.opts.Now()
 	for _, m := range reachable {
-		if m.network == self.network && !m.gateway && !m.speaker && !m.master && (!s.internalDNS || m.rel == rel) {
+		// Internal DNS records are nic0's only ("Compute Engine creates
+		// internal DNS A and PTR records only for the primary internal IPv4
+		// address of nic0", multiple-interfaces-concepts, #2838).
+		if m.network == self.network && m.nic == 0 && !m.gateway && !m.speaker && !m.master && (!s.internalDNS || m.rel == rel) {
 			// Internal DNS names are the network's own: a peer's are not
 			// shared without DNS peering, as on Google. With Cloud DNS
 			// answering them (SetInternalDNS), only the VM's own name is
@@ -316,7 +337,8 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 		}
 	}
 	hook := "output"
-	var table string
+	var table, nicTables string
+	var extras []vmNet
 	if isNAT {
 		// A Cloud NAT gateway's pod translates (natgateways.go).
 		var lines string
@@ -384,10 +406,28 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 				self.relay6 = append(self.relay6, l.ip)
 			}
 		}
+		// The VM's additional interfaces (#2838): each its own device,
+		// segment, routes, peers and firewall table.
+		var nicText string
+		var nicPods []string
+		extras = s.extraNICNetsLocked(rel, inst)
+		for _, x := range extras {
+			text, nt, pods := s.nicConfigLocked(x)
+			nicText += text
+			nicTables += nt
+			self.others = append(self.others, x.dev())
+			for _, p := range pods {
+				if !hasStr(peerPods, p) && !hasStr(nicPods, p) {
+					nicPods = append(nicPods, p)
+				}
+			}
+		}
+		b.WriteString(nicText)
 		// The VPC firewall rules and the firewall policies (#2359,
-		// fwpolicyeval.go), in Google's evaluation order.
+		// fwpolicyeval.go), in Google's evaluation order; the pod interface
+		// takes the underlay of every interface's peers.
 		table = firewallStagesNFT(self, members, s.fwStagesLocked(self, "INGRESS", members),
-			s.fwStagesLocked(self, "EGRESS", members), peerPods)
+			s.fwStagesLocked(self, "EGRESS", members), append(append([]string{}, peerPods...), nicPods...))
 		table = withPrivateServices(table, eps, relayText != "")
 		// The DNS records Cloud SQL's automation makes for its automatic
 		// endpoints in the network (#2348), in the same /etc/hosts block
@@ -421,10 +461,77 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 	if !self.gateway && !self.speaker && !isNAT {
 		// Packet Mirroring (#2562, packetmirroring.go): its own table,
 		// after the firewall's, which the guest replaces with it.
-		table += s.mirrorNFTLocked(self, inst)
+		table += nicTables
+		table += s.mirrorNFTLocked(self, inst, extras...)
 	}
 	b.WriteString(table)
 	return b.String(), true
+}
+
+// nicConfigLocked is the guest's configuration of the VM's additional
+// interface v (#2838): its "nic N VNI MTU ADDR MAC" line, its routes
+// ("nicroute N CIDR") and peers ("nicpeer N IP MAC POD"), its firewall
+// table (inet cloudburrow-nicN), and its peers' pod IPs.
+//
+// As on Google (vpc/docs/multiple-interfaces-concepts and
+// troubleshoot-multiple-interfaces, read 2026-12-16), the interface is on
+// its own network, with that network's firewall rules and policies; the
+// default route stays nic0's ("The DHCP server programs a default route
+// only on the primary interface"), and the interface gets the route of
+// its own subnet only, so an address of its network outside that subnet
+// is reached only through a route the guest adds ("From another subnet or
+// a peered network, you may need to configure routes on the VM"): every
+// peer of the network has its neighbour and forwarding entry for one.
+func (s *Server) nicConfigLocked(v vmNet) (text, table string, pods []string) {
+	nw := s.res[v.network]
+	mtu := 1460
+	if m, ok := nw["mtu"].(float64); ok && m > 0 {
+		mtu = int(m)
+	}
+	reach := map[string]bool{v.network: true}
+	for _, n := range s.peeredNetworksLocked(v.network) {
+		reach[n] = true
+	}
+	members, reachable := s.vpcPeersLocked(v.network, reach)
+	var b strings.Builder
+	fmt.Fprintf(&b, "nic %d %d %d %s %s\n", v.nic, vniOf(s.segmentIDLocked(v.network, str(nw, "id"))), mtu, v.ip, v.mac())
+	if c := str(s.res[v.subnet], "ipCidrRange"); c != "" {
+		fmt.Fprintf(&b, "nicroute %d %s\n", v.nic, c)
+	}
+	now := s.opts.Now()
+	for _, m := range reachable {
+		if m.rel == v.rel || !m.running || m.ip == "" {
+			continue
+		}
+		if p, ok := s.pods[m.rel]; ok && now.Sub(p.seen) < podFresh {
+			fmt.Fprintf(&b, "nicpeer %d %s %s %s\n", v.nic, m.ip, m.mac(), p.ip)
+			if !hasStr(pods, p.ip) {
+				pods = append(pods, p.ip)
+			}
+		}
+	}
+	table = nicFirewallNFT(v, members, s.fwStagesLocked(v, "INGRESS", members), s.fwStagesLocked(v, "EGRESS", members))
+	return b.String(), table, pods
+}
+
+// nicFirewallNFT is an additional interface's firewall table (#2838),
+// table inet cloudburrow-nicN: the rules of its network that apply to the
+// VM, in Google's order, on its device only ("Firewall rules are unique to
+// each network interface"); nic0's table leaves the device to it.
+func nicFirewallNFT(self vmNet, members []vmNet, inStages, egStages []fwStage) string {
+	dev := strconv.Quote(self.dev())
+	var b strings.Builder
+	b.WriteString("table inet cloudburrow-nic" + strconv.Itoa(self.nic) + " {\n")
+	fwPolicyChainsNFT(&b, self, inStages, egStages)
+	b.WriteString("  chain ingress {\n    type filter hook input priority filter; policy accept;\n")
+	b.WriteString("    iifname != " + dev + " accept\n    ct state established,related accept\n    ct state invalid drop\n")
+	fwIngressNFT(&b, inStages, members)
+	b.WriteString("    counter drop comment \"implied deny ingress\"\n  }\n")
+	b.WriteString("  chain egress {\n    type filter hook output priority filter; policy accept;\n")
+	b.WriteString("    oifname != " + dev + " accept\n    ct state established,related accept\n")
+	fwEgressNFT(&b, self, egStages)
+	b.WriteString("    accept comment \"implied allow egress\"\n  }\n}\n")
+	return b.String()
 }
 
 // vpcPeersLocked are the members of network (its VMs, Cloud Run's
@@ -440,6 +547,16 @@ func (s *Server) vpcPeersLocked(network string, reach map[string]bool) (members,
 			reachable = append(reachable, v)
 			if v.network == network {
 				members = append(members, v)
+			}
+		}
+		// A VM's additional interfaces on the data path (#2838), each a
+		// member of its own network.
+		for _, v := range s.extraNICNetsLocked(k, o) {
+			if reach[v.network] {
+				reachable = append(reachable, v)
+				if v.network == network {
+					members = append(members, v)
+				}
 			}
 		}
 	}
@@ -463,9 +580,62 @@ func (s *Server) vpcPeersLocked(network string, reach map[string]bool) (members,
 			members = append(members, v)
 		}
 	}
-	sort.Slice(members, func(i, j int) bool { return members[i].rel < members[j].rel })
-	sort.Slice(reachable, func(i, j int) bool { return reachable[i].rel < reachable[j].rel })
+	byRel := func(l []vmNet) func(i, j int) bool {
+		return func(i, j int) bool {
+			if l[i].rel != l[j].rel {
+				return l[i].rel < l[j].rel
+			}
+			return l[i].nic < l[j].nic
+		}
+	}
+	sort.Slice(members, byRel(members))
+	sort.Slice(reachable, byRel(reachable))
 	return members, reachable
+}
+
+// extraNICNetsLocked are the VM o's additional interfaces (nic1 ...) on
+// the VPC data path (#2838): each an IPv4 interface on a network that
+// exists and whose VXLAN segment (segmentIDLocked) no lower interface of
+// the VM is on. Google's multiple network interfaces
+// (vpc/docs/multiple-interfaces-concepts, read 2026-12-16): "Each network
+// interface must use a unique subnet in a VPC network", each with its own
+// routes and firewall rules. Two interfaces of one VM on one segment (the
+// same network, or networks peered or joined by a Network Connectivity
+// Center hub, which share a segment) would need two VXLAN devices of one
+// VNI, which Linux refuses on one port: the later interface stays off the
+// data path (#3020).
+func (s *Server) extraNICNetsLocked(rel string, o obj) []vmNet {
+	nics := sliceOf(o["networkInterfaces"])
+	if len(nics) < 2 {
+		return nil
+	}
+	if _, isGateway := o["_gateway"]; isGateway {
+		return nil
+	}
+	segs := map[string]bool{}
+	var out []vmNet
+	for i := range nics {
+		v, ok := vmNetOfNIC(rel, o, i)
+		if i == 0 && v.network == "" {
+			return nil
+		}
+		if i > 0 && !ok {
+			continue // an IPv6-only additional interface (#3020)
+		}
+		nw, ok := s.res[v.network]
+		if !ok {
+			continue
+		}
+		seg := s.segmentIDLocked(v.network, str(nw, "id"))
+		if segs[seg] {
+			continue
+		}
+		segs[seg] = true
+		if i > 0 {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // vpcSubnetsLocked are the IPv4 ranges on-link on network (its and its
@@ -577,6 +747,15 @@ func appliesTo(o obj, v vmNet) bool {
 	return v.sa != "" && hasStr(ts, v.sa)
 }
 
+// nftDevs is a list of devices as an nftables anonymous set of names.
+func nftDevs(l []string) string {
+	q := make([]string, len(l))
+	for i, d := range l {
+		q[i] = strconv.Quote(d)
+	}
+	return nftSet(q)
+}
+
 // nftSet is a list of addresses or ports as an nftables anonymous set.
 func nftSet(l []string) string { return "{ " + strings.Join(l, ", ") + " }" }
 
@@ -655,7 +834,12 @@ func firewallStagesNFT(self vmNet, members []vmNet, inStages, egStages []fwStage
 	b.WriteString("table inet cloudburrow {\n")
 	fwPolicyChainsNFT(&b, self, inStages, egStages)
 	b.WriteString("  chain ingress {\n    type filter hook input priority filter; policy accept;\n")
-	b.WriteString("    iifname \"lo\" accept\n    ct state established,related accept\n    ct state invalid drop\n")
+	b.WriteString("    iifname \"lo\" accept\n")
+	if len(self.others) > 0 {
+		// The additional interfaces' own tables filter them (#2838).
+		b.WriteString("    iifname " + nftDevs(self.others) + " accept\n")
+	}
+	b.WriteString("    ct state established,related accept\n    ct state invalid drop\n")
 	if len(peerPods) > 0 {
 		b.WriteString("    iifname != \"vpc0\" ip saddr " + nftSet(peerPods) + " udp dport 4789 accept\n")
 	}
@@ -671,6 +855,9 @@ func firewallStagesNFT(self vmNet, members []vmNet, inStages, egStages []fwStage
 		b.WriteString("    oifname \"lo\" ip6 daddr != " + nftSet(self.relay6) + " accept\n")
 	} else {
 		b.WriteString("    oifname \"lo\" accept\n")
+	}
+	if len(self.others) > 0 {
+		b.WriteString("    oifname " + nftDevs(self.others) + " accept\n")
 	}
 	b.WriteString("    ct state established,related accept\n")
 	b.WriteString("    oifname != \"vpc0\" ip daddr " + nftSet(append([]string{"169.254.169.254"}, ClusterCIDRs...)) + " accept\n")
