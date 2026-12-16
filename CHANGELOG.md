@@ -103,6 +103,11 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   (main run 49301631734, memorystore 3/18, TestValkeyMaintenanceV1Beta2467).
 
 ### Testing
+- The Bigtable request-log compat test (TestBigtableCallsReachMetricsAndTheRequestLog) waits up to 20 s for the
+  refused GetClientConfiguration call's INVALID_ARGUMENT entry in `/admin/events`, as it already did for the other
+  calls, and now requires the method and the code in the same entry. The CLI reads the Bigtable front's call log
+  every 2 s, so a read could land between ReadRows and the refused call and see only the earlier calls (main run
+  49733603548, emulators 10/14, #3001). The front records the call before it replies; the entry was late, not lost.
 - CI's `fetch-artifact.sh` gives each copy of a chunk its own `.part`, `.curl` and `.err` files. Two copies of one
   chunk shared them on main run 49468251769: one renamed the `.part` away under the other (`mv: cannot stat
   .../c8.p.part`), and one removed the pid file of the other's crawling curl, so the fetch could not stop the crawl
