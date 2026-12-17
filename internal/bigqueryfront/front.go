@@ -203,6 +203,10 @@ func Wrap(next http.Handler, opts ...Option) http.Handler {
 	for _, opt := range opts {
 		opt(&o)
 	}
+	// A CREATE OR REPLACE the front carries out is never seen half done
+	// (replacegate.go, #3122): every request to the engine passes the gate.
+	gate := &replaceGate{}
+	next = gate.engine(next)
 	// Every project Resource Manager has ACTIVE (knownprojects.go, #1764).
 	known := &knownProjects{rm: o.resourceManager} // numbers: below
 	next = known.engine(next)
@@ -648,7 +652,7 @@ func Wrap(next http.Handler, opts ...Option) http.Handler {
 	// (continuousjob.go, #2193).
 	var whole http.Handler
 	defer func() { cqRegistry.rest = whole }()
-	whole = methodOverride(gunzipRequests(iamChecks.handler(engine, async.handler(known.client(withRequestReads(jobErrors(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { // #1581, errorcodes.go; #1582, engineerrors.go
+	whole = gate.client(methodOverride(gunzipRequests(iamChecks.handler(engine, async.handler(known.client(withRequestReads(jobErrors(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { // #1581, errorcodes.go; #1582, engineerrors.go
 		buffers.syncPending(next, r) // #1513: the clock a restarted front kept
 		// The files of the tables for Apache Iceberg whose rows the
 		// request changed are written before it is answered; a failure is
@@ -672,7 +676,7 @@ func Wrap(next http.Handler, opts ...Option) http.Handler {
 		if !serveJobLocations(w, r, next, settings, func(w http.ResponseWriter) { inner.ServeHTTP(w, r) }) {
 			inner.ServeHTTP(w, r)
 		}
-	}), next, settings, failed)))))))
+	}), next, settings, failed))))))))
 	return whole
 }
 
