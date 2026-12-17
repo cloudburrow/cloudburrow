@@ -1041,6 +1041,8 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- CI: the watchdog stops every process of a hung step, including ones that left its process tree, and exits
+  only when none is left, so a leaked output pipe can no longer hang the step past its deadline (#3140).
 - Memorystore cluster mode: a replaced node's in-cluster Service address also drains to a node of its shard for
   2 minutes, as its host address does, and the Service is deleted when the drain ends, also after a server
   restart (#3112).
