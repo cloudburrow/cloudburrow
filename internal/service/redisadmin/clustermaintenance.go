@@ -357,7 +357,7 @@ func (c *clusters) replaceNodes(ctx context.Context, name, why string) error {
 			return fmt.Errorf("replace %s: %w", old.Server, err)
 		}
 		c.keepNodes(name, &snap)
-		c.removeNodes([]*clusterNode{old})
+		c.retireNode(&snap, old)
 	}
 	log.Printf("memorystore: %s: %s applied: %d nodes replaced", name, why, len(order))
 	if why == "maintenance" && c.api != nil && c.api.events != nil {
