@@ -1757,9 +1757,9 @@ patched emulator fails too.
 
 A release goes out every one to two days on its own (#1898). `.github/workflows/scheduled-release.yml`
 runs four times a day; [`scripts/scheduled-release.sh`](../scripts/scheduled-release.sh) decides,
-and the release itself is `release.yml`, the same jobs a pushed tag runs: the CI gate, `make check`,
-the builds, macOS signing and notarization, the smoke installs on every platform, promotion to
-latest and the Homebrew tap.
+and the release itself is `release.yml`, the same jobs a pushed tag runs: the CI gate, `make check`
+in parallel parts, the builds, macOS signing and notarization, the smoke installs on every
+platform, promotion to latest and the Homebrew tap.
 
 **Which commit.** The newest commit on `main` whose own push run of `ci.yml` passed in full: every
 job passed or was skipped by design, and the compatibility shards, the check that every compat test
@@ -1858,6 +1858,45 @@ replaces it at the next run.
 **By hand.** Pushing a `vX.Y.Z` tag still releases, through the same gate: the tagged commit needs
 `main`'s full CI run. `release.yml`'s own manual dispatch remains a dry run that builds the
 archives and renders a tag's notes, and publishes nothing.
+
+**The checks before anything is built.** `release.yml` runs what `make check` runs (fmt-check,
+vet and all of `make test-race`), plus `go mod verify`, `govulncheck ./...` and the tag's release
+notes, at the release's ref (`RELEASE_REF`) on the release's exact Go (`toolchain.goRelease`). Until
+#3070 that was one `verify` job of 75 to 80 minutes: `make check` took about 55 and govulncheck the
+rest, and every v0.16.0 retry died in it (#3062). It is now parallel jobs within 15 minutes each
+(test/install's `TestReleaseVerifyIsSplitWithin15Minutes`), split as `ci.yml` splits the same
+checks for its Linux Go 1.27 row (estimates from those jobs on `ubuntu-latest`, main runs
+49454393724, 49787124439 and 49942834446):
+
+| Job | Runs | ci.yml job it follows | Time there |
+| --- | --- | --- | --- |
+| `verify-vet` | `make fmt-check`, `make vet` | `check` (which does four more checks) | 6-7 min |
+| `verify-race-warm` (3) | `go build -race` of `scripts/race-warm.sh pkgs <i>`, cache uploaded | `race-warm` | 2-4 min |
+| `verify-race-binary` | merges the 3 caches, `go test -c -race ./cmd/cloudburrow/` | `race-binaries` | 4-9 min |
+| `verify-unit` (17) | `make test-race-part` for every `scripts/race-shards.sh` part but `cli-*` | `unit` | 2-7 min |
+| `verify-unit-cli` (2) | `cli-1`, `cli-2` from the race binary (`CLI_RACE_TEST`) | `unit-cli` | 2 min |
+| `verify-modules` | `go mod verify`, `govulncheck ./...` | `modules` | 2 min |
+| `release-notes` | `scripts/release-notes.sh` and `scripts/upgrade-policy.sh` for the tag | (was verify's last step) | under 1 min |
+
+The longest chain is `verify-race-warm`, `verify-race-binary`, then `verify-unit-cli`: about 10
+to 15 minutes, against the old job's 55 or more. `verify` itself is now a gate that `needs` every
+part and does nothing else, so it runs only when all of them passed; `runtime-image`,
+`litert-lm-macos` and `build` (and so everything after) still need `verify`. govulncheck runs
+alone on its runner: on `main`'s dependencies it peaks at 10.9 to 11.5 GB RSS (16 GB runners), it
+runs with `GOMEMLIMIT=12GiB`, and the step writes its peak to the run's summary, so growth shows
+before it kills a runner. Without a cached ISO/IEC 14496-26 download the release's race parts skip
+the same conformance tests the old `make check` skipped.
+
+**Trying the verify jobs without releasing.** `release.yml`'s manual dispatch is a dry run, and
+its `verify_only` input (#3070) cuts it down to the checks: `require-ci-green` (the commit needs a
+successful `ci-green`, which a pull request's CI gives its head), every verify part, the gate, and
+nothing after. `litert-lm-macos` (a macOS build of up to 150 minutes), the emulator and embedded
+builds, `build` and so `sign-macos` are skipped; `runtime-image` and every publishing job run only
+for a tag anyway. From a branch: `gh workflow run release.yml -R cloudburrow/cloudburrow --ref
+<branch> -f verify_only=true -f tag=v0.15.0` (`tag` only picks the notes `release-notes` renders;
+leave it out to skip them). Without `verify_only` the dry run also builds and, with the signing
+secrets set, signs and notarizes the macOS archives, publishing nothing. Only the maintainer
+dispatches `release.yml`; workers never do.
 
 ### The vulnerability scanner's mirror and pins
 
