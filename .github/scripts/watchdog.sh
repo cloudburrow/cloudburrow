@@ -42,8 +42,19 @@
 #      a pipe is named too;
 #   3. sends SIGQUIT to every Go test binary (*.test) under the step: Go
 #      prints every goroutine's stack and exits;
-#   4. 10 s later, SIGTERM to every process under the step and to the step's
-#      shell, and 5 s after that SIGKILL to what is left.
+#   4. 10 s later, SIGSTOP to every process of the step and to the step's
+#      shell, sweep after sweep until none is left running, then SIGKILL to
+#      them all, and again to anything of the step's still left; it exits
+#      once nothing of the step's is.
+# A process of the step is one under the step's shell, or one that carries
+# the step's tag, WATCHDOG_TAG_<id>=1, which watchdog_start exports, so
+# every process the step starts inherits it. The tag finds what the tree
+# loses: a process forked after a sweep whose parent is then stopped is
+# reparented to PID 1 (launchd, init) and is no longer under the step, but
+# it still holds the step's output open. Main run 50162727119's repo-2
+# (#3140): TestWatchdogStopsAHungStep2620's step ended, a descendant kept
+# its output pipe, and go test waited on it until the job's watchdog. A
+# process that clears its environment (env -i) carries no tag.
 # The step then fails, and the job's always() and failure() steps run.
 # Every 60 s until then it prints one line: the time left, the running
 # tests, and the runner's free memory and load, so a step that starves the
@@ -112,18 +123,57 @@ _watchdog_mem() {
 
 watchdog_start() {
   [ -n "${STEP_DEADLINE:-}" ] || { echo "watchdog_start: no STEP_DEADLINE (the job's first step writes it)" >&2; return 2; }
+  # The step's tag (#3140), exported so every process the step starts
+  # carries it; a variable of its own a watchdog, so a step's watchdog and
+  # one of a step under it (test/repo's) each find their own.
+  WATCHDOG_ID="$$_${RANDOM}${RANDOM}_$(date +%s)"
+  export "WATCHDOG_TAG_${WATCHDOG_ID}=1"
   # A process of its own (this file, run), so its $$ is its PID and it can
-  # leave itself out of what it stops.
-  bash "${BASH_SOURCE[0]}" "$$" "$STEP_DEADLINE" "${JOB_START:-}" "$@" &
+  # leave itself out of what it stops; without the tag (env -u, which
+  # execs bash in the same process), so it never finds itself.
+  env -u "WATCHDOG_TAG_${WATCHDOG_ID}" bash "${BASH_SOURCE[0]}" "$$" "$STEP_DEADLINE" "${JOB_START:-}" "$WATCHDOG_ID" "$@" &
   WATCHDOG_PID=$!
   # A step that ends before its deadline ends its watchdog.
   trap 'kill "$WATCHDOG_PID" 2>/dev/null' EXIT
 }
 
-# _watchdog_run <step shell PID> <deadline> <job start> [log...]
+# _watchdog_tagged <id>: the PIDs that carry WATCHDOG_TAG_<id>=1 in their
+# environment: from /proc on Linux (GNU grep, one NUL-ended entry a line),
+# ps -E on macOS (which shows no environment for Apple's own binaries:
+# those the tree and the freeze below must catch). Neither searches the
+# arguments of a process, and the watchdog and its children carry no tag;
+# on macOS the id reaches awk by ENVIRON, never as the tag's whole text.
+_watchdog_tagged() {
+  if [ -r /proc/self/environ ]; then
+    grep -lzxF -- "WATCHDOG_TAG_$1=1" /proc/[0-9]*/environ 2>/dev/null |
+      while read -r p; do
+        p=${p#/proc/}
+        echo "${p%/environ}"
+      done
+  else
+    ps -A -E -ww -o pid=,command= 2>/dev/null |
+      WD_ID=$1 awk 'BEGIN { t = "WATCHDOG_TAG_" ENVIRON["WD_ID"] "=1" } { s = $0 " "; if (index(s, " " t " ")) print $1 }'
+  fi
+}
+
+# _watchdog_procs <step> <self> <id>: the step's processes: its shell, those
+# under it, and those carrying its tag; the watchdog and its own left out.
+_watchdog_procs() {
+  local p mine
+  mine=" $(_watchdog_tree "$2" 0 | tr '\n' ' ') $2 "
+  {
+    kill -0 "$1" 2>/dev/null && echo "$1"
+    _watchdog_tree "$1" "$2"
+    _watchdog_tagged "$3"
+  } | sort -un | while read -r p; do
+    case "$mine" in *" $p "*) ;; *) echo "$p" ;; esac
+  done
+}
+
+# _watchdog_run <step shell PID> <deadline> <job start> <id> [log...]
 _watchdog_run() {
-  local step=$1 deadline=$2 start=$3 self=$$ next now running elapsed tests p alive
-  shift 3
+  local step=$1 deadline=$2 start=$3 id=$4 self=$$ next now running elapsed tests p alive left frozen new
+  shift 4
   next=$(( $(date +%s) + 60 ))
   while :; do
     kill -0 "$step" 2>/dev/null || exit 0
@@ -140,7 +190,7 @@ _watchdog_run() {
   trap '' TERM INT
   running=$(_watchdog_running "$@")
   tests=""
-  for p in $(_watchdog_tree "$step" "$self"); do
+  for p in $(_watchdog_procs "$step" "$self" "$id"); do
     case "$(ps -o comm= -p "$p" 2>/dev/null)" in *.test) tests+=" $p" ;; esac
   done
   # A step with no -v log (ci.yml's unit and unit-cli, #3125) cannot name
@@ -157,7 +207,7 @@ _watchdog_run() {
   echo "::error title=step deadline (#2620)::the step was still running at its deadline ($(date -u +%T)${elapsed}, $WATCHDOG_RESERVE s before the job's timeout-minutes) and is stopped so the logs and diagnostics upload. Running: $running" >&2
   echo "== watchdog: the step's processes ($(_watchdog_mem))" >&2
   # shellcheck disable=SC2046
-  _watchdog_ps $(_watchdog_tree "$step" "$self") >&2
+  _watchdog_ps $(_watchdog_procs "$step" "$self" "$id") >&2
   if [ -n "$tests" ]; then
     echo "== watchdog: SIGQUIT to the test binaries ($tests ): each prints every goroutine's stack" >&2
     # shellcheck disable=SC2086
@@ -169,16 +219,43 @@ _watchdog_run() {
       sleep 1
     done
   fi
-  # shellcheck disable=SC2046
-  kill -TERM $(_watchdog_tree "$step" "$self") "$step" 2>/dev/null
-  # Then SIGKILL to what is left after 5 s. The watchdog ends as soon as
-  # nothing is: it holds the step's output open while it runs.
-  for _ in $(seq 1 10); do
-    kill -0 "$step" 2>/dev/null || [ -n "$(_watchdog_tree "$step" "$self")" ] || exit 0
+  # Then the rest of the step, frozen first and killed after (#3140): a
+  # process signalled while it runs can fork on the signal (a trap) or
+  # between a sweep and the kill, and exit, and its child, reparented to
+  # PID 1, leaves the tree with the step's output still open. So: SIGSTOP
+  # to the step's processes, sweep after sweep, until a sweep finds none
+  # not yet stopped (a stopped process forks nothing, and a child forked
+  # before its parent stopped is under it at the next sweep); then SIGKILL
+  # to all of them at once, which runs no handler. Then, each 0.5 s, SIGKILL
+  # to anything of the step's still left (by its tag), and the watchdog
+  # ends as soon as nothing is: it holds the step's output open while it
+  # runs, and so does anything of the step's that outlives it.
+  frozen=" "
+  for _ in $(seq 1 40); do
+    new=""
+    for p in $(_watchdog_procs "$step" "$self" "$id"); do
+      case "$frozen" in *" $p "*) ;; *) new+=" $p" ;; esac
+    done
+    [ -n "$new" ] || break
+    # shellcheck disable=SC2086
+    kill -STOP $new 2>/dev/null
+    frozen+="${new# } "
+  done
+  # shellcheck disable=SC2086
+  kill -KILL $frozen 2>/dev/null
+  for _ in $(seq 1 20); do
+    left=$(_watchdog_procs "$step" "$self" "$id")
+    [ -n "$left" ] || exit 0
+    # shellcheck disable=SC2086
+    kill -KILL $left 2>/dev/null
     sleep 0.5
   done
-  # shellcheck disable=SC2046
-  kill -KILL $(_watchdog_tree "$step" "$self") "$step" 2>/dev/null
+  left=$(_watchdog_procs "$step" "$self" "$id")
+  if [ -n "$left" ]; then
+    echo "::error title=step deadline (#2620)::processes of the step outlived SIGKILL and may hold its output open:" >&2
+    # shellcheck disable=SC2086
+    _watchdog_ps $left >&2
+  fi
   exit 0
 }
 

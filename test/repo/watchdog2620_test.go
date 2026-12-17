@@ -1,6 +1,9 @@
 package repo
 
 import (
+	"bytes"
+	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -227,17 +230,51 @@ unset PART_DEADLINE
 now=$(date +%s)
 JOB_START=$now STEP_DEADLINE=$(( now + 3 )) JOB_DEADLINE=$(( now + 1 ))
 `
-		cmd := exec.Command("bash", "-c", pre+body)
+		// The step's output is a pipe of the test's own, not
+		// CombinedOutput's: Wait returns when bash exits, and the pipe's
+		// end is then up to whatever of the step is left. Main run
+		// 50162727119's repo-2 (#3140) waited in CombinedOutput until the
+		// job's watchdog, a descendant of the step holding its output. A
+		// deadline and WaitDelay bound the step itself.
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.CommandContext(ctx, "bash", "-c", pre+body)
 		cmd.Dir = dir
+		cmd.Stdout, cmd.Stderr = w, w
+		cmd.WaitDelay = 10 * time.Second
+		var buf bytes.Buffer
+		eof := make(chan struct{})
+		go func() {
+			defer close(eof)
+			_, _ = io.Copy(&buf, r)
+		}()
 		began := time.Now()
-		out, err := cmd.CombinedOutput()
+		err = cmd.Start()
+		w.Close()
+		if err != nil {
+			r.Close()
+			t.Fatal(err)
+		}
+		err = cmd.Wait()
 		took := time.Since(began)
 		if err == nil {
-			t.Errorf("the step exited 0 after its watchdog stopped it:\n%s", out)
+			t.Errorf("the step exited 0 after its watchdog stopped it")
 		}
-		// Its output, the watchdog's last lines included.
-		time.Sleep(6 * time.Second)
-		return string(out), took
+		// Its output, the watchdog's last lines included: the watchdog
+		// ends once nothing of the step's is left, within a few seconds.
+		select {
+		case <-eof:
+		case <-time.After(20 * time.Second):
+			r.Close()
+			<-eof
+			t.Errorf("20 s after the step ended, a process of it still held its output open (#3140)")
+		}
+		r.Close()
+		return buf.String(), took
 	}
 	t.Run("a hung test", func(t *testing.T) {
 		out, took := step(t, `
@@ -290,6 +327,42 @@ echo reached
 		}
 		if took > 20*time.Second {
 			t.Errorf("the step took %s, past its deadline's 3 s and the watchdog's stop", took)
+		}
+	})
+	t.Run("processes that leave the step's tree", func(t *testing.T) {
+		// #3140: a process of the step whose parent ends is reparented
+		// to PID 1 and is no longer under the step, but holds its output:
+		// one forked before the deadline (a double fork, found by the
+		// step's tag), and one forked on the stop's signal (a TERM trap,
+		// which the watchdog's SIGSTOP and SIGKILL never let run).
+		// A token of this run's in their arguments (go test binaries
+		// ignore those after the flags), so only they are looked for.
+		token := "watchdog3140-" + strconv.FormatInt(time.Now().UnixNano(), 36)
+		out, _ := step(t, `
+watchdog_start
+( while :; do ( ./hang.test -test.timeout 121s `+token+` & ); sleep 0.3; done ) &
+bash -c 'trap "./hang.test -test.timeout 121s `+token+` & exit 0" TERM; while :; do sleep 0.1; done'
+echo reached
+`)
+		for _, want := range []string{"::error title=step deadline (#2620)::", "SIGQUIT"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("the step's output has no %q:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "reached") {
+			t.Errorf("the step went on past its deadline:\n%s", out)
+		}
+		ps, err := exec.Command("ps", "-A", "-o", "pid=,args=").Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range strings.Split(string(ps), "\n") {
+			if strings.Contains(line, "hang.test -test.timeout 121s "+token) {
+				t.Errorf("a process of the step outlived its watchdog: %s", strings.TrimSpace(line))
+				if f := strings.Fields(line); len(f) > 0 {
+					_ = exec.Command("kill", "-KILL", f[0]).Run()
+				}
+			}
 		}
 	})
 	t.Run("a hang outside the tests", func(t *testing.T) {
