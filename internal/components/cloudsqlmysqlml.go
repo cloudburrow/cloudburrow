@@ -195,6 +195,14 @@ func WithCloudSQLMySQLVectorIterative(b Backend, on bool, maxNeighbors int64) Ba
 	return b
 }
 
+// VectorFrontOptions are what the vector front follows of its server:
+// cloudsql_vector (off: nothing is rewritten), and
+// skip_character_set_client_handshake on MySQL 8.4, whose mysqld has no
+// such option (#3047).
+type VectorFrontOptions struct {
+	Vector, SkipCharsetHandshake bool
+}
+
 // MySQLVectorFrontPort is the pod port of Cloud SQL for MySQL's vector
 // front (#2545), which the instance's Service's 3306 targets while
 // cloudsql_vector is on.
@@ -212,7 +220,8 @@ const MySQLVectorFrontContainer = "vector-front"
 // targeted before (mysqld, or the thread pool, #2141). Its management
 // connection to mysqld is admin's (adminPassword), or root's (the
 // server's MYSQL_ROOT_PASSWORD) on a server made before admin existed.
-func CloudSQLMySQLVectorFront(b Backend, image, admin, adminPassword string) Backend {
+// opts are the server's flags the front follows (#3047).
+func CloudSQLMySQLVectorFront(b Backend, image, admin, adminPassword string, opts VectorFrontOptions) Backend {
 	env := map[string]string{"CLOUDSQL_ADMIN_USER": admin, "CLOUDSQL_ADMIN_PASSWORD": adminPassword}
 	if root := b.Env["MYSQL_ROOT_PASSWORD"]; root != "" {
 		env["MYSQL_ROOT_PASSWORD"] = root
@@ -222,6 +231,12 @@ func CloudSQLMySQLVectorFront(b Backend, image, admin, adminPassword string) Bac
 		Args: []string{"mysql-vector-front", "--listen", "0.0.0.0:" + strconv.Itoa(MySQLVectorFrontPort),
 			"--upstream", "127.0.0.1:" + strconv.Itoa(b.serviceTarget()),
 			"--server", "127.0.0.1:" + strconv.Itoa(CloudSQLMySQLPort)}})
+	if !opts.Vector {
+		b.Sidecars[len(b.Sidecars)-1].Args = append(b.Sidecars[len(b.Sidecars)-1].Args, "--cloudsql-vector=off")
+	}
+	if opts.SkipCharsetHandshake {
+		b.Sidecars[len(b.Sidecars)-1].Args = append(b.Sidecars[len(b.Sidecars)-1].Args, "--skip-character-set-client-handshake")
+	}
 	b.ServiceTargetPort = MySQLVectorFrontPort
 	return b
 }
