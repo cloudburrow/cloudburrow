@@ -1034,6 +1034,9 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Tunnels: a direct port-forward tunnel ends when the pod refuses a connection even if the client reset its side
+  first, so the supervisor binds again instead of keeping a tunnel to a pod that refuses everything; and stopping a
+  tunnel that never started listening no longer panics (#3107).
 - `up` retries a Kubernetes call that is safe to repeat when the API server or etcd does not answer (an etcd
   timeout, a refused connection while the API server restarts), for about 23 seconds, instead of failing the whole
   instance on the first such error (#3101). Real errors still fail at once.
