@@ -270,6 +270,9 @@ var gcloudVerified = []gcloudEndpoint{
 	// appends v1/. TestGcloudManagedKafka drives clusters, topics and
 	// consumer groups.
 	{config.ServiceManagedKafka, "managedkafka", "/", false, false},
+	// Datastream (#3040): gcloud datastream appends v1/, the override
+	// `cloudburrow env` exports (CLOUDSDK_API_ENDPOINT_OVERRIDES_DATASTREAM).
+	{config.ServiceDatastream, "datastream", "/", false, false},
 	// Bigtable's admin REST API (#1440), on the Bigtable port beside gRPC;
 	// gcloud bigtable appends v2/. TestGcloudBigtableAppProfiles creates,
 	// lists, updates and deletes app profiles.
@@ -360,7 +363,7 @@ func gcloudPorts(cfg config.Config) map[config.Service]int {
 		config.ServiceGKE: cfg.Endpoints.GKE, config.ServiceMonitoring: cfg.Endpoints.Monitoring, config.ServiceCompute: cfg.Endpoints.Compute,
 		serviceDirectoryEndpoint: cfg.Endpoints.ServiceDirectory,
 		config.ServiceWorkflows:  cfg.Endpoints.Workflows, config.ServiceParameterManager: cfg.Endpoints.ParameterManager,
-		config.ServiceAppHub: cfg.Endpoints.AppHub, config.ServiceDataproc: cfg.Endpoints.Dataproc, config.ServiceAlloyDB: cfg.Endpoints.AlloyDB, config.ServiceFilestore: cfg.Endpoints.Filestore, config.ServiceDataflow: cfg.Endpoints.Dataflow, config.ServiceDataMigration: cfg.Endpoints.DataMigration, config.ServiceManagedKafka: cfg.Endpoints.ManagedKafka, localAIEndpoint: cfg.Endpoints.LocalAI, storageTransferService: cfg.Endpoints.StorageTransfer,
+		config.ServiceAppHub: cfg.Endpoints.AppHub, config.ServiceDataproc: cfg.Endpoints.Dataproc, config.ServiceAlloyDB: cfg.Endpoints.AlloyDB, config.ServiceFilestore: cfg.Endpoints.Filestore, config.ServiceDataflow: cfg.Endpoints.Dataflow, config.ServiceDataMigration: cfg.Endpoints.DataMigration, config.ServiceDatastream: cfg.Endpoints.Datastream, config.ServiceManagedKafka: cfg.Endpoints.ManagedKafka, localAIEndpoint: cfg.Endpoints.LocalAI, storageTransferService: cfg.Endpoints.StorageTransfer,
 		storageBatchService: cfg.Endpoints.StorageBatchOperations, storageInsightsService: cfg.Endpoints.StorageInsights}
 }
 
@@ -406,6 +409,9 @@ func gcloudOverrideOn(cfg config.Config, v gcloudEndpoint) bool {
 	}
 	if v.service == config.ServiceManagedKafka {
 		on = managedKafkaEnabled(cfg)
+	}
+	if v.service == config.ServiceDatastream {
+		on = datastreamEnabled(cfg)
 	}
 	if v.service == localAIEndpoint {
 		// Served whenever the endpoint is, as Terraform's row is: with
