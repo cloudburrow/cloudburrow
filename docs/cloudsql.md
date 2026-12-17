@@ -310,8 +310,8 @@ in, and again after each `COM_CHANGE_USER`, it gives the session the global
 `character_set_client`, `collation_connection` and `character_set_results`, so the character set
 a client asks for in its handshake is ignored, and a later `SET NAMES` still applies
 (`TestCloudSQLMySQL84SkipCharsetHandshake3047`, through the Auth Proxy and the Go connector).
-That Cloud SQL emulates it this way, rather than ignoring the flag, is UNVERIFIED (Google
-documents nothing about it beyond the flags page). On 8.0, mysqld takes the option itself, as
+That Cloud SQL emulates it this way is UNVERIFIED (re-read 2026-12-16, flags page): Google
+documents nothing about it beyond the flags page. On 8.0, mysqld takes the option itself, as
 before.
 
 ### Creating instances (#1330)
