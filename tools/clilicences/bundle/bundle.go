@@ -173,6 +173,11 @@ const mainModule = "github.com/cloudburrow/cloudburrow"
 // "CNRI-Python-GPL-Compatible", which is permissive), and the SSPL.
 var forbidden = regexp.MustCompile(`^((A|L)?GPL(-|LR|$)|SSPL)`)
 
+// Forbidden reports whether id, a licensecheck ID, is a licence release
+// binaries may not link: the GPL family (GPL, LGPL, AGPL) or the SSPL.
+// tools/spannerlicences holds the Spanner emulator's bundle to it too.
+func Forbidden(id string) bool { return forbidden.MatchString(id) }
+
 // Licences is the licensecheck IDs found in a module's licence files.
 func Licences(m Module) ([]string, error) {
 	ids := map[string]bool{}
@@ -211,7 +216,7 @@ func Check(mods []Module) []string {
 			problems = append(problems, fmt.Sprintf("%s: licensecheck recognises no licence in %v", m.name(), m.Files))
 		}
 		for _, id := range ids {
-			if forbidden.MatchString(id) {
+			if Forbidden(id) {
 				problems = append(problems, fmt.Sprintf("%s: %s in %v; release binaries may not link GPL, LGPL, AGPL or SSPL code", m.name(), id, m.Files))
 			}
 		}

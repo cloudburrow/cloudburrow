@@ -20,9 +20,27 @@ is committed here: only the pins and the patches.
 | [google/googlesql](https://github.com/google/googlesql), as the emulator builds it | 2026.7.2 | release archive, sha256 `f734fae677d672c61a278d562473bf8ae2d017f47d4dd2b37fa261e513685278` (the emulator's MODULE.bazel pins its integrity) | Apache-2.0 | one patch, applied after the emulator's own `build/bazel/googlesql.patch` |
 
 Every other dependency is the emulator's own choice in its MODULE.bazel, fetched by Bazel as it
-pins them. The build's `licenses.txt.gz` (written as the emulator's Dockerfile writes it) carries
-their licences; the image has it where upstream's has it, and each release archive has it as
-`LICENSES-spanner-emulator.txt`. Upstream's image copies the build image's GCC 13 libstdc++ over
+pins them. The build's `licenses.txt.gz` carries the licences of the code `emulator_main` and
+`gateway_main` link; the image has it where upstream's has it, and each release archive has it as
+`LICENSES-spanner-emulator.txt`. Upstream's Dockerfile collects every `LICENSE` and `COPYING` file
+of every Bazel external repository, so its bundle also holds the GPL texts of tools that only run
+during the build (GNU m4, Make, Bison, pkg-config and its GLib, the JDKs of Bazel's Java toolchain,
+LZ4's command-line program, tests and examples). Since #2719, [licences/bundle.sh](licences/bundle.sh)
+writes it instead: the licence and notice files (`LICENSE`, `COPYING`, `NOTICE`, `COPYRIGHT`,
+with or without a text suffix) in the directories, and their ancestors, of the source files of
+`bazel cquery --notool_deps 'deps(//binaries:emulator_main + //binaries:gateway_main)'`, the
+emulator's own tree included, plus the Go SDK's root `LICENSE` and those of the packages it
+vendors (the Go standard library reaches `gateway_main` through the Go toolchain, which
+`--notool_deps` leaves out). Two linked archives lose their upstream licence to their
+`strip_prefix` (zstd 1.5.6's `lib/`, differential-privacy 4.0.0's `cc/`): `licences/<name>/LICENSE`
+holds the file from the very archive the build fetches (its SHA-256 is the one MODULE.bazel or
+GoogleSQL pins), and the emulator's own `LICENSE`, which its `.dockerignore` keeps out of the build
+context, is copied from the clone. A linked repository with no licence file and no copy there fails
+the build. Before writing an archive, the build script runs `go run ./tools/spannerlicences -check`
+on the bundle, which fails on any GPL, LGPL, AGPL or SSPL text but three named sections of combined
+licence files, each kept only while it states its special exception: PostgreSQL's Bison-generated
+parsers (Bison's exception) and ICU4C's `aclocal.m4` and `config.guess` (the Autoconf exception;
+build-only). Upstream's image copies the build image's GCC 13 libstdc++ over
 distroless Debian 12's older one; CloudBurrow's uses distroless `cc-debian13`, whose libstdc++
 (GCC 14) has every symbol the build needs, so no library of the compiler's is embedded or
 shipped. (Linking libstdc++ statically, `BAZEL_LINKLIBS=-l%:libstdc++.a`, broke the link of
@@ -66,8 +84,10 @@ Each patch begins with a header naming the upstream files it changes and why. Th
 4. exports the two binaries and the licence bundle (the tail's `binaries` stage) and packs them
    as `internal/spannerimage/bin/spanner-emulator-1.5.58-cb.<hash>-linux-<arch>.tar.gz`, which
    the next `go build` embeds. The hash is the first 12 hex digits of the SHA-256 of the
-   patches, in order. `internal/spannerimage.PatchHash` holds the same value, and its test
-   recomputes it from the patches, so a CLI never embeds a build of other patches.
+   patches, in order, then of `Dockerfile.tail` and the files under `licences/` in byte order of
+   their paths (#2719: they decide the archive's contents too). `internal/spannerimage.PatchHash`
+   holds the same value, and its test recomputes it, so a CLI never embeds a build of other
+   patches.
 
 `-check` stops after step 2. `SPANNER_ARCH=amd64` builds for another architecture (natively, on a
 Docker of that architecture: under emulation it would not finish). `SPANNER_PATCH_TESTS=1` (the

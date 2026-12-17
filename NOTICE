@@ -15,15 +15,16 @@ module the binary links and of the third_party/ code it contains, in
 LICENSES-cli.txt (written by tools/clilicences, #2625), beside
 LICENSES-bigquery-emulator.txt and LICENSES-spanner-emulator.txt for the
 emulators it embeds. No code the CLI or either emulator links is under the
-GPL, LGPL, AGPL or SSPL. LICENSES-spanner-emulator.txt is collected as
-Google's own emulator build collects it: every LICENSE and COPYING file of
-every Bazel external repository of the build. It therefore also holds the
-texts of tools that only run during the build and put none of their code in
-emulator_main or gateway_main: GNU m4, GNU Make, GNU Bison, pkg-config and
-its GLib, the JDKs of Bazel's Java toolchain (GPL-2.0 with the Classpath
-Exception), setuptools' vendored packages, and the GPL-2.0 command-line
-program, tests and examples of LZ4, whose library (BSD-2-Clause) is what
-the emulator links.
+GPL, LGPL, AGPL or SSPL. LICENSES-spanner-emulator.txt holds the licence and
+notice files of the code emulator_main and gateway_main link (#2719;
+third_party/spanner-emulator/licences/bundle.sh), not, as Google's own
+emulator build collects them, those of every Bazel repository the build
+fetched, build tools included. Its only GPL texts are sections of two
+combined licence files, each for files under a special exception: the
+PostgreSQL licence file's section on PostgreSQL's Bison-generated parsers
+(Bison's exception), and ICU's on ICU4C's aclocal.m4 and config.guess
+(the Autoconf exception), which only build ICU. tools/spannerlicences
+-check holds each build to that.
 
 CloudBurrow is not affiliated with,
 endorsed by, or sponsored by Google LLC. "Google Cloud", "Cloud Storage",
