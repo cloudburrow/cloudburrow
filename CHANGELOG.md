@@ -1041,6 +1041,12 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- BigQuery: `CREATE OR REPLACE TABLE` on an existing table is never seen half done. A query that arrives while
+  the old table is being replaced reads the old table or the new one, never "Not found" (#3122).
+- Console: Export model on a BigQuery model page starts the extract job and closes the dialog while the job
+  runs, as Google's console does, instead of failing with 400 when the export took over 60 seconds (#3126).
+- CI: the unit and unit-cli jobs record step deadlines and run the watchdog, so a hung unit test leaves its
+  goroutine stacks in the log before the 15-minute job limit (#3125).
 - Memorystore for Redis: a Standard tier maintenance waits up to 10 seconds for a replica to reach the primary's
   replication offset before it fails over, as a planned failover does, so a write acknowledged just before the
   maintenance is not lost (#3115).
