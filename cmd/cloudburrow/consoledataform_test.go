@@ -55,6 +55,13 @@ func TestConsoleDataform(t *testing.T) {
 		"Releases & Scheduling/Workflow configurations,/Workflow Execution Logs,/Settings,/Git connection,/Code,/" {
 		t.Errorf("repository tabs: %s", got)
 	}
+	// Releases & Scheduling stacks its two sections, each with its Create,
+	// as Google's tab does (#3102).
+	for _, s := range d.Sections {
+		if s.Group == "Releases & Scheduling" && (!s.Stacked || len(s.Actions) == 0) {
+			t.Errorf("%s: stacked %v, actions %d; want stacked with its Create", s.Label, s.Stacked, len(s.Actions))
+		}
+	}
 
 	if err := p.ActAt(ctx, "cp", []string{repo}, "createworkspace", map[string]string{"workspaceId": "dev"}); err != nil {
 		t.Fatal(err)

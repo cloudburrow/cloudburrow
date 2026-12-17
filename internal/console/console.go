@@ -1461,7 +1461,14 @@ type Section struct {
 	// Group, when set, draws this section and the others with the same Group
 	// as one tab named Group, with their labels on a strip inside it, as
 	// Google's Firestore Indexes page holds Manual and Automatic (#1845).
+	// Only the group's tab is in the page's strip (#3095).
 	Group string `json:"group,omitempty"`
+	// Stacked, on a grouped section, draws the group's members one after
+	// another in its tab, each under its label with its own actions, and no
+	// strip: Google's Dataform Releases & Scheduling tab has a Release
+	// configurations and a Workflow configurations section, each with its
+	// Create (#3102). A group is stacked when any member says so.
+	Stacked bool `json:"stacked,omitempty"`
 	// Kind selects the content field below. Empty means Listing, so this is
 	// backward compatible by construction.
 	Kind SectionKind `json:"kind,omitempty"`

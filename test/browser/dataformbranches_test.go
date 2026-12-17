@@ -153,7 +153,6 @@ func TestDataformBranchesAndTriggersThroughThePage(t *testing.T) {
 	}
 	p.navigate(repoPath)
 	p.clickText(`#view [role="tab"]`, "Releases & Scheduling")
-	p.clickText(`#view [role="tab"]`, "Workflow configurations")
 	p.follow("on-update")
 	var workflowPath string
 	p.eval(`location.pathname + location.search`, &workflowPath)

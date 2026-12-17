@@ -197,6 +197,19 @@ func TestDataformThroughThePage(t *testing.T) {
 	}
 	p.navigate(repoPath)
 	p.clickText(`#view [role="tab"]`, "Releases & Scheduling")
+	// Google's tab holds both sections, each with its Create, and no strip
+	// of their own (#3102).
+	var rs struct {
+		Headings, Creates string
+		Strip             bool
+	}
+	p.waitFor(`document.querySelectorAll("#view .group-member-heading").length === 2`)
+	p.eval(`({ Headings: [...document.querySelectorAll("#view .group-member-heading")].map((h) => h.textContent).join("|"),
+		Creates: [...document.querySelectorAll("#view .section-actions button")].filter((b) => b.getClientRects().length).map((b) => b.textContent.trim()).join("|"),
+		Strip: document.querySelector("#view .sub-tabs") !== null || document.querySelector("#tab-workflows") !== null })`, &rs)
+	if rs.Headings != "Release configurations|Workflow configurations" || rs.Creates != "Create release configuration|Create workflow configuration" || rs.Strip {
+		t.Errorf("Releases & Scheduling = %+v; want both sections, each with its Create, on the one tab", rs)
+	}
 	p.follow("prod")
 	var releasePath string
 	p.eval(`location.pathname + location.search`, &releasePath)
@@ -224,7 +237,6 @@ func TestDataformThroughThePage(t *testing.T) {
 	}
 	p.navigate(repoPath)
 	p.clickText(`#view [role="tab"]`, "Releases & Scheduling")
-	p.clickText(`#view [role="tab"]`, "Workflow configurations")
 	p.follow("hourly")
 	var workflowPath string
 	p.eval(`location.pathname + location.search`, &workflowPath)
