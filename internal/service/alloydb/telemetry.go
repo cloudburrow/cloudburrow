@@ -127,8 +127,15 @@ const insightsExplain = "alloydb_insights_explain"
 // what args preload and add pg_stat_statements, and auto_explain unless
 // they preload insightsExplain, whose settings are then the ones set
 // here, so the instance's own auto_explain.* flags stay the user's (#2311
-// round 5). log_min_duration and sample_rate are left to the collector,
-// which sets them with ALTER SYSTEM (an argument would override that).
+// round 5). With insightsExplain, whose settings are CloudBurrow's alone,
+// log_min_duration and sample_rate are set here too, so every execution
+// has its plan (its rows, blocks and IO time) from the server's first
+// statement (#3080: set by the collector's second tick, ALTER SYSTEM and
+// a reload a second or two after the instance is READY, a client's first
+// INSERT ran before its backend logged plans while its SELECTs just after
+// had theirs, and perquery/row_count had no rows for it). With
+// auto_explain itself they are left to the collector, which sets them
+// with ALTER SYSTEM (an argument would override the user's flags).
 func TelemetryArgs(args []string) []string {
 	preload := []string{"pg_stat_statements"}
 	for i := 0; i+1 < len(args); i++ {
@@ -172,6 +179,9 @@ func TelemetryArgs(args []string) []string {
 		explain + ".log_timing=on", explain + ".log_nested_statements=off",
 	} {
 		out = append(out, "-c", kv)
+	}
+	if explain == insightsExplain {
+		out = append(out, "-c", explain+".log_min_duration=0", "-c", explain+".sample_rate=1")
 	}
 	return out
 }
@@ -402,7 +412,9 @@ type Telemetry struct {
 	// Executions is whether the server's log is read, so AggregateExec,
 	// PerQueryExec and PerTagExec hold every execution's figures (#2261):
 	// its duration line's, and its plan's once auto_explain logs every
-	// execution (sample_rate 1, set the collector's second tick).
+	// execution (sample_rate 1: from the server's start with
+	// insightsExplain, TelemetryArgs, else set the collector's second
+	// tick).
 	Executions                              bool
 	AggregateExec, PerQueryExec, PerTagExec []ExecStat
 	Locks                                   []LockStat
@@ -2432,7 +2444,10 @@ var staleExplainSettings = []string{"auto_explain.log_min_duration", "auto_expla
 // samples are the first query_plans_per_minute of them a minute
 // (observePlan). The setting is kept in the server's postgresql.auto.conf,
 // on its volume; a new server is a new telemetryState, which sets it
-// again. With insightsExplain, the auto_explain settings an older
+// again (with insightsExplain, the server's command line has had the same
+// settings from its start, TelemetryArgs, and overrides the file's: a
+// server started by an older CloudBurrow is the one this sets them for).
+// With insightsExplain, the auto_explain settings an older
 // CloudBurrow kept there are reset, so the user's auto_explain logs by
 // the instance's flags alone (#2311 round 5).
 func (s *Server) tunePlans(ctx context.Context, c *pgx.Conn, st *telemetryState) {
