@@ -89,7 +89,7 @@ func TestAlloyDBConnectorsSendRealSQL(t *testing.T) {
 			"(start the instance without CLOUDBURROW_ALLOYDB_INSTANCE_ADDRESSES=::1)", info.GetPublicIpAddress())
 	}
 	connector := net.JoinHostPort(ip.String(), "5433")
-	if l := os.Getenv(EnvAlloyDBConnector); l != "" {
+	if l := alloyDBConnectorRedirect(t); l != "" {
 		connector = l
 	}
 

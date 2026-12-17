@@ -17,9 +17,6 @@ import (
 	"golang.org/x/oauth2"
 )
 
-// EnvCloudSQLConnector is the Cloud SQL connectors' TLS listener (#1364).
-const EnvCloudSQLConnector = "CLOUDBURROW_TEST_CLOUDSQL_CONNECTOR"
-
 // connectorOptions point the official connector at CloudBurrow's Admin API.
 // The token is never checked; the connector insists on having one.
 //
@@ -43,9 +40,16 @@ func connectorDialOptions(h *Harness, tokens ...cloudsqlconn.Option) []cloudsqlc
 		// by default (cloudsqlconn v1.27); every dialer here has them off.
 		cloudsqlconn.WithBuiltInMetrics(false),
 	}, tokens...)
-	listener := os.Getenv(EnvCloudSQLConnector)
+	// Unset only where the instance under test holds 3307 itself (#3031).
+	listener := cloudSQLConnectorRedirect(h.t)
+	if listener == "" {
+		return opts
+	}
 	host, port, err := net.SplitHostPort(listener)
-	if err != nil || port == "3307" {
+	if err != nil {
+		h.t.Fatalf("the Cloud SQL connector listener %s: want host:port", listener)
+	}
+	if port == "3307" {
 		return opts
 	}
 	return append(opts, cloudsqlconn.WithDialFunc(func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -88,7 +92,7 @@ func TestCloudSQLConnectorDialsBothServers(t *testing.T) {
 		t.Errorf("connectSettings: %+v", cs)
 	}
 	// The address is the connector listener's host (#1364).
-	if host, _, err := net.SplitHostPort(os.Getenv(EnvCloudSQLConnector)); err == nil && len(cs.IpAddresses) == 1 &&
+	if host, _, err := net.SplitHostPort(cloudSQLConnectorRedirect(t)); err == nil && len(cs.IpAddresses) == 1 &&
 		host != "0.0.0.0" && cs.IpAddresses[0].IpAddress != host {
 		t.Errorf("connectSettings reports %s, want the connector listener's host %s", cs.IpAddresses[0].IpAddress, host)
 	}
