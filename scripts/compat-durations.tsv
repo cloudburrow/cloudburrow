@@ -1609,46 +1609,46 @@ iam	x	alone	240
 localai	b	TestAgentPlatformAPIsThroughThePages	36
 localai	b	TestEmbeddingsPageEmbedsAnImage	55
 localai	b	TestEmbeddingsPageEmbedsAudioAndCloudStorage	10
-localai	b	TestEmbeddingsPageReadsAScannedPDFWithOCR	30
-localai	b	TestSpeechWorkspaceAndPlaybackThroughThePage	116
+localai	b	TestEmbeddingsPageReadsAScannedPDFWithOCR	31
+localai	b	TestSpeechWorkspaceAndPlaybackThroughThePage	124
 localai	b	TestStudioManagesLocalModelsAndTestsEmbeddings	5
 localai	c	TestAgentPlatformFeatureStore2402	4
 localai	c	TestAgentPlatformFeatureStoreV1Beta1_2623	3
 localai	c	TestAgentPlatformRAGEngine2402	10
 localai	c	TestAgentPlatformRAGEngineV1Beta1_2623	10
 localai	c	TestBigQueryAIAgg	91
-localai	c	TestBigQueryAICountTokens	40
-localai	c	TestBigQueryAIEmbed	4
-localai	c	TestBigQueryAIGenerate	22
+localai	c	TestBigQueryAICountTokens	41
+localai	c	TestBigQueryAIEmbed	5
+localai	c	TestBigQueryAIGenerate	46
 localai	c	TestBigQueryAIGenerateStructured	51
 localai	c	TestBigQueryAIManagedFunctions	67
 localai	c	TestBigQueryAutonomousEmbeddingsAndAISearch	47
-localai	c	TestBigQueryMLAnnotateImage	6
+localai	c	TestBigQueryMLAnnotateImage	9
 localai	c	TestBigQueryMLAnnotateImageDetections	7
 localai	c	TestBigQueryMLAnnotateImageLabels	2
 localai	c	TestBigQueryMLProcessDocument	9
 localai	c	TestBigQueryMLProcessDocumentLongPDF	51
-localai	c	TestBigQueryMLRemoteDefaultConnection	7
+localai	c	TestBigQueryMLRemoteDefaultConnection	24
 localai	c	TestBigQueryMLRemoteGenerateText	14
 localai	c	TestBigQueryMLRemoteGenerationOptions	73
-localai	c	TestBigQueryMLTensorFlowImportGenerated	56
+localai	c	TestBigQueryMLTensorFlowImportGenerated	72
 localai	c	TestBigQueryMLTensorFlowKeras	79
 localai	c	TestBigQueryMLTensorFlowRuntime	47
 localai	c	TestBigQueryMLTranslate	55
 localai	c	TestBigQueryMLUnderstandText	121
 localai	c	TestBigQueryObjectRefAIFunctions	38
-localai	c	TestBigQueryObjectRefEmbeddingsAndSearch	205
+localai	c	TestBigQueryObjectRefEmbeddingsAndSearch	209
 localai	c	TestBigQueryVectorSearchAutonomousEmbeddings	25
 localai	c	TestCachedContentsThroughTheOfficialSDK	22
-localai	c	TestConsoleLocalModelsLoadEmbedUnload	7
+localai	c	TestConsoleLocalModelsLoadEmbedUnload	8
 localai	c	TestConsoleLocalModelsUnloadDeleteDownloadLoad	20
 localai	c	TestCountTokensAndComputeTokensThroughTheOfficialSDK	5
 localai	c	TestDocumentAIBatchProcess	19
 localai	c	TestDocumentAIBatchShardsAndFieldMask	39
-localai	c	TestDocumentAICustomProcessorsThroughTheOfficialClients	44
+localai	c	TestDocumentAICustomProcessorsThroughTheOfficialClients	52
 localai	c	TestDocumentAICustomSplitterThroughTheOfficialClient	41
-localai	c	TestDocumentAIFormParserAndExtractors	60
-localai	c	TestDocumentAILayoutParserOffice	5
+localai	c	TestDocumentAIFormParserAndExtractors	65
+localai	c	TestDocumentAILayoutParserOffice	6
 localai	c	TestDocumentAIProcessors	7
 localai	c	TestEmbedContentEmbeds16KVideoThroughThePredictionClient	102
 localai	c	TestEmbedContentEmbeds2And5BitADPCMAndMP3WAVsThroughThePredictionClient	12
@@ -1656,20 +1656,20 @@ localai	c	TestEmbedContentEmbedsADPCMWAVAndLosslessAndMultichannelTracksThroughT
 localai	c	TestEmbedContentEmbedsAFullParametricStereoTrackThroughThePredictionClient	160
 localai	c	TestEmbedContentEmbedsAVIFThroughThePredictionClient	82
 localai	c	TestEmbedContentEmbedsAVideosAudioTrackThroughThePredictionClient	443
-localai	c	TestEmbedContentEmbedsArithmeticAnd12BitJPEGThroughThePredictionClient	37
+localai	c	TestEmbedContentEmbedsArithmeticAnd12BitJPEGThroughThePredictionClient	39
 localai	c	TestEmbedContentEmbedsAudioThroughThePredictionClient	53
 localai	c	TestEmbedContentEmbedsG726WAVThroughThePredictionClient	10
 localai	c	TestEmbedContentEmbedsGSM610WAVThroughThePredictionClient	9
 localai	c	TestEmbedContentEmbedsHEICAndAnimatedWebPThroughThePredictionClient	98
 localai	c	TestEmbedContentEmbedsImagesThroughThePredictionClient	81
 localai	c	TestEmbedContentEmbedsMP3ThroughThePredictionClient	16
-localai	c	TestEmbedContentEmbedsMPEG25MP3ThroughThePredictionClient	10
+localai	c	TestEmbedContentEmbedsMPEG25MP3ThroughThePredictionClient	11
 localai	c	TestEmbedContentEmbedsMPEGLayerIAndJointStereoWAVThroughThePredictionClient	4
 localai	c	TestEmbedContentEmbedsMPEGLayerIIWAVThroughThePredictionClient	9
 localai	c	TestEmbedContentEmbedsMultichannelWAVAndGrayVideoThroughThePredictionClient	52
 localai	c	TestEmbedContentEmbedsSurroundAACAndG711TracksAnd3BitADPCMThroughThePredictionClient	187
 localai	c	TestEmbedContentEmbedsVP9AndAV1ThroughThePredictionClient	146
-localai	c	TestEmbedContentEmbedsVideoAndPDFThroughThePredictionClient	169
+localai	c	TestEmbedContentEmbedsVideoAndPDFThroughThePredictionClient	187
 localai	c	TestEmbedContentEmbedsWebPAndBMPThroughThePredictionClient	91
 localai	c	TestEmbedContentThroughThePredictionClient	2
 localai	c	TestEmbedContentThroughTheV1Beta1PredictionClient2623	2
@@ -1682,14 +1682,14 @@ localai	c	TestGenerateContentLogprobsTopCandidatesThroughTheOfficialSDK	4
 localai	c	TestGenerateContentLogprobsWithOtherFeaturesThroughTheOfficialSDK	26
 localai	c	TestGenerateContentMultiTurnChatThroughTheOfficialSDK	9
 localai	c	TestGenerateContentResponseLogprobsThroughTheOfficialSDK	5
-localai	c	TestGenerateContentThinkingConfigThroughTheOfficialSDK	11
-localai	c	TestGenerateContentThroughTheOfficialSDK	7
+localai	c	TestGenerateContentThinkingConfigThroughTheOfficialSDK	12
+localai	c	TestGenerateContentThroughTheOfficialSDK	9
 localai	c	TestGenerationNeverUsesApplicationDefaultCredentials	4
-localai	c	TestModelGardenDeploysAGGUFModelOnLlamaCpp	78
+localai	c	TestModelGardenDeploysAGGUFModelOnLlamaCpp	83
 localai	c	TestModelGardenDeploysAHubModelOnTheCluster	57
-localai	c	TestMultimodalEmbeddingPredictThroughThePredictionClient	331
+localai	c	TestMultimodalEmbeddingPredictThroughThePredictionClient	339
 localai	c	TestPythonAgentPlatform2402	62
-localai	c	TestRawPredictOnTheGenerationModel	6
+localai	c	TestRawPredictOnTheGenerationModel	11
 localai	c	TestStreamGenerateContentThroughTheOfficialSDK	4
 localai	c	TestStreamGenerateContentThroughThePredictionClient	15
 localai	c	TestStreamingPredictOnTheGenerationModel	14
@@ -2536,8 +2536,8 @@ sql	b	TestAlloyDBCMEKThroughThePage	58
 sql	b	TestAlloyDBExtensionsListThroughThePage2311	120
 sql	b	TestAlloyDBInsightsRound3ThroughThePage2253	206
 sql	b	TestAlloyDBInsightsThroughThePage2251	183
-sql	b	TestAlloyDBOmniTermsCheckboxThroughThePage	58
-sql	b	TestAlloyDBParityThroughThePage2251	119
+sql	b	TestAlloyDBOmniTermsCheckboxThroughThePage	66
+sql	b	TestAlloyDBParityThroughThePage2251	159
 sql	b	TestAlloyDBReplicationAndTransfersThroughThePage	133
 sql	b	TestAlloyDBPoolMetricsThroughThePage2261	240
 sql	b	TestAlloyDBPoolerStatsUsersThroughThePage2386	95
@@ -2555,25 +2555,25 @@ sql	b	TestBackupDRComputeRestoresThroughThePages	300
 sql	b	TestBackupDRConsoleRound2ThroughThePages	69
 sql	b	TestBackupDRDeletesThroughThePage	12
 sql	b	TestBackupDRManagementServerAndDefaultPlanThroughThePage1524	10
-sql	b	TestBackupDRMultiRegionLockAndJobsThroughThePages	11
+sql	b	TestBackupDRMultiRegionLockAndJobsThroughThePages	14
 sql	b	TestBackupDRProtectedTrialAndComplianceThroughThePage	38
 sql	b	TestBackupDRRestoreToANewInstanceAndJobsThroughThePages	38
 sql	b	TestBackupDRScheduleAndRestoreThroughThePages	28
-sql	b	TestBackupDRRestoreEncryptionThroughThePage1524	170
-sql	b	TestBackupDRVaultAndPlanThroughThePage	7
-sql	b	TestCloudSQLAndBackupDRScreensMeetWCAG	49
-sql	b	TestCloudSQLConsoleBackupLocation	17
-sql	b	TestCloudSQLConsoleParity2141	36
+sql	b	TestBackupDRRestoreEncryptionThroughThePage1524	192
+sql	b	TestBackupDRVaultAndPlanThroughThePage	12
+sql	b	TestCloudSQLAndBackupDRScreensMeetWCAG	53
+sql	b	TestCloudSQLConsoleBackupLocation	21
+sql	b	TestCloudSQLConsoleParity2141	40
 sql	b	TestCloudSQLConsoleReadPoolConnections	104
 sql	b	TestCloudSQLConsoleReadPoolOperations	25
 sql	b	TestCloudSQLConsoleRound3DialogsAndCreateGroups	56
 sql	b	TestCloudSQLConsoleStopStartConnectionsAndPasswordPolicy	56
 sql	b	TestCloudSQLConsoleUserPasswordPolicyAndRetainedPassword	61
 sql	b	TestCloudSQLDemoteThroughThePage	78
-sql	b	TestCloudSQLExternalPrimaryThroughThePage	31
+sql	b	TestCloudSQLExternalPrimaryThroughThePage	32
 sql	b	TestCloudSQLInstanceActionsThroughThePage	71
 sql	b	TestCloudSQLMaintenanceThroughThePage	41
-sql	b	TestCloudSQLMySQLCreateQueryAndDropThroughThePage	9
+sql	b	TestCloudSQLMySQLCreateQueryAndDropThroughThePage	11
 sql	b	TestCloudSQLPSCEndpointThroughTheBrowser	20
 sql	b	TestCloudSQLPoolingMetricsThroughThePage	84
 sql	b	TestCloudSQLReadWriteEditorsThroughThePage	12
@@ -2581,7 +2581,7 @@ sql	b	TestCloudSQLSavedQueriesPageWithoutSpanner	10
 sql	b	TestCloudSQLSelfServiceMaintenanceThroughThePage2431	95
 sql	b	TestCloudSQLCommunicationPageOptIn2480	20
 sql	b	TestCloudSQLStorageShrinkThroughThePage	32
-sql	b	TestCloudSQLStudioIAMSignIn	27
+sql	b	TestCloudSQLStudioIAMSignIn	31
 sql	b	TestCloudSQLStudioSQLServerThroughThePage	12
 sql	b	TestCloudSQLStudioThroughThePage	79
 sql	b	TestCloudSQLZonesNetworkingBackupsAndCharts	59
@@ -2590,8 +2590,8 @@ sql	b	TestCloudSQLVertexAIIntegrationField2556	20
 sql	b	TestConnectionPoliciesThroughTheBrowser	21
 sql	b	TestDataMigrationExistingDestinationThroughThePage	102
 sql	b	TestDataMigrationHeterogeneousThroughThePage	40
-sql	b	TestDataMigrationPSCInterfaceThroughThePage	30
-sql	b	TestDataMigrationPhysicalThroughThePage	177
+sql	b	TestDataMigrationPSCInterfaceThroughThePage	31
+sql	b	TestDataMigrationPhysicalThroughThePage	188
 sql	b	TestDataMigrationRegionalPSCAndScriptThroughThePage	100
 sql	b	TestDataMigrationSQLServerThroughThePage	40
 sql	b	TestDataMigrationSelectedDatabasesThroughThePage	74
@@ -2608,28 +2608,28 @@ sql	c	TestAlloyDBPasswordAuthentication	9
 sql	c	TestAlloyDBSecondaryClusters	33
 sql	c	TestBackupDRAlloyDBRoundTrip	40
 sql	c	TestBackupDRCloudSQLRestore	151
-sql	c	TestBackupDRFetchUnderFolders	30
-sql	c	TestBackupDRJobLogsStoredBytesAndOnDemandRetention	39
+sql	c	TestBackupDRFetchUnderFolders	42
+sql	c	TestBackupDRJobLogsStoredBytesAndOnDemandRetention	41
 sql	c	TestBackupDRManagementServersAndInitialize1524	74
 sql	c	TestBackupDRRestoreEncryptionKeys1524	276
 sql	c	TestBackupDRRestoreToANewInstance	129
 sql	c	TestBackupDRUpdatesAndViews	43
-sql	c	TestBackupDRVaultEncryptionConfig	5
+sql	c	TestBackupDRVaultEncryptionConfig	6
 sql	c	TestBackupDRVaultLocationsAndRetentionLock	3
 sql	c	TestCloudAsset2366ShardSources	60
 sql	c	TestCloudSQLAuthProxyBinary	67
 sql	c	TestCloudSQLBackupLocationsAndReencryption	71
 sql	c	TestCloudSQLBackups	120
 sql	c	TestCloudSQLCloneToBinLogCoordinates	60
-sql	c	TestCloudSQLCustomerManagedCA	30
+sql	c	TestCloudSQLCustomerManagedCA	35
 sql	c	TestCloudSQLDataAPIAndFinalBackup	57
 sql	c	TestCloudSQLDatabaseCenterIntegration2566	46
 sql	c	TestCloudSQLDatabaseRoles1524	90
-sql	c	TestCloudSQLFieldsNeverSilentlyDropped	32
+sql	c	TestCloudSQLFieldsNeverSilentlyDropped	49
 sql	c	TestCloudSQLIAMDatabaseAuthentication	70
 sql	c	TestCloudSQLIAMGroupAuthentication	54
-sql	c	TestCloudSQLImportAndExport	12
-sql	c	TestCloudSQLGoogleMLIntegration2420	30
+sql	c	TestCloudSQLImportAndExport	13
+sql	c	TestCloudSQLGoogleMLIntegration2420	32
 sql	c	TestCloudSQLGoogleMLIntegrationPostgres12_2429	150
 sql	c	TestCloudSQLMySQLVector2453	173
 sql	c	TestCloudSQLMySQLVectorIndex2460	178
@@ -2643,23 +2643,23 @@ sql	c	TestCloudSQLMySQLVectorLookupCost2540	98
 sql	c	TestCloudSQLMySQLVectorIndexDDL2464	106
 sql	c	TestCloudSQLMySQLVectorOn84_2460	55
 sql	c	TestCloudSQLMySQLVectorModifyAndSnapshot2716	44
-sql	c	TestCloudSQLMySQLVectorPreviewProcedures2666	103
+sql	c	TestCloudSQLMySQLVectorPreviewProcedures2666	104
 sql	c	TestCloudSQLMySQLVectorNearestTo2666	101
-sql	c	TestCloudSQLInstanceWrites	78
+sql	c	TestCloudSQLInstanceWrites	81
 sql	c	TestCloudSQLLogsToStorage	100
 sql	c	TestCloudSQLMySQL56	260
-sql	c	TestCloudSQLMySQL57	278
+sql	c	TestCloudSQLMySQL57	301
 sql	c	TestCloudSQLMySQLDataPlane	5
 sql	c	TestCloudSQLMySQLRootDeleted	59
 sql	c	TestCloudSQLParallelExportAndImport	6
 sql	c	TestCloudSQLPasswordValidationPolicy	74
-sql	c	TestCloudSQLPointInTimeRecovery	89
+sql	c	TestCloudSQLPointInTimeRecovery	93
 sql	c	TestCloudSQLPointInTimeRecoveryBeforePostgres12	114
-sql	c	TestCloudSQLPointInTimeRetention	94
-sql	c	TestCloudSQLPostgresOldVersionsAndRefusals	103
-sql	c	TestCloudSQLProjectBackups	6
-sql	c	TestCloudSQLReencrypt	35
-sql	c	TestCloudSQLRescheduleMaintenance	21
+sql	c	TestCloudSQLPointInTimeRetention	100
+sql	c	TestCloudSQLPostgresOldVersionsAndRefusals	118
+sql	c	TestCloudSQLProjectBackups	7
+sql	c	TestCloudSQLReencrypt	40
+sql	c	TestCloudSQLRescheduleMaintenance	44
 sql	c	TestCloudSQLSelfServiceMaintenance2416	87
 sql	c	TestCloudSQLMaintenanceScheduleAndRestore2432	93
 sql	c	TestCloudSQLDenyPeriodOnOldMaintenanceVersion2440	84
@@ -2705,7 +2705,7 @@ sql	c	TestTerraformBackupDR	54
 sql	c	TestTerraformBackupDRCompute	157
 sql	c	TestTerraformBackupDRDataSources	20
 sql	c	TestTerraformBackupDRVaultAndPlanUpdates	16
-sql	c	TestTerraformNetworkConnectivityServiceConnectionPolicy	13
+sql	c	TestTerraformNetworkConnectivityServiceConnectionPolicy	14
 sql	c	TestTerraformServiceNetworkingConnection2476	25
 sql	c	TestTerraformSQLBackupLocation	71
 sql	c	TestTerraformSQLDataSources	16
@@ -2716,10 +2716,10 @@ sql	c	TestTerraformSQLDatabaseVersion	104
 sql	c	TestTerraformSQLLatestRecoveryTime	64
 sql	c	TestTerraformSQLOldPostgresVersion	71
 sql	c	TestTerraformSQLPostgres12Upgrade	94
-sql	c	TestTerraformSQLProvisionScript	39
+sql	c	TestTerraformSQLProvisionScript	48
 sql	c	TestTerraformSQLSourceRepresentation	10
 sql	c	TestCloudSQLIAMGroupDatabaseRoles1524	110
-sql	c	TestGcloudSQLConnectorEnforcement1524	44
+sql	c	TestGcloudSQLConnectorEnforcement1524	60
 sql	c	TestTerraformSQLConnectorEnforcement1524	93
 sql	c	TestCloudSQLCrossProjectPointInTimeRestore1524	122
 sqlreplicas	c	TestBackupDRComputeCMEKVaultRoundTrip	267
@@ -3277,10 +3277,10 @@ served	c	TestNCCLimitsAndQuotas2400	5
 served	c	TestNCCRouteQuotas2425	5
 served	c	TestTerraformComputeMIGRepairZone2275	12
 served	c	TestTerraformComputeMIGStandbyPool2283	75
-sql	b	TestCloudSQLConsoleReadPool	40
+sql	b	TestCloudSQLConsoleReadPool	48
 sql	b	TestDataMigrationCloudSQLSelectedDatabasesThroughThePage	83
 sql	c	TestCloudSQLAuthProxyEscapeIsCaught	21
-sql	c	TestCloudSQLDatabaseVersions	125
+sql	c	TestCloudSQLDatabaseVersions	140
 sql	c	TestCloudSQLIAMDatabaseRoles1524	48
 sql	c	TestCloudSQLMajorVersionUpgrade	126
 sql	c	TestCloudSQLPITRFromStore	172
@@ -3298,16 +3298,16 @@ storage	c	TestCloudAssetAnalyzeIamPolicyLongrunningStorage	2
 vpcvms	b	TestCloudDNSPoliciesThroughTheBrowser2350	9
 vpcvms	b	TestFirewallPolicyFQDNsThroughTheBrowser2561	20
 served	c	TestZonalCloudDNS2350	5
-sql	c	TestCloudSQLPhysicalBackups2418	117
-sql	c	TestCloudSQLPhysicalBackupsMySQL56_2667	150
+sql	c	TestCloudSQLPhysicalBackups2418	132
+sql	c	TestCloudSQLPhysicalBackupsMySQL56_2667	178
 sql	c	TestCloudSQLPhysicalBackupsMySQL57_2667	278
 sql	c	TestGcloudSQLPhysicalBackups2418	40
 # #2413 and #2424 (2026-12-03, a local instance with backupdr and compute): TestBackupDRRestoreHyperdiskPerf2424; TestBackupDRDataSourceUpsert2413 takes under 2 s
-sql	c	TestBackupDRRestoreHyperdiskPerf2424	139
+sql	c	TestBackupDRRestoreHyperdiskPerf2424	150
 served	c	TestBackupDRRestoreHyperdiskPerf2424	82
 # #2491 (2026-12-03, a local instance with backupdr and compute): TestBackupDRRestoreHyperdiskPerf2424 from 215 s to 43 s, its
 # cleanup no longer held by the delete of a disk still being restored; TestBackupDRVMRestoreHyperdiskPerf2491
-sql	c	TestBackupDRVMRestoreHyperdiskPerf2491	321
+sql	c	TestBackupDRVMRestoreHyperdiskPerf2491	323
 served	c	TestBackupDRVMRestoreHyperdiskPerf2491	244
 # #2494 (2026-12-03, a local instance with backupdr and compute): gcloud's restores run with --no-async,
 # so they wait for the restore; TestBackupDRRestoreHyperdiskPerf2424 also restores during a forced vault delete
@@ -3332,7 +3332,7 @@ run	c	TestServiceNetworkingPeeredDNSDomainFromCloudSQL2487	90
 # project of its own, 18 s against its row's 13. Each at or under its row: TestBackupDRUpdatesAndViews 8 s,
 # TestGKEFilestoreBackupDRRoundTrip 65, the browser tests TestBackupDRComputeRestoresThroughThePages 144 and
 # TestBackupDRRestoreEncryptionThroughThePage1524 61.
-sql	c	TestBackupDRProjectLien	90
+sql	c	TestBackupDRProjectLien	96
 served	c	TestBackupDRProjectLien	80
 sql	c	TestServiceNetworkingPeeredDNSDomainFromAlloyDB2507	180
 memorystore	c	TestServiceNetworkingPeeredDNSDomainFromMemorystore2507	15
@@ -3540,7 +3540,11 @@ vpcvms	c	TestMultiNICPacketMirroring2838	200
 sql	c	TestBackupDRRestoreInstanceEncryptionKey2568	280
 # #3053 (2026-12-16, an estimate until a CI run measures it): twice the slowest of three Mac runs (214, 231, 234 s): reservations
 # made, resized, shared and consumed by real VMs (specific and automatic), a VM's backup restored with a reservationAffinity.
-sql	c	TestComputeReservationsAndBackupDRRestore3053	468
+# #3114 (2026-12-17): the sql and localai rows raised to each test's longest in main runs 49995044167, 50040287564,
+# 50075765438 and 50096994316 where that is more, and the tests with none given theirs; TestCloudSQLDatabaseVersions and
+# TestCloudSQLMySQL97_2829 (parallel subtests) their wall times in those runs' job logs, 140 and 110. The 468 s estimate of
+# TestComputeReservationsAndBackupDRRestore3053 is 280, 110 % of its longest there (182 to 254 s).
+sql	c	TestComputeReservationsAndBackupDRRestore3053	280
 # #3040 (2026-12-16, estimates until a CI run measures them): Datastream's resources (no source), and streams from a
 # private-IP Cloud SQL for PostgreSQL and MySQL instance to Cloud Storage and BigQuery: 70 s and 48 s on an M-series Mac, doubled.
 alloydb	c	TestDatastreamResources	10
@@ -3554,3 +3558,9 @@ dataflow	c	TestDataflowProvidedDataplex	150
 emulators	c	TestDataplexDataQualityScans	75
 emulators	c	TestDataplexDataProfileScans	5
 emulators	c	TestDataplexDataScansThroughTheConsole	5
+localai	c	TestStreamingPredictOnTheEmbeddingModel	3
+sql	c	TestCloudSQLMySQL84SkipCharsetHandshake3047	160
+sql	c	TestCloudSQLMySQL97Vector3027	109
+sql	c	TestCloudSQLMySQL97VectorUpgrade3027	108
+sql	c	TestCloudSQLMySQL97_2829	110
+sql	c	TestConsoleCloudSQLMySQLReadWriteEditor	2
