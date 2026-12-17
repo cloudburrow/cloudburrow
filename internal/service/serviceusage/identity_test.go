@@ -114,6 +114,7 @@ func TestGenerateServiceIdentityEveryEntry(t *testing.T) {
 		"workflows.googleapis.com":              "gcp-sa-workflows.iam.gserviceaccount.com",
 		"parametermanager.googleapis.com":       "gcp-sa-pm.iam.gserviceaccount.com",
 		"dataform.googleapis.com":               "gcp-sa-dataform.iam.gserviceaccount.com",
+		"dataplex.googleapis.com":               "gcp-sa-dataplex.iam.gserviceaccount.com",
 		"dataproc.googleapis.com":               "dataproc-accounts.iam.gserviceaccount.com",
 		"dataflow.googleapis.com":               "dataflow-service-producer-prod.iam.gserviceaccount.com",
 		"apphub.googleapis.com":                 "gcp-sa-apphub.iam.gserviceaccount.com",

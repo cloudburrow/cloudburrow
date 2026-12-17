@@ -25,6 +25,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/backupdr"
 	"github.com/cloudburrow/cloudburrow/internal/service/billing"
 	"github.com/cloudburrow/cloudburrow/internal/service/cloudquotas"
+	"github.com/cloudburrow/cloudburrow/internal/service/dataplex"
 	"github.com/cloudburrow/cloudburrow/internal/service/dlp"
 	"github.com/cloudburrow/cloudburrow/internal/service/firebaserules"
 	"github.com/cloudburrow/cloudburrow/internal/service/logging"
@@ -897,6 +898,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	var cloudQuotasRef *cloudquotas.Server
 	var siteVerificationRef *siteverification.Server
 	// And Cloud Billing and the Budget API (#2109).
+	// And Dataplex Universal Catalog's API (#3041).
+	var dataplexRef *dataplex.Server
 	var billingRef *billing.Server
 	// And Sensitive Data Protection's DLP API (#2571).
 	var dlpRef *dlp.Server
@@ -959,6 +962,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		apiKeys:          func() *apikeys.Server { return apiKeysRef },
 		cloudQuotas:      func() *cloudquotas.Server { return cloudQuotasRef },
 		siteVerify:       func() *siteverification.Server { return siteVerificationRef },
+		dataplex:         func() *dataplex.Server { return dataplexRef },
 		billing:          func() *billing.Server { return billingRef },
 		dlp:              func() *dlp.Server { return dlpRef },
 		authPlatform:     func() *authplatform.Store { return authPlatformRef },
@@ -1491,6 +1495,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	cloudQuotasRef, siteVerificationRef = serveCloudQuotas(rmSrv, projects, func() *serviceusage.Server { return serviceUsageRef }, requestQuotas,
 		creds.Email, func(bearer string) (string, bool) { return creds.TokenAccount(bearer, time.Now()) })
 	// Cloud Billing and the Budget API (#2109), on the same port.
+	// Dataplex Universal Catalog's API (#3041), on the same port.
+	dataplexRef = serveDataplex(rmSrv, projects, iamEnforcer)
 	billingRef = serveBilling(ctx, rmSrv, projects, func() *serviceusage.Server { return serviceUsageRef }, iamEnforcer,
 		func() *netfwd.Forwarder { return forwarderFor(forwarders, "pubsub") })
 	// Sensitive Data Protection's DLP API (#2571), on the same port.
@@ -2004,6 +2010,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		apiKeys:          apiKeysSrv,
 		cloudQuotas:      cloudQuotasRef,
 		siteVerify:       siteVerificationRef,
+		dataplex:         dataplexRef,
 		billing:          billingRef,
 		dlp:              dlpRef,
 		authPlatform:     authPlatformRef,

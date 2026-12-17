@@ -172,7 +172,9 @@ var savedQueryID = regexp.MustCompile(`^[a-z0-9-]{4,63}$`)
 // isAssetPath is whether r is one of Cloud Asset's methods served here.
 func isAssetPath(r *http.Request) bool {
 	p := r.URL.Path
-	if !strings.HasPrefix(p, "/v1/") {
+	// A Dataplex zone's assets (#3041), .../lakes/L/zones/Z/assets, end
+	// as Cloud Asset's ListAssets does: they are Dataplex's.
+	if !strings.HasPrefix(p, "/v1/") || isDataplexPath(r) {
 		return false
 	}
 	return strings.HasSuffix(p, analyzeSuffix) || strings.HasSuffix(p, longrunningSuffix) ||

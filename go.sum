@@ -245,6 +245,8 @@ cloud.google.com/go/dataform v1.10.0/go.mod h1:e5bgKONkzJC76tN6YFgITd8eO7r8hR6mc
 cloud.google.com/go/datafusion v1.14.0/go.mod h1:2z+uDUKkLPacNNos5lW1Jf1IRDoFyeE+glJ4hmxF2Uc=
 cloud.google.com/go/datalabeling v0.15.0/go.mod h1:H8WSRKD9XYCDXDlZE3bPgvV7UYI0F05e+ufKev2AFc8=
 cloud.google.com/go/dataplex v1.36.0/go.mod h1:ftgNMXBt+wJ4wPVNvYJ3UY3VTZtKS/i/uFEQppaEbKk=
+cloud.google.com/go/dataplex v1.39.0 h1:pGnEEhN8mcEYqnrw4RD/aAt+KA73cDcMCWVxYhnHU6o=
+cloud.google.com/go/dataplex v1.39.0/go.mod h1:nRrPYY7WrrYGW6Cbi3kjke/71ZQR+eys7ZOmkau4PaQ=
 cloud.google.com/go/dataproc/v2 v2.25.0/go.mod h1:hkiM6kzc8CwLGoquMN1oghyhuI1fE0girmChH4h9W7w=
 cloud.google.com/go/dataproc/v2 v2.29.0 h1:knuL+7V2xTjz7072EK9p/c8/rU9UC4oloP2So4oLzfU=
 cloud.google.com/go/dataproc/v2 v2.29.0/go.mod h1:Xgy/5hDH0OoIdUnfdQYeje9a64SuQqDIdOVjXZJlmG4=

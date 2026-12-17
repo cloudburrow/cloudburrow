@@ -30,6 +30,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/billing"
 	"github.com/cloudburrow/cloudburrow/internal/service/cloudquotas"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
+	"github.com/cloudburrow/cloudburrow/internal/service/dataplex"
 	"github.com/cloudburrow/cloudburrow/internal/service/datatransfer"
 	"github.com/cloudburrow/cloudburrow/internal/service/dlp"
 	"github.com/cloudburrow/cloudburrow/internal/service/monitoring"
@@ -94,6 +95,8 @@ type consoleDeps struct {
 	// Domain verification.
 	cloudQuotas *cloudquotas.Server
 	siteVerify  *siteverification.Server
+	// dataplex (#3041) backs Dataplex's Manage lakes pages.
+	dataplex *dataplex.Server
 	// billing (#2109) backs the Billing pages.
 	billing *billing.Server
 	// dlp is Sensitive Data Protection's DLP API (#2571).
@@ -607,6 +610,11 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 	}
 	if enabled[config.ServiceScheduler] && d.scheduler != nil {
 		providers = append(providers, schedulerProvider{svc: d.scheduler, faults: d.faults, logs: d.logging})
+	}
+	// Dataplex's lakes (#3041): always served, on the Resource Manager
+	// port.
+	if d.dataplex != nil {
+		providers = append(providers, dataplexLakesProvider{srv: d.dataplex})
 	}
 	// Billing (#2109): always served, on the Resource Manager port.
 	if d.billing != nil {

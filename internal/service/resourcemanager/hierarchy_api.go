@@ -20,6 +20,7 @@ import (
 	rmpb "cloud.google.com/go/resourcemanager/apiv3/resourcemanagerpb"
 	crmv1 "google.golang.org/api/cloudresourcemanager/v1"
 	crmv2 "google.golang.org/api/cloudresourcemanager/v2"
+	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
@@ -53,17 +54,90 @@ func (o *v3Ops) get(name string) (*longrunningpb.Operation, bool) {
 }
 
 // OperationsServer serves google.longrunning.Operations.GetOperation for the
-// operations Resource Manager returned.
+// operations Resource Manager returned, and every Operations method for
+// the operations of the other APIs on this port that AddOperations
+// registered (Dataplex, #3041).
 type OperationsServer struct {
 	longrunningpb.UnimplementedOperationsServer
 }
 
-func (OperationsServer) GetOperation(_ context.Context, req *longrunningpb.GetOperationRequest) (*longrunningpb.Operation, error) {
+// operationSource is another API's operations on this port: owns says
+// whether an operation (or, for ListOperations, a collection) name is its.
+type operationSource struct {
+	key  string
+	owns func(name string) bool
+	srv  longrunningpb.OperationsServer
+}
+
+var (
+	opSourcesMu sync.RWMutex
+	opSources   []operationSource
+)
+
+// AddOperations routes the google.longrunning.Operations calls on this
+// port whose name owns accepts to srv: an API served here through
+// HandleService whose methods are long-running (Dataplex, #3041) shares
+// the port's one Operations service with Resource Manager's own. Resource
+// Manager's operations are looked up first. A later call with the same
+// key (the API's name) replaces the earlier one.
+func AddOperations(key string, owns func(name string) bool, srv longrunningpb.OperationsServer) {
+	opSourcesMu.Lock()
+	defer opSourcesMu.Unlock()
+	src := operationSource{key: key, owns: owns, srv: srv}
+	for i := range opSources {
+		if opSources[i].key == key {
+			opSources[i] = src
+			return
+		}
+	}
+	opSources = append(opSources, src)
+}
+
+func operationSourceFor(name string) longrunningpb.OperationsServer {
+	opSourcesMu.RLock()
+	defer opSourcesMu.RUnlock()
+	for _, s := range opSources {
+		if s.owns(name) {
+			return s.srv
+		}
+	}
+	return nil
+}
+
+func (OperationsServer) GetOperation(ctx context.Context, req *longrunningpb.GetOperationRequest) (*longrunningpb.Operation, error) {
 	op, ok := v3Operations.get(req.GetName())
 	if !ok {
+		if s := operationSourceFor(req.GetName()); s != nil {
+			return s.GetOperation(ctx, req)
+		}
 		return nil, apierror.Wrap(apierror.NotFound("operation %s not found", req.GetName()))
 	}
 	return op, nil
+}
+
+func (o OperationsServer) ListOperations(ctx context.Context, req *longrunningpb.ListOperationsRequest) (*longrunningpb.ListOperationsResponse, error) {
+	if s := operationSourceFor(req.GetName()); s != nil {
+		return s.ListOperations(ctx, req)
+	}
+	return o.UnimplementedOperationsServer.ListOperations(ctx, req)
+}
+
+func (o OperationsServer) DeleteOperation(ctx context.Context, req *longrunningpb.DeleteOperationRequest) (*emptypb.Empty, error) {
+	if _, ok := v3Operations.get(req.GetName()); !ok {
+		if s := operationSourceFor(req.GetName()); s != nil {
+			return s.DeleteOperation(ctx, req)
+		}
+	}
+	return o.UnimplementedOperationsServer.DeleteOperation(ctx, req)
+}
+
+func (o OperationsServer) CancelOperation(ctx context.Context, req *longrunningpb.CancelOperationRequest) (*emptypb.Empty, error) {
+	if _, ok := v3Operations.get(req.GetName()); !ok {
+		if s := operationSourceFor(req.GetName()); s != nil {
+			return s.CancelOperation(ctx, req)
+		}
+	}
+	return o.UnimplementedOperationsServer.CancelOperation(ctx, req)
 }
 
 func ts(s string) *timestamppb.Timestamp {

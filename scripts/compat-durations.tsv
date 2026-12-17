@@ -3546,3 +3546,6 @@ sql	c	TestComputeReservationsAndBackupDRRestore3053	468
 alloydb	c	TestDatastreamResources	10
 alloydb	c	TestDatastreamCloudSQLPostgres	140
 alloydb	c	TestDatastreamCloudSQLMySQL	100
+# #3041 (2026-12-16, an estimate until a CI run measures it): both Dataplex templates took 114 s on a Mac
+# (File Format Conversion 44 s, JDBC Ingestion 70 s); the Dataplex API tests are under 2 s.
+dataflow	c	TestDataflowProvidedDataplex	150

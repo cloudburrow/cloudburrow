@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/cloudburrow/cloudburrow/internal/service/backupdr"
 	"github.com/cloudburrow/cloudburrow/internal/service/billing"
+	"github.com/cloudburrow/cloudburrow/internal/service/dataplex"
 	"github.com/cloudburrow/cloudburrow/internal/service/dlp"
 
 	"os"
@@ -102,6 +103,9 @@ var consoleCoverages = map[config.Service]consoleCoverage{
 var clusterScreens = []string{
 	"projects", "hierarchy", "tags", "iam", "iam-roles", "iam-groups", "iam-sso-profiles", "iam-sso-assignments", "iam-users", "iam-devices", "iam-user-invitations", "iam-identity-policies", "iam-allowlisted-domains", "iam-service-accounts", "iam-workload-identity", "iam-workforce-identity", "iam-principal-access-boundary", "iam-audit", "iam-orgpolicies", "iam-labels", "iam-settings", "serviceusage", "serviceusage-operations", "ai",
 	// Billing (#2109), always served on the Resource Manager port.
+	// Dataplex's lakes (#3041), always served on the Resource Manager
+	// port.
+	"dataplex-lakes",
 	"billing", "billing-projects", "billing-budgets", "billing-pricing",
 	// Sensitive Data Protection's templates (#2571), always served on the
 	// Resource Manager port.
@@ -223,8 +227,10 @@ func coverageDeps(t *testing.T) consoleDeps {
 		// The APIs & Services page (#1352) reads the Service Usage server.
 		serviceUsage: newServiceUsageServer(cfg, projects, store.NewMemory()),
 		// The Billing pages (#2109) read the Cloud Billing server.
-		billing: billing.NewServer(store.NewMemory(), nil, "organizations/1"),
-		dlp:     dlp.NewServer(store.NewMemory()),
+		// Dataplex's Manage lakes page (#3041) reads the Dataplex server.
+		dataplex: dataplex.NewServer(store.NewMemory(), nil),
+		billing:  billing.NewServer(store.NewMemory(), nil, "organizations/1"),
+		dlp:      dlp.NewServer(store.NewMemory()),
 		// The Backup and DR page (#1433) reads the Backup and DR server.
 		backupdr: backupdr.NewServer("127.0.0.1:0", nil, ""),
 		// Document AI and Speech-to-Text (#1930) read the local AI

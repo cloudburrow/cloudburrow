@@ -1163,7 +1163,7 @@ COMPAT_MAVEN_FIXTURE_TESTS_relayclients='^TestRelayServesOfficialClientsByName(O
 COMPAT_MAVEN_FIXTURE_TESTS_pkgtools='^TestCloudAsset2366Packages$'
 COMPAT_MAVEN_FIXTURE_TESTS_dataflowjava='^TestJavaDataflow'
 COMPAT_MAVEN_FIXTURE_TESTS_dataflowexpansion='^Test(PythonDataflow(BigtableRead|BeamYAMLJavaProvider)|GoDataflowBigQuery(Read)?)$'
-COMPAT_MAVEN_FIXTURE_TESTS_dataflowjdbc='^TestDataflowProvidedJdbcToBigQuery$'
+COMPAT_MAVEN_FIXTURE_TESTS_dataflowjdbc='^(TestDataflowProvidedJdbcToBigQuery|TestDataflowProvidedDataplex)$'
 # The compat tests that download a pinned Apache release (#2922, test/compat's
 # apacheDownload: HBase's, for the Bigtable change streams to HBase
 # template): a part with one fetches the Apache downloads first

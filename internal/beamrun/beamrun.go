@@ -1344,6 +1344,10 @@ const launcherMetadata = "launcher-metadata"
 // (SpannerConfig's default host). The job's network has no other route,
 // so nothing reaches Google.
 var googleHosts = map[string]string{
+	// Google's Dataplex templates (#3041) call Dataplex's REST API at
+	// https://dataplex.googleapis.com/ (DefaultDataplexClient's
+	// CloudDataplex); the instance serves it on the Resource Manager port.
+	"dataplex.googleapis.com":        "resourcemanager",
 	"bigquerystorage.googleapis.com": "bigquery-storage",
 	"batch-spanner.googleapis.com":   "spanner",
 	"spanner.googleapis.com":         "spanner",
@@ -1492,7 +1496,7 @@ var pyIndexHost = regexp.MustCompile(`^[a-z0-9-]+-python\.pkg\.dev$`)
 // service that answers only its own names (internal/hostguard): the relay
 // sends their requests with the Host it dials.
 var googleHTTPHosts = map[string]bool{"storage.googleapis.com": true, "bigquery.googleapis.com": true,
-	"batch-datastore.googleapis.com": true, "datastore.googleapis.com": true}
+	"batch-datastore.googleapis.com": true, "datastore.googleapis.com": true, "dataplex.googleapis.com": true}
 
 // jobGoogleHosts are the googleHosts whose service the instance serves
 // (live), sorted.

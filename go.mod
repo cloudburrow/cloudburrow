@@ -29,6 +29,7 @@ require (
 	cloud.google.com/go/datacatalog v1.35.1
 	cloud.google.com/go/dataflow v0.18.1
 	cloud.google.com/go/dataform v1.10.0
+	cloud.google.com/go/dataplex v1.39.0
 	cloud.google.com/go/dataproc/v2 v2.29.0
 	cloud.google.com/go/datastore v1.28.1
 	cloud.google.com/go/datastream v1.24.1

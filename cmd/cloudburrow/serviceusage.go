@@ -27,6 +27,9 @@ var serviceUsageAPIs = []struct {
 	{"", serviceusage.API{Name: "cloudquotas.googleapis.com", Title: "Cloud Quotas API"}},
 	{"", serviceusage.API{Name: "siteverification.googleapis.com", Title: "Google Site Verification API"}},
 	// Cloud Billing and the Budget API (#2109), on the Resource Manager port.
+	// Dataplex Universal Catalog's API (#3041), on the Resource Manager
+	// port.
+	{"", serviceusage.API{Name: "dataplex.googleapis.com", Title: "Cloud Dataplex API"}},
 	{"", serviceusage.API{Name: "cloudbilling.googleapis.com", Title: "Cloud Billing API"}},
 	{"", serviceusage.API{Name: "billingbudgets.googleapis.com", Title: "Cloud Billing Budget API"}},
 	// Sensitive Data Protection's DLP API (#2571), on the Resource Manager
