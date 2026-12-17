@@ -50,6 +50,32 @@ type Method struct {
 	// field set needs its permission on the resource it names (Private
 	// CA's CreateCertificate with a certificate template).
 	Also []Also
+	// ByValue, when set, replaces Permission when a request field has one
+	// of its values (Dataplex's GetDataScan with view FULL needs
+	// dataplex.datascans.getData instead of dataplex.datascans.get).
+	ByValue *ByValue
+}
+
+// ByValue is a permission that depends on a request field's value: an
+// enum's name or number, or a scalar as written, matched without regard
+// to case. A JSON request's value is its query parameter (lowerCamel or
+// as written) or its body's field.
+type ByValue struct {
+	Field      string
+	Values     []string
+	Permission string
+}
+
+func (b *ByValue) matches(v string) bool {
+	if b == nil || v == "" {
+		return false
+	}
+	for _, x := range b.Values {
+		if strings.EqualFold(x, v) {
+			return true
+		}
+	}
+	return false
 }
 
 // Also is a further check: Permission on the resource the request's Field
@@ -148,6 +174,8 @@ var Services = map[string]*Service{
 	"google.cloud.parametermanager.v1.ParameterManager":         ParameterManager,
 	"google.cloud.apphub.v1.AppHub":                             AppHub,
 	"google.cloud.clouddms.v1.DataMigrationService":             DataMigration,
+	// Datastream (#3040).
+	"google.cloud.datastream.v1.Datastream": Datastream,
 	// Managed Service for Apache Kafka (#2358 round 6).
 	"google.cloud.managedkafka.v1.ManagedKafka":                         ManagedKafka,
 	"google.cloud.managedkafka.v1.ManagedKafkaConnect":                  ManagedKafka,

@@ -424,6 +424,9 @@ func (s configServer) UpdateBucket(ctx context.Context, req *loggingpb.UpdateBuc
 	if err := s.a.putBucket(ref, b); err != nil {
 		return nil, apierror.Wrap(err)
 	}
+	// A shortened retention's expired entries are kept for its grace
+	// period (retention.go, #2895).
+	s.a.noteRetention(ref, old.GetRetentionDays(), b.GetRetentionDays(), s.a.logNow())
 	// A linked dataset holds what the bucket's retention keeps (#1435).
 	if b.GetRetentionDays() != old.GetRetentionDays() {
 		if err := s.a.resyncBucket(ctx, ref); err != nil {

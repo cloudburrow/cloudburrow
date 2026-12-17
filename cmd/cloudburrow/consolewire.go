@@ -30,7 +30,9 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/billing"
 	"github.com/cloudburrow/cloudburrow/internal/service/cloudquotas"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
+	"github.com/cloudburrow/cloudburrow/internal/service/dataplex"
 	"github.com/cloudburrow/cloudburrow/internal/service/datatransfer"
+	"github.com/cloudburrow/cloudburrow/internal/service/dlp"
 	"github.com/cloudburrow/cloudburrow/internal/service/monitoring"
 	"github.com/cloudburrow/cloudburrow/internal/service/resourcemanager"
 	"github.com/cloudburrow/cloudburrow/internal/service/serviceusage"
@@ -93,8 +95,12 @@ type consoleDeps struct {
 	// Domain verification.
 	cloudQuotas *cloudquotas.Server
 	siteVerify  *siteverification.Server
+	// dataplex (#3041) backs Dataplex's Manage lakes pages.
+	dataplex *dataplex.Server
 	// billing (#2109) backs the Billing pages.
 	billing *billing.Server
+	// dlp is Sensitive Data Protection's DLP API (#2571).
+	dlp *dlp.Server
 	// authPlatform backs the OAuth consent screen and OAuth clients.
 	authPlatform *authplatform.Store
 	// requestMetrics are the request counters, which APIs & Services
@@ -109,6 +115,9 @@ type consoleDeps struct {
 	privateCA *privateCAService
 	// analyticsHub is BigQuery sharing (#1960), nil without BigQuery.
 	analyticsHub *analyticsHubSvc
+	// dataLineage is the Data Lineage API (#2783), nil without BigQuery:
+	// BigQuery's Lineage tab.
+	dataLineage *dataLineageSvc
 	// workflows is Workflows (#1986), nil unless enabled.
 	workflows *workflowsService
 	// parameterManager is Parameter Manager (#2054), nil unless enabled.
@@ -129,6 +138,8 @@ type consoleDeps struct {
 	// dataMigration is Database Migration Service (#2252), nil unless
 	// enabled.
 	dataMigration *dataMigrationService
+	// datastream is Datastream (#3040), nil unless enabled.
+	datastream *datastreamService
 	// managedKafka is Managed Service for Apache Kafka (#2358), nil unless
 	// enabled.
 	managedKafka *managedKafkaService
@@ -481,6 +492,11 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 			dmsProfilesProvider{svc: d.dataMigration, compute: computeAPIIf(enabled[config.ServiceCompute] && enabled[config.ServiceAlloyDB], d.compute)},
 			dmsPrivateProvider{svc: d.dataMigration})
 	}
+	// Datastream (#3040), in process: Streams, Connection profiles and
+	// Private connectivity configurations.
+	if enabled[config.ServiceDatastream] && d.datastream != nil {
+		providers = append(providers, dsStreamsProvider{svc: d.datastream}, dsProfilesProvider{svc: d.datastream}, dsPrivateProvider{svc: d.datastream})
+	}
 	if enabled[config.ServiceAppHub] && d.appHub != nil {
 		providers = append(providers, appHubProvider{svc: d.appHub}, appHubDiscoveredProvider{svc: d.appHub}, appHubSettingsProvider{svc: d.appHub})
 	}
@@ -576,6 +592,8 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 			computeInternalAddressesProvider{computeAddressesProvider{screen}}, computeEffectiveRoutesProvider{screen},
 			computeInstanceSchedulesProvider{screen}, computeSnapshotSchedulesProvider{screen}, computeTemplatesProvider{screen},
 			computeGroupsProvider{screen}, computeMachineImagesProvider{screen}, computeSSHKeysProvider{computeMetadataProvider{screen}},
+			// Reservations (#3053, consolecomputereservations3053.go).
+			computeReservationsProvider{screen},
 			// Compute Engine (#1965): VM instances, disks, snapshots,
 			// images and machine types, over the same API.
 			computeInstancesProvider{screen}, computeDisksProvider{screen}, computeSnapshotsProvider{screen},
@@ -593,10 +611,22 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 	if enabled[config.ServiceScheduler] && d.scheduler != nil {
 		providers = append(providers, schedulerProvider{svc: d.scheduler, faults: d.faults, logs: d.logging})
 	}
+	// Dataplex's lakes (#3041): always served, on the Resource Manager
+	// port.
+	if d.dataplex != nil {
+		providers = append(providers, dataplexLakesProvider{srv: d.dataplex})
+		// Its Data profiling & quality page (#3064).
+		providers = append(providers, dataplexScansProvider{srv: d.dataplex, tables: d.dataplex.Tables})
+	}
 	// Billing (#2109): always served, on the Resource Manager port.
 	if d.billing != nil {
 		bc := billingConsole{srv: d.billing, catalog: billingCatalogRef, projects: d.projects}
 		providers = append(providers, billingAccountsProvider{bc}, billingProjectsProvider{bc}, billingBudgetsProvider{bc}, billingPricingProvider{bc})
+	}
+	// Sensitive Data Protection's templates (#2571): always served, on the
+	// Resource Manager port.
+	if d.dlp != nil {
+		providers = append(providers, dlpTemplatesProvider{srv: d.dlp, kind: dlpInspect}, dlpTemplatesProvider{srv: d.dlp, kind: dlpDeidentify})
 	}
 	// APIs & Services (#1352): always served, as projects are.
 	if d.serviceUsage != nil {
@@ -710,7 +740,8 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 				d.notebooks.BigQuery = func() string { return a }
 			}
 			return bigqueryProvider{endpoint: a, project: d.cfg.DefaultProject(), registry: d.projects,
-				savedQueries: filepath.Join(d.cfg.InstanceDir(), bqSavedQueriesFile), notebooks: d.notebooks, colab: colabAPI}
+				savedQueries: filepath.Join(d.cfg.InstanceDir(), bqSavedQueriesFile), notebooks: d.notebooks, colab: colabAPI,
+				lineage: d.dataLineage.API}
 		}},
 		// Job history, BigQuery's second screen (#993).
 		{config.ServiceBigQuery, func(a string) console.Provider {
@@ -1038,6 +1069,7 @@ var serviceTitles = map[config.Service]string{
 	config.ServiceDataproc:         "Serverless for Apache Spark",
 	config.ServiceAppHub:           "App Hub",
 	config.ServiceDataMigration:    "Database Migration Service",
+	config.ServiceDatastream:       "Datastream",
 	config.ServiceManagedKafka:     "Managed Service for Apache Kafka",
 	config.ServiceAlloyDB:          "AlloyDB",
 	config.ServiceFilestore:        "Filestore",

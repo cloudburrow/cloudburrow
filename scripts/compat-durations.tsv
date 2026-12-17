@@ -1058,6 +1058,7 @@ dataflow	c	TestDataflowProvidedCdcDataGeneratorSpanner	115
 dataflow	c	TestDataflowProvidedCdcDataGeneratorMySQL	145
 dataflow	c	TestDataflowProvidedSpannerToSourceDb	95
 dataflow	c	TestDataflowProvidedBigtableChangeStreamsToHBase	392
+dataflow	c	TestDataflowProvidedBigtableChangeStreamsToVectorSearch	120
 dataflow	c	TestDataflowProvidedKafkaToBigQuerySecure	364
 dataflow	c	TestDataflowProvidedKafkaToBigQueryYaml	191
 dataflow	c	TestDataflowProvidedKafkaToBigtableYaml	120
@@ -1073,6 +1074,8 @@ dataflow	c	TestDataflowProvidedStreamTextToBigQueryClassic	70
 dataflow	c	TestDataflowProvidedStreamTextToPubSub	70
 dataflow	c	TestTerraformDataflowProvidedPubSubToPubSub	140
 dataflow	c	TestDataflowProvidedPubSubToAvroClassic	120
+dataflow	c	TestDataflowProvidedDLPTextToBigQuery	50
+dataflow	c	TestDataflowProvidedDLPTextToBigQueryClassic	48
 dataflow	c	TestDataflowProvidedDatastoreTemplates	300
 dataflow	c	TestDataflowProvidedBigtableAvroParquet	150
 dataflow	c	TestDataflowProvidedBigtableJSONAndSequenceFile	200
@@ -3529,3 +3532,25 @@ vpcvms	b	TestSharedVPCIndividualSubnetsThroughTheBrowser2140	10
 # #2959 (2026-12-14, an estimate until a CI run measures it): five rounds of a held row lock, its session deleted, five sessions
 # made and deleted and a second writer that commits, a few RPCs each, on the database spannerDataClient makes.
 emulators	c	TestSpannerDeletedSessionReleasesLocks2959	5
+# #2838 (2026-12-16, an estimate until a CI run measures it): five VMs, one with two interfaces, two collectors' load balancers and
+# policies; 133 s on a Mac, about half again on CI's runners.
+vpcvms	c	TestMultiNICPacketMirroring2838	200
+# #2568 (2026-12-16, an estimate until a CI run measures it): twice the slowest of three Mac runs (97, 121, 140 s): a VM with an
+# instanceEncryptionKey suspended and resumed, its backup restored three times (Go client twice, gcloud once).
+sql	c	TestBackupDRRestoreInstanceEncryptionKey2568	280
+# #3053 (2026-12-16, an estimate until a CI run measures it): twice the slowest of three Mac runs (214, 231, 234 s): reservations
+# made, resized, shared and consumed by real VMs (specific and automatic), a VM's backup restored with a reservationAffinity.
+sql	c	TestComputeReservationsAndBackupDRRestore3053	468
+# #3040 (2026-12-16, estimates until a CI run measures them): Datastream's resources (no source), and streams from a
+# private-IP Cloud SQL for PostgreSQL and MySQL instance to Cloud Storage and BigQuery: 70 s and 48 s on an M-series Mac, doubled.
+alloydb	c	TestDatastreamResources	10
+alloydb	c	TestDatastreamCloudSQLPostgres	140
+alloydb	c	TestDatastreamCloudSQLMySQL	100
+# #3041 (2026-12-16, an estimate until a CI run measures it): both Dataplex templates took 114 s on a Mac
+# (File Format Conversion 44 s, JDBC Ingestion 70 s); the Dataplex API tests are under 2 s.
+dataflow	c	TestDataflowProvidedDataplex	150
+# #3064 (2026-12-16, an estimate until a CI run measures it): on a Mac the data quality scans test took 53 s
+# (its scheduled scan waits for the next minute), the profile and console tests 2 s each.
+emulators	c	TestDataplexDataQualityScans	75
+emulators	c	TestDataplexDataProfileScans	5
+emulators	c	TestDataplexDataScansThroughTheConsole	5

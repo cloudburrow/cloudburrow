@@ -28,6 +28,13 @@ on:
           Nothing is published either way.
         required: false
         default: ""
+      verify_only:
+        description: >-
+          Run only the CI gate, the verify parts and the notes (#3070), and
+          skip every build after them: no macOS runner build, no signing.
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -85,22 +92,34 @@ jobs:
           fi
           echo "sha=${sha}" >> "${GITHUB_OUTPUT}"
 
-  verify:
-    name: verify before releasing
+  # A release must not ship something the checks would have rejected: make
+  # check (fmt-check, vet, the whole make test-race), go mod verify,
+  # govulncheck and the tag's release notes, at RELEASE_REF on exactly the
+  # release's Go (toolchain.goRelease). Until #3070 that was one job, with
+  # a 75-minute timeout (80 in the end): make check took about 55 minutes and
+  # govulncheck the rest, and every v0.16.0 retry died in it (#3062). Now
+  # it is the parts below, each within 15 minutes (docs/ci.md, "No job over
+  # 15 minutes"), split as ci.yml splits the same checks for its Linux Go
+  # 1.27 row: fmt-check and vet as its check job runs them; make test-race
+  # in scripts/race-shards.sh's parts, cmd/cloudburrow's from a race test
+  # binary built once on the race-warm build caches (ci.yml's race-warm,
+  # race-binaries, unit and unit-cli); go mod verify and govulncheck alone
+  # in a job of their own; the notes alone. Every package and every check
+  # runs, once; the verify job below needs them all, and everything that
+  # builds needs verify.
+  verify-vet:
+    name: "verify: fmt-check and vet"
     needs: require-ci-green
     runs-on: ubuntu-latest
-    # make check runs the same make test-race as ci.yml's check job, so it gets
-    # that job's 75. It took 15 minutes for v0.5.0's run (2026-11-18) and ran
-    # past 30 for v0.6.0's (45266437647, cancelled with every test passing so
-    # far) once the race and WASM timeouts grew.
-    timeout-minutes: 75
+    # ci.yml's check job runs these and four more checks on ubuntu-latest
+    # in 6 to 7 minutes (main runs 49454393724, 49787124439, 49942834446).
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.RELEASE_REF }}
-          fetch-depth: 0 # a scheduled release's notes are in its annotated tag (scripts/release-notes.sh)
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           # Exact patch, so the compiler that builds a release is recorded:
@@ -115,19 +134,250 @@ jobs:
           path: ~/go/pkg/mod/cache/download
           key: go-mod-${{ hashFiles('go.sum') }}
           restore-keys: go-mod-
+      - run: make fmt-check
+      - run: make vet
 
-      # A release must not ship something the checks would have rejected.
-      - run: make check
+  # The -race build cache of cmd/cloudburrow's dependencies outside this
+  # module, in scripts/race-warm.sh's groups, one job a group, as ci.yml's
+  # race-warm builds them (2 to 4 minutes each on ubuntu-latest there).
+  verify-race-warm:
+    name: "verify: race build cache (${{ matrix.part }} of 3)"
+    needs: require-ci-green
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # scripts/race-warm.sh's RACE_WARM_PARTS (test/install checks).
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_REF }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - name: Go's build cache directory
+        id: gopaths
+        run: echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+      - name: go build -race (scripts/race-warm.sh pkgs ${{ matrix.part }})
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          scripts/race-warm.sh pkgs "$PART" > "$RUNNER_TEMP/race-warm.txt"
+          wc -l < "$RUNNER_TEMP/race-warm.txt"
+          xargs go build -race < "$RUNNER_TEMP/race-warm.txt"
+      - name: Pack the build cache
+        env:
+          GOCACHE_DIR: ${{ steps.gopaths.outputs.build }}
+        run: |
+          tar -cf - -C "$GOCACHE_DIR" . | zstd -T0 -3 -q -o "$RUNNER_TEMP/race-warm.tar.zst"
+          ls -l "$RUNNER_TEMP/race-warm.tar.zst"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verify-race-warm-${{ matrix.part }}
+          path: ${{ runner.temp }}/race-warm.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  # cmd/cloudburrow's race test binary, compiled once on the merged
+  # race-warm caches, as ci.yml's race-binaries does (4 to 9 minutes on
+  # ubuntu-latest there); verify-unit-cli runs it in two halves.
+  verify-race-binary:
+    name: "verify: build the race test binary"
+    needs: verify-race-warm
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_REF }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: verify-race-warm-*
+          path: ${{ runner.temp }}/race-warm
+      # Go's build cache is content-addressed, so the same file from two of
+      # them is the same file, and what is left to compile is this module's
+      # packages.
+      - name: Merge the race-warm build caches
+        run: |
+          cache=$(go env GOCACHE)
+          mkdir -p "$cache"
+          n=0
+          for f in "$RUNNER_TEMP"/race-warm/*/race-warm.tar.zst; do
+            zstd -dc -q "$f" | tar -xf - -C "$cache"
+            n=$((n + 1))
+          done
+          [ "$n" = 3 ] || { echo "merged $n race-warm caches; want 3"; exit 1; }
+          du -sh "$cache"
+      - name: go test -c -race ./cmd/cloudburrow/
+        # Named cloudburrow.test, as go test names it (detach.go's isOurUp),
+        # and linked without DWARF, as ci.yml's race-binaries links it.
+        run: |
+          mkdir -p "$RUNNER_TEMP/race"
+          go test -c -race -ldflags=-w -o "$RUNNER_TEMP/race/cloudburrow.test" ./cmd/cloudburrow/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verify-race-cli
+          path: ${{ runner.temp }}/race/cloudburrow.test
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  # make test-race, in scripts/race-shards.sh's parts (make test-race-part),
+  # as ci.yml's unit job runs them: every package in exactly one part
+  # (test/repo's TestRaceShardsRunEveryPackageOnce), the cli parts in
+  # verify-unit-cli. 2 to 7 minutes a part on ubuntu-latest in ci.yml.
+  verify-unit:
+    name: "verify: unit tests (${{ matrix.part }})"
+    needs: require-ci-green
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # cli-1 and cli-2, cmd/cloudburrow's, are verify-unit-cli's.
+        part: [vertexai-wasm-1, vertexai-wasm-2, vertexai-rest, embedding, speech, bigquery, rest-1, rest-2, rest-3, rest-4, rest-5, rest-6, rest-7, repo-1, repo-2, repo-3, repo-4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_REF }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      - name: make test-race-part RACE_PART=${{ matrix.part }}
+        # 12 minutes a go test, inside the job's 15, as in ci.yml (the
+        # Makefile's 10 and 20 are for one process running every package).
+        env:
+          PART: ${{ matrix.part }}
+        run: make test-race-part RACE_PART="$PART" RACE_TEST_TIMEOUT=12m WASM_TEST_TIMEOUT=12m
+
+  # make test-race-part's cli-1 and cli-2: each half of cmd/cloudburrow's
+  # tests, from verify-race-binary's binary (CLI_RACE_TEST), as ci.yml's
+  # unit-cli runs them (2 minutes each on ubuntu-latest there).
+  verify-unit-cli:
+    name: "verify: unit tests (${{ matrix.part }})"
+    needs: verify-race-binary
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [cli-1, cli-2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_REF }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: verify-race-cli
+          path: ${{ runner.temp }}/race
+      - name: make test-race-part RACE_PART=${{ matrix.part }}
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          chmod +x "$RUNNER_TEMP/race/cloudburrow.test"
+          CLI_RACE_TEST="$RUNNER_TEMP/race/cloudburrow.test" make test-race-part RACE_PART="$PART" RACE_TEST_TIMEOUT=12m WASM_TEST_TIMEOUT=12m
+
+  # go mod verify and govulncheck, alone on their runner: ci.yml's modules
+  # job runs the same (with go mod tidy) in about 2 minutes. govulncheck's
+  # memory: one whole-module run peaked at 10.9 to 11.5 GB RSS on main's
+  # dependencies (ci.yml's modules job), and at 27 GB on Landing 181's,
+  # which shut down a 16 GB ubuntu-latest runner. Here nothing else runs
+  # beside it; GOMEMLIMIT asks Go's collector to hold the heap near 12 GiB
+  # (a soft limit: it never fails the run), and the step prints the peak in
+  # the summary, so a dependency that pushes it toward the runner's 16 GB
+  # shows before it kills one. A tag whose dependencies govulncheck cannot
+  # pass fails here within the 15 minutes, not after an hour (#3062).
+  verify-modules:
+    name: "verify: go mod verify and govulncheck"
+    needs: require-ci-green
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_REF }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          # govulncheck judges the standard library of the Go that runs it:
+          # the release's own (#2620).
+          go-version: "1.27.5"
+          cache: false
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
       - run: go mod verify
       - name: govulncheck
+        env:
+          GOMEMLIMIT: 12GiB
         run: |
+          set -eu
           # Pinned: dependencies.json toolchain.govulncheck (#695).
           go install golang.org/x/vuln/cmd/govulncheck@v1.8.0
-          "$(go env GOPATH)/bin/govulncheck" ./...
+          vuln="$(go env GOPATH)/bin/govulncheck"
+          if [ ! -x /usr/bin/time ]; then
+            "$vuln" ./...
+            exit
+          fi
+          status=0
+          /usr/bin/time -v -o "$RUNNER_TEMP/govulncheck.time" "$vuln" ./... || status=$?
+          peak=$(sed -n 's/^[[:space:]]*Maximum resident set size (kbytes): //p' "$RUNNER_TEMP/govulncheck.time")
+          echo "govulncheck ./... peak RSS: $((${peak:-0} / 1024)) MiB (exit ${status})" | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
-      # The notes are the tag's section of CHANGELOG.md. A tag without one
-      # fails here, before anything is built or published, rather than
-      # shipping notes that say nothing about what changed (#603).
+  # The notes are the tag's section of CHANGELOG.md. A tag without one
+  # fails here, before anything is built or published, rather than
+  # shipping notes that say nothing about what changed (#603).
+  release-notes:
+    name: "verify: release notes from CHANGELOG.md"
+    needs: require-ci-green
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_REF }}
+          fetch-depth: 0 # a scheduled release's notes are in its annotated tag (scripts/release-notes.sh)
       - name: Release notes from CHANGELOG.md
         env:
           DRY_RUN_TAG: ${{ inputs.tag }}
@@ -152,6 +402,19 @@ jobs:
           RELEASE_NOTES_LINK_BASE="https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}" \
             sh scripts/upgrade-policy.sh "${TAG}" > upgrade.md
           { echo "## Release notes for ${TAG}"; echo; cat section.md; echo; cat upgrade.md; } >> "${GITHUB_STEP_SUMMARY}"
+
+  # The gate the rest of the release waits on: it runs only when every part
+  # above passed (a failed or cancelled need skips it, and with it every job
+  # that needs it), so a release still ships only what all of make check,
+  # go mod verify, govulncheck and the notes accepted.
+  verify:
+    name: verify before releasing
+    needs: [require-ci-green, verify-vet, verify-race-warm, verify-race-binary, verify-unit, verify-unit-cli, verify-modules, release-notes]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - run: echo "fmt-check, vet, every race-shards.sh part, go mod verify, govulncheck and the release notes passed"
 
   # The local-AI runtime image, built from deploy/litert-lm on a native
   # runner per architecture: the Bazel build is ~6 minutes per arch on a fast
@@ -231,6 +494,8 @@ jobs:
   litert-lm-macos:
     name: litert-lm runner darwin/arm64
     needs: verify
+    # Skipped by a verify_only dry run (#3070).
+    if: ${{ !inputs.verify_only }}
     runs-on: macos-latest
     timeout-minutes: 150
     permissions:
@@ -450,6 +715,8 @@ jobs:
   bigquery-emulator:
     name: build the BigQuery emulator
     needs: require-ci-green
+    # Skipped by a verify_only dry run (#3070).
+    if: ${{ !inputs.verify_only }}
     runs-on: ubuntu-latest
     # Two ~200 MB Go builds, 8.5 minutes cold on ubuntu-latest (5.3 to 6.6
     # in the last releases); 15, as no job may run longer (docs/ci.md).
@@ -493,6 +760,8 @@ jobs:
   embedded-linux:
     name: build the embedded Linux binaries
     needs: require-ci-green
+    # Skipped by a verify_only dry run (#3070).
+    if: ${{ !inputs.verify_only }}
     runs-on: ubuntu-latest
     # Four CGO_ENABLED=0 Linux builds, cold (the build jobs' Build step,
     # which also ran them, took 8 to 14 minutes in v0.16.0's run).
@@ -565,6 +834,8 @@ jobs:
   spanner-emulator:
     name: fetch the Spanner emulator linux/${{ matrix.arch }}
     needs: require-ci-green
+    # Skipped by a verify_only dry run (#3070).
+    if: ${{ !inputs.verify_only }}
     strategy:
       matrix:
         arch: [amd64, arm64]
@@ -595,7 +866,7 @@ jobs:
     # A tag needs the runtime image's digest to stamp; a dry run, which
     # builds no image, builds the CLIs with the dev default.
     if: >-
-      !cancelled() && needs.verify.result == 'success' &&
+      !cancelled() && !inputs.verify_only && needs.verify.result == 'success' &&
       needs.bigquery-emulator.result == 'success' &&
       needs.embedded-linux.result == 'success' &&
       needs.spanner-emulator.result == 'success' &&

@@ -11,6 +11,8 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/backupdr"
 	"github.com/cloudburrow/cloudburrow/internal/service/billing"
 	"github.com/cloudburrow/cloudburrow/internal/service/cloudquotas"
+	"github.com/cloudburrow/cloudburrow/internal/service/dataplex"
+	"github.com/cloudburrow/cloudburrow/internal/service/dlp"
 	"github.com/cloudburrow/cloudburrow/internal/service/firebaserules"
 	"github.com/cloudburrow/cloudburrow/internal/service/resourcemanager"
 	"github.com/cloudburrow/cloudburrow/internal/service/serviceusage"
@@ -73,8 +75,12 @@ type adminDeps struct {
 	// Verification APIs (#2030).
 	cloudQuotas func() *cloudquotas.Server
 	siteVerify  func() *siteverification.Server
+	// dataplex is Dataplex Universal Catalog's API (#3041).
+	dataplex func() *dataplex.Server
 	// billing is Cloud Billing and the Budget API (#2109).
 	billing func() *billing.Server
+	// dlp is Sensitive Data Protection's DLP API (#2571).
+	dlp func() *dlp.Server
 	// authPlatform is Google Auth Platform's apps and clients (#2030).
 	authPlatform func() *authplatform.Store
 	// storageJobs is the Cloud Storage companion APIs (#1957), for their
@@ -92,6 +98,8 @@ type adminDeps struct {
 	privateCA *privateCAService
 	// analyticsHub is BigQuery sharing (#1960), nil without BigQuery.
 	analyticsHub *analyticsHubSvc
+	// dataLineage is the Data Lineage API (#2783), nil without BigQuery.
+	dataLineage *dataLineageSvc
 	// workflows is Workflows (#1986), nil unless enabled.
 	workflows *workflowsService
 	// parameterManager is Parameter Manager (#2054), nil unless enabled.
@@ -112,6 +120,8 @@ type adminDeps struct {
 	// dataMigration is Database Migration Service (#2252), nil unless
 	// enabled.
 	dataMigration *dataMigrationService
+	// datastream is Datastream (#3040), nil unless enabled.
+	datastream *datastreamService
 	// managedKafka is Managed Service for Apache Kafka (#2358), nil unless
 	// enabled.
 	managedKafka *managedKafkaService
@@ -228,8 +238,17 @@ func mountAdmin(control *lifecycle.ControlServer, rec *admin.Recorder, cfg confi
 		api.RegisterResetter(&cloudQuotasResetter{srv: d.cloudQuotas}, &siteVerificationResetter{srv: d.siteVerify},
 			&authPlatformResetter{store: d.authPlatform})
 	}
+	if d.dataplex != nil {
+		// Each project's lakes, zones, assets, entities and partitions
+		// (#3041).
+		api.RegisterResetter(&dataplexResetter{srv: d.dataplex})
+	}
 	if d.billing != nil {
 		api.RegisterResetter(&billingResetter{srv: d.billing})
+	}
+	if d.dlp != nil {
+		// Each project's DLP templates (#2571).
+		api.RegisterResetter(&dlpResetter{srv: d.dlp})
 	}
 	if d.firebaseRules != nil && firebaseRulesEnabled(cfg) {
 		// Each project's rulesets and releases (#2048).
@@ -254,6 +273,9 @@ func mountAdmin(control *lifecycle.ControlServer, rec *admin.Recorder, cfg confi
 	if d.analyticsHub != nil {
 		api.RegisterResetter(&analyticsHubResetter{svc: d.analyticsHub})
 	}
+	if d.dataLineage != nil {
+		api.RegisterResetter(&dataLineageResetter{svc: d.dataLineage})
+	}
 	if d.workflows != nil {
 		api.RegisterResetter(&workflowsResetter{svc: d.workflows})
 	}
@@ -270,6 +292,9 @@ func mountAdmin(control *lifecycle.ControlServer, rec *admin.Recorder, cfg confi
 	// destination it makes is theirs to remove (#2401).
 	if d.dataMigration != nil {
 		api.RegisterResetter(&dataMigrationResetter{svc: d.dataMigration})
+	}
+	if d.datastream != nil {
+		api.RegisterResetter(&datastreamResetter{svc: d.datastream})
 	}
 	if d.alloyDB != nil {
 		api.RegisterResetter(&alloyDBResetter{svc: d.alloyDB})

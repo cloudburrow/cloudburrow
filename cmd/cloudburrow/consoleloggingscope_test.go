@@ -146,7 +146,7 @@ func TestConsoleLogBucketsParentScope(t *testing.T) {
 // bucket's retention; /api/stream?view= sends that backlog, then what
 // TailLogEntries sends through the view as it is written.
 func TestConsoleLogExplorerThroughView(t *testing.T) {
-	st := logging.NewStore(100)
+	st := logging.NewStore()
 	svc := &loggingService{store: st, api: logging.NewServer(st), admin: logging.NewAdmin(store.NewMemory())}
 	svc.api.UseAdmin(svc.admin)
 	srv := console.New("127.0.0.1:0", nil)

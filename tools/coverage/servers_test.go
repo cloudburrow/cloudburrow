@@ -20,8 +20,11 @@ import (
 	"cloud.google.com/go/certificatemanager/apiv1/certificatemanagerpb"
 	dmspb "cloud.google.com/go/clouddms/apiv1/clouddmspb"
 	"cloud.google.com/go/cloudquotas/apiv1/cloudquotaspb"
+	dlpb "cloud.google.com/go/datacatalog/lineage/apiv1/lineagepb"
+	dlcmpb "cloud.google.com/go/datacatalog/lineage/configmanagement/apiv1/configmanagementpb"
 	dfpb "cloud.google.com/go/dataform/apiv1/dataformpb"
 	dataprocpb "cloud.google.com/go/dataproc/v2/apiv1/dataprocpb"
+	dspb "cloud.google.com/go/datastream/apiv1/datastreampb"
 	"cloud.google.com/go/filestore/apiv1/filestorepb"
 	iamadminpb "cloud.google.com/go/iam/admin/apiv1/adminpb"
 	iamv2pb "cloud.google.com/go/iam/apiv2/iampb"
@@ -59,9 +62,13 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/cloudquotas"
 	dataflowsvc "github.com/cloudburrow/cloudburrow/internal/service/dataflow"
 	"github.com/cloudburrow/cloudburrow/internal/service/dataform"
+	"github.com/cloudburrow/cloudburrow/internal/service/datalineage"
 	"github.com/cloudburrow/cloudburrow/internal/service/datamigration"
+	"github.com/cloudburrow/cloudburrow/internal/service/dataplex"
 	"github.com/cloudburrow/cloudburrow/internal/service/dataproc"
+	"github.com/cloudburrow/cloudburrow/internal/service/datastream"
 	"github.com/cloudburrow/cloudburrow/internal/service/datatransfer"
+	"github.com/cloudburrow/cloudburrow/internal/service/dlp"
 	"github.com/cloudburrow/cloudburrow/internal/service/filestore"
 	"github.com/cloudburrow/cloudburrow/internal/service/filestore/filestorev1beta1pb"
 	"github.com/cloudburrow/cloudburrow/internal/service/gke"
@@ -166,6 +173,13 @@ func TestTheRegistryMatchesTheServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	dmspb.RegisterDataMigrationServiceServer(srv, dms)
+	// Datastream alone (#3040), with no destinations: its mixins are
+	// other services' rows.
+	ds, err := datastream.NewServer("", datastream.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dspb.RegisterDatastreamServer(srv, ds)
 	// Managed Service for Apache Kafka alone (#2358), with no brokers: its
 	// mixins are other services' rows.
 	mk, err := managedkafka.NewServer(managedkafka.Options{})
@@ -257,6 +271,14 @@ func TestTheRegistryMatchesTheServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	ahpb.RegisterAnalyticsHubServiceServer(srv, hub)
+	// The Data Lineage API (#2783) alone: its Operations mixin is another
+	// service's row.
+	lineage, err := datalineage.NewServer("", datalineage.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dlpb.RegisterLineageServer(srv, lineage)
+	dlcmpb.RegisterConfigManagementServiceServer(srv, lineage.ConfigManagement())
 	mon, err := monitoring.NewServer("")
 	if err != nil {
 		t.Fatal(err)
@@ -284,6 +306,12 @@ func TestTheRegistryMatchesTheServers(t *testing.T) {
 	billingpb.RegisterCloudBillingServer(srv, bill)
 	billingpb.RegisterCloudCatalogServer(srv, &billing.Catalog{})
 	budgetspb.RegisterBudgetServiceServer(srv, bill.Budgets())
+	dlp.NewServer(store.NewMemory()).Register(srv)
+	// Dataplex (#3041): every service its server registers, the ones not
+	// served yet answering UNIMPLEMENTED by method.
+	for _, i := range dataplex.NewServer(store.NewMemory(), nil).Services() {
+		srv.RegisterService(i.Desc, i.Impl)
+	}
 	quotas := cloudquotas.NewServer(store.NewMemory(), nil, nil)
 	cloudquotaspb.RegisterCloudQuotasServer(srv, quotas)
 	cloudquotaspb.RegisterQuotaAdjusterSettingsManagerServer(srv, quotas.Adjuster())
@@ -291,7 +319,7 @@ func TestTheRegistryMatchesTheServers(t *testing.T) {
 	scheduler.NewGRPCServer(schedStore, scheduler.NewRunner(schedStore, nil, nil, nil, time.Second), nil).Register(srv)
 	// The Locations mixin is registered once, by KMS above (#1291): Cloud
 	// Scheduler serves it too, on its own port, and the registry key is global.
-	logging.NewServer(logging.NewStore(10)).Register(srv)
+	logging.NewServer(logging.NewStore()).Register(srv)
 	redis := redisadmin.NewServer(redisadmin.Instance{Project: "coverage"}, nil)
 	redis.EnableCreate(context.Background(), nil, nil, nil, nil)
 	redis.Register(srv)

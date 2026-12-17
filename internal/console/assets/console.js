@@ -283,6 +283,9 @@ const AP_ROUTES = agentPlatformRoutes();
 const GKE_DISCOVERY = ["/kubernetes/gateways", "/kubernetes/services", "/kubernetes/ingress"];
 // Secret Manager's page tabs (#1850): the global secrets and Regional secrets.
 const SECRET_TABS = ["/secrets", "/secrets-regional"];
+// Sensitive Data Protection's template tabs (#2571).
+const DLP_TABS = ["/security/sensitive-data-protection/configuration/templates/inspect",
+  "/security/sensitive-data-protection/configuration/templates/deidentify"];
 // Certificate Authority Service's tabs (#2144).
 const ALERTING_TABS = ["/monitoring/alerting", "/monitoring/alerting/incidents", "/monitoring/snoozes"];
 const CAS_TABS = ["/security/cas", "/security/cas/certificateAuthorities", "/security/cas/certificates", "/security/cas/templates"];
@@ -530,6 +533,14 @@ const ROUTES = [
     section: "Databases", product: "datamigration", productTitle: "Database Migration Service" },
   { path: "/dbmigrate/private-connections", service: "datamigration-private", icon: "datamigration", title: "Private connectivity configurations", kind: "Private connectivity configuration",
     section: "Databases", product: "datamigration", productTitle: "Database Migration Service" },
+  // Datastream (#3040), Google's menu in its order: Streams, Connection
+  // profiles, Private connectivity.
+  { path: "/datastream/streams", service: "datastream", title: "Streams", kind: "Stream",
+    section: "Databases", product: "datastream", productTitle: "Datastream" },
+  { path: "/datastream/connection-profiles", service: "datastream-profiles", icon: "datastream", title: "Connection profiles", kind: "Connection profile",
+    section: "Databases", product: "datastream", productTitle: "Datastream" },
+  { path: "/datastream/private-connections", service: "datastream-private", icon: "datastream", title: "Private connectivity configurations", kind: "Private connectivity configuration",
+    section: "Databases", product: "datastream", productTitle: "Datastream" },
 
   // Storage Transfer Service (#1957), Google's Data Transfer pages: Transfer
   // jobs, with each job's run history, and Agent pools for POSIX file
@@ -696,6 +707,18 @@ const ROUTES = [
     section: "Databases", product: "bigquery", productTitle: "BigQuery" },
   { path: "/bigquery-dataform-settings", service: "dataform-settings", icon: "bigquery", title: "Dataform settings", kind: "Configuration",
     section: "Databases", product: "bigquery", productTitle: "BigQuery" },
+  // Dataplex Universal Catalog's Manage lakes (#3041): lakes, their zones,
+  // assets and entities, at Google's address
+  // (console.cloud.google.com/dataplex/lakes, read 2026-12-16:
+  // https://docs.cloud.google.com/dataplex/docs/create-lake "go to the
+  // Dataplex Universal Catalog Manage lakes page").
+  { path: "/dataplex/lakes", service: "dataplex-lakes", icon: "bigquery", title: "Manage lakes", kind: "Lake",
+    section: "Databases", product: "dataplex", productTitle: "Dataplex Universal Catalog" },
+  // Its Data profiling & quality page (#3064), at Google's address
+  // (console.cloud.google.com/dataplex/govern/data-profiling-and-quality,
+  // read 2026-12-16: https://docs.cloud.google.com/dataplex/docs/use-data-profiling).
+  { path: "/dataplex/govern/data-profiling-and-quality", service: "dataplex-quality", icon: "bigquery", title: "Data profiling & quality",
+    kind: "Data scan", section: "Databases", product: "dataplex", productTitle: "Dataplex Universal Catalog" },
   // Dataproc on Compute Engine (#2162): clusters, jobs, workflow templates
   // and autoscaling policies, above Serverless as Google's Dataproc menu
   // has them.
@@ -845,6 +868,10 @@ const ROUTES = [
   { path: "/compute/images", service: "compute-images", icon: "compute", title: "Images", kind: "Image",
     section: "Compute", product: "compute", productTitle: "Compute Engine" },
   { path: "/compute/machineImages", service: "compute-machine-images", icon: "compute", title: "Machine images", kind: "Machine image",
+    section: "Compute", product: "compute", productTitle: "Compute Engine" },
+  // Reservations (#3053): Compute Engine > Reservations, its On-demand
+  // reservations.
+  { path: "/compute/reservations", service: "compute-reservations", icon: "compute", title: "Reservations", kind: "Reservation",
     section: "Compute", product: "compute", productTitle: "Compute Engine" },
   { path: "/compute/machineTypes", service: "compute-machinetypes", icon: "compute", title: "Machine types", kind: "Machine type",
     section: "Compute", product: "compute", productTitle: "Compute Engine" },
@@ -1068,6 +1095,19 @@ const ROUTES = [
     pageTabs: SECRET_TABS, section: "Security and identity", product: "secrets", productTitle: "Secret Manager" },
   { path: "/secrets-regional", service: "secrets-regional", icon: "secrets", title: "Secret Manager", tabTitle: "Regional secrets", kind: "Secret",
     navHidden: true, navAs: "/secrets", pageTabs: SECRET_TABS, section: "Security and identity", product: "secrets", productTitle: "Secret Manager" },
+  // Sensitive Data Protection (#2571): Configuration > Templates, its
+  // Inspect and De-identify tabs (read 2026-12-16:
+  // https://docs.cloud.google.com/sensitive-data-protection/docs/creating-templates-inspect).
+  // The path's segments past /security/sensitive-data-protection are
+  // UNVERIFIED (re-read 2026-12-16: the page above says only "go to the
+  // Create template page").
+  { path: "/security/sensitive-data-protection/configuration/templates/inspect", service: "dlp-inspect-templates", icon: "kms",
+    title: "Sensitive Data Protection", tabTitle: "Inspect", kind: "Template", pageTabs: DLP_TABS,
+    section: "Security and identity", product: "dlp", productTitle: "Sensitive Data Protection" },
+  { path: "/security/sensitive-data-protection/configuration/templates/deidentify", service: "dlp-deidentify-templates", icon: "kms",
+    title: "Sensitive Data Protection", tabTitle: "De-identify", kind: "Template", pageTabs: DLP_TABS, navHidden: true,
+    navAs: "/security/sensitive-data-protection/configuration/templates/inspect",
+    section: "Security and identity", product: "dlp", productTitle: "Sensitive Data Protection" },
   // Parameter Manager (#2054), in Secret Manager's menu as Google has it.
   { path: "/secrets-parameters", service: "parametermanager", icon: "secrets", title: "Parameter Manager", kind: "Parameter",
     section: "Security and identity", product: "secrets", productTitle: "Secret Manager" },
@@ -1468,6 +1508,7 @@ const ICONS = {
   filestore: '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v4H3z"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 17h2"/>',
   // Dataflow: a pipeline's steps joined top to bottom.
   // Database Migration Service (#2252): a source database, an arrow, a destination.
+  datastream: '<ellipse cx="6" cy="6" rx="3.5" ry="1.5"/><path d="M2.5 6v6c0 .8 1.6 1.5 3.5 1.5s3.5-.7 3.5-1.5V6M10 9h4M14 13h4M18 17h3M12 9c2 0 2 4 4 4s2 4 4 4"/>',
   datamigration: '<ellipse cx="6" cy="6" rx="3.5" ry="1.5"/><path d="M2.5 6v7c0 .8 1.6 1.5 3.5 1.5s3.5-.7 3.5-1.5V6"/><ellipse cx="18" cy="11" rx="3.5" ry="1.5"/><path d="M14.5 11v7c0 .8 1.6 1.5 3.5 1.5s3.5-.7 3.5-1.5v-7M8 18.5h4l-1.5-1.5M12 18.5l-1.5 1.5"/>',
   managedkafka: '<circle cx="12" cy="5" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><path d="M12 7v10M7 12h10"/>',
   dataflow: '<rect x="4" y="3" width="7" height="5" rx="1"/><rect x="13" y="10" width="7" height="5" rx="1"/><rect x="4" y="16" width="7" height="5" rx="1"/><path d="M7.5 8v8M11 12.5h2"/>',

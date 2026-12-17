@@ -17,7 +17,7 @@ import (
 // the order a major version upgrade goes in.
 var engineVersions = map[string][]string{
 	"POSTGRES": {"POSTGRES_9_6", "POSTGRES_10", "POSTGRES_11", "POSTGRES_12", "POSTGRES_13", "POSTGRES_14", "POSTGRES_15", "POSTGRES_16", "POSTGRES_17", "POSTGRES_18"},
-	"MYSQL":    {"MYSQL_8_0", "MYSQL_8_4"},
+	"MYSQL":    {"MYSQL_8_0", "MYSQL_8_4", "MYSQL_9_7"},
 }
 
 // EngineVersions are the served versions of engine, POSTGRES or MYSQL,
@@ -30,6 +30,7 @@ var versionNames = map[string]string{
 	"POSTGRES_12": "PostgreSQL 12", "POSTGRES_13": "PostgreSQL 13", "POSTGRES_14": "PostgreSQL 14", "POSTGRES_15": "PostgreSQL 15",
 	"POSTGRES_16": "PostgreSQL 16", "POSTGRES_17": "PostgreSQL 17", "POSTGRES_18": "PostgreSQL 18",
 	"MYSQL_5_6": "MySQL 5.6", "MYSQL_5_7": "MySQL 5.7", "MYSQL_8_0": "MySQL 8.0", "MYSQL_8_4": "MySQL 8.4",
+	"MYSQL_9_7": "MySQL 9.7",
 }
 
 // mysqlUpgradeOrder is MySQL's major versions in the order of their
@@ -38,8 +39,12 @@ var versionNames = map[string]string{
 // version at a time: "You can upgrade only from one major version to the
 // next. MySQL doesn't support skipping major versions. You can't upgrade
 // directly from MySQL 5.6 to MySQL 8.0 or from MySQL 5.7 to MySQL 8.4."
-// (upgrade-major-db-version-inplace, re-read 2026-11-21).
-var mysqlUpgradeOrder = []string{"MYSQL_5_6", "MYSQL_5_7", "MYSQL_8_0", "MYSQL_8_4"}
+// (upgrade-major-db-version-inplace, re-read 2026-11-21). MySQL 9.7
+// follows 8.4 (#2829): the page's precheck covers "the upgrade between
+// MySQL 8.4 and MySQL 9.7", and the 9.7 release note (2026-08-13) gives
+// "in-place major version upgrades from Cloud SQL for MySQL 8.4" (both
+// re-read 2026-12-16), so 8.0 goes to 8.4 first.
+var mysqlUpgradeOrder = []string{"MYSQL_5_6", "MYSQL_5_7", "MYSQL_8_0", "MYSQL_8_4", "MYSQL_9_7"}
 
 // upgradeRank is version's place in its engine's upgrade order, -1 for
 // none: versionIndex, with MySQL's versions before 8.0.
@@ -169,6 +174,9 @@ func (s *Server) checkUpgrade(c *created, version string, includeReplicas bool) 
 		// documents no error): the code and wording of this refusal.
 		return Errorf(http.StatusBadRequest, "Invalid request: MySQL is upgraded one major version at a time, and %s cannot be upgraded "+
 			"directly to %s: upgrade it to %s first.", cur, version, mysqlUpgradeOrder[upgradeRank(cur)+1])
+	}
+	if err := mysql97UpgradeRefusal(c, version); err != nil {
+		return err
 	}
 	for _, rn := range s.replicaNamesLocked(c.spec.Project, c.spec.Name) {
 		// A read pool is not upgraded (#1524, about-read-pools'
@@ -360,7 +368,7 @@ func (s *Server) upgrade(name string, from, to Spec, opID string, includeReplica
 	var err error
 	if IsSQLServer(to.DatabaseVersion) {
 		err = s.msUpgrade(ctx, from, to)
-	} else {
+	} else if err = vector97UpgradeCheck(ctx, s.writes.prov.Engine(from), from, to); err == nil {
 		err = s.writes.prov.(Upgrader).Upgrade(ctx, from, to)
 	}
 	s.emu.Lock()

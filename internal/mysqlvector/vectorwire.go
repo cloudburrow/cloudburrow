@@ -56,12 +56,13 @@ type hooks struct {
 	nearest    func(db, tbl string) nearestInfo
 	withColumn func(tables []vecTable, col string) []vecTable
 	session    *sessionDB
-	// noVector is a server with cloudsql_vector off, whose statements are
-	// not rewritten (#3047).
-	noVector bool
+	// v97 is MySQL 9.7's vector syntax (#3027); noVector is a server
+	// with cloudsql_vector off, whose statements are rewritten no further
+	// (none at all before 9.7).
+	v97, noVector bool
 	// skipHandshake is skipHandshakeCommand's body on a server with
-	// skip_character_set_client_handshake on MySQL 8.4 (#3047), sent
-	// again on up once a COM_CHANGE_USER is answered OK (reinit).
+	// skip_character_set_client_handshake on MySQL 8.4 or 9.7 (#3027),
+	// sent again on up once a COM_CHANGE_USER is answered OK (reinit).
 	skipHandshake []byte
 	reinit        atomic.Bool
 	up            io.Writer
@@ -215,6 +216,9 @@ func armOf(q, out string) *stmtArm {
 // a table with a vector index, or modifies a column of a table with a
 // vector embedding column (#2716), checked (guardVectorDDL).
 func (h *hooks) rewriteStatement(q string) (out string, changed bool, err *VectorError) {
+	if h.v97 {
+		return h.rewriteStatement97(q)
+	}
 	if h.noVector {
 		return q, false, nil
 	}
@@ -434,9 +438,9 @@ func copyReplies(toClient io.Writer, up io.Reader, caps uint32, h *hooks) error 
 			}
 		}
 		if n > 0 && (pkt[4] == 0x00 || pkt[4] == 0xff) && h.reinit.Swap(false) && pkt[4] == 0x00 && h.up != nil {
-			// A COM_CHANGE_USER's OK (#3047): the session's character
-			// sets are the server's again before the client learns of
-			// it; the client sends nothing until then.
+			// A COM_CHANGE_USER's OK (#3027): the session's character
+			// set is the server's again before the client learns of it;
+			// the client sends nothing until then.
 			if _, err := h.up.Write(myPacket(0, h.skipHandshake)); err != nil {
 				return err
 			}

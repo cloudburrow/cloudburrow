@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"os/exec"
 	"sort"
@@ -53,10 +54,15 @@ type runVPCEgress struct {
 	// asked by a pod it does not know yet (clouddns.go).
 	mu   sync.Mutex
 	last string // the nodes' last applied routing script
+	// ctx is the loop's, which the pod watch runs in (runpodwatch.go).
+	ctx context.Context
+	// watchPods streams the instance cluster's pod watch events from a
+	// resourceVersion; nil is kubectl's (runpodwatch.go).
+	watchPods func(ctx context.Context, rv string) (io.ReadCloser, func() error, error)
 }
 
 func (s *computeService) startRunEgress(ctx context.Context) {
-	e := &runVPCEgress{svc: s}
+	e := &runVPCEgress{svc: s, ctx: ctx}
 	// A Cloud Run job's pod may ask before the next sync has seen it
 	// (#2350): Cloud DNS syncs at once (clouddns.go).
 	s.runRefresh = func(ctx context.Context) { _ = e.sync(ctx) }
@@ -89,11 +95,13 @@ func (e *runVPCEgress) sync(ctx context.Context) error {
 	if api == nil || va == nil || vms == nil {
 		return nil
 	}
-	out, err := vms.installer.Kubectl(ctx, "get", "pods", "-A", "-o", "json")
+	// The API's own list, not kubectl's, for its resourceVersion.
+	out, err := vms.installer.Kubectl(ctx, "get", "--raw", "/api/v1/pods")
 	if err != nil {
 		return err
 	}
-	pods, gwPods, plain := runEgressPods(out)
+	pods, gwPods, plain, rv := runEgressPods(out)
+	e.listedPlainPods(plain, rv)
 	var gws []compute.Gateway
 	byKey := map[string]int{}
 	podGW := map[string]string{} // pod IP -> gateway key
@@ -136,7 +144,7 @@ func (e *runVPCEgress) sync(ctx context.Context) error {
 			podNets[ip] = n
 		}
 	}
-	e.svc.cloudDNS.setRunPods(podNets, plain)
+	e.svc.cloudDNS.setRunPods(podNets)
 	want := map[string]compute.GatewayState{}
 	for _, st := range states {
 		want["cb-gw-"+st.Token[2:14]] = st
@@ -183,32 +191,27 @@ func (e *runVPCEgress) sync(ctx context.Context) error {
 }
 
 // runEgressPods are the running Cloud Run pods with VPC egress, the
-// gateway pods that exist, by name, and the addresses of the pods without
-// VPC egress (plain), which never gain it: cloudburrow.dev/vpc-egress is
-// on a pod's template, so a pod has it from its creation (#2990).
-func runEgressPods(kubectlJSON string) ([]runPod, map[string]bool, map[string]bool) {
+// gateway pods that exist, by name, the addresses of the live pods
+// without VPC egress (plain), which never gain it: cloudburrow.dev/vpc-egress
+// is on a pod's template, so a pod has it from its creation (#2990), each
+// with its pod's UID, and the list's resourceVersion, which the pod watch
+// starts from (runpodwatch.go, #2992).
+func runEgressPods(kubectlJSON string) ([]runPod, map[string]bool, map[string]string, string) {
 	var list struct {
-		Items []struct {
-			Metadata struct {
-				Name        string            `json:"name"`
-				Labels      map[string]string `json:"labels"`
-				Annotations map[string]string `json:"annotations"`
-			} `json:"metadata"`
-			Status struct {
-				Phase string `json:"phase"`
-				PodIP string `json:"podIP"`
-			} `json:"status"`
-		} `json:"items"`
+		Metadata struct {
+			ResourceVersion string `json:"resourceVersion"`
+		} `json:"metadata"`
+		Items []watchedPod `json:"items"`
 	}
-	gw, plain := map[string]bool{}, map[string]bool{}
+	gw, plain := map[string]bool{}, map[string]string{}
 	if json.Unmarshal([]byte(kubectlJSON), &list) != nil {
-		return nil, gw, plain
+		return nil, gw, plain, ""
 	}
 	var out []runPod
 	for _, it := range list.Items {
 		raw := it.Metadata.Annotations["cloudburrow.dev/vpc-egress"]
-		if raw == "" && it.Status.PodIP != "" {
-			plain[it.Status.PodIP] = true
+		if ip, ok := it.plainAddress(); ok {
+			plain[ip] = it.Metadata.UID
 		}
 		if it.Metadata.Labels[runEgressLabel] != "" {
 			gw[it.Metadata.Name] = true
@@ -231,7 +234,7 @@ func runEgressPods(kubectlJSON string) ([]runPod, map[string]bool, map[string]bo
 		out = append(out, runPod{ip: it.Status.PodIP, name: a.Name, access: v})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].ip < out[j].ip })
-	return out, gw, plain
+	return out, gw, plain, list.Metadata.ResourceVersion
 }
 
 // runGateway is the gateway p's traffic goes through: its connector's

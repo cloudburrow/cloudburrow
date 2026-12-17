@@ -283,3 +283,26 @@ var (
 	_ console.PolicyEditor = computeSnapshotsProvider{}
 	_ console.PolicyEditor = computeNetworksProvider{}
 )
+
+// Reservations (#3053): a reservation's page has a Permissions tab.
+
+var reservationIAM = zonalIAMBase("reservations")
+
+func (p computeReservationsProvider) PolicyOn(_ context.Context, path []string) *console.PolicyTarget {
+	if reservationIAM(path) == "" {
+		return nil
+	}
+	return computePolicyTarget("roles/compute.admin")
+}
+
+func (p computeReservationsProvider) GetPolicy(_ context.Context, project string, path []string) (console.Policy, error) {
+	return p.policyGet(reservationIAM, project, path)
+}
+
+func (p computeReservationsProvider) SetPolicy(_ context.Context, project string, path []string, pol console.Policy) error {
+	return p.policySet(reservationIAM, project, path, pol)
+}
+
+func (p computeReservationsProvider) TestPermissions(_ context.Context, project string, path []string, perms []string) ([]string, error) {
+	return p.policyTest(reservationIAM, project, path, perms)
+}

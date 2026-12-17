@@ -25,7 +25,7 @@ import (
 // API, as `up` wires them.
 func workflowsConsole(t *testing.T) (*httptest.Server, *workflows.Server) {
 	t.Helper()
-	st := logging.NewStore(1000)
+	st := logging.NewStore()
 	logs := &loggingService{store: st, api: logging.NewServer(st), admin: logging.NewAdmin(store.NewMemory())}
 	logs.api.UseAdmin(logs.admin)
 	logREST := httptest.NewServer(logging.NewRESTHandler(func(g grpc.ServiceRegistrar) { logs.api.Register(g) }))

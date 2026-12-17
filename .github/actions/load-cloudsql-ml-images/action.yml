@@ -7,13 +7,13 @@ description: >-
   the instance finds them (cloudsqlMLImage) and loads them into its
   cluster rather than building them (#2556: every PostgreSQL 12+ server
   runs its version's image; #2732: every MySQL 8.0.36+ server runs its,
-  mysql-8.0 and mysql-8.4). A missing artifact is a warning, not a
+  mysql-8.0, mysql-8.4 and mysql-9.7). A missing artifact is a warning, not a
   failure: the instance then builds that version's image on its first
   server of it, as a developer's does.
 inputs:
   majors:
     description: >-
-      The PostgreSQL major versions and mysql-8.0 or mysql-8.4 to load,
+      The PostgreSQL major versions and mysql-8.0, mysql-8.4 or mysql-9.7 to load,
       space-separated (the cloudsqlml step's majors output); empty loads
       nothing.
     required: true
@@ -39,8 +39,8 @@ runs:
         one() {
           local major=$1
           case "$major" in
-            12|13|14|15|16|17|18|mysql-8.0|mysql-8.4) ;;
-            *) echo "::warning title=cloudsql-ml-images::the part asked for $major, which the cloudsql-ml-images job does not build (PostgreSQL 12 to 18, mysql-8.0, mysql-8.4)"; return 0 ;;
+            12|13|14|15|16|17|18|mysql-8.0|mysql-8.4|mysql-9.7) ;;
+            *) echo "::warning title=cloudsql-ml-images::the part asked for $major, which the cloudsql-ml-images job does not build (PostgreSQL 12 to 18, mysql-8.0, mysql-8.4, mysql-9.7)"; return 0 ;;
           esac
           # Each its own directory: fetch-artifact.sh extracts into it.
           mkdir -p "$dir/$major"

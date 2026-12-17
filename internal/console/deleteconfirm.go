@@ -70,6 +70,11 @@ var DeleteConfirmRules = map[string]DeleteConfirmRule{
 	"bigquery-sharing": unverified,
 	// UNVERIFIED: Database Migration Service's private connectivity docs give no console steps for deleting a private connection (docs re-read 2026-11-25: https://docs.cloud.google.com/database-migration/docs/postgres/create-private-connectivity-configuration)
 	"datamigration-private": unverified,
+	// Datastream (#3040): Click DELETE, then in the dialog click DELETE, for a
+	// connection profile and a private connectivity configuration alike
+	// (docs read 2026-12-16).
+	"datastream-profiles": {Style: DeleteConfirmClick, Source: "https://docs.cloud.google.com/datastream/docs/delete-a-connection-profile", Verified: true},
+	"datastream-private":  {Style: DeleteConfirmClick, Source: "https://docs.cloud.google.com/datastream/docs/delete-a-private-connectivity-configuration", Verified: true},
 	// More actions > Delete, then enter delete to confirm (docs read 2026-11-21).
 	"bigquery-clean-rooms": {Style: DeleteConfirmWord, Source: "https://docs.cloud.google.com/bigquery/docs/data-clean-rooms", Verified: true},
 	// Capacity management and BI Engine (#2193): Google's reservations,

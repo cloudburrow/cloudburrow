@@ -3333,6 +3333,24 @@
         "updateFeed": "docker-hub-tags",
         "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest with `docker buildx imagetools inspect`."
       },
+      "cloudSQLMySQL97": {
+        "$comment": "MySQL 9.7.4, the server of a Cloud SQL Admin API instance created with MYSQL_9_7 (#2829); pulled by a node only when one is created. NOT a Google-published component.",
+        "image": "mysql:9.7.4",
+        "version": "9.7.4",
+        "digest": "sha256:2649e23cc0ddb47550b1d4159662390e43a2326a190ae40365479ef94bded9c0",
+        "source": "https://hub.docker.com/_/mysql",
+        "license": "GPL-2.0 with the Universal FOSS Exception (the server); the image also carries Oracle Linux and its packages",
+        "redistribution": "not-redistributed",
+        "redistributionPlan": "Pulled from Docker Hub by digest at run time.",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "provides": "A real SQL server for a created Cloud SQL instance. NOT the Cloud SQL Admin API.",
+        "verification": "compat-tested",
+        "updateFeed": "docker-hub-tags",
+        "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest with `docker buildx imagetools inspect`."
+      },
       "cloudSQLMySQL": {
         "$comment": "MySQL, run in the cluster for the Cloud SQL for MySQL service (#297). NOT a Google-published component: Google publishes no Cloud SQL emulator.",
         "image": "mysql:8.4",
@@ -3564,7 +3582,7 @@
         "source": "https://go.dev/dl/",
         "license": "BSD-3-Clause",
         "redistribution": "not-redistributed",
-        "usedBy": ".github/workflows/release.yml, verify and build jobs: setup-go go-version, so every released binary is compiled by exactly this Go; .github/workflows/ci.yml, modules job, so govulncheck judges this Go's standard library (#2620)",
+        "usedBy": ".github/workflows/release.yml, the verify parts (verify-vet, verify-race-*, verify-unit*, verify-modules) and build jobs: setup-go go-version, so every released binary is compiled by exactly this Go; .github/workflows/ci.yml, modules job, so govulncheck judges this Go's standard library (#2620)",
         "updateFeed": "go-release-feed",
         "skipDiscovery": "Released on go.dev, not GitHub; the current versions are the .version fields of https://go.dev/dl/?mode=json. A bump changes this pin, every go-version line in release.yml and the modules job's in ci.yml together.",
         "verification": "exact-version",
@@ -3576,7 +3594,7 @@
         "source": "https://go.googlesource.com/vuln",
         "license": "BSD-3-Clause",
         "redistribution": "not-redistributed",
-        "usedBy": ".github/workflows/ci.yml, modules job, and .github/workflows/release.yml, verify job: go install golang.org/x/vuln/cmd/govulncheck@<version>",
+        "usedBy": ".github/workflows/ci.yml, modules job, and .github/workflows/release.yml, verify-modules job: go install golang.org/x/vuln/cmd/govulncheck@<version>",
         "updateFeed": "go-module-proxy",
         "skipDiscovery": "A Go module, not a GitHub release (the github.com/golang/vuln mirror's releases stop at v1.1.4); the current version is .Version in https://proxy.golang.org/golang.org/x/vuln/@latest. A bump changes this pin and the go install lines in ci.yml and release.yml together.",
         "verification": "go-checksum-database",

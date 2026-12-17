@@ -532,6 +532,8 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 	if a := live["metadata"]; a != "" {
 		live[launcherMetadata] = a
 	}
+	// And Agent Platform's regional endpoints the job names (#2569).
+	agentPlatformHosts(live, job)
 	// The job's workers on its VPC network (vpc.go): its VMs, by address
 	// and name, under its firewall rules.
 	vpc := d.attachVPC(ctx, VPCRequest{Key: job.JobID, Project: job.Project, Network: job.Network, Subnetwork: job.Subnetwork,
@@ -1342,6 +1344,10 @@ const launcherMetadata = "launcher-metadata"
 // (SpannerConfig's default host). The job's network has no other route,
 // so nothing reaches Google.
 var googleHosts = map[string]string{
+	// Google's Dataplex templates (#3041) call Dataplex's REST API at
+	// https://dataplex.googleapis.com/ (DefaultDataplexClient's
+	// CloudDataplex); the instance serves it on the Resource Manager port.
+	"dataplex.googleapis.com":        "resourcemanager",
 	"bigquerystorage.googleapis.com": "bigquery-storage",
 	"batch-spanner.googleapis.com":   "spanner",
 	"spanner.googleapis.com":         "spanner",
@@ -1368,6 +1374,10 @@ var googleHosts = map[string]string{
 	// passwords from Secret Manager (SecretManagerUtils.getSecret, a
 	// SecretManagerServiceClient at its default endpoint, gRPC; #2266).
 	"secretmanager.googleapis.com": "secretmanager",
+	// Google's DLP templates (#2571) build a DlpServiceClient at its
+	// default endpoint (gRPC); the instance serves the DLP API on the
+	// Resource Manager port.
+	"dlp.googleapis.com": "resourcemanager",
 }
 
 // mongoHostKey prefixes, in a job's live addresses, each Firestore with
@@ -1414,7 +1424,62 @@ func googleHostTarget(live map[string]string, h string) string {
 	if a := live[pyIndexHostKey+h]; a != "" {
 		return a
 	}
+	if a := live[aiHostKey+h]; a != "" {
+		return a
+	}
 	return live[mongoHostKey+h]
+}
+
+// aiHostKey prefixes, in a job's live addresses, each Agent Platform
+// regional host ({region}-aiplatform.googleapis.com) its containers
+// resolve to the relay (agentPlatformHosts): live[aiHostKey+HOST] is the
+// instance's Agent Platform endpoint (live["localai"]), which serves its
+// gRPC services in plain text, as Secret Manager's address does.
+const aiHostKey = "aiplatform-host:"
+
+// aiLocation is a location in a resource name: projects/P/locations/L/.
+var aiLocation = regexp.MustCompile(`projects/[^/\s]+/locations/([a-z]+-[a-z]+[0-9]+)/`)
+
+// agentPlatformHosts routes, when the instance serves Agent Platform,
+// aiplatform.googleapis.com and the regional hosts of the job's region and
+// of every location a resource name among its pipeline options names to
+// the instance's endpoint. Google's Bigtable_Change_Streams_to_Vector_Search
+// template (#2569) builds its workers' IndexServiceClient at
+// REGION-aiplatform.googleapis.com:443, REGION read from its
+// vectorSearchIndex option (projects/N/locations/REGION/indexes/ID); a
+// host per Agent Platform region would cost a host relay each, so only
+// the regions the job can name are routed.
+func agentPlatformHosts(live map[string]string, job Job) {
+	a := live["localai"]
+	if a == "" {
+		return
+	}
+	regions := map[string]bool{}
+	if job.Region != "" {
+		regions[job.Region] = true
+	}
+	var walk func(v any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case string:
+			for _, m := range aiLocation.FindAllStringSubmatch(x, -1) {
+				regions[m[1]] = true
+			}
+		case map[string]any:
+			for _, e := range x {
+				walk(e)
+			}
+		case []any:
+			for _, e := range x {
+				walk(e)
+			}
+		}
+	}
+	walk(map[string]any(job.Options))
+	live[aiHostKey+"aiplatform.googleapis.com"] = a
+	for r := range regions {
+		live[aiHostKey+r+"-aiplatform.googleapis.com"] = a
+	}
 }
 
 // pyIndexHostKey prefixes, in a job's live addresses, each Artifact
@@ -1431,7 +1496,7 @@ var pyIndexHost = regexp.MustCompile(`^[a-z0-9-]+-python\.pkg\.dev$`)
 // service that answers only its own names (internal/hostguard): the relay
 // sends their requests with the Host it dials.
 var googleHTTPHosts = map[string]bool{"storage.googleapis.com": true, "bigquery.googleapis.com": true,
-	"batch-datastore.googleapis.com": true, "datastore.googleapis.com": true}
+	"batch-datastore.googleapis.com": true, "datastore.googleapis.com": true, "dataplex.googleapis.com": true}
 
 // jobGoogleHosts are the googleHosts whose service the instance serves
 // (live), sorted.
@@ -1447,6 +1512,9 @@ func jobGoogleHosts(live map[string]string) []string {
 			out = append(out, h)
 		}
 		if h, ok := strings.CutPrefix(k, pyIndexHostKey); ok && a != "" {
+			out = append(out, h)
+		}
+		if h, ok := strings.CutPrefix(k, aiHostKey); ok && a != "" {
 			out = append(out, h)
 		}
 	}

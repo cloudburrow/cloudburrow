@@ -549,13 +549,32 @@ func (p computeInstancesProvider) createFields(schedules, networks []string) []c
 		{Name: "externalIP", Label: "External IPv4 address", Type: "select", Section: nw, Default: "Ephemeral", Options: []string{"Ephemeral", "None"}, ShowWhen: "stackType=IPV4_ONLY|IPV4_IPV6",
 			Help: "Ephemeral gives the instance an external IP of its own from 192.0.2.0/24 (promote it to static on the IP addresses page); its port 22 is forwarded to a port on 127.0.0.1."},
 		{Name: "networkTier", Label: "Network Service Tier", Type: "radio", Section: nw, Default: "Premium", Options: []string{"Premium", "Standard"}, VisibleWhen: external},
+		{Name: "extraNICs", Label: "Additional network interfaces", Type: console.GroupFieldType, Section: nw, AddLabel: "Add a network interface",
+			Help: "nic1 and on (#2838): each on another VPC network, its own subnet in the instance's region; the machine type's vCPUs set how many (2 up to 2 vCPUs, then one per vCPU, at most 10).",
+			Group: []console.Field{
+				{Name: "network", Label: "Network", Type: "text", Required: true},
+				{Name: "subnetwork", Label: "Subnetwork", Type: "text", Help: "Empty uses the network's subnet in the region."},
+				{Name: "internalIP", Label: "Primary internal IPv4 address", Type: "text", Pattern: `^$|^[0-9.]+$`},
+			}},
 		{Name: "opsAgent", Label: "Install Ops Agent for Monitoring and Logging", Type: "checkbox", Section: ob, Default: "true",
 			Help: "Google's Ops Agent is installed in every image here (#2139): the VM's syslog reaches Cloud Logging and its metrics Cloud Monitoring while they are served, whether or not this is checked."},
 		{Name: "serviceAccount", Label: "Service account", Type: "select", Section: sec, Default: "Compute Engine default service account",
 			Options: []string{"Compute Engine default service account", "No service account"}},
 		{Name: "scopes", Label: "Access scopes", Type: "radio", Section: sec, Default: "Allow default access",
 			Options: []string{"Allow default access", "Allow full access to all Cloud APIs"}},
+		// instanceEncryptionKey (#2568): "Encrypts suspended data for an
+		// instance with a customer-managed encryption key".
+		{Name: "instanceKmsKey", Label: "Customer-managed encryption key for suspended data", Type: "text", Section: sec,
+			Pattern: `^(projects/[^\/]+/locations/[^\/]+/keyRings/[^\/]+/cryptoKeys/[^\/]+)?$`,
+			Help:    "Optional: projects/PROJECT/locations/LOCATION/keyRings/RING/cryptoKeys/KEY, in the instance's region, a multi-region containing it, or global. Suspend and resume need the key enabled."},
 		{Name: "deletionProtection", Label: "Enable deletion protection", Type: "checkbox", Section: adv},
+		// Advanced > Reservations (#3053, compute/docs/instances/reservations-consume).
+		{Name: "reservations", Label: "Reservations", Type: "radio", Section: adv, Default: reservationAuto,
+			Options: []string{reservationAuto, reservationChoose, reservationNone},
+			Help:    "Automatic selection consumes a matching reservation that VMs consume automatically, if one has room; otherwise the VM runs on demand."},
+		{Name: "reservation", Label: "Reservation", Type: "text", Section: adv, VisibleWhen: map[string]string{"reservations": reservationChoose},
+			Pattern: `^$|^[a-z]([a-z0-9\-]*[a-z0-9])?$|^projects/[^\/]+/reservations/[a-z]([a-z0-9\-]*[a-z0-9])?$`,
+			Help:    "A reservation of the instance's zone: its name, or projects/PROJECT/reservations/NAME for one shared by another project. Create one on the Reservations page."},
 		{Name: "startupScript", Label: "Startup script", Type: "textarea", Section: adv,
 			Help: "Runs as root at every boot (the startup-script metadata key); its output is on the serial port."},
 		{Name: "metadata", Label: "Metadata", Type: console.GroupFieldType, Section: adv, AddLabel: "Add item", Group: []console.Field{
@@ -666,11 +685,17 @@ func (p computeInstancesProvider) createBody(project string, values map[string]s
 		delete(nic, "networkIP")
 		delete(nic, "accessConfigs")
 	}
+	nics := []any{nic}
+	extra, err := extraNICsBody(values["extraNICs"], zone)
+	if err != nil {
+		return nil, err
+	}
+	nics = append(nics, extra...)
 	body := map[string]any{"name": name, "machineType": "zones/" + zone + "/machineTypes/" + strings.TrimSpace(vpcOr(values["machineType"], "e2-medium")),
 		"disks": []any{map[string]any{"boot": true, "autoDelete": true, "deviceName": name, "initializeParams": map[string]any{
 			"sourceImage": "projects/" + proj + "/global/images/family/" + fam, "diskSizeGb": strconv.Itoa(size),
 			"diskType": "zones/" + zone + "/diskTypes/" + vpcOr(values["bootDiskType"], "pd-balanced")}}},
-		"networkInterfaces": []any{nic}, "deletionProtection": values["deletionProtection"] == "true"}
+		"networkInterfaces": nics, "deletionProtection": values["deletionProtection"] == "true"}
 	labels, err := console.ParseMap(values["labels"])
 	if err != nil {
 		return nil, err
@@ -724,6 +749,16 @@ func (p computeInstancesProvider) createBody(project string, values map[string]s
 		}
 		body["serviceAccounts"] = []any{map[string]any{"email": "default", "scopes": scopes}}
 	}
+	if k := strings.TrimSpace(values["instanceKmsKey"]); k != "" {
+		body["instanceEncryptionKey"] = map[string]any{"kmsKeyName": k}
+	}
+	aff, err := reservationAffinityBody(values["reservations"], values["reservation"])
+	if err != nil {
+		return nil, err
+	}
+	if aff != nil {
+		body["reservationAffinity"] = aff
+	}
 	if sh := shieldedCreateBody(values); sh != nil {
 		body["shieldedInstanceConfig"] = sh
 	}
@@ -735,6 +770,32 @@ func (p computeInstancesProvider) createBody(project string, values map[string]s
 		body["metadata"] = map[string]any{"items": items}
 	}
 	return body, nil
+}
+
+// extraNICsBody is the Additional network interfaces group's rows as
+// networkInterfaces[1:] (#2838): each network, its subnet in the zone's
+// region and its internal IP, when given.
+func extraNICsBody(group, zone string) ([]any, error) {
+	rows, err := console.ParseGroup(group)
+	if err != nil {
+		return nil, fmt.Errorf("additional network interfaces: %w", err)
+	}
+	var out []any
+	for i, r := range rows {
+		network := strings.TrimSpace(r["network"])
+		if network == "" {
+			return nil, fmt.Errorf("additional network interface %d: a network is required", i+1)
+		}
+		nic := map[string]any{"network": "global/networks/" + network}
+		if s := strings.TrimSpace(r["subnetwork"]); s != "" {
+			nic["subnetwork"] = "regions/" + zone[:strings.LastIndex(zone, "-")] + "/subnetworks/" + s
+		}
+		if ip := strings.TrimSpace(r["internalIP"]); ip != "" {
+			nic["networkIP"] = ip
+		}
+		out = append(out, nic)
+	}
+	return out, nil
 }
 
 // metadataBody is a metadata group field's rows as the API's items, with
@@ -799,6 +860,9 @@ func (p computeInstancesProvider) Detail(ctx context.Context, project string, pa
 			{Label: "Creation time", Value: vpcStr(o, "creationTimestamp")}, {Label: "Zone", Value: zone},
 			{Label: "Labels", Value: vpcDash(vmLabelsText(o))},
 			{Label: "Deletion protection", Value: map[bool]string{true: "Enabled", false: "Disabled"}[o["deletionProtection"] == true]},
+			// "Consumed reservation" (#3053, reservations-consume).
+			{Label: "Consumed reservation", Value: vpcDash(vmConsumedReservation(o))},
+			{Label: "Reservation affinity", Value: vmReservationAffinityText(o)},
 		}},
 		{Heading: "Machine configuration", Properties: []console.Property{
 			{Label: "Machine type", Value: vpcLast(vpcStr(o, "machineType"))}, {Label: "CPU platform", Value: vpcStr(o, "cpuPlatform")},
@@ -819,6 +883,7 @@ func (p computeInstancesProvider) Detail(ctx context.Context, project string, pa
 		availabilityGroup(o),
 		{Heading: "Metadata", Properties: mdProps},
 		shieldedGroup(o),
+		{Heading: "Encryption", Properties: []console.Property{{Label: "Suspended data encryption", Value: vmInstanceKeyText(o)}}},
 		{Heading: "API and identity management", Properties: []console.Property{
 			{Label: "Service account", Value: sa}, {Label: "Cloud API access scopes", Value: scopes}}},
 		{Heading: "Connect", Properties: []console.Property{
@@ -2111,4 +2176,74 @@ func vmTopology(o map[string]any) string {
 		}
 	}
 	return strings.Join(parts, " / ")
+}
+
+// vmInstanceKeyText is an instance's instanceEncryptionKey as its details
+// show it (#2568).
+func vmInstanceKeyText(o map[string]any) string {
+	ek := vmMap(o, "instanceEncryptionKey")
+	switch {
+	case vpcStr(ek, "kmsKeyName") != "":
+		return "Customer-managed: " + vpcStr(ek, "kmsKeyName")
+	case vpcStr(ek, "sha256") != "":
+		return "Customer-supplied (SHA-256 " + vpcStr(ek, "sha256") + ")"
+	}
+	return "Google-managed"
+}
+
+// Create an instance's Advanced > Reservations choices (#3053,
+// compute/docs/instances/reservations-consume).
+const (
+	reservationAuto   = "Use automatic selection"
+	reservationChoose = "Choose a reservation"
+	reservationNone   = "Don't use a reservation"
+)
+
+// reservationAffinityBody is the reservationAffinity a Reservations choice
+// sends: nil for automatic selection (Compute Engine's default).
+func reservationAffinityBody(choice, reservation string) (map[string]any, error) {
+	switch choice {
+	case "", reservationAuto:
+		return nil, nil
+	case reservationNone:
+		return map[string]any{"consumeReservationType": "NO_RESERVATION"}, nil
+	case reservationChoose:
+		r := strings.TrimSpace(reservation)
+		if r == "" {
+			return nil, fmt.Errorf("reservations: choose a reservation")
+		}
+		return map[string]any{"consumeReservationType": "SPECIFIC_RESERVATION", "key": "compute.googleapis.com/reservation-name", "values": []any{r}}, nil
+	}
+	return nil, fmt.Errorf("reservations: %q is not a choice", choice)
+}
+
+// vmConsumedReservation is the reservation an instance consumes: NAME of
+// its project's, PROJECT/NAME of another's.
+func vmConsumedReservation(o map[string]any) string {
+	r := vpcStr(vmMap(vmMap(o, "resourceStatus"), "reservationConsumptionInfo"), "consumedReservation")
+	if r == "" {
+		return ""
+	}
+	parts := strings.Split(r, "/")
+	self := vpcStr(o, "selfLink")
+	if i := strings.Index(self, "projects/"); i >= 0 {
+		self = self[i:]
+	}
+	if len(parts) == 6 && !strings.HasPrefix(self, "projects/"+parts[1]+"/") {
+		return parts[1] + "/" + parts[5]
+	}
+	return parts[len(parts)-1]
+}
+
+// vmReservationAffinityText is an instance's reservationAffinity as its
+// details show it.
+func vmReservationAffinityText(o map[string]any) string {
+	a := vmMap(o, "reservationAffinity")
+	switch vpcStr(a, "consumeReservationType") {
+	case "NO_RESERVATION":
+		return reservationNone
+	case "SPECIFIC_RESERVATION":
+		return "Specific: " + strings.Join(vpcStrs(a, "values"), ", ")
+	}
+	return "Automatic"
 }

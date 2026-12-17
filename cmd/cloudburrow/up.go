@@ -25,6 +25,8 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/backupdr"
 	"github.com/cloudburrow/cloudburrow/internal/service/billing"
 	"github.com/cloudburrow/cloudburrow/internal/service/cloudquotas"
+	"github.com/cloudburrow/cloudburrow/internal/service/dataplex"
+	"github.com/cloudburrow/cloudburrow/internal/service/dlp"
 	"github.com/cloudburrow/cloudburrow/internal/service/firebaserules"
 	"github.com/cloudburrow/cloudburrow/internal/service/logging"
 	"github.com/cloudburrow/cloudburrow/internal/service/monitoring"
@@ -459,6 +461,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		analyticsHub.bigquery = func() *netfwd.Forwarder { return forwarderFor(forwarders, "bigquery") }
 	}
 	analyticsHub.register(coord)
+	// The Data Lineage API (#2783), in process beside BigQuery; Dataform's
+	// invocations send it their OpenLineage events.
+	dataLineage := newDataLineageService(cfg)
+	dataLineage.register(coord)
 	// Workflows and Workflow Executions (#1986), in process; executions
 	// call this instance's own endpoints, with tokens minted locally.
 	workflowsSvc := newWorkflowsService(cfg)
@@ -494,6 +500,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	dataformSvc := newDataformService(cfg)
 	if dataformSvc != nil {
 		dataformSvc.secrets = secretsSvc
+		if dataLineage != nil {
+			// OpenLineage events (#2783), when an invocation's
+			// effective lineage emission mode is ENABLED.
+			dataformSvc.lineage = dataLineage.emit
+		}
 		dataformSvc.bigquery = func() *netfwd.Forwarder { return forwarderFor(forwarders, "bigquery") }
 		dataformSvc.storage = func() *netfwd.Forwarder { return forwarderFor(forwarders, "storage") }
 		// v1beta1's account_connector (#2105): the caller's token from
@@ -601,6 +612,21 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	dataMigrationSvc := newDataMigrationService(cfg)
 	if dataMigrationSvc != nil && computeSvc != nil {
 		dataMigrationSvc.compute = computeSvc.API
+	}
+	// Datastream (#3040), in process: its streams read the instance's
+	// Cloud SQL and AlloyDB, or any server the host reaches, and write its
+	// Cloud Storage and BigQuery.
+	datastreamSvc := newDatastreamService(cfg)
+	if datastreamSvc != nil {
+		if computeSvc != nil {
+			datastreamSvc.compute = computeSvc.API
+		}
+		datastreamSvc.secrets = secretsSvc
+		datastreamSvc.storage = func() *netfwd.Forwarder { return forwarderFor(forwarders, "storage") }
+		if serviceEnabled(cfg, config.ServiceBigQuery) {
+			datastreamSvc.bigquery = func() *netfwd.Forwarder { return forwarderFor(forwarders, "bigquery") }
+			datastreamSvc.bigqueryStorage = func() *netfwd.Forwarder { return forwarderFor(forwarders, "bigquery-storage") }
+		}
 	}
 	// Managed Service for Apache Kafka (#2358), in process; its clusters'
 	// brokers run in the cluster, so it is registered after it.
@@ -822,6 +848,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if appHubSvc != nil {
 		appHubSvc.registry = func() *resourcemanager.Registry { return projectRegistry }
 	}
+	if dataLineage != nil {
+		dataLineage.registry = func() *resourcemanager.Registry { return projectRegistry }
+	}
 	if dataTransfer != nil {
 		dataTransfer.registry = func() *resourcemanager.Registry { return projectRegistry }
 	}
@@ -869,7 +898,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	var cloudQuotasRef *cloudquotas.Server
 	var siteVerificationRef *siteverification.Server
 	// And Cloud Billing and the Budget API (#2109).
+	// And Dataplex Universal Catalog's API (#3041).
+	var dataplexRef *dataplex.Server
 	var billingRef *billing.Server
+	// And Sensitive Data Protection's DLP API (#2571).
+	var dlpRef *dlp.Server
 	var authPlatformRef *authplatform.Store
 	// And the Cloud Storage companion APIs (#1957).
 	var storageJobsRef *storageJobs
@@ -903,6 +936,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		scheduler:        schedulerSvc,
 		privateCA:        privateCASvc,
 		analyticsHub:     analyticsHub,
+		dataLineage:      dataLineage,
 		workflows:        workflowsSvc,
 		parameterManager: parameterManagerSvc,
 		dataform:         dataformSvc,
@@ -912,6 +946,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		filestore:        filestoreSvc,
 		dataflow:         dataflowSvc,
 		dataMigration:    dataMigrationSvc,
+		datastream:       datastreamSvc,
 		managedKafka:     managedKafkaSvc,
 		trace:            traceSvc,
 		gke:              gkeSvc,
@@ -927,7 +962,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		apiKeys:          func() *apikeys.Server { return apiKeysRef },
 		cloudQuotas:      func() *cloudquotas.Server { return cloudQuotasRef },
 		siteVerify:       func() *siteverification.Server { return siteVerificationRef },
+		dataplex:         func() *dataplex.Server { return dataplexRef },
 		billing:          func() *billing.Server { return billingRef },
+		dlp:              func() *dlp.Server { return dlpRef },
 		authPlatform:     func() *authplatform.Store { return authPlatformRef },
 		storageJobs:      func() *storageJobs { return storageJobsRef },
 		firebaseRules:    func() *firebaserules.Server { return firebaseRulesRef },
@@ -1037,6 +1074,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		dataMigrationSvc.interpose = append(dataMigrationSvc.interpose, grpctransport.LogInterceptor(logger, "datamigration"), faults.Interceptor("datamigration"))
 		dataMigrationSvc.requests = requestEvents(recorder, requestMetrics, "datamigration")
 	}
+	if datastreamSvc != nil {
+		datastreamSvc.tracing = tracing
+		datastreamSvc.calls = callEvents(recorder, requestMetrics, "datastream")
+		datastreamSvc.interpose = append(datastreamSvc.interpose, grpctransport.LogInterceptor(logger, "datastream"), faults.Interceptor("datastream"))
+		datastreamSvc.requests = requestEvents(recorder, requestMetrics, "datastream")
+	}
 	if dataflowSvc != nil {
 		dataflowSvc.tracing = tracing
 		dataflowSvc.calls = callEvents(recorder, requestMetrics, "dataflow")
@@ -1144,6 +1187,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			return organizationOf(registrySource{reg: func() *resourcemanager.Registry { return projectRegistry }}, project)
 		}
 	}
+	if dataLineage != nil {
+		dataLineage.tracing = tracing
+		dataLineage.calls = callEvents(recorder, requestMetrics, "datalineage")
+		dataLineage.interpose = append(dataLineage.interpose, grpctransport.LogInterceptor(logger, "datalineage"), faults.Interceptor("datalineage"))
+		dataLineage.requests = requestEvents(recorder, requestMetrics, "datalineage")
+	}
 	if privateCASvc != nil {
 		privateCASvc.calls = callEvents(recorder, requestMetrics, "privateca")
 		privateCASvc.interpose = append(privateCASvc.interpose, grpctransport.LogInterceptor(logger, "privateca"), faults.Interceptor("privateca"))
@@ -1220,6 +1269,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// policies of its applications.
 	useIAMEnforcementAppHub(iamEnforcer, appHubSvc)
 	useIAMEnforcementDataMigration(iamEnforcer, dataMigrationSvc)
+	useIAMEnforcementDatastream(iamEnforcer, datastreamSvc)
 	// Managed Service for Apache Kafka's clients' connections (#2358):
 	// managedkafka.clusters.connect, checked at the front; and its API's
 	// methods (round 6).
@@ -1445,8 +1495,21 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	cloudQuotasRef, siteVerificationRef = serveCloudQuotas(rmSrv, projects, func() *serviceusage.Server { return serviceUsageRef }, requestQuotas,
 		creds.Email, func(bearer string) (string, bool) { return creds.TokenAccount(bearer, time.Now()) })
 	// Cloud Billing and the Budget API (#2109), on the same port.
+	// Dataplex Universal Catalog's API (#3041), on the same port.
+	// Its data scans (#3064) run on this instance's BigQuery and send their
+	// notification reports to the mail sink.
+	dataplexRef = serveDataplex(rmSrv, projects, iamEnforcer)
+	if f := forwarderFor(forwarders, "bigquery"); f != nil {
+		dataplexRef.SetWarehouse(dataplexWarehouse{tunnel: func() *netfwd.Forwarder { return forwarderFor(forwarders, "bigquery") }})
+	}
+	if mailSink.Addr() != "" {
+		dataplexRef.SetMailer(mailSink)
+	}
+	dataplexRef.StartScheduler(ctx, 5*time.Second)
 	billingRef = serveBilling(ctx, rmSrv, projects, func() *serviceusage.Server { return serviceUsageRef }, iamEnforcer,
 		func() *netfwd.Forwarder { return forwarderFor(forwarders, "pubsub") })
+	// Sensitive Data Protection's DLP API (#2571), on the same port.
+	dlpRef = serveDLP(rmSrv, projects, iamEnforcer, kmsSvc)
 	// Google Auth Platform's app and OAuth clients (#2030), whose
 	// authorization code flow the metadata server's token endpoint serves.
 	authPlatformRef = authplatform.NewStore(projects.Backing(), resource.ProjectNumber)
@@ -1708,10 +1771,19 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		dataMigrationSvc.alloy = alloyDBSvc
 		dataMigrationSvc.register(coord)
 	}
+	if datastreamSvc != nil {
+		// Its sources' private IPs are Cloud SQL's and AlloyDB's.
+		datastreamSvc.sql = sqlAdminSrv
+		if alloyDBSvc != nil {
+			datastreamSvc.alloy = alloyDBSvc.API
+		}
+		datastreamSvc.register(coord)
+	}
 	// Disabled APIs are enforced as Google enforces them (#1914): every
 	// API is enabled in every project until someone disables it.
 	useAPIEnablement(serviceUsageSrv, rmSrv, apiGated{tasks: tasksSvc, run: runSvc, scheduler: schedulerSvc,
-		memorystore: memorystoreAdminSvc, logging: loggingSvc, kms: kmsSvc, secrets: secretsSvc, sqlAdmin: sqlAdminSrv, backupDR: backupDRSrv})
+		memorystore: memorystoreAdminSvc, logging: loggingSvc, kms: kmsSvc, secrets: secretsSvc, sqlAdmin: sqlAdminSrv, backupDR: backupDRSrv,
+		dataLineage: dataLineage})
 	// Cloud Asset Inventory (#2361): every served service feeds the
 	// inventory its resources, and the feeds publish their changes.
 	registerAssetSources(&assetOut.inventory().reg, assetDeps{out: assetOut, e: iamEnforcer,
@@ -1947,7 +2019,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		apiKeys:          apiKeysSrv,
 		cloudQuotas:      cloudQuotasRef,
 		siteVerify:       siteVerificationRef,
+		dataplex:         dataplexRef,
 		billing:          billingRef,
+		dlp:              dlpRef,
 		authPlatform:     authPlatformRef,
 		requestMetrics:   requestMetrics,
 		requestHistory:   requestHistory,
@@ -1955,6 +2029,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		sqlAdmin:         sqlAdminSrv,
 		privateCA:        privateCASvc,
 		analyticsHub:     analyticsHub,
+		dataLineage:      dataLineage,
 		workflows:        workflowsSvc,
 		parameterManager: parameterManagerSvc,
 		dataform:         dataformSvc,
@@ -1964,6 +2039,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		filestore:        filestoreSvc,
 		dataflow:         dataflowSvc,
 		dataMigration:    dataMigrationSvc,
+		datastream:       datastreamSvc,
 		managedKafka:     managedKafkaSvc,
 		trace:            traceSvc,
 		gke:              gkeSvc,
@@ -2138,6 +2214,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if a := dataMigrationSvc.Addr(); a != "" {
 			live["datamigration"] = a
 		}
+		if a := datastreamSvc.Addr(); a != "" {
+			live["datastream"] = a
+		}
 		if a := managedKafkaSvc.Addr(); a != "" {
 			live["managedkafka"] = a
 		}
@@ -2161,6 +2240,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		if a := analyticsHub.Addr(); a != "" {
 			live["analyticshub"] = a
+		}
+		if a := dataLineage.Addr(); a != "" {
+			live["datalineage"] = a
 		}
 		if a := computeSvc.Addr(); a != "" {
 			live["compute"] = a

@@ -96,6 +96,7 @@ var targetEndpoints = []targetEndpoint{
 	{"PRIVATECA", envKey("CLOUDBURROW_PRIVATECA_ENDPOINT")},
 	{"GKE", envKey("CLOUDBURROW_GKE_ENDPOINT")},
 	{"ANALYTICSHUB", envKey("CLOUDBURROW_ANALYTICSHUB_ENDPOINT")},
+	{"DATALINEAGE", envKey("CLOUDBURROW_DATALINEAGE_ENDPOINT")},
 	{"COMPUTE", envKey("CLOUDBURROW_COMPUTE_ENDPOINT")},
 	{"CLOUDDNS", envKey("CLOUDBURROW_CLOUDDNS_SERVER")},
 	{"SERVICEDIRECTORY", envKey("CLOUDBURROW_SERVICEDIRECTORY_ENDPOINT")},
@@ -115,6 +116,7 @@ var targetEndpoints = []targetEndpoint{
 	{"ALLOYDB_OMNI_RELAY", envKey("CLOUDBURROW_ALLOYDB_OMNI_RELAY_ENDPOINT")},
 	{"ALLOYDB_OMNI_KEYS", envKey("CLOUDBURROW_ALLOYDB_OMNI_KEYS_DIR")},
 	{"FILESTORE", envKey("CLOUDBURROW_FILESTORE_ENDPOINT")},
+	{"DATASTREAM", envKey("CLOUDBURROW_DATASTREAM_ENDPOINT")},
 	{"MANAGEDKAFKA", envKey("CLOUDBURROW_MANAGEDKAFKA_ENDPOINT")},
 	{"MANAGEDKAFKA_BROKERS", envKey("CLOUDBURROW_MANAGEDKAFKA_BROKERS")},
 	{"MANAGEDKAFKA_MTLS", envKey("CLOUDBURROW_MANAGEDKAFKA_MTLS_BROKERS")},
@@ -295,6 +297,8 @@ var gcloudOverrides = []struct {
 	{"dataflow", []string{"DATAFLOW"}},
 	// Database Migration Service (#2252): gcloud database-migration's REST.
 	{"datamigration", []string{"DATAMIGRATION"}},
+	// Datastream (#3040): gcloud datastream's REST.
+	{"datastream", []string{"DATASTREAM"}},
 	// Managed Service for Apache Kafka (#2358): gcloud managed-kafka's REST.
 	{"managedkafka", []string{"MANAGEDKAFKA"}},
 	{"alloydb", []string{"ALLOYDB"}},

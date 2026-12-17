@@ -110,8 +110,8 @@ jobs:
       - id: matrix
         run: |
           . scripts/compat-shards.sh
-          echo "compat=$(compat_matrix storage served gke gkeupgrade computevms vpcvms run crossservice scale)" >> "$GITHUB_OUTPUT"
-          echo "compat_b=$(compat_matrix emulators memorystore sql sqlreplicas alloydb alloydbmetrics acceptance iam localai localaispeech alloydbai bqforecast mgtimesfm mgtimesfm1 managedkafka remotehosts)" >> "$GITHUB_OUTPUT"
+          echo "compat=$(compat_matrix storage served gke gkeupgrade computevms vpcvms run crossservice)" >> "$GITHUB_OUTPUT"
+          echo "compat_b=$(compat_matrix scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics acceptance iam localai localaispeech alloydbai bqforecast mgtimesfm mgtimesfm1 managedkafka remotehosts)" >> "$GITHUB_OUTPUT"
           for k in compat compat_b; do
             n=$(sed -n "s/^$k=//p" "$GITHUB_OUTPUT" | jq '.include | length')
             echo "$k: $n parts"
@@ -1277,7 +1277,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        major: ["12", "13", "14", "15", "16", "17", "18", "mysql-8.0", "mysql-8.4"]
+        major: ["12", "13", "14", "15", "16", "17", "18", "mysql-8.0", "mysql-8.4", "mysql-9.7"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/cloudsql-ml-images

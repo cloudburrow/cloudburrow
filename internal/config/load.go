@@ -227,6 +227,7 @@ type rawFlags struct {
 	privateca        int
 	gke              int
 	analyticsHub     int
+	dataLineage      int
 	monitoring       int
 	trace            int
 	compute          int
@@ -246,6 +247,7 @@ type rawFlags struct {
 	filestore        int
 	dataflow         int
 	dataMigration    int
+	datastream       int
 	managedKafka     int
 	managedKafkaBkr  int
 	managedKafkaMTLS int
@@ -342,6 +344,7 @@ func newFlagSet(out io.Writer) (*flag.FlagSet, *rawFlags) {
 	fs.IntVar(&r.storageTransfer, "port-storagetransfer", 0, "Storage Transfer Service API (storagetransfer.googleapis.com) host port (0 = OS-assigned; default 9037)")
 	fs.IntVar(&r.gke, "port-gke", 0, "Kubernetes Engine API host port (0 = OS-assigned; default 9030)")
 	fs.IntVar(&r.analyticsHub, "port-analyticshub", 0, "BigQuery sharing (Analytics Hub) API host port (0 = OS-assigned; default 9042)")
+	fs.IntVar(&r.dataLineage, "port-datalineage", 0, "Data Lineage API (datalineage.googleapis.com) host port, gRPC and JSON, with bigquery (0 = OS-assigned; default 9081)")
 	fs.IntVar(&r.monitoring, "port-monitoring", 0, "Cloud Monitoring API host port (0 = OS-assigned; default 9033)")
 	fs.IntVar(&r.trace, "port-trace", 0, "Cloud Trace API and OTLP trace ingestion host port (0 = OS-assigned; default 9052)")
 	fs.IntVar(&r.compute, "port-compute", 0, "Compute Engine API (VPC networking) host port (0 = OS-assigned; default 9031)")
@@ -358,6 +361,7 @@ func newFlagSet(out io.Writer) (*flag.FlagSet, *rawFlags) {
 	fs.IntVar(&r.filestore, "port-filestore", 0, "Filestore API host port (0 = OS-assigned; default 9071)")
 	fs.IntVar(&r.dataflow, "port-dataflow", 0, "Dataflow API host port (0 = OS-assigned; default 9074)")
 	fs.IntVar(&r.dataMigration, "port-datamigration", 0, "Database Migration Service API host port (0 = OS-assigned; default 9076)")
+	fs.IntVar(&r.datastream, "port-datastream", 0, "Datastream API host port (0 = OS-assigned; default 9082)")
 	fs.IntVar(&r.managedKafka, "port-managedkafka", 0, "Managed Service for Apache Kafka API host port (0 = OS-assigned; default 9078)")
 	fs.IntVar(&r.managedKafkaBkr, "port-managedkafka-broker", 0, "Managed Service for Apache Kafka clusters' SASL_SSL listener host port (0 = OS-assigned; default 9092)")
 	fs.IntVar(&r.managedKafkaMTLS, "port-managedkafka-mtls", 0, "Managed Service for Apache Kafka clusters' mTLS listener host port (0 = OS-assigned; default 9093)")
@@ -612,6 +616,7 @@ func applyEnv(cfg *Config, getenv func(string) string) error {
 		{"PORT_PRIVATECA", &cfg.Endpoints.PrivateCA},
 		{"PORT_GKE", &cfg.Endpoints.GKE},
 		{"PORT_ANALYTICSHUB", &cfg.Endpoints.AnalyticsHub},
+		{"PORT_DATALINEAGE", &cfg.Endpoints.DataLineage},
 		{"PORT_MONITORING", &cfg.Endpoints.Monitoring},
 		{"PORT_TRACE", &cfg.Endpoints.Trace},
 		{"PORT_COMPUTE", &cfg.Endpoints.Compute},
@@ -631,6 +636,7 @@ func applyEnv(cfg *Config, getenv func(string) string) error {
 		{"PORT_FILESTORE", &cfg.Endpoints.Filestore},
 		{"PORT_DATAFLOW", &cfg.Endpoints.Dataflow},
 		{"PORT_DATAMIGRATION", &cfg.Endpoints.DataMigration},
+		{"PORT_DATASTREAM", &cfg.Endpoints.Datastream},
 		{"PORT_MANAGEDKAFKA", &cfg.Endpoints.ManagedKafka},
 		{"PORT_MANAGEDKAFKA_BROKER", &cfg.Endpoints.ManagedKafkaBroker},
 		{"PORT_MANAGEDKAFKA_MTLS", &cfg.Endpoints.ManagedKafkaMTLS},
@@ -859,6 +865,7 @@ func applyFlags(cfg *Config, raw *rawFlags, set map[string]bool) {
 		{"port-privateca", raw.privateca, &cfg.Endpoints.PrivateCA},
 		{"port-gke", raw.gke, &cfg.Endpoints.GKE},
 		{"port-analyticshub", raw.analyticsHub, &cfg.Endpoints.AnalyticsHub},
+		{"port-datalineage", raw.dataLineage, &cfg.Endpoints.DataLineage},
 		{"port-monitoring", raw.monitoring, &cfg.Endpoints.Monitoring},
 		{"port-trace", raw.trace, &cfg.Endpoints.Trace},
 		{"port-compute", raw.compute, &cfg.Endpoints.Compute},
@@ -878,6 +885,7 @@ func applyFlags(cfg *Config, raw *rawFlags, set map[string]bool) {
 		{"port-filestore", raw.filestore, &cfg.Endpoints.Filestore},
 		{"port-dataflow", raw.dataflow, &cfg.Endpoints.Dataflow},
 		{"port-datamigration", raw.dataMigration, &cfg.Endpoints.DataMigration},
+		{"port-datastream", raw.datastream, &cfg.Endpoints.Datastream},
 		{"port-managedkafka", raw.managedKafka, &cfg.Endpoints.ManagedKafka},
 		{"port-managedkafka-broker", raw.managedKafkaBkr, &cfg.Endpoints.ManagedKafkaBroker},
 		{"port-managedkafka-mtls", raw.managedKafkaMTLS, &cfg.Endpoints.ManagedKafkaMTLS},

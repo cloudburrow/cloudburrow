@@ -152,10 +152,11 @@ func TestUpgradePolicyRefusesATreeItCannotRead(t *testing.T) {
 }
 
 // release.yml puts the policy in the published notes, and renders it in
-// verify too, so a tree it cannot read fails before anything is built.
+// release-notes too (which verify needs), so a tree it cannot read fails
+// before anything is built.
 func TestReleaseNotesCarryTheUpgradePolicy(t *testing.T) {
 	jobs := releaseJobs(t)
-	for _, name := range []string{"verify", "publish"} {
+	for _, name := range []string{"release-notes", "publish"} {
 		j := job(t, jobs, name)
 		if !strings.Contains(j, "sh scripts/upgrade-policy.sh") || !strings.Contains(j, "> upgrade.md") {
 			t.Errorf("release.yml's %s job does not render scripts/upgrade-policy.sh into upgrade.md", name)

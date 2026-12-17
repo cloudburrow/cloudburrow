@@ -2,6 +2,7 @@ package compute
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -368,6 +369,10 @@ func (s *Server) instances(c call, zone string) (obj, error) {
 		if err := s.rotateMDSRootLocked(o); err != nil {
 			return nil, err
 		}
+		// A started VM consumes a reservation again (#3053).
+		if err := s.consumeReservationLocked(c.project, zone, o, objOf(o["reservationAffinity"])); err != nil {
+			return nil, err
+		}
 		return s.transition(c.project, scope, verb, rel, o, stProvisioning, stRunning, stTerminated, func(ctx context.Context, vm VMSpec) error {
 			if err := s.unsealDisks(ctx, vm.Encrypted()); err != nil {
 				return err
@@ -410,12 +415,30 @@ func (s *Server) instances(c call, zone string) (obj, error) {
 		if why := suspendRefusal(o); why != "" {
 			return nil, invalid("Invalid resource usage: '%s'.", why)
 		}
+		if b, _ := o[instanceCSEK].(bool); !b {
+			// A Cloud KMS instanceEncryptionKey encrypts the suspended
+			// data (#2568): a revoked key version refuses the suspend.
+			if err := s.checkInstanceKeyLocked(o, nil, "instanceEncryptionKey"); err != nil {
+				return nil, err
+			}
+		}
 		return s.transition(c.project, scope, "suspend", rel, o, stSuspending, stSuspended, stRunning, func(ctx context.Context, vm VMSpec) error {
 			return s.opts.VMs.Suspend(ctx, vm)
 		})
 	case post && verb == "resume":
 		if status != stSuspended {
 			return nil, notReady(rel, status)
+		}
+		// instances.resume's instanceEncryptionKey "Decrypts data
+		// associated with an instance that is protected with a
+		// customer-supplied encryption key" (#2568).
+		ck, _ := c.body["instanceEncryptionKey"].(map[string]any)
+		if err := s.checkInstanceKeyLocked(o, ck, "instanceEncryptionKey"); err != nil {
+			return nil, err
+		}
+		// A resumed VM consumes a reservation again (#3053).
+		if err := s.consumeReservationLocked(c.project, zone, o, objOf(o["reservationAffinity"])); err != nil {
+			return nil, err
 		}
 		return s.transition(c.project, scope, "resume", rel, o, "RESUMING", stRunning, stSuspended, func(ctx context.Context, vm VMSpec) error {
 			return s.opts.VMs.Resume(ctx, vm)
@@ -558,9 +581,17 @@ func (s *Server) transition(project, scope, opType, rel string, o obj, during, a
 		}
 		if err != nil {
 			cur["status"] = failed
+			if !consumingStatus(failed) {
+				s.releaseReservationLocked(cur)
+			}
 			return
 		}
 		cur["status"] = after
+		if !consumingStatus(after) {
+			// Stopped or suspended: its reservation's slot is released
+			// (#3053).
+			s.releaseReservationLocked(cur)
+		}
 		switch after {
 		case stRunning:
 			if opType != "resume" {
@@ -643,14 +674,22 @@ func (s *Server) insertInstance(c call, zone string) (obj, error) {
 	if len(nicsIn) == 0 {
 		return nil, required("resource.networkInterfaces")
 	}
-	if len(nicsIn) > 1 {
-		return nil, unimplemented("instances with more than one network interface are not served (#1963)")
+	if err := checkNICCount(mt, nicsIn); err != nil {
+		return nil, err
 	}
 	var nics []any
 	for i, e := range nicsIn {
 		em, _ := e.(map[string]any)
+		if i > 0 {
+			if err := checkAdditionalNIC(em, i); err != nil {
+				return nil, err
+			}
+		}
 		nic, err := s.nicLocked(c.project, zone, em, i)
 		if err != nil {
+			return nil, err
+		}
+		if err := s.checkNICAmongLocked(nics, nic); err != nil {
 			return nil, err
 		}
 		nics = append(nics, nic)
@@ -676,6 +715,9 @@ func (s *Server) insertInstance(c call, zone string) (obj, error) {
 		"tags":        obj{"fingerprint": newFingerprint()},
 		"scheduling":  obj{"onHostMaintenance": "MIGRATE", "automaticRestart": true, "preemptible": false, "provisioningModel": "STANDARD"},
 		"_guestToken": randHex(16)}
+	if err := s.applyInstanceKeyLocked(o, b, regionOfZone(zone)); err != nil {
+		return nil, err
+	}
 	for _, k := range []string{"description", "hostname"} {
 		if v := str(b, k); v != "" {
 			o[k] = v
@@ -704,6 +746,18 @@ func (s *Server) insertInstance(c call, zone string) (obj, error) {
 			return nil, err
 		}
 		o["scheduling"] = next
+	}
+	if mcp := str(b, "minCpuPlatform"); mcp != "" && mcp != "Automatic" {
+		o["minCpuPlatform"] = mcp
+	}
+	// The reservation the VM consumes (#3053, reservations.go).
+	aff, err := checkReservationAffinity(b["reservationAffinity"], "resource.reservationAffinity")
+	if err != nil {
+		return nil, err
+	}
+	o["reservationAffinity"] = aff
+	if err := s.consumeReservationLocked(c.project, zone, o, aff); err != nil {
+		return nil, err
 	}
 	s.placeLocked(o)
 	if sas, ok := b["serviceAccounts"].([]any); ok {
@@ -1208,4 +1262,100 @@ func (s *Server) debianOrUbuntuLocked(ad obj, newDisks []obj) bool {
 	}
 	text := str(d, "sourceImage") + " " + str(d, "_sourceImage") + " " + strings.Join(strs(d, "licenses"), " ")
 	return strings.Contains(text, "debian") || strings.Contains(text, "ubuntu")
+}
+
+// Multiple network interfaces (#2838), as vpc/docs/multiple-interfaces-concepts
+// and troubleshoot-multiple-interfaces (read 2026-12-16) set them: vNICs
+// only at creation, at most the machine type's maximum, each on a unique
+// subnet whose ranges overlap no other interface's.
+
+// maxVNICs is the most vNICs an instance of a machine type of cpus vCPUs
+// has: "X=1: 2", "2 ≤ X ≤ 10: X", "X ≥ 12: 10" (and 10 for 11, between
+// them). Every machine type served here is general purpose, whose
+// maximum this is.
+func maxVNICs(cpus int) int {
+	switch {
+	case cpus <= 2:
+		return 2
+	case cpus <= 10:
+		return cpus
+	}
+	return 10
+}
+
+// checkNICCount refuses more interfaces than the machine type mt takes,
+// with Google's message.
+func checkNICCount(mt string, nics []any) error {
+	m, _ := LookupMachineType(mt)
+	if max := maxVNICs(m.CPUs); len(nics) > max {
+		return invalid("Invalid value for field 'resource': ''. Too many network interfaces. The maximum number of network interfaces allowed for this machine type is %d.", max)
+	}
+	return nil
+}
+
+// checkAdditionalNIC refuses what an additional interface asks that is
+// not served: a Dynamic NIC (parentNicName, vlan), a Private Service
+// Connect interface (networkAttachment), and an IPv6 stack on it.
+func checkAdditionalNIC(e map[string]any, i int) error {
+	field := "resource.networkInterfaces[" + strconv.Itoa(i) + "]"
+	if e["parentNicName"] != nil || e["vlan"] != nil {
+		return unimplemented("%s: Dynamic NICs (parentNicName, vlan) are not served (#3021)", field)
+	}
+	if e["networkAttachment"] != nil {
+		return unimplemented("%s: Private Service Connect interfaces (networkAttachment) are not served (#3021)", field)
+	}
+	if st := str(e, "stackType"); st != "" && st != "IPV4_ONLY" {
+		return unimplemented("%s.stackType: %s on an additional network interface is not served; it is IPV4_ONLY (#3020)", field, st)
+	}
+	return nil
+}
+
+// checkNICAmongLocked checks interface nic against the instance's
+// interfaces before it (nics): a unique subnet, ranges (primary and
+// secondary) overlapping none of theirs ("Subnetwork CIDR ranges must be
+// non-overlapping for NICs attached to a VM"), and, for a network another
+// interface is on, Google's rule that "Two or more vNICs can be attached
+// to the same VPC network only if that network also contains the nic0
+// vNIC"; even then two interfaces on one network are not served. (Only
+// the overlap message is Google's documented text; the other two
+// messages' wording is UNVERIFIED, re-read 2026-12-16:
+// https://docs.cloud.google.com/vpc/docs/multiple-interfaces-concepts.)
+func (s *Server) checkNICAmongLocked(nics []any, nic obj) error {
+	i := len(nics)
+	field := "resource.networkInterfaces[" + strconv.Itoa(i) + "]"
+	ranges := func(sub string) []*net.IPNet {
+		var out []*net.IPNet
+		so := s.res[sub]
+		cs := []string{str(so, "ipCidrRange")}
+		for _, r := range sliceOf(so["secondaryIpRanges"]) {
+			cs = append(cs, str(objOf(r), "ipCidrRange"))
+		}
+		for _, c := range cs {
+			if _, n, err := net.ParseCIDR(c); err == nil {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
+	mine := ranges(str(nic, "subnetwork"))
+	for j, e := range nics {
+		o := objOf(e)
+		if str(o, "subnetwork") == str(nic, "subnetwork") {
+			return invalid("Invalid value for field '%s.subnetwork': '%s'. Each network interface must use a unique subnet.", field, str(nic, "subnetwork"))
+		}
+		for _, a := range mine {
+			for _, b := range ranges(str(o, "subnetwork")) {
+				if Overlaps(a, b) {
+					return invalid("Subnetwork CIDR ranges must be non-overlapping for NICs attached to a VM.")
+				}
+			}
+		}
+		if str(o, "network") == str(nic, "network") {
+			if str(objOf(nics[0]), "network") != str(nic, "network") {
+				return invalid("Invalid value for field '%s.network': '%s'. Two or more vNICs can be attached to the same VPC network only if that network also contains the nic0 vNIC.", field, str(nic, "network"))
+			}
+			return unimplemented("%s: a second network interface on the network of networkInterfaces[%d] is not served (#3020)", field, j)
+		}
+	}
+	return nil
 }

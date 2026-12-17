@@ -178,7 +178,7 @@ func TestReleaseNotesFromGeneratedNotesAreVerbatim(t *testing.T) {
 // jobs still check out the whole history for the annotated tag.
 func TestReleaseNotesNeedNoIssueLookups(t *testing.T) {
 	jobs := releaseJobs(t)
-	for _, name := range []string{"verify", "publish"} {
+	for _, name := range []string{"release-notes", "publish"} {
 		j := job(t, jobs, name)
 		if !strings.Contains(j, "sh scripts/release-notes.sh") {
 			t.Fatalf("%s no longer runs release-notes.sh", name)

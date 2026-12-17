@@ -51,8 +51,11 @@ extern void cloudsql_vec_message(unsigned int my_err, const char *str, int my_fl
 
 /* ER_WRONG_ARGUMENTS: "Incorrect arguments to %s". */
 #define VEC_ERRNO 1210
-/* Cloud SQL 8.0/8.4: "restricted to 16,000 dimensions". */
+/* Cloud SQL 8.0/8.4: "restricted to 16,000 dimensions"; 9.7 (#3027): "restricted
+ * to 16,383 dimensions", MySQL's own VECTOR limit, which the build passes. */
+#ifndef VEC_MAX_DIMS
 #define VEC_MAX_DIMS 16000
+#endif
 #define VEC_ERRMSG 512
 
 static void vec_fail(const char *msg, unsigned char *error) {

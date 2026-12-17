@@ -84,7 +84,7 @@ func (f *fakeDest) InsertRows(_ context.Context, _, _, table string, rows []map[
 
 func TestSinkDelivery(t *testing.T) {
 	ctx := context.Background()
-	st := NewStore(0)
+	st := NewStore()
 	s := NewServer(st)
 	a := NewAdmin(store.NewMemory())
 	s.UseAdmin(a)

@@ -27,7 +27,7 @@ func TestFitEntry2659(t *testing.T) {
 	if !utf8.ValidString(got) || !strings.HasPrefix(text, got) {
 		t.Errorf("truncated text is not a valid prefix of the line")
 	}
-	srv := NewServer(NewStore(100))
+	srv := NewServer(NewStore())
 	if _, err := srv.WriteLogEntries(t.Context(), &loggingpb.WriteLogEntriesRequest{
 		Resource: &mrpb.MonitoredResource{Type: "global"}, Entries: []*loggingpb.LogEntry{e}}); err != nil {
 		t.Errorf("write of the truncated entry: %v", err)

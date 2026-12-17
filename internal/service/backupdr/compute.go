@@ -754,8 +754,8 @@ func knownKeys(field string, m map[string]any, known ...string) error {
 	if len(extra) > 0 {
 		sort.Strings(extra)
 		return unimplemented("restoring with "+strings.Join(extra, ", "),
-			"Compute Engine here does not serve those settings (storage pools, reservations, "+
-				"confidential VMs, GPUs and the like)")
+			"Compute Engine here does not serve those settings yet (storage pools #3054, "+
+				"confidential VMs #3055, GPUs #3056 and the like)")
 	}
 	return nil
 }
@@ -1062,7 +1062,7 @@ func (s *Server) restoredPerf(ins, props map[string]any, src computeDisk, typ st
 func instanceInsert(run computeRun, props map[string]any, project, zone string, clears restoreClearMask) (map[string]any, error) {
 	if err := knownKeys("computeInstanceRestoreProperties", props, "name", "machineType", "description", "labels", "metadata",
 		"tags", "networkInterfaces", "serviceAccounts", "scheduling", "canIpForward", "deletionProtection", "hostname",
-		"disks", "keyRevocationActionType"); err != nil {
+		"disks", "keyRevocationActionType", "instanceEncryptionKey", "reservationAffinity"); err != nil {
 		return nil, err
 	}
 	name := str(props, "name")
@@ -1090,6 +1090,44 @@ func instanceInsert(run computeRun, props map[string]any, project, zone string, 
 	}
 	if t, ok := ins["tags"].(map[string]any); ok {
 		ins["tags"] = map[string]any{"items": t["items"]}
+	}
+	// instanceEncryptionKey "Encrypts suspended data for an instance with a
+	// customer-managed encryption key" (#2568): only the restore's own, as
+	// a backup's computeInstanceBackupProperties keep none; Compute Engine
+	// checks it as it checks any instance's.
+	if k, ok := props["instanceEncryptionKey"].(map[string]any); ok && !setsNothing(k) {
+		ins["instanceEncryptionKey"] = k
+	}
+	// reservationAffinity "Specifies the reservations that this instance
+	// can consume from" (#3053; gcloud's --reservation-affinity and
+	// --reservation): an AllocationAffinity, whose TYPE_UNSPECIFIED is
+	// Compute Engine's default, ANY_RESERVATION. Only the restore's own,
+	// as a backup's computeInstanceBackupProperties keep none; Compute
+	// Engine applies it as any instance's, refusing a specific reservation
+	// the VM can't consume.
+	if a, ok := props["reservationAffinity"].(map[string]any); ok && !setsNothing(a) {
+		aff := map[string]any{}
+		// The Go REST client sends the enum as its number.
+		t, _ := enumName(a["consumeReservationType"], []string{"TYPE_UNSPECIFIED", "NO_RESERVATION", "ANY_RESERVATION", "SPECIFIC_RESERVATION"}).(string)
+		if n, ok := a["consumeReservationType"].(float64); ok && t == "" {
+			t = fmt.Sprint(n)
+		}
+		switch t {
+		case "", "TYPE_UNSPECIFIED":
+		case "NO_RESERVATION", "ANY_RESERVATION", "SPECIFIC_RESERVATION":
+			aff["consumeReservationType"] = t
+		default:
+			return nil, invalid("computeInstanceRestoreProperties.reservationAffinity.consumeReservationType %q is not NO_RESERVATION, ANY_RESERVATION or SPECIFIC_RESERVATION.", t)
+		}
+		if k := str(a, "key"); k != "" {
+			aff["key"] = k
+		}
+		if v, ok := a["values"].([]any); ok && len(v) > 0 {
+			aff["values"] = v
+		}
+		if len(aff) > 0 {
+			ins["reservationAffinity"] = aff
+		}
 	}
 	if m, ok := props["metadata"].(map[string]any); ok {
 		ins["metadata"] = map[string]any{"items": m["items"]}

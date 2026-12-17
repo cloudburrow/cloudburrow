@@ -118,12 +118,16 @@ Flags:
     	Dataflow API host port (0 = OS-assigned; default 9074)
   -port-dataform int
     	Dataform API host port (0 = OS-assigned; default 9058)
+  -port-datalineage int
+    	Data Lineage API (datalineage.googleapis.com) host port, gRPC and JSON, with bigquery (0 = OS-assigned; default 9081)
   -port-datamigration int
     	Database Migration Service API host port (0 = OS-assigned; default 9076)
   -port-dataproc int
     	Dataproc API (Serverless for Apache Spark) host port (0 = OS-assigned; default 9066)
   -port-datastore int
     	Datastore emulator host port (0 = OS-assigned; default 9011)
+  -port-datastream int
+    	Datastream API host port (0 = OS-assigned; default 9082)
   -port-datatransfer int
     	BigQuery Data Transfer Service host port (0 = OS-assigned; default 9034)
   -port-filestore int
@@ -211,7 +215,7 @@ Flags:
   -seed-file string
     	seed document (the /admin/seed body) applied when up starts
   -services string
-    	comma-separated services to start (default storage,pubsub,tasks,run,secretmanager; opt-in: firestore,datastore,bigtable,spanner,cloudsql,bigquery,memorystore,cloudsql-mysql,scheduler,logging,kms,backupdr,privateca,gke,monitoring,compute,workflows,parametermanager,dataform,apphub,trace,dataproc,alloydb,filestore,dataflow,datamigration,managedkafka)
+    	comma-separated services to start (default storage,pubsub,tasks,run,secretmanager; opt-in: firestore,datastore,bigtable,spanner,cloudsql,bigquery,memorystore,cloudsql-mysql,scheduler,logging,kms,backupdr,privateca,gke,monitoring,compute,workflows,parametermanager,dataform,apphub,trace,dataproc,alloydb,filestore,dataflow,datamigration,managedkafka,datastream)
   -shutdown-timeout duration
     	bounded time to drain on shutdown
   -state-dir string

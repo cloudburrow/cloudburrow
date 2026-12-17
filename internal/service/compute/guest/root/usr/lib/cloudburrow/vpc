@@ -36,7 +36,14 @@
 #     the address dialled and the instance's guest token), so the load
 #     balancer or proxy sees this instance as the connection's source;
 #     each UDP one (#2180) to a local udprelay, which carries each client's
-#     datagrams as one framed flow with the same kind of header.
+#     datagrams as one framed flow with the same kind of header;
+#   - additional network interfaces (#2838): "nic N VNI MTU ADDR MAC"
+#     makes vpcN, a VXLAN device on its own network's segment holding the
+#     interface's internal IP, with the route of its subnet ("nicroute N
+#     CIDR") and a permanent neighbour and forwarding entry per peer of
+#     that network ("nicpeer N IP MAC POD"); its firewall is the ruleset's
+#     table inet cloudburrow-nicN. The default route stays vpc0's, as
+#     Google's DHCP gives it to nic0 only.
 set -u
 URL="${CLOUDBURROW_GUEST_METADATA}/cloudburrow/vpc"
 RUN=/run/cloudburrow-vpc
@@ -62,6 +69,24 @@ apply() {
     fi
     echo "$vni" > "$RUN/vni"
   fi
+  # The additional interfaces' devices too (#2838): mirroring duplicates
+  # on them as well. One gone from the configuration goes.
+  sed -n 's/^nic //p' "$RUN/conf" > "$RUN/nics"
+  for d in /sys/class/net/vpc[1-9]; do
+    [ -e "$d" ] || continue
+    n=${d##*/vpc}
+    grep -q "^$n " "$RUN/nics" || { ip link del "vpc$n"; rm -f "$RUN/vni$n" "$RUN/routes$n" "$RUN/peers$n"; }
+  done
+  while read -r n nvni _; do
+    if [ "$(cat "$RUN/vni$n" 2>/dev/null)" != "$nvni" ] || ! ip link show "vpc$n" >/dev/null 2>&1; then
+      ip link del "vpc$n" 2>/dev/null
+      if ! ip link add "vpc$n" type vxlan id "$nvni" dstport 4789 dev eth0 nolearning; then
+        log "cannot make vpc$n"
+        return 1
+      fi
+      echo "$nvni" > "$RUN/vni$n"
+    fi
+  done < "$RUN/nics"
   sed -n '/^nft$/,$p' "$RUN/conf" | sed 1d > "$RUN/ruleset"
   # Packet Mirroring's tables ip and ip6 cloudburrow-mirror
   # (packetmirroring.go) follow the firewall's in the ruleset, and are
@@ -69,6 +94,9 @@ apply() {
   { echo "table inet cloudburrow"; echo "delete table inet cloudburrow"
     echo "table ip cloudburrow-mirror"; echo "delete table ip cloudburrow-mirror"
     echo "table ip6 cloudburrow-mirror"; echo "delete table ip6 cloudburrow-mirror"
+    for n in 1 2 3 4 5 6 7 8 9; do
+      echo "table inet cloudburrow-nic$n"; echo "delete table inet cloudburrow-nic$n"
+    done
     cat "$RUN/ruleset"; } > "$RUN/ruleset.nft"
   if ! nft -f "$RUN/ruleset.nft" 2> "$RUN/nft.err"; then
     log "cannot apply the firewall rules: $(sed -n 's/.*Error: //p' "$RUN/nft.err" | head -n 1)"
@@ -384,8 +412,51 @@ apply() {
     esac
   fi
   log "vpc0 $addr ${addr6:+$addr6 }(VNI $vni), $(wc -l < "$RUN/peers") peers, $(grep -c ' comment ' "$RUN/ruleset") firewall entries"
+  nics "$max"
   tunnel "$mtu"
   relays
+}
+
+# nics keeps each additional interface's vpcN (#2838), made before the
+# ruleset (apply): its MAC, MTU (at most $1, what the underlay carries)
+# and address, its subnet's route, and its peers' neighbour and
+# forwarding entries. Only the routes this script put there before are
+# taken away: one the guest adds itself (to another subnet of the
+# interface's network, as Google's guide has it) stays.
+nics() {
+  while read -r n nvni nmtu naddr nmac; do
+    dev=vpc$n
+    [ "$nmtu" -gt "$1" ] && nmtu=$1
+    echo 1 > "/proc/sys/net/ipv6/conf/$dev/disable_ipv6" 2>/dev/null
+    ip link set "$dev" address "$nmac" mtu "$nmtu" up
+    ip -4 addr show dev "$dev" | sed -n 's/.* inet \([0-9.]*\)\/.*/\1/p' | while read -r a; do
+      [ "$a" = "$naddr" ] || ip addr del "$a/32" dev "$dev"
+    done
+    ip addr replace "$naddr/32" dev "$dev"
+    sed -n "s/^nicroute $n //p" "$RUN/conf" > "$RUN/routes$n.new"
+    if [ -f "$RUN/routes$n" ]; then
+      while read -r cidr; do
+        grep -qx "$cidr" "$RUN/routes$n.new" || ip route del "$cidr" dev "$dev" 2>/dev/null
+      done < "$RUN/routes$n"
+    fi
+    mv "$RUN/routes$n.new" "$RUN/routes$n"
+    while read -r cidr; do
+      ip route replace "$cidr" dev "$dev" scope link src "$naddr"
+    done < "$RUN/routes$n"
+    sed -n "s/^nicpeer $n //p" "$RUN/conf" > "$RUN/peers$n"
+    while read -r ip pmac pod; do
+      ip neigh replace "$ip" lladdr "$pmac" dev "$dev" nud permanent
+      bridge fdb replace "$pmac" dev "$dev" dst "$pod" self permanent
+    done < "$RUN/peers$n"
+    ip -4 neigh show dev "$dev" | while read -r ip _; do
+      grep -q "^$ip " "$RUN/peers$n" || ip neigh del "$ip" dev "$dev"
+    done
+    bridge fdb show dev "$dev" | while read -r pmac kw dst _; do
+      [ "$kw" = dst ] || continue
+      case "$pmac" in 42:01:*) grep -q " $pmac " "$RUN/peers$n" || bridge fdb del "$pmac" dev "$dev" dst "$dst" self ;; esac
+    done
+    log "$dev $naddr (VNI $nvni), $(wc -l < "$RUN/peers$n") peers"
+  done < "$RUN/nics"
 }
 
 # tunnel keeps a Cloud VPN tunnel endpoint's vpn0 (#2383): "tunnel VNI

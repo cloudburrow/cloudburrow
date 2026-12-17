@@ -48,6 +48,10 @@ var serviceAgents = map[string]string{
 	// key (docs.cloud.google.com/secret-manager/parameter-manager/docs/cmek).
 	"parametermanager.googleapis.com": "gcp-sa-pm.iam.gserviceaccount.com",
 	"dataform.googleapis.com":         "gcp-sa-dataform.iam.gserviceaccount.com",
+	// Cloud Dataplex Service Agent, service-NUMBER@gcp-sa-dataplex, a
+	// lake's serviceAccount (#3041; docs.cloud.google.com/iam/docs/service-agents
+	// and dataplex/docs/create-lake, read 2026-12-16).
+	"dataplex.googleapis.com": "gcp-sa-dataplex.iam.gserviceaccount.com",
 	// Dataproc Service Agent, service-NUMBER@dataproc-accounts (#2156;
 	// docs.cloud.google.com/iam/docs/service-agents, read 2026-11-22).
 	"dataproc.googleapis.com": "dataproc-accounts.iam.gserviceaccount.com",
@@ -118,6 +122,17 @@ var serviceAgents = map[string]string{
 	"sqladmin.googleapis.com": "gcp-sa-cloud-sql.iam.gserviceaccount.com",
 	// Analytics Hub Service Agent (#1960); https://cloud.google.com/iam/docs/service-agents
 	"analyticshub.googleapis.com": "gcp-sa-analyticshub.iam.gserviceaccount.com",
+	// Data Lineage Service Agent (#2783), primary; https://docs.cloud.google.com/iam/docs/service-agents
+	// (read 2026-12-16).
+	"datalineage.googleapis.com": "gcp-sa-datalineage.iam.gserviceaccount.com",
+	// Cloud Data Loss Prevention Service Agent (#2571), primary,
+	// service-NUMBER@dlp-api; https://docs.cloud.google.com/iam/docs/service-agents
+	// (read 2026-12-16).
+	"dlp.googleapis.com": "dlp-api.iam.gserviceaccount.com",
+	// Cloud Datastream Service Account (#3040), primary,
+	// service-NUMBER@gcp-sa-datastream; https://docs.cloud.google.com/iam/docs/service-agents
+	// (read 2026-12-16).
+	"datastream.googleapis.com": "gcp-sa-datastream.iam.gserviceaccount.com",
 	// Cloud Tasks Service Account.
 	"cloudtasks.googleapis.com": "gcp-sa-cloudtasks.iam.gserviceaccount.com",
 	// BigQuery Data Transfer Service Agent (#1948); https://cloud.google.com/iam/docs/service-agents

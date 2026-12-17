@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 	"unsafe"
 
 	"cloud.google.com/go/logging/apiv2/loggingpb"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // TestStoreSpillsBytes2875: the store holds no more than its resident
@@ -18,7 +20,7 @@ import (
 // reset, a project's purge and DeleteLog give their bytes back, on disk
 // too.
 func TestStoreSpillsBytes2875(t *testing.T) {
-	s := NewStore(DefaultLimit)
+	s := NewStore()
 	if s.residentLimit != DefaultResidentBytes {
 		t.Fatalf("resident limit %d, want %d", s.residentLimit, DefaultResidentBytes)
 	}
@@ -78,11 +80,11 @@ func TestStoreSpillsBytes2875(t *testing.T) {
 	}
 }
 
-// TestStoreSpillCompacts2875: the count bound's evictions leave dead
-// records in the spill file, which is rewritten without them once they
-// are most of it, and every entry still held reads back whole.
+// TestStoreSpillCompacts2875: entries aged out (retention.go, #2895)
+// leave dead records in the spill file, which is rewritten without them
+// once they are most of it, and every entry still held reads back whole.
 func TestStoreSpillCompacts2875(t *testing.T) {
-	s := NewStore(40)
+	s := NewStore()
 	s.SetSpillDir(t.TempDir())
 	s.SetResidentLimit(1 << 20)
 	// Random-ish text, so zstd keeps most of each 256 KiB: 400 entries
@@ -98,9 +100,14 @@ func TestStoreSpillCompacts2875(t *testing.T) {
 		}
 		return b.String()
 	}
+	base := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	for i := 0; i < 400; i++ {
 		s.append([]*loggingpb.LogEntry{{LogName: "projects/p/logs/l", InsertId: fmt.Sprint(i),
-			Payload: &loggingpb.LogEntry_TextPayload{TextPayload: text(i)}}}, nil)
+			Timestamp: timestamppb.New(base.Add(time.Duration(i) * time.Second)),
+			Payload:   &loggingpb.LogEntry_TextPayload{TextPayload: text(i)}}}, nil)
+		// The newest 40 are inside the retention.
+		cutoff := base.Add(time.Duration(i-39) * time.Second)
+		s.expire(func(e *loggingpb.LogEntry, _ *route) bool { return !e.GetTimestamp().AsTime().Before(cutoff) })
 	}
 	if s.spill == nil || s.spill.end > max(spillCompactMin, 2*s.spill.live) {
 		t.Fatalf("spill file not compacted: %+v", s.spill)

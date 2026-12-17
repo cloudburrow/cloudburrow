@@ -316,7 +316,7 @@ COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetw
   NCCTrafficAcrossSpokes2400 NCCHybridSpokeOverHAVPN2400 NCCPolicyBasedRouteThroughBackends2400
   NCCPolicyBasedRouteFromAVLANAttachment2425 NCCPolicyBasedRoutesHashPerRoute2425
   ServiceNetworkingProducerDNSZoneFromVM2502 ExternalIPv6SubnetHalves2557 PacketMirroringToACollectorVM2562
-  PacketMirroringGKENodes2562"
+  PacketMirroringGKENodes2562 MultiNICPacketMirroring2838"
 COMPAT_VPC_VM_TESTS="^Test($(echo "$COMPAT_VPC_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 
 # The nightly spark shard's tests (COMPAT_SPARK_TESTS): BigQuery's Spark
@@ -1049,7 +1049,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # takes gke's fullest part to 485 s at 37 parts: gke to 38
 # (compat_part_items and compat_part_seconds, each part checked), at
 # most 480 s (gke 6/38).
-COMPAT_SHARD_PARTS="storage:13 served:30 gke:39 gkeupgrade:8 computevms:12 vpcvms:20 run:31 crossservice:38 scale:9 emulators:14 memorystore:19 sql:35 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
+# #2838 (2026-12-16): TestMultiNICPacketMirroring2838 (200 s, an estimate)
+# takes vpcvms's fullest part to 481 s at 20 parts: vpcvms to 21
+# (compat_part_items and compat_part_seconds, each part checked).
+COMPAT_SHARD_PARTS="storage:13 served:30 gke:39 gkeupgrade:8 computevms:12 vpcvms:21 run:31 crossservice:38 scale:9 emulators:14 memorystore:19 sql:36 sqlreplicas:21 alloydb:24 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
 # COMPAT_PART_SECONDS: the most seconds of tests (compat_part_seconds) a
 # part may plan, unless one test alone plans more (it cannot be split):
 # 480 s, which with a median setup (about 110 s) and `up` (about 60 s)
@@ -1125,7 +1128,7 @@ CI_PREFETCH_ON_DEMAND=--on-demand=gke,dataflow,dataform
 # the tests' code (an image project, an instance create or template,
 # transitively through the helpers they call).
 COMPAT_VM_SIDE_SHARDS="memorystore sql sqlreplicas alloydb alloydbmetrics"
-COMPAT_VM_IMAGE_TESTS='^Test(AlloyDBPrivateIPReachableFromAVM|BackupDRComputeCMEKVaultRoundTrip|BackupDRComputeRestoresThroughThePages|BackupDRComputeVMAndDiskRoundTrip|BackupDRRegionalDiskRoundTrip|BackupDRRestoreEncryptionKeys1524|BackupDRVMRestoreHyperdiskPerf2491|CloudSQLConnectorEnforcementAndReplica1524|CloudSQLConnectorsPSCJavaPythonNodeMySQL2348|CloudSQLConnectorsPSCJavaPythonNodePostgres2348|CloudSQLMySQLVectorPrivateIPFromAVM2545|CloudSQLPrivateIPAndPSCReachableFromAVM|CloudSQLReadPoolConnectorPSCMySQL|CloudSQLReadPoolConnectorPSCPostgres|CloudSQLReadPoolPrivateServiceConnect|DataMigrationGenerateSshScriptRuns|GcloudBackupDRRestoreCompute|TerraformBackupDRCompute|ValkeyPscEndpointsFromAVM2543|VectorSearchPrivateEndpointsFromAVM)$'
+COMPAT_VM_IMAGE_TESTS='^Test(AlloyDBPrivateIPReachableFromAVM|BackupDRComputeCMEKVaultRoundTrip|BackupDRComputeRestoresThroughThePages|BackupDRComputeVMAndDiskRoundTrip|BackupDRRegionalDiskRoundTrip|BackupDRRestoreEncryptionKeys1524|BackupDRRestoreInstanceEncryptionKey2568|ComputeReservationsAndBackupDRRestore3053|BackupDRVMRestoreHyperdiskPerf2491|CloudSQLConnectorEnforcementAndReplica1524|CloudSQLConnectorsPSCJavaPythonNodeMySQL2348|CloudSQLConnectorsPSCJavaPythonNodePostgres2348|CloudSQLMySQLVectorPrivateIPFromAVM2545|CloudSQLPrivateIPAndPSCReachableFromAVM|CloudSQLReadPoolConnectorPSCMySQL|CloudSQLReadPoolConnectorPSCPostgres|CloudSQLReadPoolPrivateServiceConnect|DataMigrationGenerateSshScriptRuns|GcloudBackupDRRestoreCompute|TerraformBackupDRCompute|ValkeyPscEndpointsFromAVM2543|VectorSearchPrivateEndpointsFromAVM)$'
 # The compat tests' own images (test/compat/testdata/<name>, built from
 # their Dockerfiles with Maven, pip and npm installs), which ci.yml's and
 # nightly-sql-ephemeral.yml's test-images job builds once a run
@@ -1160,7 +1163,7 @@ COMPAT_MAVEN_FIXTURE_TESTS_relayclients='^TestRelayServesOfficialClientsByName(O
 COMPAT_MAVEN_FIXTURE_TESTS_pkgtools='^TestCloudAsset2366Packages$'
 COMPAT_MAVEN_FIXTURE_TESTS_dataflowjava='^TestJavaDataflow'
 COMPAT_MAVEN_FIXTURE_TESTS_dataflowexpansion='^Test(PythonDataflow(BigtableRead|BeamYAMLJavaProvider)|GoDataflowBigQuery(Read)?)$'
-COMPAT_MAVEN_FIXTURE_TESTS_dataflowjdbc='^TestDataflowProvidedJdbcToBigQuery$'
+COMPAT_MAVEN_FIXTURE_TESTS_dataflowjdbc='^(TestDataflowProvidedJdbcToBigQuery|TestDataflowProvidedDataplex)$'
 # The compat tests that download a pinned Apache release (#2922, test/compat's
 # apacheDownload: HBase's, for the Bigtable change streams to HBase
 # template): a part with one fetches the Apache downloads first
@@ -1322,7 +1325,7 @@ COMPAT_SQL_REPLICA_TESTS='^Test[A-Za-z]*SQL[A-Za-z0-9]*(HighAvailability|Replica
 # The alloydb shard's tests: AlloyDB's own, gcloud's and Terraform's, Backup
 # and DR's of AlloyDB, and Database Migration Service's, whose destinations
 # are this instance's Cloud SQL instances and AlloyDB clusters.
-COMPAT_SQL_ALLOYDB_TESTS='^Test(AlloyDB|GcloudAlloyDB|TerraformAlloyDB|BackupDRAlloyDB|DataMigration|GcloudDatabaseMigration)[A-Za-z0-9_]*$'
+COMPAT_SQL_ALLOYDB_TESTS='^Test(AlloyDB|GcloudAlloyDB|TerraformAlloyDB|BackupDRAlloyDB|DataMigration|GcloudDatabaseMigration|Datastream)[A-Za-z0-9_]*$'
 # And alloydbmetrics, the instance a fourth time, for pgAudit's and read
 # pool autoscaling's tests (#2278), about 400 s (an autoscaled pool starts
 # a server for each node it adds), which the alloydb shard skips: it was
@@ -1871,6 +1874,8 @@ compat_shard() {
       # balancers in front of its Cloud Run services and VMs.
       # trace (#2118): Cloud Run's request spans, exported by Knative's
       # queue-proxy to Cloud Trace, read back as RUN_TRACE.
+      # The Data Lineage API (#2783), served with BigQuery, as DATALINEAGE:
+      # its suite and Dataform's OpenLineage events.
       SERVICES=run,secretmanager,tasks,storage,pubsub,firestore,datastore,gke,memorystore,kms,scheduler,logging,bigquery,cloudsql,cloudsql-mysql,workflows,monitoring,dataform,apphub,trace,compute
       # Cloud Run (#336). For the revisions that reach Storage and Pub/Sub
       # with no client options (#576) and call KMS, Scheduler and Logging
@@ -1912,7 +1917,7 @@ compat_shard() {
       # RUN_MONITORING (#2214): Vertex AI Model Monitoring's alerts, read
       # through this instance's Cloud Monitoring (the Monitoring suite keeps
       # to served).
-      TEST_VARS+=,RUN,SECRETS,TASKS,RUN_STORAGE,RUN_PUBSUB,RUN_FIRESTORE,RUN_DATASTORE,RUN_GKE,RUN_MEMORYSTORE_ADMIN,RUN_KMS,RUN_LOCALAI,RUN_SCHEDULER,RUN_LOGGING,RUN_BIGQUERY,RUN_SQLADMIN,RUN_RESOURCEMANAGER,RUN_SERVICEUSAGE,RUN_APIKEYS,RUN_MYSQL,MYSQL_PASSWORD,CLOUDSQL_PASSWORD,BIGQUERY_PROJECT,APPENGINE_URL,WORKFLOWS,DATAFORM,APPHUB,RUN_TRACE,RUN_COMPUTE,RUN_MONITORING
+      TEST_VARS+=,RUN,SECRETS,TASKS,RUN_STORAGE,RUN_PUBSUB,RUN_FIRESTORE,RUN_DATASTORE,RUN_GKE,RUN_MEMORYSTORE_ADMIN,RUN_KMS,RUN_LOCALAI,RUN_SCHEDULER,RUN_LOGGING,RUN_BIGQUERY,RUN_SQLADMIN,RUN_RESOURCEMANAGER,RUN_SERVICEUSAGE,RUN_APIKEYS,RUN_MYSQL,MYSQL_PASSWORD,CLOUDSQL_PASSWORD,BIGQUERY_PROJECT,APPENGINE_URL,WORKFLOWS,DATAFORM,DATALINEAGE,APPHUB,RUN_TRACE,RUN_COMPUTE,RUN_MONITORING
       # The Cloud SQL connector listener when --cloudsql-connector moved it
       # (empty, so unset, in CI): never another instance's 3307 (#3031).
       TEST_VARS+=,CLOUDSQL_CONNECTOR
@@ -2339,8 +2344,10 @@ compat_shard() {
       # pooling's metrics; MONITORING is not exported, so the Monitoring
       # suites stay in theirs.
       # Database Migration Service (#2252), whose destinations are this
-      # shard's Cloud SQL instances and AlloyDB clusters.
-      SERVICES=cloudsql,cloudsql-mysql,backupdr,storage,secretmanager,kms,privateca,logging,compute,monitoring,alloydb,datamigration
+      # shard's Cloud SQL instances and AlloyDB clusters. Datastream
+      # (#3040), whose sources are this shard's Cloud SQL instances: its
+      # tests run in alloydb, with BigQuery.
+      SERVICES=cloudsql,cloudsql-mysql,backupdr,storage,secretmanager,kms,privateca,logging,compute,monitoring,alloydb,datamigration,datastream
       # AlloyDB's customer-managed keys checked every 10 s, not Google's
       # five minutes, and its encrypted volumes started at 512 MiB, not
       # 10 GiB, so TestAlloyDBCMEK sees a cluster stop and start and
@@ -2361,6 +2368,9 @@ compat_shard() {
         # project BigQuery serves.
         SERVICES+=,bigquery
         TEST_VARS+=,ALLOYDB_BIGQUERY,BIGQUERY_PROJECT
+        # Datastream (#3040): its streams write NOPUBSUB_STORAGE's Cloud
+        # Storage and ALLOYDB_BIGQUERY's BigQuery.
+        TEST_VARS+=,DATASTREAM
       elif [ "$1" = alloydbmetrics ]; then
         COMPAT_RUN=$COMPAT_SQL_ALLOYDB_METRICS_TESTS
       else
@@ -2742,7 +2752,8 @@ export SPANNER_DISABLE_BUILTIN_METRICS=true
 # shard's SERVICES, comma-separated) has cloudsql-mysql, MySQL's (#2732:
 # every MySQL 8.0.36+ server runs its version's Agent Platform integration
 # image): mysql-8.4, the version the suites' MySQL helpers start, and
-# mysql-8.0 when those functions name MYSQL_8_0 or MYSQL_8_0_36 and later.
+# mysql-8.0 when those functions name MYSQL_8_0 or MYSQL_8_0_36 and later,
+# and mysql-9.7 when they name MYSQL_9_7 (#3027).
 # Ascending, space-separated. A version a test reaches through a helper
 # alone is built by the instance on its first server, about a minute on a
 # runner, not missed.
@@ -2763,6 +2774,7 @@ compat_part_cloudsql_majors() {
         if (v == "MYSQL_8_0" || substr(v, 11) + 0 >= 36) my80 = 1
         s = substr(s, RSTART + RLENGTH)
       }
+      if ($0 ~ /MYSQL_9_7/) my97 = 1
     }
     END {
       m["17"] = 1
@@ -2771,6 +2783,7 @@ compat_part_cloudsql_majors() {
       if (mysql) {
         if (my80) out = out " mysql-8.0"
         out = out " mysql-8.4"
+        if (my97) out = out " mysql-9.7"
       }
       print out
     }' "$items" "$root"/test/compat/*_test.go "$root"/test/browser/*_test.go

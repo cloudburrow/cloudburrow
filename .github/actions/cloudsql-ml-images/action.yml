@@ -2,9 +2,9 @@ name: Cloud SQL google_ml_integration image
 description: >-
   Builds one version's Cloud SQL ML image (go run ./tools/cloudsqlmlimages):
   a PostgreSQL major's google_ml_integration image (#2420, #2429), which
-  every PostgreSQL 12+ Cloud SQL server runs (#2556), or, for mysql-8.0 and
-  mysql-8.4, that MySQL version's Agent Platform integration image (#2428),
-  which every MySQL 8.0.36+ server runs (#2732), and uploads it as the
+  every PostgreSQL 12+ Cloud SQL server runs (#2556), or, for mysql-8.0,
+  mysql-8.4 and mysql-9.7, that MySQL version's Agent Platform integration
+  image (#2428), which every MySQL 8.0.36+ server runs (#2732, 9.7 #3027), and uploads it as the
   cloudsql-ml-images-<major> artifact, which the parts whose instance
   serves Cloud SQL load (.github/actions/load-cloudsql-ml-images) instead
   of building it on their first server of that version. ci.yml's
@@ -13,7 +13,7 @@ description: >-
 inputs:
   major:
     description: >-
-      The PostgreSQL major version, or mysql-8.0 or mysql-8.4 (the job's
+      The PostgreSQL major version, or mysql-8.0, mysql-8.4 or mysql-9.7 (the job's
       matrix.major).
     required: true
 runs:
@@ -40,6 +40,7 @@ runs:
         case "$MAJOR" in
           mysql-8.0) version=MYSQL_8_0 ;;
           mysql-8.4) version=MYSQL_8_4 ;;
+          mysql-9.7) version=MYSQL_9_7 ;;
           *) version="POSTGRES_$MAJOR" ;;
         esac
         mkdir -p "$RUNNER_TEMP/cloudsql-ml-images"

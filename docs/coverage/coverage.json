@@ -769,7 +769,7 @@
           "test/compat/terraform_cicd_test.go:218 TestTerraformRunServiceCloudSQLVolume",
           "test/compat/terraform_run_more_test.go:28 TestTerraformRunVolumesAndServiceAccount",
           "test/compat/vpcaccess2140_test.go:244 TestRunVPCEgressThroughTheGoClient2140",
-          "test/compat/vpctraffic2140_test.go:322 TestRunReachesVMsThroughConnectorsAndDirectVPCEgress2140"
+          "test/compat/vpctraffic2140_test.go:324 TestRunReachesVMsThroughConnectorsAndDirectVPCEgress2140"
         ]
       },
       {
@@ -785,7 +785,7 @@
           "test/compat/runvolumegc_test.go:204 TestRunNFSVolumeObjectsGoWithTheirLastService",
           "test/compat/terraform_cicd_test.go:218 TestTerraformRunServiceCloudSQLVolume",
           "test/compat/terraform_run_more_test.go:28 TestTerraformRunVolumesAndServiceAccount",
-          "test/compat/vpctraffic2140_test.go:322 TestRunReachesVMsThroughConnectorsAndDirectVPCEgress2140"
+          "test/compat/vpctraffic2140_test.go:324 TestRunReachesVMsThroughConnectorsAndDirectVPCEgress2140"
         ]
       },
       {
@@ -7494,6 +7494,7 @@
         "method": "google.cloud.aiplatform.v1.IndexService/RemoveDatapoints",
         "status": "Verified",
         "tests": [
+          "test/compat/dataflowvectorsearch2569_test.go:42 TestDataflowProvidedBigtableChangeStreamsToVectorSearch",
           "test/compat/vectorsearch2360_test.go:433 TestGcloudAIVectorSearch",
           "test/compat/vectorsearch2360_test.go:719 TestPythonAIPlatformVectorSearch",
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
@@ -7513,6 +7514,7 @@
         "method": "google.cloud.aiplatform.v1.IndexService/UpsertDatapoints",
         "status": "Verified",
         "tests": [
+          "test/compat/dataflowvectorsearch2569_test.go:42 TestDataflowProvidedBigtableChangeStreamsToVectorSearch",
           "test/compat/vectorsearch2360_test.go:433 TestGcloudAIVectorSearch",
           "test/compat/vectorsearch2360_test.go:719 TestPythonAIPlatformVectorSearch",
           "test/compat/vectorsearch2360_test.go:81 TestVectorSearch",
@@ -17890,6 +17892,8 @@
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
           "test/compat/cloudsqlmysql84charsethandshake3047_test.go:34 TestCloudSQLMySQL84SkipCharsetHandshake3047",
+          "test/compat/cloudsqlmysql97_2829_test.go:37 TestCloudSQLMySQL97_2829",
+          "test/compat/cloudsqlmysql97vector3027_test.go:66 TestCloudSQLMySQL97Vector3027",
           "test/compat/cloudsqlmysqlvectorclient2545_test.go:40 TestCloudSQLMySQLVectorMySQLClient2545",
           "test/compat/cloudsqlmysqlvectornearest2666_test.go:41 TestCloudSQLMySQLVectorNearestTo2666",
           "test/compat/cloudsqlmysqlvectorpreview2666_test.go:46 TestCloudSQLMySQLVectorPreviewProcedures2666",
@@ -17942,6 +17946,8 @@
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
           "test/compat/cloudsqlmysql84charsethandshake3047_test.go:34 TestCloudSQLMySQL84SkipCharsetHandshake3047",
+          "test/compat/cloudsqlmysql97_2829_test.go:37 TestCloudSQLMySQL97_2829",
+          "test/compat/cloudsqlmysql97vector3027_test.go:66 TestCloudSQLMySQL97Vector3027",
           "test/compat/cloudsqlmysqlvectorclient2545_test.go:40 TestCloudSQLMySQLVectorMySQLClient2545",
           "test/compat/cloudsqlmysqlvectornearest2666_test.go:41 TestCloudSQLMySQLVectorNearestTo2666",
           "test/compat/cloudsqlmysqlvectorpreview2666_test.go:46 TestCloudSQLMySQLVectorPreviewProcedures2666",
@@ -18046,6 +18052,7 @@
         "method": "sql.flags.list",
         "status": "Verified",
         "tests": [
+          "test/compat/cloudsqlmysql97_2829_test.go:37 TestCloudSQLMySQL97_2829",
           "test/compat/cloudsqlmysqlvectorindex2460_test.go:38 TestCloudSQLMySQLVectorIndex2460",
           "test/compat/cloudsqltransfers_test.go:349 TestSQLAdminTiersAndFlags",
           "test/compat/cloudsqlversions_test.go:118 TestCloudSQLDatabaseVersions",
@@ -18186,6 +18193,9 @@
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
           "test/compat/cloudsqlmysql84charsethandshake3047_test.go:34 TestCloudSQLMySQL84SkipCharsetHandshake3047",
+          "test/compat/cloudsqlmysql97_2829_test.go:37 TestCloudSQLMySQL97_2829",
+          "test/compat/cloudsqlmysql97vector3027_test.go:215 TestCloudSQLMySQL97VectorUpgrade3027",
+          "test/compat/cloudsqlmysql97vector3027_test.go:66 TestCloudSQLMySQL97Vector3027",
           "test/compat/cloudsqlmysqlml2428_test.go:30 TestCloudSQLMySQLMLIntegration2428",
           "test/compat/cloudsqlmysqlml2428_test.go:39 TestCloudSQLMySQLMLIntegration84_2454",
           "test/compat/cloudsqlmysqlml2732_test.go:30 TestCloudSQLMySQLMLEveryServer2732",
@@ -18366,6 +18376,9 @@
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
           "test/compat/cloudsqlmysql84charsethandshake3047_test.go:34 TestCloudSQLMySQL84SkipCharsetHandshake3047",
+          "test/compat/cloudsqlmysql97_2829_test.go:37 TestCloudSQLMySQL97_2829",
+          "test/compat/cloudsqlmysql97vector3027_test.go:215 TestCloudSQLMySQL97VectorUpgrade3027",
+          "test/compat/cloudsqlmysql97vector3027_test.go:66 TestCloudSQLMySQL97Vector3027",
           "test/compat/cloudsqlmysqlml2428_test.go:30 TestCloudSQLMySQLMLIntegration2428",
           "test/compat/cloudsqlmysqlml2428_test.go:39 TestCloudSQLMySQLMLIntegration84_2454",
           "test/compat/cloudsqlmysqlml2732_test.go:30 TestCloudSQLMySQLMLEveryServer2732",
@@ -18511,6 +18524,9 @@
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
           "test/compat/cloudsqlmysql84charsethandshake3047_test.go:34 TestCloudSQLMySQL84SkipCharsetHandshake3047",
+          "test/compat/cloudsqlmysql97_2829_test.go:37 TestCloudSQLMySQL97_2829",
+          "test/compat/cloudsqlmysql97vector3027_test.go:215 TestCloudSQLMySQL97VectorUpgrade3027",
+          "test/compat/cloudsqlmysql97vector3027_test.go:66 TestCloudSQLMySQL97Vector3027",
           "test/compat/cloudsqlmysqlml2428_test.go:30 TestCloudSQLMySQLMLIntegration2428",
           "test/compat/cloudsqlmysqlml2428_test.go:39 TestCloudSQLMySQLMLIntegration84_2454",
           "test/compat/cloudsqlmysqlml2732_test.go:30 TestCloudSQLMySQLMLEveryServer2732",
@@ -18656,6 +18672,9 @@
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
           "test/compat/cloudsqlmysql84charsethandshake3047_test.go:34 TestCloudSQLMySQL84SkipCharsetHandshake3047",
+          "test/compat/cloudsqlmysql97_2829_test.go:37 TestCloudSQLMySQL97_2829",
+          "test/compat/cloudsqlmysql97vector3027_test.go:215 TestCloudSQLMySQL97VectorUpgrade3027",
+          "test/compat/cloudsqlmysql97vector3027_test.go:66 TestCloudSQLMySQL97Vector3027",
           "test/compat/cloudsqlmysqlml2428_test.go:30 TestCloudSQLMySQLMLIntegration2428",
           "test/compat/cloudsqlmysqlml2428_test.go:39 TestCloudSQLMySQLMLIntegration84_2454",
           "test/compat/cloudsqlmysqlpooling2141_test.go:37 TestCloudSQLMySQLManagedConnectionPooling",
@@ -18708,6 +18727,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudsqladminverbs_test.go:137 TestCloudSQLDataAPIAndFinalBackup",
+          "test/compat/cloudsqlmysql97_2829_test.go:37 TestCloudSQLMySQL97_2829",
+          "test/compat/cloudsqlmysql97vector3027_test.go:215 TestCloudSQLMySQL97VectorUpgrade3027",
           "test/compat/consolecloudsqldataapi_test.go:28 TestConsoleCloudSQLDataAPIAndProjectBackups"
         ]
       },
@@ -18904,6 +18925,9 @@
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
           "test/compat/cloudsqlmysql84charsethandshake3047_test.go:34 TestCloudSQLMySQL84SkipCharsetHandshake3047",
+          "test/compat/cloudsqlmysql97_2829_test.go:37 TestCloudSQLMySQL97_2829",
+          "test/compat/cloudsqlmysql97vector3027_test.go:215 TestCloudSQLMySQL97VectorUpgrade3027",
+          "test/compat/cloudsqlmysql97vector3027_test.go:66 TestCloudSQLMySQL97Vector3027",
           "test/compat/cloudsqlpasswordpolicy_test.go:27 TestCloudSQLPasswordValidationPolicy",
           "test/compat/cloudsqlphysical_test.go:41 TestCloudSQLExternalMySQLPhysical",
           "test/compat/cloudsqlphysical_test.go:54 TestCloudSQLExternalMySQL57Physical",
@@ -19114,6 +19138,7 @@
           "test/compat/cloudsqlinstances_test.go:58 TestCloudSQLInstanceWrites",
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
+          "test/compat/cloudsqlmysql97_2829_test.go:37 TestCloudSQLMySQL97_2829",
           "test/compat/cloudsqlmysqlpooling2141_test.go:37 TestCloudSQLMySQLManagedConnectionPooling",
           "test/compat/cloudsqlmysqlroot1993_test.go:113 TestCloudSQLMySQLRootDeleted",
           "test/compat/cloudsqlpasswordauth2208_test.go:66 TestCloudSQLPasswordAuthentication",
@@ -19458,8 +19483,8 @@
     "Key": "compute",
     "Title": "Compute Engine API (v1): VPC networking",
     "counts": {
-      "Unimplemented": 70,
-      "Verified": 645
+      "Unimplemented": 71,
+      "Verified": 655
     },
     "rows": [
       {
@@ -20294,7 +20319,7 @@
           "test/compat/servicedirectory3_test.go:377 TestIAMEnforcementGcloudForwardingRuleServiceDirectory2357",
           "test/compat/terraform_compute1578r9_test.go:40 TestTerraformComputeSnapshotTemplateAndTargetInstance",
           "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
-          "test/compat/vpctraffic2140_test.go:164 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
+          "test/compat/vpctraffic2140_test.go:166 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
       {
@@ -20319,7 +20344,7 @@
           "test/compat/terraform_compute1578r9_test.go:40 TestTerraformComputeSnapshotTemplateAndTargetInstance",
           "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
           "test/compat/valkeypscendpoints2543_test.go:67 TestValkeyPscEndpointsFromAVM2543",
-          "test/compat/vpctraffic2140_test.go:164 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
+          "test/compat/vpctraffic2140_test.go:166 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
       {
@@ -20339,7 +20364,7 @@
           "test/compat/servicedirectory3_test.go:377 TestIAMEnforcementGcloudForwardingRuleServiceDirectory2357",
           "test/compat/terraform_compute1578r9_test.go:40 TestTerraformComputeSnapshotTemplateAndTargetInstance",
           "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
-          "test/compat/vpctraffic2140_test.go:164 TestInternalLBAndPSCEndpointCarryVMTraffic2140",
+          "test/compat/vpctraffic2140_test.go:166 TestInternalLBAndPSCEndpointCarryVMTraffic2140",
           "test/compat/vpn2383_test.go:288 TestClassicVPNThroughTheGoClient2383"
         ]
       },
@@ -21083,7 +21108,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dns2350e_test.go:151 TestCloudDNSRound4FromVMs2350",
-          "test/compat/vpctraffic2140_test.go:164 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
+          "test/compat/vpctraffic2140_test.go:166 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
       {
@@ -21115,7 +21140,7 @@
         "tests": [
           "test/compat/dns2350e_test.go:151 TestCloudDNSRound4FromVMs2350",
           "test/compat/terraform_vpc1578_test.go:1096 TestTerraformComputeRegionalProxiesAndGroups",
-          "test/compat/vpctraffic2140_test.go:164 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
+          "test/compat/vpctraffic2140_test.go:166 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
       {
@@ -21286,12 +21311,14 @@
         "status": "Verified",
         "tests": [
           "test/compat/backupdrcompute_test.go:57 TestBackupDRComputeVMAndDiskRoundTrip",
+          "test/compat/backupdrinstancekey2568_test.go:40 TestBackupDRRestoreInstanceEncryptionKey2568",
           "test/compat/backupdrupserthyperdisk2413_test.go:331 TestBackupDRVMRestoreHyperdiskPerf2491",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
           "test/compat/computeconcurrentboot2250_test.go:34 TestComputeConcurrentVMBootsAnswerSSH2250",
           "test/compat/computemigabandon2319_test.go:44 TestComputeMIGAbandonInstances2319",
           "test/compat/computemigconfig2319_test.go:39 TestComputeMIGAllInstancesConfig2319",
           "test/compat/computereopen2572_test.go:204 TestComputeReopenAcrossRestart2572",
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053",
           "test/compat/computetunnels2679_test.go:231 TestComputeTunnelsAcrossRestart2679",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
@@ -21302,6 +21329,7 @@
           "test/compat/gkelbipv6_2481_test.go:60 TestGcloudContainerDualStackIPv6FromAVM2481",
           "test/compat/gkerepairranges_2499_test.go:64 TestGKEDualStackNodeAutoRepairKeepsItsRanges2499",
           "test/compat/ipv6halves_2557_test.go:35 TestExternalIPv6SubnetHalves2557",
+          "test/compat/multinic2838_test.go:34 TestMultiNICPacketMirroring2838",
           "test/compat/vpcipv6_2140_test.go:45 TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140"
         ]
       },
@@ -21357,6 +21385,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/backupdrcompute_test.go:57 TestBackupDRComputeVMAndDiskRoundTrip",
+          "test/compat/backupdrinstancekey2568_test.go:40 TestBackupDRRestoreInstanceEncryptionKey2568",
           "test/compat/backupdrrestorekeys1524_test.go:53 TestBackupDRRestoreEncryptionKeys1524",
           "test/compat/backupdrupserthyperdisk2413_test.go:331 TestBackupDRVMRestoreHyperdiskPerf2491",
           "test/compat/backupdrvaultcmek2321_test.go:280 TestBackupDRComputeCMEKVaultRoundTrip",
@@ -21373,6 +21402,7 @@
           "test/compat/computeimagevdisk_test.go:43 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
           "test/compat/computeimagevdisk_test.go:55 TestComputeImageImportFromAVHDThroughTheGoClient",
           "test/compat/computepublicimages2759_test.go:24 TestComputeVMFromEachPublicImage2759",
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
           "test/compat/gkeipv6nodes_2483_test.go:38 TestGKEDualStackCrossClusterIPv6_2483",
@@ -21380,6 +21410,7 @@
           "test/compat/gkelbipv6hold_2542_test.go:37 TestGKEILBIPv6HoldAndEndpointType2542",
           "test/compat/ipv6halves_2557_test.go:35 TestExternalIPv6SubnetHalves2557",
           "test/compat/managedkafka2358e_test.go:40 TestManagedKafkaFromVMs",
+          "test/compat/multinic2838_test.go:34 TestMultiNICPacketMirroring2838",
           "test/compat/relayvmguest2689_test.go:31 TestComputeVMGuestCurlsGoogleAPIsByName2689",
           "test/compat/routerbgp2140_test.go:37 TestCloudRouterBGPWithARouterApplianceVM2140",
           "test/compat/routers2140_test.go:211 TestCloudNATGivesVMsWithoutExternalIPsEgress",
@@ -21419,6 +21450,7 @@
         "method": "compute.instances.resume",
         "status": "Verified",
         "tests": [
+          "test/compat/backupdrinstancekey2568_test.go:40 TestBackupDRRestoreInstanceEncryptionKey2568",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
         ]
       },
@@ -21509,6 +21541,7 @@
           "test/compat/computediskencryption_test.go:224 TestComputeDiskCMEKSealedAndKeyStateThroughTheGoClient",
           "test/compat/computediskencryption_test.go:290 TestComputeDiskCSEKStartWithEncryptionKeyThroughTheGoClient",
           "test/compat/computereopen2572_test.go:204 TestComputeReopenAcrossRestart2572",
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
         ]
       },
@@ -21535,6 +21568,7 @@
           "test/compat/computediskencryption_test.go:427 TestComputeInstanceScheduleStartsTheVMThroughTheGoClient",
           "test/compat/computemigrepair2220_test.go:34 TestComputeMIGRepairs2220",
           "test/compat/computemigrepairzone2275_test.go:39 TestComputeMIGRepairZone2275",
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
         ]
       },
@@ -21542,6 +21576,7 @@
         "method": "compute.instances.suspend",
         "status": "Verified",
         "tests": [
+          "test/compat/backupdrinstancekey2568_test.go:40 TestBackupDRRestoreInstanceEncryptionKey2568",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
         ]
       },
@@ -22241,6 +22276,7 @@
         "method": "compute.packetMirrorings.delete",
         "status": "Verified",
         "tests": [
+          "test/compat/multinic2838_test.go:34 TestMultiNICPacketMirroring2838",
           "test/compat/packetmirroring2562_test.go:35 TestPacketMirroringToACollectorVM2562"
         ]
       },
@@ -22255,6 +22291,7 @@
         "method": "compute.packetMirrorings.insert",
         "status": "Verified",
         "tests": [
+          "test/compat/multinic2838_test.go:34 TestMultiNICPacketMirroring2838",
           "test/compat/packetmirroring2562_test.go:35 TestPacketMirroringToACollectorVM2562"
         ]
       },
@@ -22431,7 +22468,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/connectiondraining2226_test.go:329 TestTerraformComputeConnectionDraining2226",
-          "test/compat/vpctraffic2140_test.go:164 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
+          "test/compat/vpctraffic2140_test.go:166 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
       {
@@ -22466,7 +22503,7 @@
           "test/compat/connectiondraining2226_test.go:329 TestTerraformComputeConnectionDraining2226",
           "test/compat/gkelbfollowups2427_test.go:49 TestGKELoadBalancerFollowUps2427",
           "test/compat/lbipv6rules2140_test.go:33 TestRegionalAndInternalIPv6ForwardingRules2140",
-          "test/compat/vpctraffic2140_test.go:164 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
+          "test/compat/vpctraffic2140_test.go:166 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
       {
@@ -22681,7 +22718,7 @@
         "method": "compute.regionHealthChecks.delete",
         "status": "Verified",
         "tests": [
-          "test/compat/vpctraffic2140_test.go:164 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
+          "test/compat/vpctraffic2140_test.go:166 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
       {
@@ -22696,7 +22733,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/lbipv6rules2140_test.go:33 TestRegionalAndInternalIPv6ForwardingRules2140",
-          "test/compat/vpctraffic2140_test.go:164 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
+          "test/compat/vpctraffic2140_test.go:166 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
       {
@@ -23562,6 +23599,81 @@
         ]
       },
       {
+        "method": "compute.reservations.aggregatedList",
+        "status": "Verified",
+        "tests": [
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053"
+        ]
+      },
+      {
+        "method": "compute.reservations.delete",
+        "status": "Verified",
+        "tests": [
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053"
+        ]
+      },
+      {
+        "method": "compute.reservations.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053"
+        ]
+      },
+      {
+        "method": "compute.reservations.getIamPolicy",
+        "status": "Verified",
+        "tests": [
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053"
+        ]
+      },
+      {
+        "method": "compute.reservations.insert",
+        "status": "Verified",
+        "tests": [
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053"
+        ]
+      },
+      {
+        "method": "compute.reservations.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053"
+        ]
+      },
+      {
+        "method": "compute.reservations.performMaintenance",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.reservations.resize",
+        "status": "Verified",
+        "tests": [
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053"
+        ]
+      },
+      {
+        "method": "compute.reservations.setIamPolicy",
+        "status": "Verified",
+        "tests": [
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053"
+        ]
+      },
+      {
+        "method": "compute.reservations.testIamPermissions",
+        "status": "Verified",
+        "tests": [
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053"
+        ]
+      },
+      {
+        "method": "compute.reservations.update",
+        "status": "Verified",
+        "tests": [
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053"
+        ]
+      },
+      {
         "method": "compute.resourcePolicies.aggregatedList",
         "status": "Verified",
         "tests": [
@@ -23969,7 +24081,7 @@
         "tests": [
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
           "test/compat/terraform_compute1578r9_test.go:224 TestTerraformComputeServiceAttachmentAndEdgeSecurity",
-          "test/compat/vpctraffic2140_test.go:164 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
+          "test/compat/vpctraffic2140_test.go:166 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
       {
@@ -23992,7 +24104,7 @@
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
           "test/compat/servicedirectory2_test.go:262 TestPSCEndpointsRegisteredInServiceDirectory2357",
           "test/compat/terraform_compute1578r9_test.go:224 TestTerraformComputeServiceAttachmentAndEdgeSecurity",
-          "test/compat/vpctraffic2140_test.go:164 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
+          "test/compat/vpctraffic2140_test.go:166 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
       {
@@ -26180,11 +26292,13 @@
           "test/compat/backupdrcompute_test.go:305 TestGcloudBackupDRRestoreDisk",
           "test/compat/backupdrcompute_test.go:372 TestGcloudBackupDRRestoreCompute",
           "test/compat/backupdrcompute_test.go:57 TestBackupDRComputeVMAndDiskRoundTrip",
+          "test/compat/backupdrinstancekey2568_test.go:40 TestBackupDRRestoreInstanceEncryptionKey2568",
           "test/compat/backupdrregiondisk_test.go:32 TestBackupDRRegionalDiskRoundTrip",
           "test/compat/backupdrrestorekeys1524_test.go:53 TestBackupDRRestoreEncryptionKeys1524",
           "test/compat/backupdrupserthyperdisk2413_test.go:115 TestBackupDRRestoreHyperdiskPerf2424",
           "test/compat/backupdrupserthyperdisk2413_test.go:331 TestBackupDRVMRestoreHyperdiskPerf2491",
-          "test/compat/backupdrvaultcmek2321_test.go:280 TestBackupDRComputeCMEKVaultRoundTrip"
+          "test/compat/backupdrvaultcmek2321_test.go:280 TestBackupDRComputeCMEKVaultRoundTrip",
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053"
         ]
       },
       {
@@ -27328,6 +27442,740 @@
     ]
   },
   {
+    "Key": "dataplex",
+    "Title": "Dataplex Universal Catalog API (v1)",
+    "counts": {
+      "Unimplemented": 93,
+      "Verified": 37
+    },
+    "rows": [
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/CreateGlossary",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/CreateGlossaryCategory",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/CreateGlossaryTerm",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/DeleteGlossary",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/DeleteGlossaryCategory",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/DeleteGlossaryTerm",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/GetGlossary",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/GetGlossaryCategory",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/GetGlossaryTerm",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/ListGlossaries",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/ListGlossaryCategories",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/ListGlossaryTerms",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/UpdateGlossary",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/UpdateGlossaryCategory",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/UpdateGlossaryTerm",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/CancelMetadataJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/CreateAspectType",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/CreateEntry",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/CreateEntryGroup",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/CreateEntryLink",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/CreateEntryType",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/CreateMetadataFeed",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/CreateMetadataJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/DeleteAspectType",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/DeleteEntry",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/DeleteEntryGroup",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/DeleteEntryLink",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/DeleteEntryType",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/DeleteMetadataFeed",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/GetAspectType",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/GetEntry",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/GetEntryGroup",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/GetEntryLink",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/GetEntryType",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/GetMetadataFeed",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/GetMetadataJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/ListAspectTypes",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/ListEntries",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/ListEntryGroups",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/ListEntryTypes",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/ListMetadataFeeds",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/ListMetadataJobs",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/LookupContext",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/LookupEntry",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/LookupEntryLinks",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/ModifyEntry",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/SearchEntries",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/UpdateAspectType",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/UpdateEntry",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/UpdateEntryGroup",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/UpdateEntryLink",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/UpdateEntryType",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/UpdateMetadataFeed",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CmekService/CreateEncryptionConfig",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CmekService/DeleteEncryptionConfig",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CmekService/GetEncryptionConfig",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CmekService/ListEncryptionConfigs",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CmekService/UpdateEncryptionConfig",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataProductService/CreateDataAsset",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataProductService/CreateDataProduct",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataProductService/DeleteDataAsset",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataProductService/DeleteDataProduct",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataProductService/GetDataAsset",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataProductService/GetDataProduct",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataProductService/ListDataAssets",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataProductService/ListDataProducts",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataProductService/RequestDataProductAccess",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataProductService/UpdateDataAsset",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataProductService/UpdateDataProduct",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataScanService/CancelDataScanJob",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplexscans3064_test.go:186 TestDataplexDataQualityScans"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataScanService/CreateDataScan",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplexscans3064_test.go:186 TestDataplexDataQualityScans"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataScanService/DeleteDataScan",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplexscans3064_test.go:186 TestDataplexDataQualityScans"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataScanService/GenerateDataQualityRules",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplexscans3064_test.go:482 TestDataplexDataProfileScans"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataScanService/GetDataScan",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplexscans3064_test.go:186 TestDataplexDataQualityScans"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataScanService/GetDataScanJob",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplexscans3064_test.go:186 TestDataplexDataQualityScans"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataScanService/ListDataScanJobs",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplexscans3064_test.go:186 TestDataplexDataQualityScans"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataScanService/ListDataScans",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplexscans3064_test.go:186 TestDataplexDataQualityScans"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataScanService/RunDataScan",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplexscans3064_test.go:186 TestDataplexDataQualityScans"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataScanService/UpdateDataScan",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplexscans3064_test.go:186 TestDataplexDataQualityScans"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/CreateDataAttribute",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/CreateDataAttributeBinding",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/CreateDataTaxonomy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/DeleteDataAttribute",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/DeleteDataAttributeBinding",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/DeleteDataTaxonomy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/GetDataAttribute",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/GetDataAttributeBinding",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/GetDataTaxonomy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/ListDataAttributeBindings",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/ListDataAttributes",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/ListDataTaxonomies",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/UpdateDataAttribute",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/UpdateDataAttributeBinding",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/UpdateDataTaxonomy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/CancelJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/CreateAsset",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/CreateLake",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/CreateTask",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/CreateZone",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/DeleteAsset",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/DeleteLake",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/DeleteTask",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/DeleteZone",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/GetAsset",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/GetJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/GetLake",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/GetTask",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/GetZone",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/ListAssetActions",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/ListAssets",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/ListJobs",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/ListLakeActions",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/ListLakes",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/ListTasks",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/ListZoneActions",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/ListZones",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/RunTask",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/UpdateAsset",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/UpdateLake",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/UpdateTask",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/UpdateZone",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.MetadataService/CreateEntity",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:303 TestDataplexEntitiesPartitions"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.MetadataService/CreatePartition",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:303 TestDataplexEntitiesPartitions"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.MetadataService/DeleteEntity",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:303 TestDataplexEntitiesPartitions"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.MetadataService/DeletePartition",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:303 TestDataplexEntitiesPartitions"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.MetadataService/GetEntity",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:303 TestDataplexEntitiesPartitions"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.MetadataService/GetPartition",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:303 TestDataplexEntitiesPartitions"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.MetadataService/ListEntities",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:303 TestDataplexEntitiesPartitions"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.MetadataService/ListPartitions",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:303 TestDataplexEntitiesPartitions"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.MetadataService/UpdateEntity",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:303 TestDataplexEntitiesPartitions"
+        ]
+      }
+    ]
+  },
+  {
     "Key": "billing",
     "Title": "Cloud Billing API and Budget API (v1)",
     "counts": {
@@ -27466,6 +28314,346 @@
         "tests": [
           "test/compat/billing2109_test.go:263 TestCloudBillingCatalog"
         ]
+      }
+    ]
+  },
+  {
+    "Key": "dlp",
+    "Title": "Sensitive Data Protection (DLP API v2)",
+    "counts": {
+      "Unimplemented": 46,
+      "Verified": 14
+    },
+    "rows": [
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ActivateJobTrigger",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/CancelDlpJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/CreateConnection",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/CreateContentPolicy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/CreateDeidentifyTemplate",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:49 TestDLPTemplates"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/CreateDiscoveryConfig",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/CreateDlpJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/CreateInspectTemplate",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:49 TestDLPTemplates"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/CreateJobTrigger",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/CreateStoredInfoType",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/DeidentifyContent",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataflowdlp2571_test.go:120 TestDataflowProvidedDLPTextToBigQueryClassic",
+          "test/compat/dataflowdlp2571_test.go:94 TestDataflowProvidedDLPTextToBigQuery",
+          "test/compat/dlp2571_test.go:164 TestDLPContent"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/DeleteConnection",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/DeleteContentPolicy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/DeleteDeidentifyTemplate",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:49 TestDLPTemplates"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/DeleteDiscoveryConfig",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/DeleteDlpJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/DeleteFileStoreDataProfile",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/DeleteInspectTemplate",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:49 TestDLPTemplates"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/DeleteJobTrigger",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/DeleteStoredInfoType",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/DeleteTableDataProfile",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/FinishDlpJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/GetColumnDataProfile",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/GetConnection",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/GetContentPolicy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/GetDeidentifyTemplate",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:49 TestDLPTemplates"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/GetDiscoveryConfig",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/GetDlpJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/GetFileStoreDataProfile",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/GetInspectTemplate",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:49 TestDLPTemplates"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/GetJobTrigger",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/GetProjectDataProfile",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/GetStoredInfoType",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/GetTableDataProfile",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/HybridInspectDlpJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/HybridInspectJobTrigger",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/InspectContent",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:164 TestDLPContent"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListColumnDataProfiles",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListConnections",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListContentPolicies",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListDeidentifyTemplates",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:49 TestDLPTemplates"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListDiscoveryConfigs",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListDlpJobs",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListFileStoreDataProfiles",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListInfoTypes",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:164 TestDLPContent"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListInspectTemplates",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:49 TestDLPTemplates"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListJobTriggers",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListProjectDataProfiles",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListStoredInfoTypes",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListTableDataProfiles",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/RedactImage",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ReidentifyContent",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:164 TestDLPContent"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/SearchConnections",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/UpdateConnection",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/UpdateContentPolicy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/UpdateDeidentifyTemplate",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:49 TestDLPTemplates"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/UpdateDiscoveryConfig",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/UpdateInspectTemplate",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:49 TestDLPTemplates"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/UpdateJobTrigger",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/UpdateStoredInfoType",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
       }
     ]
   },
@@ -31469,6 +32657,7 @@
           "test/compat/dataflowcdcgen2256_test.go:69 TestDataflowProvidedCdcDataGeneratorSpanner",
           "test/compat/dataflowclickhouse2266_test.go:109 TestGcloudDataflowProvidedBigQueryToClickHouse",
           "test/compat/dataflowclickhouse2266_test.go:154 TestDataflowProvidedPubSubToClickHouse",
+          "test/compat/dataflowdlp2571_test.go:94 TestDataflowProvidedDLPTextToBigQuery",
           "test/compat/dataflowelasticsearch2256_test.go:118 TestDataflowProvidedGCSToElasticsearch",
           "test/compat/dataflowelasticsearch2256_test.go:157 TestGcloudDataflowProvidedBigQueryToElasticsearch",
           "test/compat/dataflowelasticsearch2256_test.go:214 TestDataflowProvidedPubSubToElasticsearch",
@@ -31504,6 +32693,7 @@
           "test/compat/dataflowprovidedbigtablecs2281_test.go:232 TestDataflowProvidedBigtableChangeStreamsToGCS",
           "test/compat/dataflowprovidedbigtablecs2281_test.go:296 TestGcloudDataflowProvidedBigtableChangeStreamsToPubSub",
           "test/compat/dataflowprovidedcdc2256_test.go:22 TestDataflowProvidedPubSubCDCToBigQuery",
+          "test/compat/dataflowprovideddataplex3041_test.go:175 TestDataflowProvidedDataplex",
           "test/compat/dataflowprovidedfirestore2256_test.go:117 TestDataflowProvidedFirestoreToFirestore",
           "test/compat/dataflowprovidedfirestore2256_test.go:163 TestGcloudDataflowProvidedFirestoreToFirestore",
           "test/compat/dataflowprovidedfirestore2256_test.go:202 TestDataflowProvidedFirestoreToFirestoreDefault",
@@ -31529,6 +32719,7 @@
           "test/compat/dataflowspannermigration2266_test.go:128 TestDataflowProvidedSourceDbToSpannerMySQL",
           "test/compat/dataflowspannermigration2266_test.go:211 TestGcloudDataflowProvidedSourceDbToSpannerPostgres",
           "test/compat/dataflowspannermigration2266_test.go:256 TestDataflowProvidedSpannerToSourceDb",
+          "test/compat/dataflowvectorsearch2569_test.go:42 TestDataflowProvidedBigtableChangeStreamsToVectorSearch",
           "test/compat/dataflowvpc2266_test.go:120 TestDataflowProvidedKafkaToKafkaOnItsVPC",
           "test/compat/dataflowvpc2266_test.go:173 TestDataflowProvidedKafkaToKafkaFirewallDenies",
           "test/compat/dataflowyaml2255_test.go:80 TestGcloudDataflowYAMLRun",
@@ -31690,6 +32881,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataflowcassandra2266_test.go:78 TestDataflowProvidedCassandraToBigtable",
+          "test/compat/dataflowdlp2571_test.go:120 TestDataflowProvidedDLPTextToBigQueryClassic",
           "test/compat/dataflowjdbc2215_test.go:142 TestDataflowProvidedJdbcToBigQuery",
           "test/compat/dataflowprovided2215_test.go:176 TestDataflowProvidedWordCount",
           "test/compat/dataflowprovided2215_test.go:208 TestDataflowProvidedGCSTextToBigQuery",
@@ -32125,6 +33317,226 @@
           "test/compat/datamigrationhetero2257_test.go:199 TestDataMigrationSQLServerToPostgres",
           "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical",
           "test/compat/datamigrationsqlserver2257_test.go:184 TestDataMigrationSQLServerMigration"
+        ]
+      }
+    ]
+  },
+  {
+    "Key": "datastream",
+    "Title": "Datastream (v1)",
+    "counts": {
+      "Verified": 26
+    },
+    "rows": [
+      {
+        "method": "google.cloud.datastream.v1.Datastream/CreateConnectionProfile",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:116 TestDatastreamResources",
+          "test/compat/datastream3040_test.go:784 TestDatastreamCloudSQLMySQL"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/CreatePrivateConnection",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:116 TestDatastreamResources"
+        ],
+        "unverified": [
+          {
+            "code": "INVALID_ARGUMENT",
+            "case": "the wording of a bad subnet's refusal",
+            "test": "test/compat/datastream3040_test.go:116 TestDatastreamResources"
+          }
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/CreateRoute",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:116 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/CreateStream",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:116 TestDatastreamResources",
+          "test/compat/datastream3040_test.go:583 TestDatastreamCloudSQLPostgres",
+          "test/compat/datastream3040_test.go:784 TestDatastreamCloudSQLMySQL"
+        ],
+        "unverified": [
+          {
+            "code": "OK",
+            "case": "a Cloud Storage file's name after its folder (Google's pages give it only by example)",
+            "test": "test/compat/datastream3040_test.go:583 TestDatastreamCloudSQLPostgres"
+          }
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/DeleteConnectionProfile",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:116 TestDatastreamResources"
+        ],
+        "unverified": [
+          {
+            "code": "FAILED_PRECONDITION",
+            "case": "the wording of a used profile's refusal",
+            "test": "test/compat/datastream3040_test.go:116 TestDatastreamResources"
+          }
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/DeletePrivateConnection",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:116 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/DeleteRoute",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:116 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/DeleteStream",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:116 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/DiscoverConnectionProfile",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:583 TestDatastreamCloudSQLPostgres",
+          "test/compat/datastream3040_test.go:784 TestDatastreamCloudSQLMySQL"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/FetchStaticIps",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:116 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/GetConnectionProfile",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:116 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/GetPrivateConnection",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:116 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/GetRoute",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:116 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/GetStream",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:116 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/GetStreamObject",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:583 TestDatastreamCloudSQLPostgres"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/ListConnectionProfiles",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:116 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/ListPrivateConnections",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:116 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/ListRoutes",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:116 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/ListStreamObjects",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:116 TestDatastreamResources",
+          "test/compat/datastream3040_test.go:583 TestDatastreamCloudSQLPostgres"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/ListStreams",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:116 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/LookupStreamObject",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:583 TestDatastreamCloudSQLPostgres",
+          "test/compat/datastream3040_test.go:784 TestDatastreamCloudSQLMySQL"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/RunStream",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:583 TestDatastreamCloudSQLPostgres"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/StartBackfillJob",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:583 TestDatastreamCloudSQLPostgres"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/StopBackfillJob",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:583 TestDatastreamCloudSQLPostgres"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/UpdateConnectionProfile",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:116 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/UpdateStream",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:116 TestDatastreamResources",
+          "test/compat/datastream3040_test.go:583 TestDatastreamCloudSQLPostgres",
+          "test/compat/datastream3040_test.go:784 TestDatastreamCloudSQLMySQL"
         ]
       }
     ]
@@ -33782,7 +35194,7 @@
           "test/compat/hybridegress2443_test.go:253 TestRunPrivateRangesOnlyDropsUncoveredPrivateDestinations2443",
           "test/compat/terraform_compute1578_test.go:763 TestTerraformVPCAccessConnector",
           "test/compat/vpcaccess2140_test.go:88 TestServerlessVPCAccessConnectorsThroughTheGoClient",
-          "test/compat/vpctraffic2140_test.go:322 TestRunReachesVMsThroughConnectorsAndDirectVPCEgress2140"
+          "test/compat/vpctraffic2140_test.go:324 TestRunReachesVMsThroughConnectorsAndDirectVPCEgress2140"
         ]
       },
       {
@@ -33791,7 +35203,7 @@
         "tests": [
           "test/compat/terraform_compute1578_test.go:763 TestTerraformVPCAccessConnector",
           "test/compat/vpcaccess2140_test.go:88 TestServerlessVPCAccessConnectorsThroughTheGoClient",
-          "test/compat/vpctraffic2140_test.go:322 TestRunReachesVMsThroughConnectorsAndDirectVPCEgress2140"
+          "test/compat/vpctraffic2140_test.go:324 TestRunReachesVMsThroughConnectorsAndDirectVPCEgress2140"
         ]
       },
       {
@@ -36185,6 +37597,155 @@
         "status": "Verified",
         "tests": [
           "test/compat/analyticshub2101_test.go:61 TestAnalyticsHubDataCleanRoom"
+        ]
+      }
+    ]
+  },
+  {
+    "Key": "datalineage",
+    "Title": "Data Lineage API (v1)",
+    "counts": {
+      "Verified": 20
+    },
+    "rows": [
+      {
+        "method": "google.cloud.datacatalog.lineage.configmanagement.v1.ConfigManagementService/GetConfig",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:409 TestDataLineageConfig2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.configmanagement.v1.ConfigManagementService/UpdateConfig",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:409 TestDataLineageConfig2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/BatchSearchLinkProcesses",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/CreateLineageEvent",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/CreateProcess",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/CreateRun",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/DeleteLineageEvent",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/DeleteProcess",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/DeleteRun",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/GetLineageEvent",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/GetProcess",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/GetRun",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/ListLineageEvents",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/ListProcesses",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/ListRuns",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/ProcessOpenLineageRunEvent",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:271 TestDataLineageOpenLineage2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/SearchLineageStreaming",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:271 TestDataLineageOpenLineage2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/SearchLinks",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/UpdateProcess",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/UpdateRun",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
         ]
       }
     ]

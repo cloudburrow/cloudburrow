@@ -9,9 +9,9 @@ import "io"
 // (sql/auth/sql_authentication.cc's thd_init_client_charset, MySQL 8.0).
 // mysqld 8.3 and later have no such option, and Cloud SQL lists the flag
 // for every MySQL version (the flags page, re-read 2026-12-16), so on 8.4
-// the front gives each session those values once the server has signed
-// it in, and again after each COM_CHANGE_USER, whose character set mysqld
-// would ignore the same way.
+// and 9.7 (#3027) the front gives each session those values once the
+// server has signed it in, and again after each COM_CHANGE_USER, whose
+// character set mysqld would ignore the same way.
 const skipHandshakeSQL = "SET SESSION character_set_client = @@GLOBAL.character_set_client, " +
 	"collation_connection = @@GLOBAL.collation_connection, character_set_results = @@GLOBAL.character_set_results"
 

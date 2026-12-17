@@ -1,10 +1,13 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"fmt"
 	"io"
 	"os"
+	"regexp"
+	"strings"
 
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
@@ -124,11 +127,98 @@ func (p *sqlProvisioner) startAndLoad(ctx context.Context, spec sqladmin.Spec, p
 			// and so does this.
 			load = `sed -E '/^GRANT /s/(^|[ ,])SET_USER_ID([ ,])/\1SET_ANY_DEFINER,ALLOW_NONEXISTENT_DEFINER\2/' | ` + load
 		}
-		return exec(ctx, f, io.Discard, "sh", "-c", mysqlRootEnv+load)
+		var in io.Reader = f
+		if spec.DatabaseVersion == "MYSQL_9_7" {
+			r := mysql97Accounts(f)
+			defer r.Close()
+			// The vector data's migration (#3027), after the dump.
+			in = io.MultiReader(r, strings.NewReader(mysql97VectorUpgradeSQL))
+		}
+		if err := exec(ctx, in, io.Discard, "sh", "-c", mysqlRootEnv+load); err != nil || spec.DatabaseVersion != "MYSQL_9_7" {
+			return err
+		}
+		// The vector indexes' triggers (#3027), by a second client.
+		return exec(ctx, strings.NewReader(mysql97VectorTriggersSQL), io.Discard, "sh", "-c",
+			mysqlRootEnv+`mysql $MYSQL_LOCAL -N -B -r | mysql $MYSQL_LOCAL`)
 	}
 	// The new server's own postgres role and database exist already, so
 	// pg_dumpall's CREATE ROLE postgres fails, which psql reports and goes
 	// on from, as pg_dumpall's documentation says to expect; ALTER ROLE
 	// then gives the role its old attributes.
 	return exec(ctx, f, io.Discard, "psql", "-X", "-q", "-U", "postgres", "-d", "postgres", "-v", "ON_ERROR_STOP=0")
+}
+
+// myNativeAccountRE is a dumped account (mysqlAccounts' SHOW CREATE USER)
+// that signs in with mysql_native_password: its user and host, between
+// backquotes, its password hash, and the rest of the statement.
+var myNativeAccountRE = regexp.MustCompile("^CREATE USER `((?:[^`]|``)*)`@`((?:[^`]|``)*)` IDENTIFIED WITH 'mysql_native_password'" +
+	`(?: AS ('(?:[^'\\]|\\.|'')*'|0x[0-9A-Fa-f]+))?(.*)$`)
+
+// mysql97Accounts is a dump of mysqlAccounts' made loadable by MySQL 9.7
+// (#2829), which has no mysql_native_password plugin: each account that
+// signs in with it is created with caching_sha2_password and no password,
+// and then given back its plugin and hash in mysql.user, as MySQL's own
+// in-place upgrade keeps them. "The plugin is removed completely from
+// Cloud SQL for MySQL 9.7. If any user accounts use the
+// mysql_native_password plugin, then those accounts aren't able to
+// connect to your database" (upgrade-major-db-version-inplace, re-read
+// 2026-12-16): such an account stays, with its grants, and cannot sign
+// in until it is given a caching_sha2_password password.
+func mysql97Accounts(dump io.Reader) io.ReadCloser {
+	pr, pw := io.Pipe()
+	go func() {
+		br := bufio.NewReaderSize(dump, 1<<16)
+		bw := bufio.NewWriterSize(pw, 1<<16)
+		ended := true // the last line ended with its newline
+		for {
+			line, err := br.ReadString('\n')
+			if line != "" {
+				ended = strings.HasSuffix(line, "\n")
+				if _, werr := bw.WriteString(mysql97Account(line)); werr != nil {
+					pw.CloseWithError(werr)
+					return
+				}
+			}
+			if err == io.EOF {
+				if !ended {
+					_, _ = bw.WriteString("\n")
+				}
+				_, _ = bw.WriteString("FLUSH PRIVILEGES;\n")
+				pw.CloseWithError(bw.Flush())
+				return
+			}
+			if err != nil {
+				pw.CloseWithError(err)
+				return
+			}
+		}
+	}()
+	return pr
+}
+
+// mysql97Account is line, or, for a CREATE USER of a mysql_native_password
+// account, that account made as mysql97Accounts makes it.
+func mysql97Account(line string) string {
+	body, nl := strings.CutSuffix(line, "\n")
+	m := myNativeAccountRE.FindStringSubmatch(body)
+	if m == nil {
+		return line
+	}
+	user, host := strings.ReplaceAll(m[1], "``", "`"), strings.ReplaceAll(m[2], "``", "`")
+	hash := m[3]
+	if hash == "" {
+		hash = "''"
+	}
+	out := "CREATE USER `" + m[1] + "`@`" + m[2] + "` IDENTIFIED WITH 'caching_sha2_password'" + m[4] + "\n" +
+		"UPDATE mysql.user SET plugin = 'mysql_native_password', authentication_string = " + hash +
+		" WHERE User = " + mySQLQuote(user) + " AND Host = " + mySQLQuote(host) + ";"
+	if nl {
+		out += "\n"
+	}
+	return out
+}
+
+// mySQLQuote is s as a MySQL string literal.
+func mySQLQuote(s string) string {
+	return "'" + strings.NewReplacer(`\`, `\\`, "'", "''").Replace(s) + "'"
 }

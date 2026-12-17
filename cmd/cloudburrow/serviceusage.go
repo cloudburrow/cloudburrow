@@ -27,8 +27,14 @@ var serviceUsageAPIs = []struct {
 	{"", serviceusage.API{Name: "cloudquotas.googleapis.com", Title: "Cloud Quotas API"}},
 	{"", serviceusage.API{Name: "siteverification.googleapis.com", Title: "Google Site Verification API"}},
 	// Cloud Billing and the Budget API (#2109), on the Resource Manager port.
+	// Dataplex Universal Catalog's API (#3041), on the Resource Manager
+	// port.
+	{"", serviceusage.API{Name: "dataplex.googleapis.com", Title: "Cloud Dataplex API"}},
 	{"", serviceusage.API{Name: "cloudbilling.googleapis.com", Title: "Cloud Billing API"}},
 	{"", serviceusage.API{Name: "billingbudgets.googleapis.com", Title: "Cloud Billing Budget API"}},
+	// Sensitive Data Protection's DLP API (#2571), on the Resource Manager
+	// port.
+	{"", serviceusage.API{Name: "dlp.googleapis.com", Title: "Sensitive Data Protection (DLP)"}},
 	{config.ServiceStorage, serviceusage.API{Name: "storage.googleapis.com", Title: "Cloud Storage API"}},
 	// The Cloud Storage companion APIs (#1957), served with Cloud Storage.
 	{config.ServiceStorage, serviceusage.API{Name: "storagebatchoperations.googleapis.com", Title: "Storage Batch Operations API"}},
@@ -60,6 +66,7 @@ var serviceUsageAPIs = []struct {
 	{config.ServiceBigQuery, serviceusage.API{Name: "bigquerystorage.googleapis.com", Title: "BigQuery Storage API"}},
 	{config.ServiceBigQuery, serviceusage.API{Name: "bigquerydatatransfer.googleapis.com", Title: "BigQuery Data Transfer API"}},
 	{config.ServiceBigQuery, serviceusage.API{Name: "analyticshub.googleapis.com", Title: "Analytics Hub API"}},
+	{config.ServiceBigQuery, serviceusage.API{Name: "datalineage.googleapis.com", Title: "Data Lineage API"}},
 	{config.ServiceMemorystore, serviceusage.API{Name: "redis.googleapis.com", Title: "Google Cloud Memorystore for Redis API"}},
 	{sqlAdminEndpoint, serviceusage.API{Name: "sqladmin.googleapis.com", Title: "Cloud SQL Admin API"}},
 	{config.ServiceBackupDR, serviceusage.API{Name: "backupdr.googleapis.com", Title: "Backup and DR Service API"}},
@@ -88,6 +95,7 @@ var serviceUsageAPIs = []struct {
 	{config.ServiceFilestore, serviceusage.API{Name: "file.googleapis.com", Title: "Cloud Filestore API"}},
 	{config.ServiceDataflow, serviceusage.API{Name: "dataflow.googleapis.com", Title: "Dataflow API"}},
 	{config.ServiceDataMigration, serviceusage.API{Name: "datamigration.googleapis.com", Title: "Database Migration API"}},
+	{config.ServiceDatastream, serviceusage.API{Name: "datastream.googleapis.com", Title: "Datastream API"}},
 	{config.ServiceManagedKafka, serviceusage.API{Name: "managedkafka.googleapis.com", Title: "Managed Service for Apache Kafka API"}},
 	{config.ServiceTrace, serviceusage.API{Name: "cloudtrace.googleapis.com", Title: "Cloud Trace API"}},
 	{config.ServiceTrace, serviceusage.API{Name: "telemetry.googleapis.com", Title: "Telemetry API"}},

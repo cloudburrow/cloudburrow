@@ -1342,6 +1342,7 @@ func (s *Server) recreateLocked(project, scope, rel string, o obj) (obj, error) 
 		if cur, ok := s.res[rel]; ok {
 			if err != nil {
 				cur["status"] = stTerminated
+				s.releaseReservationLocked(cur)
 				return
 			}
 			cur["status"], cur["lastStartTimestamp"] = stRunning, s.stamp()

@@ -167,6 +167,8 @@ func (s *Server) Advance(ctx context.Context, d time.Duration) time.Time {
 		s.d.offset.Add(int64(d))
 	}
 	s.flushDue(ctx, s.clock())
+	// Entries past their buckets' retention go (retention.go, #2895).
+	s.ExpireEntries()
 	// A linked dataset's views measure retention by this clock (#1602).
 	if d > 0 && s.admin != nil {
 		s.admin.EnsureLinkedDatasets(context.WithoutCancel(ctx))
@@ -414,7 +416,7 @@ func (s *Server) flushDue(ctx context.Context, now time.Time) {
 			s.sinkError(g, "bucket_not_found", "Cloud Storage is not served on this instance")
 			continue
 		}
-		files, _ := copyFiles(w.entries, now)
+		files, _ := sinkFiles(w.entries, now)
 		written := 0
 		var bytes int64
 		for _, f := range files {

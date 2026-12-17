@@ -127,9 +127,10 @@ func (s Spec) VectorIterative() (on bool, maxNeighbors int64) {
 }
 
 // mysql8036 reports whether a MySQL version is 8.0.36 or later: MYSQL_8_0
-// is 8.0.46 here (components.CloudSQLMySQL80Image).
+// is 8.0.46 here (components.CloudSQLMySQL80Image), and MYSQL_9_7 (#2829)
+// is later.
 func mysql8036(v string) bool {
-	if v == "MYSQL_8_0" || v == "MYSQL_8_4" || strings.HasPrefix(v, "MYSQL_8_4_") {
+	if v == "MYSQL_8_0" || v == "MYSQL_8_4" || strings.HasPrefix(v, "MYSQL_8_4_") || mysql97(v) {
 		return true
 	}
 	if minor, ok := strings.CutPrefix(v, "MYSQL_8_0_"); ok {
@@ -153,3 +154,9 @@ func vectorRefusal(spec Spec) error {
 	}
 	return nil
 }
+
+// mysql97 is whether v is MySQL 9.7 (#2829).
+func mysql97(v string) bool { return v == "MYSQL_9_7" || strings.HasPrefix(v, "MYSQL_9_7_") }
+
+// MySQL97 reports whether s is a MySQL 9.7 server (#3027).
+func (s Spec) MySQL97() bool { return s.MySQL() && mysql97(s.DatabaseVersion) }

@@ -40,7 +40,7 @@ func readTexts(t *testing.T, srv *Server, filter string, names ...string) []stri
 // retention can't be changed.
 func TestRequiredBucketAndSink(t *testing.T) {
 	ctx := context.Background()
-	srv := NewServer(NewStore(0))
+	srv := NewServer(NewStore())
 	a := NewAdmin(store.NewMemory())
 	srv.UseAdmin(a)
 	cs := a.ConfigServer()
@@ -91,7 +91,7 @@ func TestRequiredBucketAndSink(t *testing.T) {
 // type once the index has applied, as the custom-index page's example does.
 func TestCustomIndexes(t *testing.T) {
 	ctx := context.Background()
-	srv := NewServer(NewStore(0))
+	srv := NewServer(NewStore())
 	a := NewAdmin(store.NewMemory())
 	srv.UseAdmin(a)
 	cs := a.ConfigServer()

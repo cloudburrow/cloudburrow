@@ -96,7 +96,9 @@ func (s Spec) MLRegion() string { return s.region() }
 // R20240130 the page asks for.
 func mysqlMLIntegrationRefusal(spec Spec) error {
 	v := spec.DatabaseVersion
-	supported := v == "MYSQL_8_0" || v == "MYSQL_8_4" || strings.HasPrefix(v, "MYSQL_8_4_")
+	// MySQL 9.7 (#3027) is past 8.0.36: its server runs the integration's
+	// image as 8.0's and 8.4's do.
+	supported := v == "MYSQL_8_0" || v == "MYSQL_8_4" || strings.HasPrefix(v, "MYSQL_8_4_") || mysql97(v)
 	if minor, ok := strings.CutPrefix(v, "MYSQL_8_0_"); ok {
 		n, err := strconv.Atoi(minor)
 		supported = err == nil && n >= 36

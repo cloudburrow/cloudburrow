@@ -243,6 +243,9 @@ func (s *Server) zonal(c call, zone string) (obj, error) {
 		return s.machineTypes(c, zone)
 	case "diskTypes":
 		return s.diskTypesCall(c, zone)
+	case "reservations":
+		// Reservations (#3053, reservations.go).
+		return s.reservations(c, zone)
 	}
 	if s.opts.VMs == nil {
 		return nil, noVMs()

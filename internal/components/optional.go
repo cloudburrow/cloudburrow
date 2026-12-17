@@ -142,6 +142,13 @@ const (
 	CloudSQLMySQL80Image    = "mysql:8.0@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b"           // 8.0.46
 )
 
+// CloudSQLMySQL97Image is MYSQL_9_7's server (#2829): the official
+// mysql:9.7.4, the minor version Cloud SQL lists for MySQL 9.7
+// (docs.cloud.google.com/sql/docs/mysql/db-versions, re-read 2026-12-16),
+// pinned by its index's digest, which carries linux/amd64 and linux/arm64
+// (docker buildx imagetools inspect, 2026-12-16; built 2026-12-14).
+const CloudSQLMySQL97Image = "mysql:9.7.4@sha256:2649e23cc0ddb47550b1d4159662390e43a2326a190ae40365479ef94bded9c0" // 9.7.4
+
 // CloudSQLMySQL57Image is MYSQL_5_7's server (#1524): the official
 // mysql:5.7, last built 2023-12 at 5.7.44, which is linux/amd64 only. It
 // is pinned by its linux/amd64 manifest's digest, not the index's, so a
@@ -238,6 +245,7 @@ var CloudSQLVersionImages = map[string]string{
 	"MYSQL_5_7":    CloudSQLMySQL57Image,
 	"MYSQL_8_0":    CloudSQLMySQL80Image,
 	"MYSQL_8_4":    CloudSQLMySQLImage,
+	"MYSQL_9_7":    CloudSQLMySQL97Image,
 }
 
 // OptionalBackend returns the backend for an opt-in service, and whether one

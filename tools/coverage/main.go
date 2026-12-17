@@ -93,13 +93,18 @@ import (
 	_ "cloud.google.com/go/cloudquotas/apiv1/cloudquotaspb"
 	_ "cloud.google.com/go/cloudtasks/apiv2/cloudtaskspb"
 	_ "cloud.google.com/go/container/apiv1/containerpb"
+	_ "cloud.google.com/go/datacatalog/lineage/apiv1/lineagepb"
+	_ "cloud.google.com/go/datacatalog/lineage/configmanagement/apiv1/configmanagementpb"
 	_ "cloud.google.com/go/dataflow/apiv1beta3/dataflowpb"
 	_ "cloud.google.com/go/dataform/apiv1/dataformpb"
 	_ "cloud.google.com/go/dataform/apiv1beta1/dataformpb"
+	_ "cloud.google.com/go/dataplex/apiv1/dataplexpb"
 	_ "cloud.google.com/go/dataproc/v2/apiv1/dataprocpb"
 	_ "cloud.google.com/go/datastore/admin/apiv1/adminpb"
 	_ "cloud.google.com/go/datastore/apiv1/datastorepb"
+	_ "cloud.google.com/go/datastream/apiv1/datastreampb"
 	_ "cloud.google.com/go/developerconnect/apiv1/developerconnectpb"
+	_ "cloud.google.com/go/dlp/apiv2/dlppb"
 	_ "cloud.google.com/go/documentai/apiv1/documentaipb"
 	_ "cloud.google.com/go/documentai/apiv1beta3/documentaipb"
 	_ "cloud.google.com/go/eventarc/apiv1/eventarcpb"
@@ -408,10 +413,19 @@ var areas = []area{
 	// Resource Manager's port.
 	{Key: "cloudquotas", Title: "Cloud Quotas API (v1)", Own: true, Services: []string{"google.api.cloudquotas.v1.CloudQuotas",
 		"google.api.cloudquotas.v1.QuotaAdjusterSettingsManager"}},
+	// Dataplex Universal Catalog's API v1 (#3041): CloudBurrow's own, gRPC
+	// and JSON on Resource Manager's port.
+	{Key: "dataplex", Title: "Dataplex Universal Catalog API (v1)", Own: true, Services: []string{"google.cloud.dataplex.v1.DataplexService",
+		"google.cloud.dataplex.v1.MetadataService", "google.cloud.dataplex.v1.CatalogService", "google.cloud.dataplex.v1.DataScanService",
+		"google.cloud.dataplex.v1.DataTaxonomyService", "google.cloud.dataplex.v1.BusinessGlossaryService",
+		"google.cloud.dataplex.v1.DataProductService", "google.cloud.dataplex.v1.CmekService"}},
 	// Cloud Billing and the Budget API (#2109): CloudBurrow's own, gRPC and
 	// JSON on Resource Manager's port.
 	{Key: "billing", Title: "Cloud Billing API and Budget API (v1)", Own: true, Services: []string{"google.cloud.billing.v1.CloudBilling",
 		"google.cloud.billing.v1.CloudCatalog", "google.cloud.billing.budgets.v1.BudgetService"}},
+	// Sensitive Data Protection's DLP API (#2571): CloudBurrow's own, gRPC
+	// and JSON on Resource Manager's port.
+	{Key: "dlp", Title: "Sensitive Data Protection (DLP API v2)", Own: true, Services: []string{"google.privacy.dlp.v2.DlpService"}},
 	// The Site Verification API (#2030): CloudBurrow's own, JSON only, on
 	// Resource Manager's port. Its methods are the official generated
 	// client's (google.golang.org/api/siteverification/v1).
@@ -467,6 +481,9 @@ var areas = []area{
 	// on one port; its Locations, Operations and IAM mixins are other
 	// areas' rows.
 	{Key: "datamigration", Title: "Database Migration Service (v1)", Own: true, Services: []string{"google.cloud.clouddms.v1.DataMigrationService"}},
+	// Datastream (#3040): CloudBurrow's own, gRPC and JSON on one port;
+	// its Locations and Operations mixins are other areas' rows.
+	{Key: "datastream", Title: "Datastream (v1)", Own: true, Services: []string{"google.cloud.datastream.v1.Datastream"}},
 	// Managed Service for Apache Kafka (#2358): CloudBurrow's own, gRPC and
 	// JSON on one port; Connect and ACLs refused until round 2.
 	{Key: "managedkafka", Title: "Managed Service for Apache Kafka (v1)", Own: true, Services: []string{"google.cloud.managedkafka.v1.ManagedKafka", "google.cloud.managedkafka.v1.ManagedKafkaConnect",
@@ -528,6 +545,11 @@ var areas = []area{
 	// gRPC and JSON on one port; its subscriptions make linked datasets in
 	// the instance's BigQuery.
 	{Key: "analyticshub", Title: "BigQuery sharing (Analytics Hub) API (v1)", Own: true, Services: []string{"google.cloud.bigquery.analyticshub.v1.AnalyticsHubService"}},
+	// The Data Lineage API (#2783): CloudBurrow's own, gRPC and JSON on
+	// one port beside BigQuery; Dataform's invocations send it their
+	// OpenLineage events.
+	{Key: "datalineage", Title: "Data Lineage API (v1)", Own: true, Services: []string{"google.cloud.datacatalog.lineage.v1.Lineage",
+		"google.cloud.datacatalog.lineage.configmanagement.v1.ConfigManagementService"}},
 	// Cloud Monitoring (#1939, #1964): CloudBurrow's own, gRPC and JSON on
 	// one port, with the Dashboards API v1 beside v3. The Query service
 	// (MQL) is not registered and answers UNIMPLEMENTED.

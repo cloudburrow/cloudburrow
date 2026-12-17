@@ -142,6 +142,15 @@ func (s *Server) insertTemplate(c call, scope, coll string) (obj, error) {
 		}
 		props["scheduling"] = next
 	}
+	if v, ok := props["reservationAffinity"]; ok {
+		// A template's VMs' reservation affinity (#3053): checked when
+		// each is made.
+		aff, err := checkReservationAffinity(v, "resource.properties.reservationAffinity")
+		if err != nil {
+			return nil, err
+		}
+		props["reservationAffinity"] = aff
+	}
 	props["machineType"] = mt
 	o := obj{"kind": "compute#instanceTemplate", "id": newID(), "name": name, "selfLink": rel, "creationTimestamp": s.stamp(),
 		"properties": props}
@@ -172,7 +181,8 @@ func stripPrivate(m map[string]any) {
 // machine image keeps them: its disks as new disks of the same image.
 func (s *Server) propertiesOfLocked(vm obj) obj {
 	props := obj{"machineType": lastSeg(str(vm, "machineType")), "canIpForward": vm["canIpForward"] == true}
-	for _, k := range []string{"description", "metadata", "tags", "labels", "scheduling", "serviceAccounts", "resourcePolicies"} {
+	for _, k := range []string{"description", "metadata", "tags", "labels", "scheduling", "serviceAccounts", "resourcePolicies",
+		"reservationAffinity", "minCpuPlatform"} {
 		if v, ok := vm[k]; ok {
 			props[k] = deepCopy(v)
 		}

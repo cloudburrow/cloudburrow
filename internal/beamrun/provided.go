@@ -78,7 +78,11 @@ var ProvidedNames = []string{"Bulk_Compress_GCS_Files", "Bulk_Decompress_GCS_Fil
 	"Cloud_Bigtable_to_GCS_Avro", "Cloud_Bigtable_to_GCS_Json", "Cloud_Bigtable_to_GCS_Parquet",
 	"GCS_Avro_to_Cloud_Bigtable",
 	"Cloud_Bigtable_to_GCS_SequenceFile", "GCS_SequenceFile_to_Cloud_Bigtable",
-	"Cloud_Spanner_vectors_to_Cloud_Storage", "Cloud_Bigtable_to_Vector_Embeddings"}
+	"Cloud_Spanner_vectors_to_Cloud_Storage", "Cloud_Bigtable_to_Vector_Embeddings",
+	// #2571: Data Masking/Tokenization (hidden, as on Google), whose
+	// workers call the instance's DLP API at dlp.googleapis.com through
+	// the job's relay.
+	"Stream_DLP_GCS_Text_to_BigQuery"}
 
 // ProvidedFlexNames are the Google-provided Flex Templates CloudBurrow
 // builds (their @Template name), each with the DataflowTemplates module
@@ -88,6 +92,14 @@ var ProvidedNames = []string{"Bulk_Compress_GCS_Files", "Bulk_Decompress_GCS_Fil
 // build is the template's classpath, and the launcher runs its main class
 // in the Java SDK image (LaunchProvidedFlex).
 var ProvidedFlexNames = map[string]string{
+	// #3041: Google's Dataplex templates (module v2/dataplex), whose
+	// launchers and workers call the instance's Dataplex API at
+	// dataplex.googleapis.com through the job's relay. Not
+	// Dataplex_BigQuery_to_GCS yet: its launcher reads BigQuery's
+	// DATASET.__TABLES__ meta-table, which the instance's BigQuery does
+	// not answer.
+	"Dataplex_File_Format_Conversion":  "v2/dataplex",
+	"Dataplex_JDBC_Ingestion":          "v2/dataplex",
 	"BigQuery_to_Bigtable":             "v2/googlecloud-to-googlecloud",
 	"BigQuery_to_Parquet":              "v2/googlecloud-to-googlecloud",
 	"Cloud_PubSub_to_Avro_Flex":        "v2/googlecloud-to-googlecloud",
@@ -114,6 +126,10 @@ var ProvidedFlexNames = map[string]string{
 	"Bigtable_Change_Streams_to_BigQuery":             "v2/googlecloud-to-googlecloud",
 	"Bigtable_Change_Streams_to_Google_Cloud_Storage": "v2/googlecloud-to-googlecloud",
 	"Bigtable_Change_Streams_to_PubSub":               "v2/googlecloud-to-googlecloud",
+	// #2569: and to Agent Platform Vector Search, whose workers reach
+	// the instance's IndexService at the index's regional endpoint
+	// ({region}-aiplatform.googleapis.com, through the job's relay).
+	"Bigtable_Change_Streams_to_Vector_Search": "v2/googlecloud-to-googlecloud",
 	// #2266: Pub/Sub to Redis, whose workers reach the Memorystore for
 	// Redis instances authorized on their network (Docker.Private).
 	"Cloud_PubSub_to_Redis": "v2/pubsub-to-redis",
@@ -140,6 +156,11 @@ var ProvidedFlexNames = map[string]string{
 	// database's collection groups with a Datastore `__kind__` query
 	// (internal/queryfront's kinds.go).
 	"Cloud_Firestore_to_Firestore": "v2/googlecloud-to-googlecloud",
+	// #2571: Data Masking/Tokenization from Cloud Storage to BigQuery,
+	// whose workers' DlpServiceClient dials dlp.googleapis.com:443 (gRPC),
+	// which the job's relay sends to the instance's DLP API (served on the
+	// Resource Manager port).
+	"Stream_DLP_GCS_Text_to_BigQuery_Flex": "v2/googlecloud-to-googlecloud",
 	// Templates Google marks hidden ("hidden from the UI", their
 	// @Template's hidden), which Google's plugin still stages at their
 	// paths: launched by path, their metadata keeps "hidden": true, and
@@ -266,6 +287,8 @@ var ProvidedHidden = map[string]bool{
 	"Pubsub_to_Jms":               true,
 	// And the v1 module's hidden classic template (#2256 round 5).
 	"Cloud_BigQuery_to_Cloud_Datastore": true,
+	// And Data Masking/Tokenization's classic version (#2571).
+	"Stream_DLP_GCS_Text_to_BigQuery": true,
 }
 
 // providedModule is the DataflowTemplates module name is built in: v1 for

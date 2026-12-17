@@ -681,6 +681,17 @@ func (i *Installer) Kubectl(ctx context.Context, args ...string) (string, error)
 	return i.kubectl(ctx, "", args...)
 }
 
+// KubectlStream starts kubectl and returns its stdout as kubectl writes
+// it, and wait, which reaps kubectl once the stream is done with: a watch
+// (k8s.Runner.Stream). kubectl ends when ctx does.
+func (i *Installer) KubectlStream(ctx context.Context, args ...string) (io.ReadCloser, func() error, error) {
+	inv := i.Kube
+	if inv == nil {
+		inv = k8s.Subprocess{}
+	}
+	return k8s.NewWith(inv, i.Kubeconfig, "", "").Stream(ctx, args...)
+}
+
 // KubectlIn runs kubectl with stdin, which may be binary: a file copied
 // into a pod with exec (#1384).
 func (i *Installer) KubectlIn(ctx context.Context, stdin string, args ...string) (string, error) {

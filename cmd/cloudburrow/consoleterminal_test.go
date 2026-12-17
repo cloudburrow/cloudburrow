@@ -50,6 +50,7 @@ func TestTerminalEnvIsGcloudSetupAtInClusterAddresses(t *testing.T) {
 		"dataflow":               "cloudburrow-host.cloudburrow.svc.cluster.local:9074",
 		"datamigration":          "cloudburrow-host.cloudburrow.svc.cluster.local:9076",
 		"managedkafka":           "cloudburrow-host.cloudburrow.svc.cluster.local:9078",
+		"datastream":             "cloudburrow-host.cloudburrow.svc.cluster.local:9082",
 		"alloydb":                "cloudburrow-host.cloudburrow.svc.cluster.local:9063",
 		"filestore":              "cloudburrow-host.cloudburrow.svc.cluster.local:9071",
 		// The Bigtable front, which serves the admin REST API (#1440).

@@ -82,6 +82,10 @@ var compatSections = map[string]string{
 	"siteverification": "## Site Verification — `siteVerification` v1",
 	// #2109, on the Resource Manager port.
 	"billing": "## Cloud Billing — `google.cloud.billing.v1` and `google.cloud.billing.budgets.v1`",
+	// #2571, on the Resource Manager port.
+	"dlp": "## Sensitive Data Protection — `google.privacy.dlp.v2`",
+	// #3041, on the Resource Manager port.
+	"dataplex": "## Dataplex Universal Catalog — `google.cloud.dataplex.v1`",
 	// The Observability API (#2117), named by discovery ID.
 	"observability": "## Observability API — `observability` v1",
 	// Cloud DNS (#2350), named by whole discovery ID.
@@ -105,6 +109,7 @@ var compatSections = map[string]string{
 	"dataproc":                "## Dataproc — `google.cloud.dataproc.v1` clusters, jobs, workflows and Serverless for Apache Spark",
 	"dataflow":                "## Dataflow — `google.dataflow.v1beta3`",
 	"datamigration":           "## Database Migration Service — `google.cloud.clouddms.v1`",
+	"datastream":              "## Datastream — `google.cloud.datastream.v1`",
 	"apphub":                  "## App Hub — `google.cloud.apphub.v1`",
 	"alloydb":                 "## AlloyDB for PostgreSQL — `google.cloud.alloydb.v1`",
 	"filestore":               "## Filestore — `google.cloud.filestore.v1`",
@@ -123,6 +128,7 @@ var compatSections = map[string]string{
 	"gke": "## Kubernetes Engine API — `google.container.v1`",
 	// BigQuery sharing (#1960), named by gRPC method.
 	"analyticshub": "## BigQuery sharing (Analytics Hub) — `google.cloud.bigquery.analyticshub.v1`",
+	"datalineage":  "## Data Lineage API — `google.cloud.datacatalog.lineage.v1`",
 	// Cloud Monitoring (#1939), named by gRPC method.
 	"monitoring": "## Cloud Monitoring — `google.monitoring.v3`",
 	// The Compute Engine API's VPC networking (#1936), by discovery ID.

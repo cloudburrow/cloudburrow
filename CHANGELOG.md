@@ -30,6 +30,18 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ## [Unreleased]
 
+### Datastream
+- Datastream (`datastream.googleapis.com` v1) is served with `--services datastream` on `--port-datastream`
+  (default 9082), over gRPC and JSON, with IAM permission checks (#3040). It covers connection profiles (MySQL,
+  PostgreSQL, Cloud Storage, BigQuery) with discover, private connectivity configurations and routes,
+  fetchStaticIps, streams (validate, run, pause, resume), stream objects and their backfill jobs, and
+  operations. Streams really replicate: they backfill and then stream changes from Cloud SQL for MySQL (binary
+  log) and PostgreSQL (`pgoutput` logical replication) into Cloud Storage, as Datastream's JSON or Avro files in
+  its folder layout, or into BigQuery, in merge or append-only mode. A private connection reaches Cloud SQL and
+  AlloyDB private IPs on its network. Running streams resume after a restart. Verified with the official Go
+  client. Oracle, SQL Server and the other sources answer 501 (#3058), and Google's Datastream Dataflow
+  templates follow in #3057.
+
 ### AlloyDB
 - System insights' CPU utilization has a reading at the first sample after an instance's server starts serving, a
   minute at most, as the page says. Before, the first sample only set a baseline, so a new instance showed "No
@@ -45,6 +57,28 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   SSH key and known_hosts again, truncating them first, while git's ssh in another call (the page's ahead/behind
   read, say) read them, and found them empty. They are now rewritten only when they change, through a temporary
   file renamed over the old one, so ssh always reads them whole.
+
+### Dataplex Universal Catalog
+- Dataplex's API v1 is served on the Resource Manager port, over gRPC and JSON (#3041, first part). It covers lakes,
+  zones and assets, created, updated and deleted through long-running operations, and the metadata API's entities
+  and partitions, with Google's documented rules: ID formats, a zone ID unique in the project, immutable zone types,
+  update masks, etags and page sizes. Zone and asset discovery, the Universal Catalog, tasks and the other
+  services answer UNIMPLEMENTED for now. The console has Dataplex Universal Catalog > Manage lakes, with lakes, zones,
+  assets, entities and partitions.
+- Google's Dataplex: Convert Cloud Storage File Format and Dataplex JDBC Ingestion Flex Templates run with Google's
+  own code. They read and register their entities and partitions through the instance's Dataplex API.
+  Dataplex: Tier Data from BigQuery to Cloud Storage is not served yet.
+- Dataplex data quality and data profile scans run on the instance's BigQuery (#3064). A data quality scan checks
+  its rules (null, range, set, regex, uniqueness and statistic checks, SQL row and aggregate checks and SQL
+  assertions, with thresholds, ignore-null, debug queries and `${data()}`) over a row filter, a sample or the rows
+  added since the last job, and reports each rule's counts, a failing rows query and the scores of the job, its
+  dimensions and its columns. A data profile scan reports each column's null and distinct ratios, top values,
+  string lengths and number statistics with quartiles. Scans run on demand, on a cron schedule or once, one job
+  at a time, can be cancelled, export their results to a BigQuery table and mail their notification reports to
+  the instance's mail sink; GenerateDataQualityRules recommends rules from a profile. IAM checks each method's
+  `dataplex.datascans.*` permission, `getData` for the FULL view. The console has Dataplex Universal Catalog > Data
+  profiling & quality. Data discovery and documentation scans, rule templates and catalog publishing answer
+  UNIMPLEMENTED.
 
 ### Cloud DNS
 - A VM no longer gets NXDOMAIN, or public DNS's answer, for a name of a private zone just after the zone is made,
@@ -66,6 +100,14 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   so the activator never became Ready and `up` failed after 5 minutes (main run 49527542965, run 1/31). Cloud DNS
   now answers a pod that the last list saw without VPC egress at once. Only a pod it hasn't seen yet waits for a new
   list.
+- A Cloud Run pod with Direct VPC egress or a connector resolves its network's private zones from its first query,
+  even when it is given the address of a pod without VPC egress that was just deleted (#2992). Since the change
+  above, Cloud DNS remembers the addresses the last list of the cluster's pods saw without VPC egress, and until the
+  next list (about 3 seconds) it took a new pod at such an address for the old one, so it didn't answer the private
+  zones bound to the new pod's network. A watch of the cluster's pods, started from that list, now forgets an
+  address when its pod is marked for deletion, is deleted or finishes, or when another pod is given it. A pod's
+  deletion is written before its node frees the address, so the watch sees it first. If the watch fails, each list
+  replaces the addresses as before, until the next list starts the watch again.
 - On Docker Engine (Linux), Knative's activator becomes Ready after a warm restart again (#2990, main runs
   49527542965 and 49563218583, run 1/31). The instance's CoreDNS forwards to Cloud DNS through a relay on the kind
   network's gateway, and that relay started only with the cluster host, after `up` had waited for Knative. During
@@ -107,6 +149,25 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   that came in at once could reach the new, empty emulator before the front had created its topics,
   subscriptions, schemas and snapshots again, and get NOT_FOUND for a subscription that came back a moment later
   (#2981, main run 49468251769, TestRestoredDefinitionsOutliveTheFront).
+
+### Sensitive Data Protection
+- New (#2571): Sensitive Data Protection's DLP API v2 (`dlp.googleapis.com`), gRPC and JSON on the
+  Resource Manager port, always served. Inspection and de-identification templates, `inspectContent`,
+  `deidentifyContent`, `reidentifyContent` and `listInfoTypes` on text, tables and CSV/TSV, with eleven
+  built-in detectors (email, phone, credit card, US SSN and ITIN, IP and MAC addresses, URL, IBAN, JSON
+  web token, Google Cloud API key), custom regex, word list and surrogate infoTypes, hotword and
+  exclusion rules, and every primitive transformation: replace, redact, infoType name, character mask,
+  crypto hash, deterministic encryption (AES-SIV), format-preserving encryption (FF1), bucketing, time
+  part, date shift and dictionary replacement, with transient, unwrapped or Cloud KMS-wrapped keys.
+  IAM enforcement checks the `dlp.*` permissions. The console has Sensitive Data Protection's
+  Configuration > Templates page (Inspect and De-identify tabs) with Create, Edit, Delete and Test.
+  Image redaction, DLP jobs and triggers, stored infoTypes and Google's other built-in infoTypes
+  return 501 (#3042).
+- Dataflow: Google's `Stream_DLP_GCS_Text_to_BigQuery_Flex` Flex Template and its hidden classic
+  version `Stream_DLP_GCS_Text_to_BigQuery` run (#2571). They de-identify each new CSV file's rows
+  with the instance's de-identification and inspection templates and write them to BigQuery. A job's
+  workers reach `dlp.googleapis.com` through the job's relay. Datastream's and Dataplex's templates
+  need those services first (#3040, #3041).
 
 ### Memorystore
 - A maintenance event (or a maintenance version update) on a Memorystore for Valkey instance no longer reports the
@@ -233,6 +294,39 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Compute and networking
 
+- Compute Engine VMs take more than one network interface (#2838); `instances.insert` answered 501
+  for a second one. Each additional vNIC (nic1 and on) is on its own VPC network's data path: the
+  guest gets `vpc1` (and so on), a VXLAN device on that network's segment with the interface's
+  address, its subnet's route (the default route stays nic0's, as Google's DHCP gives it), that
+  network's peers, and a firewall table of that network's rules and policies on that device only;
+  the network's other VMs reach the interface, and internal DNS names stay nic0's. Packet Mirroring
+  mirrors each interface by its own network's policies, on its own device, so a policy on nic1's
+  network sends its collector nic1's traffic only. Insert enforces Google's limits: at most the
+  machine type's vNICs (2 up to 2 vCPUs, one per vCPU to 10, then 10), a unique subnet per
+  interface whose ranges overlap no other's, and further vNICs on one network only when it holds
+  nic0. The console's Create an instance adds them (Networking > Add a network interface). Still 501:
+  a second interface on nic0's network and IPv6 on additional interfaces (#3020), Dynamic NICs and
+  Private Service Connect interfaces (#3021); external IPs, load balancers and dynamic routes on an
+  additional interface are nic0's only (#3022).
+- Compute Engine instances take an `instanceEncryptionKey` (#2568): a Cloud KMS key, or a
+  customer-supplied `rawKey` or `rsaEncryptedKey`, which "encrypts suspended data". The instance
+  answers the key version that wrapped its data key (or only the `sha256` of a customer-supplied
+  key); a disabled or destroyed version refuses suspend and resume, and resuming an instance with a
+  customer-supplied key needs it in the request. A suspended VM here is a frozen container whose
+  memory stays in RAM, so the key is checked rather than used to write suspended data out. Backup
+  and DR restores apply `computeInstanceRestoreProperties.instanceEncryptionKey` (gcloud
+  `--instance-kms-key`; it answered 501). The console's Create an instance (Security) and Backup
+  and DR's Restore take the key, and an instance's details show it. Reservations, storage pools,
+  Confidential VMs and GPUs, the other restore settings that still answer 501, are #3053 to #3056.
+- Compute Engine reservations are served (#3053): `reservations.insert`, `get`, `list`,
+  `aggregatedList`, `delete`, `resize`, `update` and IAM, with specific or automatic consumption,
+  shared reservations (gated by `compute.sharedReservationsOwnerProjects`, as on Google), instance
+  templates as the source, auto-delete, and an instance's `reservationAffinity` (instances and
+  instance templates), which takes a slot while the VM runs and is refused with Google's "No
+  available resources in specified reservations" when it can't. Backup and DR restores apply
+  `computeInstanceRestoreProperties.reservationAffinity` (gcloud `--reservation-affinity`,
+  `--reservation`; it answered 501). The console has a Reservations page, Create an instance's
+  Advanced > Reservations, an instance's Consumed reservation and the restore's Reservations choice.
 - Firewall policy rules' FQDN objects (`srcFqdns` in ingress, `destFqdns` in egress rules of
   hierarchical, global and regional network policies) are served (#2561); they answered 501. Names
   are checked as Google's FQDN objects page states (two or more labels, no wildcard, 255 bytes, IDNs
@@ -458,6 +552,24 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Databases
 
+- Cloud SQL for MySQL 9.7: `MYSQL_9_7` is a database version (#2829), as Google documents it: 9.7.4
+  on the official `mysql:9.7.4` image, maintenance version `MYSQL_9_7_4.R20261214.00_00`,
+  Enterprise Plus by default, reached through the connectors and the Auth Proxy, and in the
+  console's version picker. MySQL 8.4 upgrades to it (an 8.0 instance goes to 8.4 first);
+  `flags.list` gives it 9.7's flags (those 9.7 removed are gone, the ones it added are there), a
+  flag of another MySQL version is refused, and accounts that still use `mysql_native_password`
+  are kept by the upgrade but cannot sign in, which the upgrade precheck reports.
+- Cloud SQL for MySQL 9.7: vector search, the Agent Platform integration and
+  `skip_character_set_client_handshake` work (#3027, completing #2666), as Google documents them.
+  Embeddings are MySQL 9.7's own `VECTOR` type (`VECTOR([dims]) [USING VARBINARY]`, 2,048 dimensions
+  by default, up to 16,383), several to a table unless it has a vector index; `cloudsql_vector` is
+  needed only for vector indexes, `approx_distance`, `NEAREST ... TO` and
+  `mysql.create_vector_index`; `vector_to_string` is in scientific notation. An 8.4 upgrade to 9.7
+  converts the embeddings, and fails (the instance stays on 8.4, and the precheck reports it) when a
+  vector column has a non-vector secondary index with `cloudsql_vector` on, or holds embeddings with
+  it off. `skip_character_set_client_handshake`, which mysqld 8.4 and 9.7 no longer have, is no
+  longer passed to them (an 8.4 server with it on failed to start); the server's front gives each
+  session the server's character sets instead, as mysqld 8.0 does with it.
 - Spanner: deleting a session while its read-write transaction holds row locks now releases those
   locks, as Spanner does, and the next transaction to write the same rows proceeds at once. Before,
   the locks were never released and the next writer used freed memory: the patched emulator crashed
@@ -673,6 +785,22 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Data and analytics
 
+- Dataflow: Google's `Bigtable_Change_Streams_to_Vector_Search` Flex Template runs (#2569). It
+  reads a Bigtable table's change stream and upserts and removes the datapoints of an Agent
+  Platform Vector Search STREAM_UPDATE index of the instance: each row's embedding column is a
+  datapoint's vector, its mapped columns the restricts and crowding tag, and deleting the row
+  removes the datapoint. A job's containers reach `aiplatform.googleapis.com` and the
+  regional hosts of its region and of the locations its options name
+  (`REGION-aiplatform.googleapis.com`) through the job's relay, which sends them to the instance's
+  Agent Platform endpoint. Vector Search indexes are now also found by their project's number
+  (`projects/NUMBER/locations/REGION/indexes/ID`), the only form the template accepts.
+- The Data Lineage API (`datalineage.googleapis.com` v1, #2783), served with BigQuery on `--port-datalineage`
+  (default `9081`), gRPC and JSON on one port: processes, runs and lineage events, `SearchLinks`,
+  `BatchSearchLinkProcesses`, `SearchLineageStreaming`, `ProcessOpenLineageRunEvent` with Google's OpenLineage
+  mapping, and the Config Management service, Verified with `cloud.google.com/go/datacatalog/lineage`.
+  Dataform invocations with lineage enabled now send their actions' OpenLineage events to it, as on Google
+  Cloud, and a BigQuery table's console page has a Lineage tab (graph and list) in place of "Unavailable".
+  See [docs/datalineage.md](docs/datalineage.md).
 - Dataform v1beta1: `lineage_emission_mode` and `effective_lineage_emission_mode` are now Verified with
   the official client on a workflow invocation and a workflow config (#2772): every combination of the
   override and `workflow_settings.yaml`'s `lineage.enabled`, a workflow config's override carried to
@@ -913,6 +1041,18 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   `collation_connection` and `character_set_results` once it is signed in and again after each `COM_CHANGE_USER`,
   as mysqld 8.0 does with the option, so the character set a client asks for in its handshake is ignored and a later
   `SET NAMES` still applies. MySQL 8.0 is unchanged: its mysqld still takes the option itself.
+- Cloud Logging keeps entries for their buckets' retention instead of the newest 100,000 (#2895).
+  An entry goes once every bucket holding it has aged it out by its `retention_days`, from the
+  entry's timestamp: 30 days for `_Default` and user buckets unless set, 400 for `_Required`, a
+  user bucket's own up to 3,650. As Google documents, a shortened retention's expired entries are
+  hidden at once but kept for 7 days, and extending the retention within them shows them again; a
+  deleted bucket keeps its entries until it is purged 7 days later. Entries are aged out by the
+  Logging clock, at most once a minute as writes come in and at each clock advance. There is no
+  count bound any more: each entry keeps a small stub in memory, its body spilled to disk past 256
+  MiB. `CopyLogEntries`, linked datasets and Log Analytics queries read a bucket one entry at a
+  time instead of loading its spilled entries into memory at once: a copy spools its objects to an
+  unlinked file and uploads each streamed, and datasets are filled 500 rows or 10 MB at a time.
+  Copying or querying a 600 MB bucket keeps the live heap near 50 MB (it reached 625 MB before).
 - Console terminal: a newly opened drawer tab no longer sometimes says "Reattached" in place of "Connected"
   (#3010). The shell starts sending output as soon as it opens, and when its first prompt arrived before the tab
   attached, the console counted that waiting output as a resume. Only a later attach to the same shell, by its

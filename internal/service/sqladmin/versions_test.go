@@ -10,7 +10,7 @@ import (
 // Every version Cloud SQL lists that an official, maintained image serves
 // is served (#1381), and an upgrade goes only forward within an engine.
 func TestServedVersionsAndUpgrades(t *testing.T) {
-	for _, v := range []string{"POSTGRES_9_6", "POSTGRES_10", "POSTGRES_11", "POSTGRES_12", "POSTGRES_13", "POSTGRES_14", "POSTGRES_15", "POSTGRES_16", "POSTGRES_17", "POSTGRES_18", "MYSQL_8_0", "MYSQL_8_4"} {
+	for _, v := range []string{"POSTGRES_9_6", "POSTGRES_10", "POSTGRES_11", "POSTGRES_12", "POSTGRES_13", "POSTGRES_14", "POSTGRES_15", "POSTGRES_16", "POSTGRES_17", "POSTGRES_18", "MYSQL_8_0", "MYSQL_8_4", "MYSQL_9_7"} {
 		if !SupportedVersions[v] {
 			t.Errorf("%s is not served", v)
 		}
@@ -25,8 +25,13 @@ func TestServedVersionsAndUpgrades(t *testing.T) {
 	if len(got) != 2 || got[0].(map[string]any)["name"] != "POSTGRES_17" || got[1].(map[string]any)["displayName"] != "PostgreSQL 18" {
 		t.Errorf("upgradable(POSTGRES_16) = %v", got)
 	}
-	if got := upgradable("MYSQL_8_4"); len(got) != 0 {
-		t.Errorf("upgradable(MYSQL_8_4) = %v, want none", got)
+	// MySQL 9.7 follows 8.4 (#2829), and is the newest.
+	if got := upgradable("MYSQL_8_4"); len(got) != 1 || got[0].(map[string]any)["name"] != "MYSQL_9_7" ||
+		got[0].(map[string]any)["displayName"] != "MySQL 9.7" {
+		t.Errorf("upgradable(MYSQL_8_4) = %v, want MYSQL_9_7", got)
+	}
+	if got := upgradable("MYSQL_9_7"); len(got) != 0 {
+		t.Errorf("upgradable(MYSQL_9_7) = %v, want none", got)
 	}
 	s := &Server{writes: &instances{byName: map[string]*created{}}}
 	c := &created{spec: Spec{Name: "a", Project: "p", DatabaseVersion: "POSTGRES_17"}}

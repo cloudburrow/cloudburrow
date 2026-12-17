@@ -167,7 +167,7 @@ func sqlPoolingProperty(in *sqladminapi.DatabaseInstance) []console.Property {
 
 // sqlPoolable says in can pool connections: Enterprise Plus PostgreSQL or
 // MySQL (settings.edition, or Cloud SQL's default for PostgreSQL 16 and
-// later and MySQL 8.4).
+// later and MySQL 8.4 and 9.7).
 func sqlPoolable(in *sqladminapi.DatabaseInstance) bool {
 	if strings.HasPrefix(in.DatabaseVersion, "SQLSERVER_") || in.Settings == nil {
 		return false
@@ -177,7 +177,7 @@ func sqlPoolable(in *sqladminapi.DatabaseInstance) bool {
 		return true
 	case "":
 		switch in.DatabaseVersion {
-		case "POSTGRES_16", "POSTGRES_17", "POSTGRES_18", "MYSQL_8_4":
+		case "POSTGRES_16", "POSTGRES_17", "POSTGRES_18", "MYSQL_8_4", "MYSQL_9_7":
 			return true
 		}
 	}

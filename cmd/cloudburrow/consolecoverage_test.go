@@ -3,6 +3,8 @@ package main
 import (
 	"github.com/cloudburrow/cloudburrow/internal/service/backupdr"
 	"github.com/cloudburrow/cloudburrow/internal/service/billing"
+	"github.com/cloudburrow/cloudburrow/internal/service/dataplex"
+	"github.com/cloudburrow/cloudburrow/internal/service/dlp"
 
 	"os"
 	"slices"
@@ -65,6 +67,7 @@ var consoleCoverages = map[config.Service]consoleCoverage{
 	config.ServiceDataflow:         {Providers: []string{"dataflow", "dataflow-snapshots"}},
 	config.ServiceManagedKafka:     {Providers: []string{"managedkafka", "managedkafka-connect", "managedkafka-schemaregistry"}},
 	config.ServiceDataMigration:    {Providers: []string{"datamigration", "datamigration-conversion", "datamigration-profiles", "datamigration-private"}},
+	config.ServiceDatastream:       {Providers: []string{"datastream", "datastream-profiles", "datastream-private"}},
 	config.ServiceTrace:            {Providers: []string{"trace-explorer"}},
 	config.ServiceDataproc:         {Providers: []string{"dataproc-batches", "dataproc-sessions", "dataproc-templates", "dataproc-clusters", "dataproc-jobs", "dataproc-workflows", "dataproc-autoscaling"}},
 	// The Kubernetes Engine API (#1913): its clusters are on Kubernetes
@@ -78,6 +81,8 @@ var consoleCoverages = map[config.Service]consoleCoverage{
 		"vpc-subnets", "vpc-peering", "hybrid-routers", "hybrid-router-bgp-sessions", "hybrid-vpn-tunnels", "hybrid-vpn-gateways", "hybrid-vpn-peer-gateways", "onprem-sites", "hybrid-interconnects", "hybrid-interconnect-attachments", "netservices-nat", "vpc-sharedvpc", "netservices-psc-endpoints", "netservices-psc-published", "netservices-psc-attachments", "psc-policies", "ncc-hubs", "ncc-spokes", "vpc-internal-ranges", "vpc-routes-pbr", "vpc-connectors", "netservices-dns-zones", "netservices-sd-services", "netservices-sd-namespaces", "netservices-dns-policies", "netservices-dns-response-policies", "netservices-dns-outbound", "vpc-addresses-internal", "vpc-routes-effective",
 		"compute-instance-schedules", "compute-snapshot-schedules", "compute-asyncreplication", "compute-consistencygroups", "compute-instance-templates", "compute-instance-groups",
 		"compute-machine-images", "compute-ssh-keys",
+		// Reservations (#3053).
+		"compute-reservations",
 		// Cloud Load Balancing (#2153).
 		"netservices-lb", "netservices-lb-backends", "netservices-lb-frontends", "compute-healthchecks", "compute-negs", "netservices-lb-certs",
 		// Cloud Armor, Cloud CDN, IAP and Certificate Manager (#2160).
@@ -98,7 +103,13 @@ var consoleCoverages = map[config.Service]consoleCoverage{
 var clusterScreens = []string{
 	"projects", "hierarchy", "tags", "iam", "iam-roles", "iam-groups", "iam-sso-profiles", "iam-sso-assignments", "iam-users", "iam-devices", "iam-user-invitations", "iam-identity-policies", "iam-allowlisted-domains", "iam-service-accounts", "iam-workload-identity", "iam-workforce-identity", "iam-principal-access-boundary", "iam-audit", "iam-orgpolicies", "iam-labels", "iam-settings", "serviceusage", "serviceusage-operations", "ai",
 	// Billing (#2109), always served on the Resource Manager port.
+	// Dataplex's lakes (#3041), always served on the Resource Manager
+	// port.
+	"dataplex-lakes", "dataplex-quality",
 	"billing", "billing-projects", "billing-budgets", "billing-pricing",
+	// Sensitive Data Protection's templates (#2571), always served on the
+	// Resource Manager port.
+	"dlp-inspect-templates", "dlp-deidentify-templates",
 	"documentai-overview", "documentai-gallery", "documentai", "speech-transcriptions", "speech-recognizers",
 	"speech-custom-classes", "speech-phrase-sets",
 	"workloads", "pods", "k8sservices", "jobs", "nodes", "k8sstorage", "events",
@@ -210,12 +221,16 @@ func coverageDeps(t *testing.T) consoleDeps {
 		filestore:        &filestoreService{},
 		dataflow:         &dataflowService{},
 		dataMigration:    &dataMigrationService{},
+		datastream:       &datastreamService{},
 		managedKafka:     &managedKafkaService{},
 		trace:            &traceService{},
 		// The APIs & Services page (#1352) reads the Service Usage server.
 		serviceUsage: newServiceUsageServer(cfg, projects, store.NewMemory()),
 		// The Billing pages (#2109) read the Cloud Billing server.
-		billing: billing.NewServer(store.NewMemory(), nil, "organizations/1"),
+		// Dataplex's Manage lakes page (#3041) reads the Dataplex server.
+		dataplex: dataplex.NewServer(store.NewMemory(), nil),
+		billing:  billing.NewServer(store.NewMemory(), nil, "organizations/1"),
+		dlp:      dlp.NewServer(store.NewMemory()),
 		// The Backup and DR page (#1433) reads the Backup and DR server.
 		backupdr: backupdr.NewServer("127.0.0.1:0", nil, ""),
 		// Document AI and Speech-to-Text (#1930) read the local AI
