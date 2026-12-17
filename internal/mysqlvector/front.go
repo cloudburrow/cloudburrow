@@ -61,6 +61,13 @@ type Front struct {
 	Meta Meta
 	// Logf, when set, logs a connection's failure.
 	Logf func(format string, args ...any)
+	// NoVector is a server with cloudsql_vector off, whose statements are
+	// not rewritten (#3047).
+	NoVector bool
+	// SkipCharsetHandshake is skip_character_set_client_handshake on a
+	// server whose mysqld has no such option, MySQL 8.4 (#3047): each
+	// session gets the server's character sets (skipHandshakeSQL).
+	SkipCharsetHandshake bool
 }
 
 // Meta is what the front asks of the server's vector index metadata and
@@ -103,10 +110,12 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	listen := fs.String("listen", "", "address the front serves the MySQL protocol on")
 	upstream := fs.String("upstream", "", "the address on the pod's loopback sessions are relayed to")
 	server := fs.String("server", "", "the server's own address on the pod's loopback, for the management connection")
+	vector := fs.String("cloudsql-vector", "on", "the instance's cloudsql_vector flag: off rewrites no statement")
+	skipHandshake := fs.Bool("skip-character-set-client-handshake", false, "give each session the server's character sets, as mysqld's option of that name did")
 	if err := fs.Parse(args); err != nil {
 		return ErrUsage
 	}
-	if fs.NArg() > 0 || *listen == "" || *upstream == "" || *server == "" {
+	if fs.NArg() > 0 || *listen == "" || *upstream == "" || *server == "" || (*vector != "on" && *vector != "off") {
 		fmt.Fprintln(stderr, "mysql-vector-front: --listen, --upstream and --server are required")
 		return ErrUsage
 	}
@@ -119,7 +128,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	defer meta.close()
 	logf := func(format string, a ...any) { fmt.Fprintf(stderr, "mysql-vector-front: "+format+"\n", a...) }
 	f := &Front{Upstream: *upstream, PodUpstream: podAddr(*upstream), Meta: meta, Logf: logf,
-		TLS: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}}
+		TLS:      &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
+		NoVector: *vector == "off", SkipCharsetHandshake: *skipHandshake}
 	ln, err := net.Listen("tcp", *listen)
 	if err != nil {
 		return err
@@ -409,6 +419,14 @@ func (f *Front) commands(client, server *conn, caps uint32, db string) error {
 	h := f.hooks()
 	h.session = &sessionDB{db: db}
 	plain := caps &^ (capCompress | capZstd)
+	if f.SkipCharsetHandshake {
+		if err := skipHandshake(sw, sr, plain); err != nil {
+			return err
+		}
+		lw := &lockedWriter{w: sw}
+		sw = lw
+		h.skipHandshake, h.up = skipHandshakeCommand(plain), lw
+	}
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
@@ -429,8 +447,8 @@ func (f *Front) commands(client, server *conn, caps uint32, db string) error {
 // hooks are one session's: its prepared statements, and the front's
 // metadata calls.
 func (f *Front) hooks() *hooks {
-	h := &hooks{armed: new(atomic.Bool), always: new(atomic.Bool), stmts: newPreparedArms()}
-	if f.Meta == nil {
+	h := &hooks{armed: new(atomic.Bool), always: new(atomic.Bool), stmts: newPreparedArms(), noVector: f.NoVector}
+	if f.Meta == nil || f.NoVector {
 		return h
 	}
 	call := func(what string, fn func(context.Context) error) {

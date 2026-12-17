@@ -204,8 +204,12 @@ func (p *sqlProvisioner) ensureThreadPoolImage(ctx context.Context, spec sqladmi
 }
 
 // vectorFront is whether spec's server runs the vector front: a MySQL
-// server with cloudsql_vector on (#2545).
-func vectorFront(spec sqladmin.Spec) bool { return spec.MySQL() && spec.VectorOn() }
+// server with cloudsql_vector on (#2545), and a MySQL 8.4 server with
+// skip_character_set_client_handshake on, which the front emulates
+// (#3047).
+func vectorFront(spec sqladmin.Spec) bool {
+	return spec.MySQL() && (spec.VectorOn() || spec.SkipCharsetHandshake())
+}
 
 func (p *sqlProvisioner) threadPoolImage() string {
 	p.mu.Lock()
@@ -338,6 +342,12 @@ func (p *sqlProvisioner) backend(spec sqladmin.Spec) components.Backend {
 			// image makes the vector functions while it is on.
 			continue
 		}
+		if f.Name == sqladmin.SkipCharsetHandshakeFlag && spec.SkipCharsetHandshakeEmulated() {
+			// mysqld 8.4 has no such option (removed in 8.3.0) and
+			// refuses to start with it (#3047): the vector front does
+			// what it did.
+			continue
+		}
 		flags = append(flags, components.SQLInstanceFlag{Name: f.Name, Value: f.Value})
 	}
 	if spec.MySQLThreadPool() && !hasFlag(flags, "thread_cache_size") {
@@ -372,7 +382,8 @@ func (p *sqlProvisioner) backend(spec sqladmin.Spec) components.Backend {
 		// thread pool) on every path to the server, from the storage
 		// image, which Start made sure of.
 		if img := p.threadPoolImage(); img != "" {
-			b = components.CloudSQLMySQLVectorFront(b, img, sqladmin.MySQLAdminUser, postgresAdminPassword(p.cfg))
+			b = components.CloudSQLMySQLVectorFront(b, img, sqladmin.MySQLAdminUser, postgresAdminPassword(p.cfg),
+				components.VectorFrontOptions{Vector: spec.VectorOn(), SkipCharsetHandshake: spec.SkipCharsetHandshake()})
 		}
 	}
 	if spec.PITREnabled() && !spec.MySQL() {
