@@ -198,6 +198,13 @@ func (c *Cluster) kubectl(ctx context.Context, args ...string) (string, error) {
 	return c.runner.Run(ctx, "kubectl", append([]string{"--kubeconfig", c.opts.Kubeconfig}, args...)...)
 }
 
+// upKubectl is kubectl for what `up` runs once and fails on (Reconcile's
+// stamp, the GPU setup): a call that fails transiently runs again
+// (withKubeRetry, #3101). status reads with kubectl, which answers at once.
+func (c *Cluster) upKubectl(ctx context.Context, args ...string) (string, error) {
+	return withKubeRetry(c.runner).Run(ctx, "kubectl", append([]string{"--kubeconfig", c.opts.Kubeconfig}, args...)...)
+}
+
 // ReadStamp reads this cluster's stamp.
 func (c *Cluster) ReadStamp(ctx context.Context) (Stamp, error) { return ReadStamp(ctx, c.kubectl) }
 
@@ -235,7 +242,7 @@ func (c *Cluster) Reconcile(ctx context.Context, created bool) (Stamp, string, e
 	if created {
 		write.NodeImage = c.opts.NodeImage
 	} else {
-		have, err := c.ReadStamp(ctx)
+		have, err := ReadStamp(ctx, c.upKubectl)
 		if err != nil {
 			return Stamp{}, "", err
 		}
@@ -255,7 +262,7 @@ func (c *Cluster) Reconcile(ctx context.Context, created bool) (Stamp, string, e
 				ErrNodeImageDrift, c.opts.Name, from, image, c.opts.NodeImage, image)
 		}
 	}
-	if err := WriteStamp(ctx, c.kubectl, write); err != nil {
+	if err := WriteStamp(ctx, c.upKubectl, write); err != nil {
 		return Stamp{}, "", err
 	}
 	now.Present = true

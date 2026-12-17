@@ -82,6 +82,10 @@ func changeCoreDNS(ctx context.Context, r Runner, kubeconfig string, c coreDNSCh
 	if r == nil {
 		r = execRunner{}
 	}
+	// A transient API server or etcd failure of one of these calls is
+	// run again (#3101): up's metadata server failed on one restart's
+	// "etcdserver: request timed out".
+	r = withKubeRetry(r)
 	unlock, err := lockCoreDNS(ctx, kubeconfig)
 	if err != nil {
 		return "", "", err
