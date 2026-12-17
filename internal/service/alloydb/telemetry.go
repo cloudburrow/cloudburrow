@@ -127,8 +127,15 @@ const insightsExplain = "alloydb_insights_explain"
 // what args preload and add pg_stat_statements, and auto_explain unless
 // they preload insightsExplain, whose settings are then the ones set
 // here, so the instance's own auto_explain.* flags stay the user's (#2311
-// round 5). log_min_duration and sample_rate are left to the collector,
-// which sets them with ALTER SYSTEM (an argument would override that).
+// round 5). With insightsExplain, whose settings are CloudBurrow's alone,
+// log_min_duration and sample_rate are set here too, so every execution
+// has its plan (its rows, blocks and IO time) from the server's first
+// statement (#3080: set by the collector's second tick, ALTER SYSTEM and
+// a reload a second or two after the instance is READY, a client's first
+// INSERT ran before its backend logged plans while its SELECTs just after
+// had theirs, and perquery/row_count had no rows for it). With
+// auto_explain itself they are left to the collector, which sets them
+// with ALTER SYSTEM (an argument would override the user's flags).
 func TelemetryArgs(args []string) []string {
 	preload := []string{"pg_stat_statements"}
 	for i := 0; i+1 < len(args); i++ {
@@ -172,6 +179,9 @@ func TelemetryArgs(args []string) []string {
 		explain + ".log_timing=on", explain + ".log_nested_statements=off",
 	} {
 		out = append(out, "-c", kv)
+	}
+	if explain == insightsExplain {
+		out = append(out, "-c", explain+".log_min_duration=0", "-c", explain+".sample_rate=1")
 	}
 	return out
 }
@@ -402,7 +412,9 @@ type Telemetry struct {
 	// Executions is whether the server's log is read, so AggregateExec,
 	// PerQueryExec and PerTagExec hold every execution's figures (#2261):
 	// its duration line's, and its plan's once auto_explain logs every
-	// execution (sample_rate 1, set the collector's second tick).
+	// execution (sample_rate 1: from the server's start with
+	// insightsExplain, TelemetryArgs, else set the collector's second
+	// tick).
 	Executions                              bool
 	AggregateExec, PerQueryExec, PerTagExec []ExecStat
 	Locks                                   []LockStat
@@ -453,10 +465,16 @@ type telemetryState struct {
 	perT    map[latKey]*Histogram
 	// exA, exQ and exT are the executions' figures (#2261).
 	exA, exQ, exT map[latKey]*ExecStat
-	tags          map[string]Tags
-	queries       map[int64]string
-	locks         map[lockKey]int64
-	waits         map[[2]string]*WaitEventStat
+	// shown is the executions' figures as they were when a log read
+	// began (shownAt, zero when the readings are the live figures): what
+	// the readings give until the queries it saw have their texts
+	// (readLogNamed, #3080).
+	shownAt time.Time
+	shown   [3][]ExecStat
+	tags    map[string]Tags
+	queries map[int64]string
+	locks   map[lockKey]int64
+	waits   map[[2]string]*WaitEventStat
 	// lastWait is each process's wait event at the last sample.
 	lastWait  map[int32][2]string
 	lastAt    time.Time
@@ -794,18 +812,17 @@ func (s *Server) collect(st *telemetryState) {
 	// until it has caught up, not every logReadEvery: the server is read
 	// in order, its lines never passed over to catch up.
 	if tick%logReadEvery == 1 || logReadEvery == 1 || behind {
-		fail(s.readLog(ctx, conn, st))
-		// The texts of the queries just seen, so their per-query series
-		// carry their querystring from the start (#2261).
-		if ids := st.unnamedQueries(); len(ids) > 0 {
-			s.readQueryTexts(ctx, conn, st, ids...)
-		}
+		fail(s.readLogNamed(ctx, conn, st))
 		// A primary's read pool nodes, for query forwarding (#2354).
 		fail(s.syncForwarding(ctx, conn, mi))
 	} else {
 		// The log's disk bound every second, between reads: a burst
 		// writes hundreds of MB a second (#2659).
 		fail(s.boundLog(ctx, pgLogSource{c: conn}, st))
+		// The texts a log read did not get yet (readLogNamed).
+		if st.holding() {
+			s.nameQueries(ctx, conn, st)
+		}
 	}
 	if tick%planTuneEvery == 2 {
 		s.tunePlans(ctx, conn, st)
@@ -857,19 +874,94 @@ func (s *Server) CatchUpLog(ctx context.Context, name string) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	if err := s.readLog(ctx, conn, st); err != nil && (conn.IsClosed() || ctx.Err() != nil) {
+	if err := s.readLogNamed(ctx, conn, st); err != nil && (conn.IsClosed() || ctx.Err() != nil) {
 		st.close()
+	}
+}
+
+// namedWait bounds how long the readings keep a log read's executions
+// back for their queries' texts (readLogNamed): a query whose text
+// pg_stat_statements no longer has is then given without it.
+const namedWait = 10 * time.Second
+
+// readLogNamed reads the server's log (readLog) and then the texts of the
+// queries just seen, so their per-query series carry their querystring
+// from the start (#2261). Until those texts are read (the collector's
+// next ticks read them again, nameQueries) the readings give the
+// executions as they were before the read (#3080), for up to namedWait:
+// a sample taken while a new query had no text yet had its executions in
+// its per-tag and aggregate figures while its per-query ones waited for a
+// later sample, and a reader saw the tagged SELECT's rows but no
+// per-query rows at all (perquery/row_count: SELECT 0, INSERT 0).
+func (s *Server) readLogNamed(ctx context.Context, c *pgx.Conn, st *telemetryState) error {
+	st.beginNamedRead(time.Now())
+	err := s.readLog(ctx, c, st)
+	s.nameQueries(ctx, c, st)
+	return err
+}
+
+// nameQueries reads the texts of the queries executed with none yet, and
+// gives the readings the live figures once all have theirs (or namedWait
+// is over).
+func (s *Server) nameQueries(ctx context.Context, c *pgx.Conn, st *telemetryState) {
+	if ids := st.unnamedQueries(); len(ids) > 0 {
+		s.readQueryTexts(ctx, c, st, ids...)
+	}
+	st.endNamedRead(time.Now())
+}
+
+// beginNamedRead has the readings give the executions' figures as they
+// are at now, unless they already give earlier ones, until endNamedRead
+// lets them go (readLogNamed).
+func (st *telemetryState) beginNamedRead(now time.Time) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.shownAt.IsZero() {
+		st.shown = [3][]ExecStat{execStats(st.exA), execStats(st.exQ), execStats(st.exT)}
+		st.shownAt = now
+	}
+}
+
+// endNamedRead has the readings give the live figures again once every
+// query executed has its text, or the figures were held namedWait by now.
+func (st *telemetryState) endNamedRead(now time.Time) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.shownAt.IsZero() || len(st.unnamedLocked()) > 0 && now.Sub(st.shownAt) < namedWait {
 		return
 	}
-	if ids := st.unnamedQueries(); len(ids) > 0 {
-		s.readQueryTexts(ctx, conn, st, ids...)
+	st.shown, st.shownAt = [3][]ExecStat{}, time.Time{}
+}
+
+// holding is whether the readings give held figures (readLogNamed).
+func (st *telemetryState) holding() bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return !st.shownAt.IsZero()
+}
+
+// execStats are m's figures, copies, in a stable order.
+func execStats(m map[latKey]*ExecStat) []ExecStat {
+	o := make([]ExecStat, 0, len(m))
+	for _, e := range m {
+		o = append(o, *e)
 	}
+	sort.Slice(o, func(i, j int) bool {
+		a, b := o[i], o[j]
+		return fmt.Sprint(a.Database, a.User, a.Client, a.QueryID, a.TagHash) < fmt.Sprint(b.Database, b.User, b.Client, b.QueryID, b.TagHash)
+	})
+	return o
 }
 
 // unnamedQueries are the query_ids executed whose text is not kept yet.
 func (st *telemetryState) unnamedQueries() []int64 {
 	st.mu.Lock()
 	defer st.mu.Unlock()
+	return st.unnamedLocked()
+}
+
+// unnamedLocked is unnamedQueries; the caller holds st.mu.
+func (st *telemetryState) unnamedLocked() []int64 {
 	seen := map[int64]bool{}
 	var out []int64
 	for k := range st.exQ {
@@ -2089,7 +2181,13 @@ func (st *telemetryState) observeRecord(rec []string, admin string) (LogLine, bo
 	// A session on the server's own socket is CloudBurrow's (its set-up
 	// runs psql in the server's pod; clients connect over TCP): its
 	// executions are left out of Query insights, as AlloyDB's own are.
-	own := rec[csvFrom] == "[local]"
+	// So are the emulator's background workers' (ScaNN index maintenance,
+	// the columnar engine's scheduler, #2317), which run SQL with no
+	// client connection (no connection_from): their plans are logged from
+	// the server's start (TelemetryArgs, #3080), and they are not the
+	// customer's queries (a local run read their SELECT as a per-query
+	// series with no user or client_addr).
+	own := rec[csvFrom] == "[local]" || rec[csvFrom] == ""
 	if msText, durKind, body, isDur := parseDuration(rec[csvMessage]); isDur && rec[csvSeverity] == "LOG" {
 		ms, _ := strconv.ParseFloat(msText, 64)
 		kind, _, _ := strings.Cut(durKind, " ")
@@ -2432,7 +2530,10 @@ var staleExplainSettings = []string{"auto_explain.log_min_duration", "auto_expla
 // samples are the first query_plans_per_minute of them a minute
 // (observePlan). The setting is kept in the server's postgresql.auto.conf,
 // on its volume; a new server is a new telemetryState, which sets it
-// again. With insightsExplain, the auto_explain settings an older
+// again (with insightsExplain, the server's command line has had the same
+// settings from its start, TelemetryArgs, and overrides the file's: a
+// server started by an older CloudBurrow is the one this sets them for).
+// With insightsExplain, the auto_explain settings an older
 // CloudBurrow kept there are reset, so the user's auto_explain logs by
 // the instance's flags alone (#2311 round 5).
 func (s *Server) tunePlans(ctx context.Context, c *pgx.Conn, st *telemetryState) {
@@ -2558,18 +2659,12 @@ func (s *Server) NodeTelemetry(name string, node int) Telemetry {
 	}
 	out.Aggregate, out.PerQuery, out.PerTag = conv(st.agg), conv(st.perQ), conv(st.perT)
 	out.Executions = st.logsRead
-	exec := func(m map[latKey]*ExecStat) []ExecStat {
-		o := make([]ExecStat, 0, len(m))
-		for _, e := range m {
-			o = append(o, *e)
-		}
-		sort.Slice(o, func(i, j int) bool {
-			a, b := o[i], o[j]
-			return fmt.Sprint(a.Database, a.User, a.Client, a.QueryID, a.TagHash) < fmt.Sprint(b.Database, b.User, b.Client, b.QueryID, b.TagHash)
-		})
-		return o
+	if !st.shownAt.IsZero() {
+		// A log read in progress: the figures before it (readLogNamed).
+		out.AggregateExec, out.PerQueryExec, out.PerTagExec = st.shown[0], st.shown[1], st.shown[2]
+	} else {
+		out.AggregateExec, out.PerQueryExec, out.PerTagExec = execStats(st.exA), execStats(st.exQ), execStats(st.exT)
 	}
-	out.AggregateExec, out.PerQueryExec, out.PerTagExec = exec(st.exA), exec(st.exQ), exec(st.exT)
 	for k, us := range st.locks {
 		out.Locks = append(out.Locks, LockStat{Database: k.db, User: k.user, Client: k.client, LockType: k.lock, QueryID: k.query, TagHash: k.tag, Us: us})
 	}
