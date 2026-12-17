@@ -125,6 +125,14 @@ var serviceAgents = map[string]string{
 	// Data Lineage Service Agent (#2783), primary; https://docs.cloud.google.com/iam/docs/service-agents
 	// (read 2026-12-16).
 	"datalineage.googleapis.com": "gcp-sa-datalineage.iam.gserviceaccount.com",
+	// Cloud Data Loss Prevention Service Agent (#2571), primary,
+	// service-NUMBER@dlp-api; https://docs.cloud.google.com/iam/docs/service-agents
+	// (read 2026-12-16).
+	"dlp.googleapis.com": "dlp-api.iam.gserviceaccount.com",
+	// Cloud Datastream Service Account (#3040), primary,
+	// service-NUMBER@gcp-sa-datastream; https://docs.cloud.google.com/iam/docs/service-agents
+	// (read 2026-12-16).
+	"datastream.googleapis.com": "gcp-sa-datastream.iam.gserviceaccount.com",
 	// Cloud Tasks Service Account.
 	"cloudtasks.googleapis.com": "gcp-sa-cloudtasks.iam.gserviceaccount.com",
 	// BigQuery Data Transfer Service Agent (#1948); https://cloud.google.com/iam/docs/service-agents

@@ -75,9 +75,10 @@ func TestWriteRelayTLS(t *testing.T) {
 		t.Errorf("jobGoogleHosts(storage only) = %v; want storage.googleapis.com, its requests' Host rewritten", got)
 	}
 	// Google's Dataplex templates (#3041) call dataplex.googleapis.com,
-	// the instance's Resource Manager port, over REST.
-	if got := jobGoogleHosts(map[string]string{"resourcemanager": "127.0.0.1:4"}); strings.Join(got, ",") != "dataplex.googleapis.com" || !googleHTTPHosts[got[0]] {
-		t.Errorf("jobGoogleHosts(resourcemanager only) = %v; want dataplex.googleapis.com, its requests' Host rewritten", got)
+	// the instance's Resource Manager port, over REST; the DLP templates'
+	// dlp.googleapis.com (#2571, TestJobGoogleHostsDLP) is there too.
+	if got := jobGoogleHosts(map[string]string{"resourcemanager": "127.0.0.1:4"}); strings.Join(got, ",") != "dataplex.googleapis.com,dlp.googleapis.com" || !googleHTTPHosts[got[0]] {
+		t.Errorf("jobGoogleHosts(resourcemanager only) = %v; want dataplex.googleapis.com, its requests' Host rewritten, and dlp.googleapis.com", got)
 	}
 	// The relay's address, which a client given BIGTABLE_EMULATOR_HOST
 	// dials over TLS (#2281), is the certificate's IP address.
@@ -106,11 +107,12 @@ func TestWriteRelayTLS(t *testing.T) {
 
 // TestJobGoogleHostsDLP (#2571): with the instance's Resource Manager
 // port live, the DLP templates' dlp.googleapis.com is the relay's (their
-// DlpServiceClient dials it over gRPC), answered by the DLP API there.
+// DlpServiceClient dials it over gRPC), answered by the DLP API there,
+// beside Dataplex's dataplex.googleapis.com (#3041).
 func TestJobGoogleHostsDLP(t *testing.T) {
 	got := jobGoogleHosts(map[string]string{"resourcemanager": "127.0.0.1:4"})
-	if strings.Join(got, ",") != "dlp.googleapis.com" {
-		t.Fatalf("jobGoogleHosts(resourcemanager only) = %v; want dlp.googleapis.com", got)
+	if strings.Join(got, ",") != "dataplex.googleapis.com,dlp.googleapis.com" {
+		t.Fatalf("jobGoogleHosts(resourcemanager only) = %v; want dataplex.googleapis.com and dlp.googleapis.com", got)
 	}
 	if googleHTTPHosts["dlp.googleapis.com"] {
 		t.Error("dlp.googleapis.com is relayed as HTTP; its client speaks gRPC")

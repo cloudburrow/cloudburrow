@@ -13,7 +13,9 @@ package main
 // with the template, as Google's Test tab does. Paths are [template name].
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -161,7 +163,7 @@ func (p dlpTemplatesProvider) CreateForm() (string, []console.Field) {
 			Help: "Letters, numbers, hyphens and underscores; at most 100 characters. Empty, one is generated."},
 		{Name: "displayName", Label: "Display name", Type: "text", Section: "Define template"},
 		{Name: "description", Label: "Description", Type: "text", Section: "Define template"},
-		{Name: "location", Label: "Resource location", Type: "text", Default: "global", Section: "Define template", Pattern: `^[a-z0-9-]+$`,
+		{Name: "location", Label: "Resource location", Type: "text", Default: "global", Section: "Define template", Pattern: `^[a-z0-9\-]+$`,
 			Help: "global, or a region such as us-central1."},
 	}
 	section := "Configure detection"
@@ -190,8 +192,7 @@ func (p dlpTemplatesProvider) configFields(section string, current proto.Message
 	sort.Strings(detectors)
 	jsonDefault := ""
 	if current != nil {
-		b, _ := protojson.MarshalOptions{Multiline: true, Indent: "  "}.Marshal(current)
-		jsonDefault = string(b)
+		jsonDefault = dlpJSON(current)
 	}
 	mode := "simple"
 	if current != nil {
@@ -324,14 +325,14 @@ func (p dlpTemplatesProvider) Detail(ctx context.Context, project string, path [
 	if err != nil {
 		return console.Detail{Unavailable: "cannot read the template: " + consoleErr(err)}, nil
 	}
-	cfg, _ := protojson.MarshalOptions{Multiline: true, Indent: "  "}.Marshal(t.config)
+	cfg := dlpJSON(t.config)
 	return console.Detail{
 		Summary: []console.Property{{Label: "Location", Value: dlpLocation(t.name)}, {Label: "Display name", Value: kmsOrDash(t.display)}},
 		Sections: []console.Section{
 			{ID: "overview", Label: "Overview", Kind: console.KindProperties, Groups: []console.PropertyGroup{{Heading: "Template", Properties: []console.Property{
 				{Label: "Name", Value: t.name}, {Label: "Display name", Value: kmsOrDash(t.display)}, {Label: "Description", Value: kmsOrDash(t.description)},
 				{Label: "Location", Value: dlpLocation(t.name)}, {Label: "Created", Value: t.created}, {Label: "Last updated", Value: t.updated}}}}},
-			{ID: "configuration", Label: "Configuration", Kind: console.KindText, Text: string(cfg)},
+			{ID: "configuration", Label: "Configuration", Kind: console.KindText, Text: cfg},
 		},
 	}, nil
 }
@@ -444,3 +445,18 @@ var (
 	_ console.Driller     = dlpTemplatesProvider{}
 	_ console.ResultActor = dlpTemplatesProvider{}
 )
+
+// dlpJSON is m as indented JSON with one space after each colon:
+// protojson's own Multiline output varies its spacing from build to build
+// on purpose, which a page (and its test) must not show.
+func dlpJSON(m proto.Message) string {
+	b, err := protojson.Marshal(m)
+	if err != nil {
+		return ""
+	}
+	var out bytes.Buffer
+	if json.Indent(&out, b, "", "  ") != nil {
+		return string(b)
+	}
+	return out.String()
+}
