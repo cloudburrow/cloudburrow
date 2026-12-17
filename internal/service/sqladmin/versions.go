@@ -368,7 +368,7 @@ func (s *Server) upgrade(name string, from, to Spec, opID string, includeReplica
 	var err error
 	if IsSQLServer(to.DatabaseVersion) {
 		err = s.msUpgrade(ctx, from, to)
-	} else {
+	} else if err = vector97UpgradeCheck(ctx, s.writes.prov.Engine(from), from, to); err == nil {
 		err = s.writes.prov.(Upgrader).Upgrade(ctx, from, to)
 	}
 	s.emu.Lock()

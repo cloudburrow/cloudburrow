@@ -128,16 +128,20 @@ func EnsureTriggers(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	// The indexed column is the index's own (its key part), which a
-	// renamed column changes, not the one recorded when it was made.
+	// The indexed column is the index's own (its key part, the VARBINARY
+	// column), which a renamed column changes, not the one recorded when
+	// it was made. MySQL 9.7's index is on the primary key's columns
+	// (#3027), whose vector column is the recorded one: the server
+	// refuses to rename or drop it while the index is there.
 	var indexes []vectorIndexed
 	if err := myRows(ctx, db, func(r *sql.Rows) error {
 		var ix vectorIndexed
 		err := r.Scan(&ix.db, &ix.tbl, &ix.col)
 		indexes = append(indexes, ix)
 		return err
-	}, "SELECT DISTINCT s.TABLE_SCHEMA, s.TABLE_NAME, s.COLUMN_NAME FROM mysql.cloudsql_vector_indexes v JOIN information_schema.STATISTICS s "+
-		"ON s.TABLE_SCHEMA = v.db AND s.TABLE_NAME = v.tbl AND s.INDEX_NAME = v.index_name"); err != nil {
+	}, "SELECT DISTINCT s.TABLE_SCHEMA, s.TABLE_NAME, IF(c.DATA_TYPE = 'varbinary', s.COLUMN_NAME, v.column_name) FROM mysql.cloudsql_vector_indexes v "+
+		"JOIN information_schema.STATISTICS s ON s.TABLE_SCHEMA = v.db AND s.TABLE_NAME = v.tbl AND s.INDEX_NAME = v.index_name AND s.SEQ_IN_INDEX = 1 "+
+		"JOIN information_schema.COLUMNS c ON c.TABLE_SCHEMA = s.TABLE_SCHEMA AND c.TABLE_NAME = s.TABLE_NAME AND c.COLUMN_NAME = s.COLUMN_NAME"); err != nil {
 		return err
 	}
 	var existing []vectorTrigger

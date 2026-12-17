@@ -61,6 +61,14 @@ type Front struct {
 	Meta Meta
 	// Logf, when set, logs a connection's failure.
 	Logf func(format string, args ...any)
+	// MySQL97 is a MySQL 9.7 server's vector syntax (#3027); NoVector a
+	// server with cloudsql_vector off, whose statements are rewritten
+	// only as 9.7's columns are (none before 9.7).
+	MySQL97, NoVector bool
+	// SkipCharsetHandshake is skip_character_set_client_handshake on a
+	// server whose mysqld has no such option, MySQL 8.4 or 9.7 (#3027):
+	// each session gets the server's character sets (skipHandshakeSQL).
+	SkipCharsetHandshake bool
 }
 
 // Meta is what the front asks of the server's vector index metadata and
@@ -103,10 +111,13 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	listen := fs.String("listen", "", "address the front serves the MySQL protocol on")
 	upstream := fs.String("upstream", "", "the address on the pod's loopback sessions are relayed to")
 	server := fs.String("server", "", "the server's own address on the pod's loopback, for the management connection")
+	mysql97 := fs.Bool("mysql97", false, "the server is MySQL 9.7: its VECTOR columns are MySQL's own (#3027)")
+	vector := fs.String("cloudsql-vector", "on", "the instance's cloudsql_vector flag: off rewrites no vector index, ANN search or view")
+	skipHandshake := fs.Bool("skip-character-set-client-handshake", false, "give each session the server's character sets, as mysqld's option of that name did")
 	if err := fs.Parse(args); err != nil {
 		return ErrUsage
 	}
-	if fs.NArg() > 0 || *listen == "" || *upstream == "" || *server == "" {
+	if fs.NArg() > 0 || *listen == "" || *upstream == "" || *server == "" || (*vector != "on" && *vector != "off") {
 		fmt.Fprintln(stderr, "mysql-vector-front: --listen, --upstream and --server are required")
 		return ErrUsage
 	}
@@ -119,7 +130,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	defer meta.close()
 	logf := func(format string, a ...any) { fmt.Fprintf(stderr, "mysql-vector-front: "+format+"\n", a...) }
 	f := &Front{Upstream: *upstream, PodUpstream: podAddr(*upstream), Meta: meta, Logf: logf,
-		TLS: &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12}}
+		TLS:     &tls.Config{Certificates: []tls.Certificate{cert}, MinVersion: tls.VersionTLS12},
+		MySQL97: *mysql97, NoVector: *vector == "off", SkipCharsetHandshake: *skipHandshake}
 	ln, err := net.Listen("tcp", *listen)
 	if err != nil {
 		return err
@@ -409,6 +421,14 @@ func (f *Front) commands(client, server *conn, caps uint32, db string) error {
 	h := f.hooks()
 	h.session = &sessionDB{db: db}
 	plain := caps &^ (capCompress | capZstd)
+	if f.SkipCharsetHandshake {
+		if err := skipHandshake(sw, sr, plain); err != nil {
+			return err
+		}
+		lw := &lockedWriter{w: sw}
+		sw = lw
+		h.skipHandshake, h.up = skipHandshakeCommand(plain), lw
+	}
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
@@ -429,8 +449,8 @@ func (f *Front) commands(client, server *conn, caps uint32, db string) error {
 // hooks are one session's: its prepared statements, and the front's
 // metadata calls.
 func (f *Front) hooks() *hooks {
-	h := &hooks{armed: new(atomic.Bool), always: new(atomic.Bool), stmts: newPreparedArms()}
-	if f.Meta == nil {
+	h := &hooks{armed: new(atomic.Bool), always: new(atomic.Bool), stmts: newPreparedArms(), v97: f.MySQL97, noVector: f.NoVector}
+	if f.Meta == nil || f.NoVector {
 		return h
 	}
 	call := func(what string, fn func(context.Context) error) {
@@ -449,14 +469,17 @@ func (f *Front) hooks() *hooks {
 		})
 		return ok
 	}
-	h.vecCol = func(db, tbl string) bool {
-		var ok bool
-		call("the vector columns of "+tbl, func(ctx context.Context) error {
-			var err error
-			ok, err = f.Meta.HasVectorColumnNamed(ctx, db, tbl)
-			return err
-		})
-		return ok
+	if !f.MySQL97 {
+		// 9.7's vector columns have no COMMENT or CONSTRAINT to keep (#3027).
+		h.vecCol = func(db, tbl string) bool {
+			var ok bool
+			call("the vector columns of "+tbl, func(ctx context.Context) error {
+				var err error
+				ok, err = f.Meta.HasVectorColumnNamed(ctx, db, tbl)
+				return err
+			})
+			return ok
+		}
 	}
 	if nm, ok := f.Meta.(NearestMeta); ok {
 		h.nearest = func(db, tbl string) nearestInfo {

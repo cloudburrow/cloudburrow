@@ -460,9 +460,18 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   console's version picker. MySQL 8.4 upgrades to it (an 8.0 instance goes to 8.4 first);
   `flags.list` gives it 9.7's flags (those 9.7 removed are gone, the ones it added are there), a
   flag of another MySQL version is refused, and accounts that still use `mysql_native_password`
-  are kept by the upgrade but cannot sign in, which the upgrade precheck reports. Vector search,
-  the Vertex AI integration and `skip_character_set_client_handshake` on 9.7 are 501 for now
-  (#3027).
+  are kept by the upgrade but cannot sign in, which the upgrade precheck reports.
+- Cloud SQL for MySQL 9.7: vector search, the Agent Platform integration and
+  `skip_character_set_client_handshake` work (#3027, completing #2666), as Google documents them.
+  Embeddings are MySQL 9.7's own `VECTOR` type (`VECTOR([dims]) [USING VARBINARY]`, 2,048 dimensions
+  by default, up to 16,383), several to a table unless it has a vector index; `cloudsql_vector` is
+  needed only for vector indexes, `approx_distance`, `NEAREST ... TO` and
+  `mysql.create_vector_index`; `vector_to_string` is in scientific notation. An 8.4 upgrade to 9.7
+  converts the embeddings, and fails (the instance stays on 8.4, and the precheck reports it) when a
+  vector column has a non-vector secondary index with `cloudsql_vector` on, or holds embeddings with
+  it off. `skip_character_set_client_handshake`, which mysqld 8.4 and 9.7 no longer have, is no
+  longer passed to them (an 8.4 server with it on failed to start); the server's front gives each
+  session the server's character sets instead, as mysqld 8.0 does with it.
 - Spanner: deleting a session while its read-write transaction holds row locks now releases those
   locks, as Spanner does, and the next transaction to write the same rows proceeds at once. Before,
   the locks were never released and the next writer used freed memory: the patched emulator crashed

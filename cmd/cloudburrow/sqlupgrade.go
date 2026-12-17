@@ -131,9 +131,15 @@ func (p *sqlProvisioner) startAndLoad(ctx context.Context, spec sqladmin.Spec, p
 		if spec.DatabaseVersion == "MYSQL_9_7" {
 			r := mysql97Accounts(f)
 			defer r.Close()
-			in = r
+			// The vector data's migration (#3027), after the dump.
+			in = io.MultiReader(r, strings.NewReader(mysql97VectorUpgradeSQL))
 		}
-		return exec(ctx, in, io.Discard, "sh", "-c", mysqlRootEnv+load)
+		if err := exec(ctx, in, io.Discard, "sh", "-c", mysqlRootEnv+load); err != nil || spec.DatabaseVersion != "MYSQL_9_7" {
+			return err
+		}
+		// The vector indexes' triggers (#3027), by a second client.
+		return exec(ctx, strings.NewReader(mysql97VectorTriggersSQL), io.Discard, "sh", "-c",
+			mysqlRootEnv+`mysql $MYSQL_LOCAL -N -B -r | mysql $MYSQL_LOCAL`)
 	}
 	// The new server's own postgres role and database exist already, so
 	// pg_dumpall's CREATE ROLE postgres fails, which psql reports and goes
