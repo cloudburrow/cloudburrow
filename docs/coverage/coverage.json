@@ -26064,7 +26064,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/backupdr_cli_test.go:36 TestGcloudBackupDR",
-          "test/compat/backupdr_cli_test.go:91 TestTerraformBackupDR",
+          "test/compat/backupdr_cli_test.go:96 TestTerraformBackupDR",
           "test/compat/backupdr_test.go:88 TestBackupDRCloudSQLRestore",
           "test/compat/backupdralloydb_test.go:78 TestBackupDRAlloyDBRoundTrip",
           "test/compat/backupdrcmek_test.go:26 TestBackupDRVaultEncryptionConfig",
@@ -26080,7 +26080,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/backupdr_cli_test.go:36 TestGcloudBackupDR",
-          "test/compat/backupdr_cli_test.go:91 TestTerraformBackupDR",
+          "test/compat/backupdr_cli_test.go:96 TestTerraformBackupDR",
           "test/compat/backupdr_test.go:88 TestBackupDRCloudSQLRestore",
           "test/compat/backupdralloydb_test.go:78 TestBackupDRAlloyDBRoundTrip",
           "test/compat/backupdrcompute_test.go:444 TestTerraformBackupDRCompute"
@@ -26098,7 +26098,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/backupdr_cli_test.go:36 TestGcloudBackupDR",
-          "test/compat/backupdr_cli_test.go:91 TestTerraformBackupDR",
+          "test/compat/backupdr_cli_test.go:96 TestTerraformBackupDR",
           "test/compat/backupdr_test.go:88 TestBackupDRCloudSQLRestore",
           "test/compat/backupdrcompute_test.go:444 TestTerraformBackupDRCompute",
           "test/compat/cloudsqlcrossproject1524_test.go:99 TestCloudSQLCrossProjectPointInTimeRestore1524"
@@ -26145,7 +26145,7 @@
           "test/compat/backupdr1921_test.go:36 TestBackupDRVaultLocationsAndRetentionLock",
           "test/compat/backupdr1921_test.go:438 TestGcloudBackupDRRetentionLockAndPlanDays",
           "test/compat/backupdr_cli_test.go:36 TestGcloudBackupDR",
-          "test/compat/backupdr_cli_test.go:91 TestTerraformBackupDR",
+          "test/compat/backupdr_cli_test.go:96 TestTerraformBackupDR",
           "test/compat/backupdr_test.go:88 TestBackupDRCloudSQLRestore",
           "test/compat/backupdrcmek_test.go:26 TestBackupDRVaultEncryptionConfig",
           "test/compat/backupdrcompute_test.go:444 TestTerraformBackupDRCompute",
@@ -26165,7 +26165,7 @@
           "test/compat/backupdr1921_test.go:36 TestBackupDRVaultLocationsAndRetentionLock",
           "test/compat/backupdr1921_test.go:438 TestGcloudBackupDRRetentionLockAndPlanDays",
           "test/compat/backupdr_cli_test.go:36 TestGcloudBackupDR",
-          "test/compat/backupdr_cli_test.go:91 TestTerraformBackupDR",
+          "test/compat/backupdr_cli_test.go:96 TestTerraformBackupDR",
           "test/compat/backupdr_test.go:88 TestBackupDRCloudSQLRestore",
           "test/compat/backupdrcompute_test.go:444 TestTerraformBackupDRCompute",
           "test/compat/terraform_batch8_test.go:278 TestTerraformBackupDRVaultAndPlanUpdates"
@@ -26178,7 +26178,7 @@
           "test/compat/backupdr1921_test.go:143 TestBackupDRPlanRuleChecks",
           "test/compat/backupdr1921_test.go:438 TestGcloudBackupDRRetentionLockAndPlanDays",
           "test/compat/backupdr_cli_test.go:36 TestGcloudBackupDR",
-          "test/compat/backupdr_cli_test.go:91 TestTerraformBackupDR",
+          "test/compat/backupdr_cli_test.go:96 TestTerraformBackupDR",
           "test/compat/backupdr_test.go:88 TestBackupDRCloudSQLRestore",
           "test/compat/backupdrcompute_test.go:444 TestTerraformBackupDRCompute",
           "test/compat/terraform_batch8_test.go:278 TestTerraformBackupDRVaultAndPlanUpdates"
@@ -26224,7 +26224,7 @@
           "test/compat/backupdr1921_test.go:36 TestBackupDRVaultLocationsAndRetentionLock",
           "test/compat/backupdr1921_test.go:438 TestGcloudBackupDRRetentionLockAndPlanDays",
           "test/compat/backupdr_cli_test.go:36 TestGcloudBackupDR",
-          "test/compat/backupdr_cli_test.go:91 TestTerraformBackupDR",
+          "test/compat/backupdr_cli_test.go:96 TestTerraformBackupDR",
           "test/compat/backupdr_test.go:88 TestBackupDRCloudSQLRestore",
           "test/compat/backupdrcmek_test.go:26 TestBackupDRVaultEncryptionConfig",
           "test/compat/backupdrvaultcmek2321_test.go:114 TestBackupDRFilestoreCMEKVault",
@@ -26381,7 +26381,7 @@
           "test/compat/backupdr1921_test.go:36 TestBackupDRVaultLocationsAndRetentionLock",
           "test/compat/backupdr1921_test.go:438 TestGcloudBackupDRRetentionLockAndPlanDays",
           "test/compat/backupdr_cli_test.go:36 TestGcloudBackupDR",
-          "test/compat/backupdr_cli_test.go:91 TestTerraformBackupDR",
+          "test/compat/backupdr_cli_test.go:96 TestTerraformBackupDR",
           "test/compat/backupdr_test.go:88 TestBackupDRCloudSQLRestore",
           "test/compat/iamenforcementround12_backup_1879_test.go:52 TestIAMEnforcementBackupDR",
           "test/compat/terraform_batch8_test.go:278 TestTerraformBackupDRVaultAndPlanUpdates"
@@ -26403,7 +26403,7 @@
           "test/compat/backupdr1921_test.go:36 TestBackupDRVaultLocationsAndRetentionLock",
           "test/compat/backupdr1921_test.go:438 TestGcloudBackupDRRetentionLockAndPlanDays",
           "test/compat/backupdr_cli_test.go:36 TestGcloudBackupDR",
-          "test/compat/backupdr_cli_test.go:91 TestTerraformBackupDR",
+          "test/compat/backupdr_cli_test.go:96 TestTerraformBackupDR",
           "test/compat/backupdr_test.go:88 TestBackupDRCloudSQLRestore",
           "test/compat/backupdrcmek_test.go:26 TestBackupDRVaultEncryptionConfig",
           "test/compat/iamenforcementround12_backup_1879_test.go:52 TestIAMEnforcementBackupDR",
@@ -26557,7 +26557,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/backupdr_cli_test.go:36 TestGcloudBackupDR",
-          "test/compat/backupdr_cli_test.go:91 TestTerraformBackupDR",
+          "test/compat/backupdr_cli_test.go:96 TestTerraformBackupDR",
           "test/compat/backupdr_test.go:88 TestBackupDRCloudSQLRestore",
           "test/compat/backupdrcompute_test.go:305 TestGcloudBackupDRRestoreDisk",
           "test/compat/backupdrcompute_test.go:372 TestGcloudBackupDRRestoreCompute",
