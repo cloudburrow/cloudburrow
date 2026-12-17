@@ -24,6 +24,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/procpipe"
 )
 
 // Carrying an instance's Docker state from one Docker to another (#2209):
@@ -339,15 +340,11 @@ func (c *Carry) run(ctx context.Context, side DockerEndpoint, args ...string) (s
 func (c *Carry) pipe(ctx context.Context, what string, from []string, to []string) error {
 	src := c.cmd(ctx, c.o.From, from...)
 	dst := c.cmd(ctx, c.o.To, to...)
-	pr, pw := io.Pipe()
 	var srcErr, dstErr bytes.Buffer
-	src.Stdout, src.Stderr = &countingWriter{w: pw, n: &c.bytes}, &srcErr
-	dst.Stdin, dst.Stderr = pr, &dstErr
+	src.Stderr = &srcErr
+	dst.Stderr = &dstErr
 	var dstOut bytes.Buffer
 	dst.Stdout = &dstOut
-	if err := dst.Start(); err != nil {
-		return err
-	}
 	stop := make(chan struct{})
 	go func() {
 		t := time.NewTicker(5 * time.Second)
@@ -361,10 +358,22 @@ func (c *Carry) pipe(ctx context.Context, what string, from []string, to []strin
 			}
 		}
 	}()
-	serr := src.Run()
-	_ = pw.CloseWithError(serr)
-	derr := dst.Wait()
+	// procpipe.Feed: a target that ends before the source does (the move
+	// cancelled, or the target failing) fails the copy of the source's
+	// output, so src.Run returns instead of waiting for good on a pipe
+	// nothing reads (#3092). The source, its output no longer read, ends
+	// with a broken pipe.
+	ended := false
+	serr, derr := procpipe.Feed(dst, func(w io.Writer) error {
+		src.Stdout = &countingWriter{w: endedWriter{w: w, ended: &ended}, n: &c.bytes}
+		return src.Run()
+	})
 	close(stop)
+	if derr != nil && ended {
+		// The target ended first: its error is the cause, the source's
+		// broken pipe only what followed.
+		return fmt.Errorf("write %s: %v: %s", what, derr, strings.TrimSpace(dstErr.String()))
+	}
 	if serr != nil {
 		return fmt.Errorf("read %s: %v: %s", what, serr, strings.TrimSpace(srcErr.String()))
 	}
@@ -382,6 +391,20 @@ type countingWriter struct {
 func (c *countingWriter) Write(p []byte) (int, error) {
 	n, err := c.w.Write(p)
 	c.n.Add(int64(n))
+	return n, err
+}
+
+// endedWriter notes a write that met the target's exit (procpipe.ErrEnded).
+type endedWriter struct {
+	w     io.Writer
+	ended *bool
+}
+
+func (e endedWriter) Write(p []byte) (int, error) {
+	n, err := e.w.Write(p)
+	if errors.Is(err, procpipe.ErrEnded) {
+		*e.ended = true
+	}
 	return n, err
 }
 
@@ -1489,17 +1512,16 @@ func (c *Carry) bindVolume(ctx context.Context, src string) (string, error) {
 	}
 	c.progress("volume", "Copying %s of this machine into volume %s", src, v)
 	cmd := c.cmd(ctx, c.o.To, helperRun("-i", "--network", "none", "-v", v+":/v", "--entrypoint", "tar", c.o.To.Helper, "-C", "/v", "-xpf", "-")...)
-	pr, pw := io.Pipe()
-	cmd.Stdin = pr
 	var errOut bytes.Buffer
 	cmd.Stderr = &errOut
-	if err := cmd.Start(); err != nil {
-		return "", err
-	}
-	werr := tarPath(&countingWriter{w: pw, n: &c.bytes}, localBindPath(src))
-	_ = pw.CloseWithError(werr)
-	if err := cmd.Wait(); err != nil {
-		if werr != nil {
+	// procpipe.Feed: a helper that ends before the tar does (the move
+	// cancelled, or the helper failing) fails the tar's write instead of
+	// leaving it blocked on a pipe nothing reads (#3092).
+	werr, err := procpipe.Feed(cmd, func(w io.Writer) error {
+		return tarPath(&countingWriter{w: w, n: &c.bytes}, localBindPath(src))
+	})
+	if err != nil {
+		if werr != nil && !errors.Is(werr, procpipe.ErrEnded) {
 			return "", fmt.Errorf("copy %s: %w", src, werr)
 		}
 		return "", fmt.Errorf("copy %s: %v: %s", src, err, strings.TrimSpace(errOut.String()))
