@@ -613,7 +613,7 @@ func (p *memorystoreProvisioner) StartClusterNode(ctx context.Context, spec redi
 // nodeTLS issues a cluster node a server certificate (#1549): of its
 // cluster's CA, or its customer-managed CA pool's (#1907), for the host's
 // address, where clients reach the node, its Service's cluster IP and its
-// Services' names.
+// Services' names, and those of the replaced nodes draining to it.
 func (p *memorystoreProvisioner) nodeTLS(ctx context.Context, spec redisadmin.Spec, clusterIP string) (*redisadmin.TLSFiles, error) {
 	ns := p.cfg.Cluster.Namespace
 	services := []string{spec.Server}
@@ -631,6 +631,10 @@ func (p *memorystoreProvisioner) nodeTLS(ctx context.Context, spec redisadmin.Sp
 	for _, n := range services {
 		names = append(names, n+"."+ns, n+"."+ns+".svc", n+"."+ns+".svc.cluster.local")
 	}
+	// The addresses of the replaced nodes whose Services lead to this
+	// one while they drain (#3138): the clients that dial them get this
+	// node's certificate.
+	names = append(names, p.drainedNames(spec.Server)...)
 	if spec.ServerCAPool != "" {
 		return p.poolTLS(ctx, spec, names)
 	}

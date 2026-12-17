@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,7 +17,10 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/redisadmin"
 )
 
-var _ redisadmin.NodeRetirer = (*memorystoreProvisioner)(nil)
+var (
+	_ redisadmin.NodeRetirer    = (*memorystoreProvisioner)(nil)
+	_ redisadmin.TLSNodeRetirer = (*memorystoreProvisioner)(nil)
+)
 
 // Retire implements redisadmin.NodeRetirer (#3109): a replaced cluster
 // node's server is removed, as Remove does, and for drain its host
@@ -32,10 +36,27 @@ var _ redisadmin.NodeRetirer = (*memorystoreProvisioner)(nil)
 // kept, and selects to's pod at to's port for drain, before the node's
 // pod is deleted, so it never refuses; it is deleted when the drain ends.
 func (p *memorystoreProvisioner) Retire(ctx context.Context, server, to string, drain time.Duration) error {
+	return p.retire(ctx, server, to, drain, nil)
+}
+
+// RetireTLS implements redisadmin.TLSNodeRetirer (#3138): Retire, for a
+// node with in-transit encryption. The node its Service leads to presents
+// its own server certificate to the clients that dial the retired node's
+// cluster IP, so for the drain that certificate names the retired node's
+// addresses too (nodeTLS, drainedNames): load gives to a certificate that
+// names them before the Service is pointed at it, and gives the node the
+// Service then leads to one without them when the drain ends. The host
+// addresses need nothing: every node's certificate names them.
+func (p *memorystoreProvisioner) RetireTLS(ctx context.Context, server, to string, drain time.Duration, load redisadmin.CertLoader) error {
+	return p.retire(ctx, server, to, drain, load)
+}
+
+func (p *memorystoreProvisioner) retire(ctx context.Context, server, to string, drain time.Duration, load redisadmin.CertLoader) error {
 	p.mu.Lock()
 	f := p.tunnels[server]
 	delete(p.tunnels, server)
-	v6 := p.byFamily() && p.clusterIPs[server] != ""
+	ip := p.clusterIPs[server]
+	v6 := p.byFamily() && ip != ""
 	toPort := tunnelPort(p.tunnels[to])
 	p.mu.Unlock()
 	var addrs []string
@@ -55,7 +76,7 @@ func (p *memorystoreProvisioner) Retire(ctx context.Context, server, to string, 
 	}
 	kept := false
 	if port != 0 && toPort != 0 {
-		if err := p.drainService(ctx, server, to, toPort, time.Now().Add(drain)); err != nil {
+		if err := p.drainService(ctx, server, to, ip, toPort, time.Now().Add(drain), load); err != nil {
 			log.Printf("memorystore: %s: drain: its Service is deleted at once: %v", server, err)
 		} else {
 			kept = true
@@ -88,46 +109,112 @@ const (
 
 // serviceDrain is a replaced node's Service draining to the node to.
 type serviceDrain struct {
-	to   string
+	to string
+	// ip is the Service's cluster IP, which to's server certificate
+	// names while the drain lasts (#3138); "" when unknown.
+	ip string
+	// load gives a node of the instance a new server certificate
+	// (#3138); nil without in-transit encryption.
+	load redisadmin.CertLoader
+	// gone is set when to goes without a node to drain to: no
+	// certificate is reloaded as the drain ends.
+	gone bool
 	stop chan struct{}
 }
 
-// drainService points server's Service at to's pod, at port, to's port,
-// until until, then deletes it (#3112). A Service that drains to server
-// itself is pointed at to as well, to drain until its own end.
-func (p *memorystoreProvisioner) drainService(ctx context.Context, server, to string, port int, until time.Time) error {
+// drainService points server's Service, whose cluster IP is ip, at to's
+// pod, at port, to's port, until until, then deletes it (#3112). A
+// Service that drains to server itself is pointed at to as well, to drain
+// until its own end. With load (in-transit encryption, #3138), to is
+// first given a server certificate that also names those Services'
+// addresses.
+func (p *memorystoreProvisioner) drainService(ctx context.Context, server, to, ip string, port int, until time.Time, load redisadmin.CertLoader) error {
 	select {
 	case <-p.ready:
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	if err := p.pointService(ctx, server, to, port, until); err != nil {
-		return err
-	}
+	// Recorded first, so that to's certificate names them (drainedNames).
+	d := &serviceDrain{to: to, ip: ip, load: load, stop: make(chan struct{})}
 	p.mu.Lock()
 	var chained []string
-	for old, d := range p.drains {
-		if d.to == server {
+	for old, c := range p.drains {
+		if c.to == server {
 			chained = append(chained, old)
+			c.to = to
 		}
 	}
+	p.addDrainLocked(server, d)
 	p.mu.Unlock()
+	if load != nil {
+		if err := load(ctx, to); err != nil {
+			// The Service still leads to the shard; a client that
+			// verifies the certificate's name fails until the drain ends.
+			log.Printf("memorystore: %s: drain: %s's server certificate does not name its address: %v", server, to, err)
+		}
+	}
+	if err := p.pointService(ctx, server, to, port, until); err != nil {
+		// As before #3138: the Services that drained to server end with it
+		// (removeServer, endDrainsTo).
+		p.mu.Lock()
+		if p.drains[server] == d {
+			delete(p.drains, server)
+		}
+		for _, old := range chained {
+			if c := p.drains[old]; c != nil && c.to == to {
+				c.to = server
+			}
+		}
+		p.mu.Unlock()
+		if load != nil {
+			p.reloadCert(to, load)
+		}
+		return err
+	}
 	for _, old := range chained {
 		// Its end stays the one its labels name; only its node changes.
 		if err := p.repointService(ctx, old, to, port); err != nil {
 			log.Printf("memorystore: %s: drain: its Service is deleted, as %s it led to goes: %v", old, server, err)
 			p.endDrain(old)
-			continue
 		}
-		p.mu.Lock()
-		if d := p.drains[old]; d != nil {
-			d.to = to
-		}
-		p.mu.Unlock()
 	}
-	p.watchDrain(server, to, until)
+	p.runDrain(server, d, until)
 	log.Printf("memorystore: %s: replaced; its Service leads to %s until %s (drain)", server, to, until.Format(time.RFC3339))
 	return nil
+}
+
+// drainedNames are the addresses of the Services that drain to server
+// (#3138), which its server certificate names while they drain: each
+// one's cluster IP and DNS names, as nodeTLS names a node's own.
+func (p *memorystoreProvisioner) drainedNames(server string) []string {
+	ns := p.cfg.Cluster.Namespace
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var olds []string
+	for old, d := range p.drains {
+		if d.to == server {
+			olds = append(olds, old)
+		}
+	}
+	sort.Strings(olds)
+	var names []string
+	for _, old := range olds {
+		if ip := p.drains[old].ip; ip != "" {
+			names = append(names, ip)
+		}
+		names = append(names, old+"."+ns, old+"."+ns+".svc", old+"."+ns+".svc.cluster.local")
+	}
+	return names
+}
+
+// reloadCert gives server a new server certificate, as its drains are now
+// (drainedNames), with load; a failure is logged.
+func (p *memorystoreProvisioner) reloadCert(server string, load redisadmin.CertLoader) {
+	ctx, cancel := context.WithTimeout(p.bg, time.Minute)
+	defer cancel()
+	if err := load(ctx, server); err != nil {
+		log.Printf("memorystore: %s: a drain ended: reload its server certificate: %v", server, err)
+	}
 }
 
 // pointService patches server's Service to select to's pod, at port, and
@@ -164,12 +251,21 @@ func jsonPointerEscape(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "~", "~0"), "/", "~1")
 }
 
-// watchDrain records server's Service draining to to, and deletes it at
-// until, or when endDrain ends it first. As this run stops, it is left to
-// the next run's tidy. It takes over a drain of server recorded before.
-func (p *memorystoreProvisioner) watchDrain(server, to string, until time.Time) {
-	d := &serviceDrain{to: to, stop: make(chan struct{})}
+// watchDrain records server's Service, whose cluster IP is ip, draining
+// to to, and deletes it at until, or when endDrain ends it first. As this
+// run stops, it is left to the next run's tidy. It takes over a drain of
+// server recorded before.
+func (p *memorystoreProvisioner) watchDrain(server, to, ip string, until time.Time) {
+	d := &serviceDrain{to: to, ip: ip, stop: make(chan struct{})}
 	p.mu.Lock()
+	p.addDrainLocked(server, d)
+	p.mu.Unlock()
+	p.runDrain(server, d, until)
+}
+
+// addDrainLocked records d as server's drain, taking over one recorded
+// before. The caller holds p.mu.
+func (p *memorystoreProvisioner) addDrainLocked(server string, d *serviceDrain) {
 	if p.drains == nil {
 		p.drains = map[string]*serviceDrain{}
 	}
@@ -177,7 +273,12 @@ func (p *memorystoreProvisioner) watchDrain(server, to string, until time.Time) 
 		close(prev.stop)
 	}
 	p.drains[server] = d
-	p.mu.Unlock()
+}
+
+// runDrain deletes server's Service, drain d, at until, or when endDrain
+// ends it first; with d's load, the node it then leads to gets a server
+// certificate that no longer names it (#3138).
+func (p *memorystoreProvisioner) runDrain(server string, d *serviceDrain, until time.Time) {
 	go func() {
 		t := time.NewTimer(time.Until(until))
 		defer t.Stop()
@@ -194,11 +295,15 @@ func (p *memorystoreProvisioner) watchDrain(server, to string, until time.Time) 
 		if cur == d {
 			delete(p.drains, server)
 		}
+		to, gone := d.to, d.gone
 		p.mu.Unlock()
 		if cur != nil && cur != d {
 			return
 		}
 		p.deleteDrained(server)
+		if d.load != nil && !gone {
+			p.reloadCert(to, d.load)
+		}
 	}()
 }
 
@@ -221,6 +326,7 @@ func (p *memorystoreProvisioner) endDrainsTo(server string) {
 	for old, d := range p.drains {
 		if d.to == server {
 			ends = append(ends, old)
+			d.gone = true
 		}
 	}
 	p.mu.Unlock()
@@ -259,7 +365,8 @@ func (p *memorystoreProvisioner) tidyDrains(ctx context.Context, kept map[string
 				Labels map[string]string `json:"labels"`
 			} `json:"metadata"`
 			Spec struct {
-				Selector map[string]string `json:"selector"`
+				Selector  map[string]string `json:"selector"`
+				ClusterIP string            `json:"clusterIP"`
 			} `json:"spec"`
 		} `json:"items"`
 	}
@@ -271,7 +378,7 @@ func (p *memorystoreProvisioner) tidyDrains(ctx context.Context, kept map[string
 		name, to := it.Metadata.Name, it.Spec.Selector["app"]
 		secs, err := strconv.ParseInt(it.Metadata.Labels[drainUntilLabel], 10, 64)
 		if until := time.Unix(secs, 0); err == nil && until.After(time.Now()) && kept[to] {
-			p.watchDrain(name, to, until)
+			p.watchDrain(name, to, it.Spec.ClusterIP, until)
 			continue
 		}
 		p.deleteDrained(name)

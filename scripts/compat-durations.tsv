@@ -3557,3 +3557,6 @@ emulators	c	TestDataplexDataScansThroughTheConsole	5
 # #3112 (2026-12-17, an estimate until a CI run measures it): TestValkeyReplacedNodeClusterIPDrains3112 ran 167 s on a Mac,
 # 120 s of it the replaced nodes' fixed drain (wall clock); the rest given twice its time, 250.
 memorystore	c	TestValkeyReplacedNodeClusterIPDrains3112	250
+# #3138 (2026-12-17, an estimate until a CI run measures it): TestValkeyDrainedNodeTLSVerifies3138 ran 170 s on a Mac,
+# 120 s of it the replaced nodes' fixed drain (wall clock); the rest given twice its time, and its probe's build, 250.
+memorystore	c	TestValkeyDrainedNodeTLSVerifies3138	250

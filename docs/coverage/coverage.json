@@ -10689,6 +10689,7 @@
           "test/compat/memorystoreclusterfailover1910_test.go:210 TestValkeyClusterModeAutomaticFailover",
           "test/compat/memorystoreclustertls_test.go:130 TestMemorystoreValkeyInTransitEncryption",
           "test/compat/memorystorecmekdisk2113_test.go:262 TestMemorystoreValkeyCMEKFilesOnDisk",
+          "test/compat/memorystoredraintls3138_test.go:49 TestValkeyDrainedNodeTLSVerifies3138",
           "test/compat/memorystoreiam1614_test.go:121 TestMemorystoreIAMAuthChecksTheToken",
           "test/compat/memorystorenodetypes1524_test.go:33 TestMemorystoreValkeyNodeTypes1524",
           "test/compat/memorystorerestart1557_test.go:74 TestMemorystoreClustersAcrossRestart",
@@ -10743,6 +10744,7 @@
           "test/compat/gcloudmemorystore_test.go:24 TestGcloudMemorystoreValkey",
           "test/compat/memorystore1557_test.go:104 TestMemorystoreValkeyCrossInstanceReplication",
           "test/compat/memorystore1577_test.go:65 TestMemorystoreValkeyClusterModeCrossRegionReplication",
+          "test/compat/memorystoredraintls3138_test.go:49 TestValkeyDrainedNodeTLSVerifies3138",
           "test/compat/memorystoreservicedrain3112_test.go:41 TestValkeyReplacedNodeClusterIPDrains3112",
           "test/compat/memorystorevalkey_test.go:245 TestMemorystoreValkeyClusterDisabled",
           "test/compat/memorystorevalkey_test.go:85 TestMemorystoreValkeyInstance",
@@ -10822,6 +10824,7 @@
         "tests": [
           "test/compat/memorystore1563_test.go:57 TestMemorystoreValkeyCrossInstanceReplicationTLS",
           "test/compat/memorystoreclustertls_test.go:130 TestMemorystoreValkeyInTransitEncryption",
+          "test/compat/memorystoredraintls3138_test.go:49 TestValkeyDrainedNodeTLSVerifies3138",
           "test/compat/memorystorevalkey_test.go:321 TestMemorystoreValkeyRefusals",
           "test/compat/memorystorevalkeyca1918_test.go:47 TestMemorystoreValkeyServerCA"
         ]
@@ -10969,6 +10972,7 @@
           "test/compat/memorystore1614_test.go:224 TestMemorystoreValkeyCrossInstanceFollowsFailover",
           "test/compat/memorystore2019_test.go:191 TestMemorystoreValkeyUpgrade90To91",
           "test/compat/memorystore2019_test.go:250 TestMemorystoreValkeyUpgrade80To91",
+          "test/compat/memorystoredraintls3138_test.go:49 TestValkeyDrainedNodeTLSVerifies3138",
           "test/compat/memorystorenodetypes1524_test.go:33 TestMemorystoreValkeyNodeTypes1524",
           "test/compat/memorystoreservicedrain3112_test.go:41 TestValkeyReplacedNodeClusterIPDrains3112",
           "test/compat/memorystoretokenauthon1524_test.go:234 TestMemorystoreValkeyTurnOnTokenAuth1524",
