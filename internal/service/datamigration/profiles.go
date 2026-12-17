@@ -21,7 +21,7 @@ const destinationTimeout = 20 * time.Minute
 // Service creates a destination of, newest first (the reference's
 // SqlDatabaseVersion and databaseVersionName); the instance serves a
 // subset (Options.CloudSQLVersions).
-var mysqlVersions = []string{"MYSQL_8_4", "MYSQL_8_0", "MYSQL_5_7", "MYSQL_5_6"}
+var mysqlVersions = []string{"MYSQL_9_7", "MYSQL_8_4", "MYSQL_8_0", "MYSQL_5_7", "MYSQL_5_6"}
 
 // profileEngine is the engine of a source or destination profile.
 func profileEngine(p *dmspb.ConnectionProfile) dmspb.DatabaseEngine {

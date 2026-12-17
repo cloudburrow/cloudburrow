@@ -841,6 +841,9 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 	if err := vectorRefusal(spec); err != nil {
 		return nil, err
 	}
+	if err := mysqlFlagVersionRefusal(spec); err != nil {
+		return nil, err
+	}
 	if IsSQLServer(spec.DatabaseVersion) && !replica {
 		if spec.RootPassword == "" {
 			// Cloud SQL for SQL Server asks for the sqlserver user's password
@@ -1333,6 +1336,10 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 		return nil, err
 	}
 	if err := vectorRefusal(next); err != nil {
+		s.emu.Unlock()
+		return nil, err
+	}
+	if err := mysqlFlagVersionRefusal(next); err != nil {
 		s.emu.Unlock()
 		return nil, err
 	}

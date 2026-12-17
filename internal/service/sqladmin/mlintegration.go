@@ -96,6 +96,9 @@ func (s Spec) MLRegion() string { return s.region() }
 // R20240130 the page asks for.
 func mysqlMLIntegrationRefusal(spec Spec) error {
 	v := spec.DatabaseVersion
+	if mysql97(v) {
+		return unimplemented("settings.enableGoogleMlIntegration on "+v, mysql97VectorWhy)
+	}
 	supported := v == "MYSQL_8_0" || v == "MYSQL_8_4" || strings.HasPrefix(v, "MYSQL_8_4_")
 	if minor, ok := strings.CutPrefix(v, "MYSQL_8_0_"); ok {
 		n, err := strconv.Atoi(minor)

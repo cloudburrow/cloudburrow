@@ -297,8 +297,8 @@ certificate the server already presents.
 The servers are reached through the connector path, so the certificates
 are records the servers do not check on a direct connection. `tiers.list` and `flags.list`
 answer the lists Google documents for each version served (`POSTGRES_13` to `POSTGRES_18`,
-`MYSQL_8_0`, `MYSQL_8_4`, #1381): a flag lists every served version it applies to, from the
-version notes in Google's flag tables.
+`MYSQL_8_0`, `MYSQL_8_4`, `MYSQL_9_7`, #1381, #2829): a flag lists every served version it
+applies to, from the version notes in Google's flag tables.
 
 **`skip_character_set_client_handshake` on MySQL 8.4 (#3047).** Google's flags page lists the
 flag for every MySQL version (boolean, `on | off`, default `off`, no version note; re-read
@@ -326,7 +326,7 @@ and an address the connectors reach through 3307.
 
 | Field | What happens |
 |---|---|
-| `databaseVersion` | `POSTGRES_9_6` to `POSTGRES_18`, `MYSQL_5_6` and `MYSQL_5_7` (#1524, where the node runs linux/amd64), `MYSQL_8_0` or `MYSQL_8_4` (#1381, #1462): see [Database versions](#database-versions-and-major-version-upgrades-1381). The engine's service must be enabled (412 otherwise). `MYSQL_5_6`, `MYSQL_5_7`, `MYSQL_8_0_*` minor pins and any other `POSTGRES_*` or `MYSQL_*` are 501 saying why; another value is 400. `SQLSERVER_*` (#1916) is 412 FAILED_PRECONDITION until you accept Microsoft's licence, then served where the node runs linux/amd64: see [Cloud SQL for SQL Server](#cloud-sql-for-sql-server). |
+| `databaseVersion` | `POSTGRES_9_6` to `POSTGRES_18`, `MYSQL_5_6` and `MYSQL_5_7` (#1524, where the node runs linux/amd64), `MYSQL_8_0`, `MYSQL_8_4` or `MYSQL_9_7` (#1381, #1462, #2829): see [Database versions](#database-versions-and-major-version-upgrades-1381). The engine's service must be enabled (412 otherwise). `MYSQL_5_6`, `MYSQL_5_7`, `MYSQL_8_0_*` minor pins and any other `POSTGRES_*` or `MYSQL_*` are 501 saying why; another value is 400. `SQLSERVER_*` (#1916) is 412 FAILED_PRECONDITION until you accept Microsoft's licence, then served where the node runs linux/amd64: see [Cloud SQL for SQL Server](#cloud-sql-for-sql-server). |
 | `region` | Recorded and answered, and in the connection name (`us-central1` when left out). Every server runs in the one cluster. |
 | `rootPassword` | MySQL's `'root'@'%'` password (empty leaves `root` with none, as Cloud SQL does). `root` is yours: change its password or delete it, as the hashicorp/google provider does after every insert; CloudBurrow manages the instance through an account of its own (see [CloudBurrow's MySQL account](#cloudburrows-mysql-account-1993)). PostgreSQL's `postgres` signs in with it (#2208); with none it cannot sign in until `users.update` gives it a password, as Google documents ("You must set root passwords before you can connect to PostgreSQL instances"). |
 | `settings.tier` | Required, recorded and answered. The server is not sized by it. |
@@ -753,7 +753,7 @@ docs.cloud.google.com/sql/docs/postgres/use-advanced-disaster-recovery):
   `replicationCluster.failoverDrReplicaName` (the replica's name, or `PROJECT:NAME`), as
   `gcloud sql instances patch --failover-dr-replica-name` and Terraform's `replication_cluster`
   send it. Both instances must be Enterprise Plus (`settings.edition`; Cloud SQL's default is
-  Enterprise Plus for MySQL 8.4 and PostgreSQL 16 to 18, Enterprise for MySQL 8.0 and
+  Enterprise Plus for MySQL 8.4 and 9.7 and PostgreSQL 16 to 18, Enterprise for MySQL 8.0 and
   PostgreSQL 12 to 15), and the replica a direct (not cascading),
   non-external read replica of the primary in another region, with none of the `replicate_*`
   flags; otherwise 400. A designation on a replica, or on a new instance, is 400. The primary then
@@ -948,6 +948,33 @@ of its version is created, so that create takes longer.
 | `MYSQL_5_7` | `mysql:5.7`, its linux/amd64 manifest (see below) | `MYSQL_5_7_44` |
 | `MYSQL_8_0` | `mysql:8.0` | `MYSQL_8_0_46` |
 | `MYSQL_8_4` | `mysql:8.4` (the server `up` runs) | `MYSQL_8_4_11` |
+| `MYSQL_9_7` | `mysql:9.7.4` | `MYSQL_9_7_4` |
+
+**MySQL 9.7 (#2829)** is served as Cloud SQL documents it
+([db-versions](https://docs.cloud.google.com/sql/docs/mysql/db-versions), its 2026-08-13
+release note, [editions-intro](https://docs.cloud.google.com/sql/docs/mysql/editions-intro), the
+[flags](https://docs.cloud.google.com/sql/docs/mysql/flags) page and
+[upgrade-major-db-version-inplace](https://docs.cloud.google.com/sql/docs/mysql/upgrade-major-db-version-inplace),
+re-read 2026-12-16): 9.7.4 on the official `mysql:9.7.4` (digest-pinned, linux/amd64 and
+linux/arm64), maintenance version `MYSQL_9_7_4.R20261214.00_00` (the image's build date),
+Enterprise Plus by default, and reached through the connectors and the Auth Proxy as any MySQL
+instance. It is upgraded to from MySQL 8.4 only: `MYSQL_8_4`'s `upgradableDatabaseVersions` is
+`MYSQL_9_7`, and an upgrade from 8.0 is 400 (8.0 goes to 8.4 first). Blue-green deployments do
+not upgrade to it (Google's "Major version upgrades are supported from MySQL 8.0 to 8.4").
+`flags.list` gives 9.7 the 8.0 and 8.4 flags less those 9.7 removed (`innodb_log_file_size`,
+`replica_parallel_type`, `replica_parallel_workers`) and with those it added
+(`activate_mandatory_roles`, `caching_sha2_password_*`, `connection_memory_status_limit`,
+`global_connection_memory_status_limit`, `innodb_native_foreign_keys`,
+`performance_schema_max_logger_classes`, `table_open_cache_triggers`); a flag of another MySQL
+version is 404 on `insert` and `patch` of an 8.0, 8.4 or 9.7 instance, as mysqld of that version
+has no such option, and an upgrade to 9.7 of an instance with a flag 9.7 removed is 400 (and an
+`ERROR` in its precheck). MySQL 9.7 has no `mysql_native_password` plugin: an 8.4 instance's
+accounts that still use it are carried over by the upgrade with their plugin and hash and cannot
+sign in afterwards (`ERROR 1524 ... Plugin 'mysql_native_password' is not loaded`), as Google
+says, until they are given a `caching_sha2_password` password; `preCheckMajorVersionUpgrade` to
+`MYSQL_9_7` lists them as an `ERROR`. Still 501 on 9.7 (#3027): vector search (`cloudsql_vector`
+and its flags; MySQL 9.7's community `VECTOR` type), `enableGoogleMlIntegration`, and
+`skip_character_set_client_handshake`, which Google lists for 9.7 but mysqld 9.7.4 has no option for.
 
 
 **PostgreSQL 9.6 to 12 (#1462)** are past their end of life upstream; Cloud SQL still offers them
@@ -1082,7 +1109,10 @@ the new version on a fresh volume, and the dump is loaded into it:
 - **MySQL:** the accounts (`SHOW CREATE USER` with the authentication string, `SHOW GRANTS`)
   and `mysqldump` of every database but the system schemas, which the new server initialises as
   its own version's. MySQL 8.4 removed `SET_USER_ID`; as its in-place upgrade does, it becomes
-  `SET_ANY_DEFINER` and `ALLOW_NONEXISTENT_DEFINER`.
+  `SET_ANY_DEFINER` and `ALLOW_NONEXISTENT_DEFINER`. Into MySQL 9.7 (#2829), which has no
+  `mysql_native_password` plugin, an account that uses it is created with
+  `caching_sha2_password` and then given back its plugin and hash in `mysql.user`, so it stays,
+  with its grants, and cannot sign in.
 
 If the new server cannot start or load the dump, the old version is started again from the same
 dump and the operation fails with the reason, so the instance keeps its data. A downgrade or a
