@@ -1450,7 +1450,16 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		creds.Email, func(bearer string) (string, bool) { return creds.TokenAccount(bearer, time.Now()) })
 	// Cloud Billing and the Budget API (#2109), on the same port.
 	// Dataplex Universal Catalog's API (#3041), on the same port.
+	// Its data scans (#3064) run on this instance's BigQuery and send their
+	// notification reports to the mail sink.
 	dataplexRef = serveDataplex(rmSrv, projects, iamEnforcer)
+	if f := forwarderFor(forwarders, "bigquery"); f != nil {
+		dataplexRef.SetWarehouse(dataplexWarehouse{tunnel: func() *netfwd.Forwarder { return forwarderFor(forwarders, "bigquery") }})
+	}
+	if mailSink.Addr() != "" {
+		dataplexRef.SetMailer(mailSink)
+	}
+	dataplexRef.StartScheduler(ctx, 5*time.Second)
 	billingRef = serveBilling(ctx, rmSrv, projects, func() *serviceusage.Server { return serviceUsageRef }, iamEnforcer,
 		func() *netfwd.Forwarder { return forwarderFor(forwarders, "pubsub") })
 	// Google Auth Platform's app and OAuth clients (#2030), whose

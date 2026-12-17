@@ -39,8 +39,11 @@
 // partition fields N is inconsistent with the current count M"
 // (DataplexBigQueryToGcs.createNewEntity's comment quotes it).
 //
+// Data quality and data profile scans (DataScanService) are #3064's, in
+// datascans.go.
+//
 // Not served yet (UNIMPLEMENTED): discovery (a zone or asset whose
-// discovery spec is enabled is refused), tasks and jobs, data scans, the
+// discovery spec is enabled is refused), tasks and jobs, the
 // catalog (entry groups, entries, aspect and entry types), content, data
 // taxonomies, glossaries and data products, CMEK configs. What the docs
 // leave unsaid is marked UNVERIFIED where it is decided.
@@ -107,13 +110,20 @@ type Server struct {
 	ops   map[string]*longrunningpb.Operation
 	order []string
 	seq   int64
+
+	// wh runs the data scans (#3064) and mail sends their notification
+	// reports; jobState is the data scan jobs in flight.
+	wh   Warehouse
+	mail Mailer
+	jobState
 }
 
 // NewServer keeps the API's resources in st. projects, when set, resolves
 // a project ID or number in a name; nil accepts every project as given.
 func NewServer(st store.Store, projects Projects) *Server {
 	return &Server{st: st, now: time.Now, projects: projects, pending: map[string]func() (proto.Message, error){},
-		ops: map[string]*longrunningpb.Operation{}}
+		ops: map[string]*longrunningpb.Operation{}, jobState: jobState{running: map[string]map[string]context.CancelFunc{},
+			cancelled: map[string]bool{}, scanLocks: map[string]*sync.Mutex{}}}
 }
 
 // Desc is DataplexService's gRPC description.
@@ -331,6 +341,9 @@ func (s *Server) ResetProject(project string) error {
 			project = p
 		}
 	}
+	if err := s.resetScans(project); err != nil {
+		return err
+	}
 	for _, kind := range []string{"lake", "zone", "asset", "entity", "partition"} {
 		prefix := keyPrefix + kind + "/"
 		if project != "" {
@@ -543,9 +556,6 @@ type (
 	catalogService struct {
 		pb.UnimplementedCatalogServiceServer
 	}
-	dataScanService struct {
-		pb.UnimplementedDataScanServiceServer
-	}
 	dataTaxonomyService struct {
 		pb.UnimplementedDataTaxonomyServiceServer
 	}
@@ -560,8 +570,8 @@ type (
 	}
 )
 
-// Services are the API's gRPC services: DataplexService and
-// MetadataService served, the others (catalog, data scans, data
+// Services are the API's gRPC services: DataplexService, MetadataService
+// and DataScanService (#3064) served, the others (catalog, data
 // taxonomies, business glossaries, data products, CMEK) registered so
 // each of their methods answers UNIMPLEMENTED rather than not found.
 func (s *Server) Services() []Impl {
@@ -569,7 +579,7 @@ func (s *Server) Services() []Impl {
 		{Desc(), s},
 		{MetadataDesc(), s.Metadata()},
 		{&pb.CatalogService_ServiceDesc, catalogService{}},
-		{&pb.DataScanService_ServiceDesc, dataScanService{}},
+		{&pb.DataScanService_ServiceDesc, s.DataScans()},
 		{&pb.DataTaxonomyService_ServiceDesc, dataTaxonomyService{}},
 		{&pb.BusinessGlossaryService_ServiceDesc, businessGlossaryService{}},
 		{&pb.DataProductService_ServiceDesc, dataProductService{}},
