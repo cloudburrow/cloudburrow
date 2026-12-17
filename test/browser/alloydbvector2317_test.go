@@ -42,8 +42,9 @@ func TestAlloyDBVectorSearchThroughThePage2317(t *testing.T) {
 	ready := func() {
 		t.Helper()
 		deadline := time.Now().Add(8 * time.Minute)
-		for d := detail(); !strings.Contains(d, `"Ready"`) || strings.Contains(d, `"Creating"`) ||
-			strings.Contains(d, `{"label":"Status","value":"Maintenance"}`); d = detail() {
+		// The primary's row too (alloyDBBusy): the flag Edit below
+		// restarts it, and Studio refuses it until the restart ends.
+		for d := detail(); alloyDBBusy(d); d = detail() {
 			if time.Now().After(deadline) || strings.Contains(d, `"Status":"Failed"`) {
 				t.Fatalf("the cluster is not ready: %s", d)
 			}
