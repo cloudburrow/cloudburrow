@@ -208,7 +208,7 @@ func dpRulesField(def string) console.Field {
 			{Name: "sql", Label: "SQL", Type: "textarea"},
 			{Name: "threshold", Label: "Passing threshold (%)", Type: "text", Pattern: `(100|[0-9]{1,2}(\.[0-9]+)?)?`, Help: "a percentage from 0 to 100"},
 			{Name: "ignoreNull", Label: "Ignore null", Type: "checkbox"},
-			{Name: "name", Label: "Rule name", Type: "text", Pattern: `([a-zA-Z]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)?`, Help: "letters, numbers and hyphens, starting with a letter"},
+			{Name: "name", Label: "Rule name", Type: "text", Pattern: `([a-zA-Z]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?)?`, Help: "letters, numbers and hyphens, starting with a letter"},
 			{Name: "description", Label: "Description", Type: "text"},
 		}}
 }

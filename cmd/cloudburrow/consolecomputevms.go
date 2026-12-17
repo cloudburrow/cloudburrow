@@ -573,7 +573,7 @@ func (p computeInstancesProvider) createFields(schedules, networks []string) []c
 			Options: []string{reservationAuto, reservationChoose, reservationNone},
 			Help:    "Automatic selection consumes a matching reservation that VMs consume automatically, if one has room; otherwise the VM runs on demand."},
 		{Name: "reservation", Label: "Reservation", Type: "text", Section: adv, VisibleWhen: map[string]string{"reservations": reservationChoose},
-			Pattern: `^$|^[a-z]([-a-z0-9]*[a-z0-9])?$|^projects/[^/]+/reservations/[a-z]([-a-z0-9]*[a-z0-9])?$`,
+			Pattern: `^$|^[a-z]([a-z0-9\-]*[a-z0-9])?$|^projects/[^\/]+/reservations/[a-z]([a-z0-9\-]*[a-z0-9])?$`,
 			Help:    "A reservation of the instance's zone: its name, or projects/PROJECT/reservations/NAME for one shared by another project. Create one on the Reservations page."},
 		{Name: "startupScript", Label: "Startup script", Type: "textarea", Section: adv,
 			Help: "Runs as root at every boot (the startup-script metadata key); its output is on the serial port."},
