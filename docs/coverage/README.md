@@ -59,6 +59,7 @@ Do not edit these files by hand.
 | [Cloud Identity API (v1)](cloudidentity.md) | 70 | 70 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Cloud Asset Inventory API (v1)](cloudasset.md) | 23 | 23 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Cloud Quotas API (v1)](cloudquotas.md) | 8 | 8 | 0 | 0 | 0 | 0 | 0 | 0 |
+| [Dataplex Universal Catalog API (v1)](dataplex.md) | 130 | 27 | 0 | 103 | 0 | 0 | 0 | 0 |
 | [Cloud Billing API and Budget API (v1)](billing.md) | 18 | 18 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Site Verification API (v1)](siteverification.md) | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Observability API (v1)](observability.md) | 51 | 51 | 0 | 0 | 0 | 0 | 0 | 0 |

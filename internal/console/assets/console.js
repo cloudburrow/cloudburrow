@@ -696,6 +696,13 @@ const ROUTES = [
     section: "Databases", product: "bigquery", productTitle: "BigQuery" },
   { path: "/bigquery-dataform-settings", service: "dataform-settings", icon: "bigquery", title: "Dataform settings", kind: "Configuration",
     section: "Databases", product: "bigquery", productTitle: "BigQuery" },
+  // Dataplex Universal Catalog's Manage lakes (#3041): lakes, their zones,
+  // assets and entities, at Google's address
+  // (console.cloud.google.com/dataplex/lakes, read 2026-12-16:
+  // https://docs.cloud.google.com/dataplex/docs/create-lake "go to the
+  // Dataplex Universal Catalog Manage lakes page").
+  { path: "/dataplex/lakes", service: "dataplex-lakes", icon: "bigquery", title: "Manage lakes", kind: "Lake",
+    section: "Databases", product: "dataplex", productTitle: "Dataplex Universal Catalog" },
   // Dataproc on Compute Engine (#2162): clusters, jobs, workflow templates
   // and autoscaling policies, above Serverless as Google's Dataproc menu
   // has them.

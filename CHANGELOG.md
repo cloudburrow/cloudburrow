@@ -42,6 +42,17 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   read, say) read them, and found them empty. They are now rewritten only when they change, through a temporary
   file renamed over the old one, so ssh always reads them whole.
 
+### Dataplex Universal Catalog
+- Dataplex's API v1 is served on the Resource Manager port, over gRPC and JSON (#3041, first part). It covers lakes,
+  zones and assets, created, updated and deleted through long-running operations, and the metadata API's entities
+  and partitions, with Google's documented rules: ID formats, a zone ID unique in the project, immutable zone types,
+  update masks, etags and page sizes. Zone and asset discovery, data scans, the Universal Catalog, tasks and the other
+  services answer UNIMPLEMENTED for now. The console has Dataplex Universal Catalog > Manage lakes, with lakes, zones,
+  assets, entities and partitions.
+- Google's Dataplex: Convert Cloud Storage File Format and Dataplex JDBC Ingestion Flex Templates run with Google's
+  own code. They read and register their entities and partitions through the instance's Dataplex API.
+  Dataplex: Tier Data from BigQuery to Cloud Storage is not served yet.
+
 ### Cloud DNS
 - A VM no longer gets NXDOMAIN, or public DNS's answer, for a name of a private zone just after the zone is made,
   right after a first correct answer. The cluster's two CoreDNS pods each loaded the new zone's Corefile block on

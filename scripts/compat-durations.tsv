@@ -3529,3 +3529,6 @@ vpcvms	b	TestSharedVPCIndividualSubnetsThroughTheBrowser2140	10
 # #2959 (2026-12-14, an estimate until a CI run measures it): five rounds of a held row lock, its session deleted, five sessions
 # made and deleted and a second writer that commits, a few RPCs each, on the database spannerDataClient makes.
 emulators	c	TestSpannerDeletedSessionReleasesLocks2959	5
+# #3041 (2026-12-16, an estimate until a CI run measures it): both Dataplex templates took 114 s on a Mac
+# (File Format Conversion 44 s, JDBC Ingestion 70 s); the Dataplex API tests are under 2 s.
+dataflow	c	TestDataflowProvidedDataplex	150

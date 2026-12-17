@@ -27321,6 +27321,720 @@
     ]
   },
   {
+    "Key": "dataplex",
+    "Title": "Dataplex Universal Catalog API (v1)",
+    "counts": {
+      "Unimplemented": 103,
+      "Verified": 27
+    },
+    "rows": [
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/CreateGlossary",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/CreateGlossaryCategory",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/CreateGlossaryTerm",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/DeleteGlossary",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/DeleteGlossaryCategory",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/DeleteGlossaryTerm",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/GetGlossary",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/GetGlossaryCategory",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/GetGlossaryTerm",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/ListGlossaries",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/ListGlossaryCategories",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/ListGlossaryTerms",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/UpdateGlossary",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/UpdateGlossaryCategory",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.BusinessGlossaryService/UpdateGlossaryTerm",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/CancelMetadataJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/CreateAspectType",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/CreateEntry",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/CreateEntryGroup",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/CreateEntryLink",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/CreateEntryType",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/CreateMetadataFeed",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/CreateMetadataJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/DeleteAspectType",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/DeleteEntry",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/DeleteEntryGroup",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/DeleteEntryLink",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/DeleteEntryType",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/DeleteMetadataFeed",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/GetAspectType",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/GetEntry",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/GetEntryGroup",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/GetEntryLink",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/GetEntryType",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/GetMetadataFeed",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/GetMetadataJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/ListAspectTypes",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/ListEntries",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/ListEntryGroups",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/ListEntryTypes",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/ListMetadataFeeds",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/ListMetadataJobs",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/LookupContext",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/LookupEntry",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/LookupEntryLinks",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/ModifyEntry",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/SearchEntries",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/UpdateAspectType",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/UpdateEntry",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/UpdateEntryGroup",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/UpdateEntryLink",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/UpdateEntryType",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CatalogService/UpdateMetadataFeed",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CmekService/CreateEncryptionConfig",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CmekService/DeleteEncryptionConfig",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CmekService/GetEncryptionConfig",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CmekService/ListEncryptionConfigs",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.CmekService/UpdateEncryptionConfig",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataProductService/CreateDataAsset",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataProductService/CreateDataProduct",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataProductService/DeleteDataAsset",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataProductService/DeleteDataProduct",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataProductService/GetDataAsset",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataProductService/GetDataProduct",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataProductService/ListDataAssets",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataProductService/ListDataProducts",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataProductService/RequestDataProductAccess",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataProductService/UpdateDataAsset",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataProductService/UpdateDataProduct",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataScanService/CancelDataScanJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataScanService/CreateDataScan",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataScanService/DeleteDataScan",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataScanService/GenerateDataQualityRules",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataScanService/GetDataScan",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataScanService/GetDataScanJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataScanService/ListDataScanJobs",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataScanService/ListDataScans",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataScanService/RunDataScan",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataScanService/UpdateDataScan",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/CreateDataAttribute",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/CreateDataAttributeBinding",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/CreateDataTaxonomy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/DeleteDataAttribute",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/DeleteDataAttributeBinding",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/DeleteDataTaxonomy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/GetDataAttribute",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/GetDataAttributeBinding",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/GetDataTaxonomy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/ListDataAttributeBindings",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/ListDataAttributes",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/ListDataTaxonomies",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/UpdateDataAttribute",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/UpdateDataAttributeBinding",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataTaxonomyService/UpdateDataTaxonomy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/CancelJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/CreateAsset",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/CreateLake",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/CreateTask",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/CreateZone",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/DeleteAsset",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/DeleteLake",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/DeleteTask",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/DeleteZone",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/GetAsset",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/GetJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/GetLake",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/GetTask",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/GetZone",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/ListAssetActions",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/ListAssets",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/ListJobs",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/ListLakeActions",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/ListLakes",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/ListTasks",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/ListZoneActions",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/ListZones",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/RunTask",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/UpdateAsset",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/UpdateLake",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/UpdateTask",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.cloud.dataplex.v1.DataplexService/UpdateZone",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.MetadataService/CreateEntity",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:297 TestDataplexEntitiesPartitions"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.MetadataService/CreatePartition",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:297 TestDataplexEntitiesPartitions"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.MetadataService/DeleteEntity",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:297 TestDataplexEntitiesPartitions"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.MetadataService/DeletePartition",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:297 TestDataplexEntitiesPartitions"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.MetadataService/GetEntity",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:297 TestDataplexEntitiesPartitions"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.MetadataService/GetPartition",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:297 TestDataplexEntitiesPartitions"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.MetadataService/ListEntities",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:297 TestDataplexEntitiesPartitions"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.MetadataService/ListPartitions",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:297 TestDataplexEntitiesPartitions"
+        ]
+      },
+      {
+        "method": "google.cloud.dataplex.v1.MetadataService/UpdateEntity",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplex3041_test.go:297 TestDataplexEntitiesPartitions"
+        ]
+      }
+    ]
+  },
+  {
     "Key": "billing",
     "Title": "Cloud Billing API and Budget API (v1)",
     "counts": {
@@ -31497,6 +32211,7 @@
           "test/compat/dataflowprovidedbigtablecs2281_test.go:232 TestDataflowProvidedBigtableChangeStreamsToGCS",
           "test/compat/dataflowprovidedbigtablecs2281_test.go:296 TestGcloudDataflowProvidedBigtableChangeStreamsToPubSub",
           "test/compat/dataflowprovidedcdc2256_test.go:22 TestDataflowProvidedPubSubCDCToBigQuery",
+          "test/compat/dataflowprovideddataplex3041_test.go:175 TestDataflowProvidedDataplex",
           "test/compat/dataflowprovidedfirestore2256_test.go:117 TestDataflowProvidedFirestoreToFirestore",
           "test/compat/dataflowprovidedfirestore2256_test.go:163 TestGcloudDataflowProvidedFirestoreToFirestore",
           "test/compat/dataflowprovidedfirestore2256_test.go:202 TestDataflowProvidedFirestoreToFirestoreDefault",

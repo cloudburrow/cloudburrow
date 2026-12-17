@@ -11,6 +11,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/backupdr"
 	"github.com/cloudburrow/cloudburrow/internal/service/billing"
 	"github.com/cloudburrow/cloudburrow/internal/service/cloudquotas"
+	"github.com/cloudburrow/cloudburrow/internal/service/dataplex"
 	"github.com/cloudburrow/cloudburrow/internal/service/firebaserules"
 	"github.com/cloudburrow/cloudburrow/internal/service/resourcemanager"
 	"github.com/cloudburrow/cloudburrow/internal/service/serviceusage"
@@ -73,6 +74,8 @@ type adminDeps struct {
 	// Verification APIs (#2030).
 	cloudQuotas func() *cloudquotas.Server
 	siteVerify  func() *siteverification.Server
+	// dataplex is Dataplex Universal Catalog's API (#3041).
+	dataplex func() *dataplex.Server
 	// billing is Cloud Billing and the Budget API (#2109).
 	billing func() *billing.Server
 	// authPlatform is Google Auth Platform's apps and clients (#2030).
@@ -227,6 +230,11 @@ func mountAdmin(control *lifecycle.ControlServer, rec *admin.Recorder, cfg confi
 	if d.cloudQuotas != nil {
 		api.RegisterResetter(&cloudQuotasResetter{srv: d.cloudQuotas}, &siteVerificationResetter{srv: d.siteVerify},
 			&authPlatformResetter{store: d.authPlatform})
+	}
+	if d.dataplex != nil {
+		// Each project's lakes, zones, assets, entities and partitions
+		// (#3041).
+		api.RegisterResetter(&dataplexResetter{srv: d.dataplex})
 	}
 	if d.billing != nil {
 		api.RegisterResetter(&billingResetter{srv: d.billing})

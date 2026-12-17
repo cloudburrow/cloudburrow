@@ -28,6 +28,7 @@ require (
 	cloud.google.com/go/containeranalysis v0.21.1
 	cloud.google.com/go/dataflow v0.18.1
 	cloud.google.com/go/dataform v1.10.0
+	cloud.google.com/go/dataplex v1.39.0
 	cloud.google.com/go/dataproc/v2 v2.29.0
 	cloud.google.com/go/datastore v1.28.1
 	cloud.google.com/go/developerconnect v1.4.0

@@ -96,6 +96,7 @@ import (
 	_ "cloud.google.com/go/dataflow/apiv1beta3/dataflowpb"
 	_ "cloud.google.com/go/dataform/apiv1/dataformpb"
 	_ "cloud.google.com/go/dataform/apiv1beta1/dataformpb"
+	_ "cloud.google.com/go/dataplex/apiv1/dataplexpb"
 	_ "cloud.google.com/go/dataproc/v2/apiv1/dataprocpb"
 	_ "cloud.google.com/go/datastore/admin/apiv1/adminpb"
 	_ "cloud.google.com/go/datastore/apiv1/datastorepb"
@@ -408,6 +409,12 @@ var areas = []area{
 	// Resource Manager's port.
 	{Key: "cloudquotas", Title: "Cloud Quotas API (v1)", Own: true, Services: []string{"google.api.cloudquotas.v1.CloudQuotas",
 		"google.api.cloudquotas.v1.QuotaAdjusterSettingsManager"}},
+	// Dataplex Universal Catalog's API v1 (#3041): CloudBurrow's own, gRPC
+	// and JSON on Resource Manager's port.
+	{Key: "dataplex", Title: "Dataplex Universal Catalog API (v1)", Own: true, Services: []string{"google.cloud.dataplex.v1.DataplexService",
+		"google.cloud.dataplex.v1.MetadataService", "google.cloud.dataplex.v1.CatalogService", "google.cloud.dataplex.v1.DataScanService",
+		"google.cloud.dataplex.v1.DataTaxonomyService", "google.cloud.dataplex.v1.BusinessGlossaryService",
+		"google.cloud.dataplex.v1.DataProductService", "google.cloud.dataplex.v1.CmekService"}},
 	// Cloud Billing and the Budget API (#2109): CloudBurrow's own, gRPC and
 	// JSON on Resource Manager's port.
 	{Key: "billing", Title: "Cloud Billing API and Budget API (v1)", Own: true, Services: []string{"google.cloud.billing.v1.CloudBilling",

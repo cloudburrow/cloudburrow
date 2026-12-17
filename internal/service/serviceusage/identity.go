@@ -48,6 +48,10 @@ var serviceAgents = map[string]string{
 	// key (docs.cloud.google.com/secret-manager/parameter-manager/docs/cmek).
 	"parametermanager.googleapis.com": "gcp-sa-pm.iam.gserviceaccount.com",
 	"dataform.googleapis.com":         "gcp-sa-dataform.iam.gserviceaccount.com",
+	// Cloud Dataplex Service Agent, service-NUMBER@gcp-sa-dataplex, a
+	// lake's serviceAccount (#3041; docs.cloud.google.com/iam/docs/service-agents
+	// and dataplex/docs/create-lake, read 2026-12-16).
+	"dataplex.googleapis.com": "gcp-sa-dataplex.iam.gserviceaccount.com",
 	// Dataproc Service Agent, service-NUMBER@dataproc-accounts (#2156;
 	// docs.cloud.google.com/iam/docs/service-agents, read 2026-11-22).
 	"dataproc.googleapis.com": "dataproc-accounts.iam.gserviceaccount.com",

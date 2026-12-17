@@ -74,6 +74,11 @@ func TestWriteRelayTLS(t *testing.T) {
 	if got := jobGoogleHosts(map[string]string{"storage": "127.0.0.1:3"}); strings.Join(got, ",") != "storage.googleapis.com" || !googleHTTPHosts[got[0]] {
 		t.Errorf("jobGoogleHosts(storage only) = %v; want storage.googleapis.com, its requests' Host rewritten", got)
 	}
+	// Google's Dataplex templates (#3041) call dataplex.googleapis.com,
+	// the instance's Resource Manager port, over REST.
+	if got := jobGoogleHosts(map[string]string{"resourcemanager": "127.0.0.1:4"}); strings.Join(got, ",") != "dataplex.googleapis.com" || !googleHTTPHosts[got[0]] {
+		t.Errorf("jobGoogleHosts(resourcemanager only) = %v; want dataplex.googleapis.com, its requests' Host rewritten", got)
+	}
 	// The relay's address, which a client given BIGTABLE_EMULATOR_HOST
 	// dials over TLS (#2281), is the certificate's IP address.
 	withIP := filepath.Join(t.TempDir(), "tls")

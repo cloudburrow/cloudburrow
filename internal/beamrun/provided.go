@@ -88,6 +88,14 @@ var ProvidedNames = []string{"Bulk_Compress_GCS_Files", "Bulk_Decompress_GCS_Fil
 // build is the template's classpath, and the launcher runs its main class
 // in the Java SDK image (LaunchProvidedFlex).
 var ProvidedFlexNames = map[string]string{
+	// #3041: Google's Dataplex templates (module v2/dataplex), whose
+	// launchers and workers call the instance's Dataplex API at
+	// dataplex.googleapis.com through the job's relay. Not
+	// Dataplex_BigQuery_to_GCS yet: its launcher reads BigQuery's
+	// DATASET.__TABLES__ meta-table, which the instance's BigQuery does
+	// not answer.
+	"Dataplex_File_Format_Conversion":  "v2/dataplex",
+	"Dataplex_JDBC_Ingestion":          "v2/dataplex",
 	"BigQuery_to_Bigtable":             "v2/googlecloud-to-googlecloud",
 	"BigQuery_to_Parquet":              "v2/googlecloud-to-googlecloud",
 	"Cloud_PubSub_to_Avro_Flex":        "v2/googlecloud-to-googlecloud",

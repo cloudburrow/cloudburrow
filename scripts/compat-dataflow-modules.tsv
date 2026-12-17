@@ -17,6 +17,7 @@ TestDataflowProvidedBulkCompressAndDecompress	v1
 TestDataflowProvidedCassandraToBigtable	v1
 TestDataflowProvidedCdcDataGeneratorMySQL	v2/cdc-data-generator
 TestDataflowProvidedCdcDataGeneratorSpanner	v2/cdc-data-generator
+TestDataflowProvidedDataplex	v2/dataplex
 TestDataflowProvidedDatastoreTemplates	v1
 TestDataflowProvidedFirestoreToBigQuery	v2/googlecloud-to-googlecloud
 TestDataflowProvidedFirestoreToFirestore	v2/googlecloud-to-googlecloud

@@ -25,6 +25,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/backupdr"
 	"github.com/cloudburrow/cloudburrow/internal/service/billing"
 	"github.com/cloudburrow/cloudburrow/internal/service/cloudquotas"
+	"github.com/cloudburrow/cloudburrow/internal/service/dataplex"
 	"github.com/cloudburrow/cloudburrow/internal/service/firebaserules"
 	"github.com/cloudburrow/cloudburrow/internal/service/logging"
 	"github.com/cloudburrow/cloudburrow/internal/service/monitoring"
@@ -869,6 +870,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	var cloudQuotasRef *cloudquotas.Server
 	var siteVerificationRef *siteverification.Server
 	// And Cloud Billing and the Budget API (#2109).
+	// And Dataplex Universal Catalog's API (#3041).
+	var dataplexRef *dataplex.Server
 	var billingRef *billing.Server
 	var authPlatformRef *authplatform.Store
 	// And the Cloud Storage companion APIs (#1957).
@@ -927,6 +930,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		apiKeys:          func() *apikeys.Server { return apiKeysRef },
 		cloudQuotas:      func() *cloudquotas.Server { return cloudQuotasRef },
 		siteVerify:       func() *siteverification.Server { return siteVerificationRef },
+		dataplex:         func() *dataplex.Server { return dataplexRef },
 		billing:          func() *billing.Server { return billingRef },
 		authPlatform:     func() *authplatform.Store { return authPlatformRef },
 		storageJobs:      func() *storageJobs { return storageJobsRef },
@@ -1445,6 +1449,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	cloudQuotasRef, siteVerificationRef = serveCloudQuotas(rmSrv, projects, func() *serviceusage.Server { return serviceUsageRef }, requestQuotas,
 		creds.Email, func(bearer string) (string, bool) { return creds.TokenAccount(bearer, time.Now()) })
 	// Cloud Billing and the Budget API (#2109), on the same port.
+	// Dataplex Universal Catalog's API (#3041), on the same port.
+	dataplexRef = serveDataplex(rmSrv, projects, iamEnforcer)
 	billingRef = serveBilling(ctx, rmSrv, projects, func() *serviceusage.Server { return serviceUsageRef }, iamEnforcer,
 		func() *netfwd.Forwarder { return forwarderFor(forwarders, "pubsub") })
 	// Google Auth Platform's app and OAuth clients (#2030), whose
@@ -1947,6 +1953,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		apiKeys:          apiKeysSrv,
 		cloudQuotas:      cloudQuotasRef,
 		siteVerify:       siteVerificationRef,
+		dataplex:         dataplexRef,
 		billing:          billingRef,
 		authPlatform:     authPlatformRef,
 		requestMetrics:   requestMetrics,
