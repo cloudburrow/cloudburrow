@@ -669,6 +669,14 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Data and analytics
 
+- The Data Lineage API (`datalineage.googleapis.com` v1, #2783), served with BigQuery on `--port-datalineage`
+  (default `9081`), gRPC and JSON on one port: processes, runs and lineage events, `SearchLinks`,
+  `BatchSearchLinkProcesses`, `SearchLineageStreaming`, `ProcessOpenLineageRunEvent` with Google's OpenLineage
+  mapping, and the Config Management service, Verified with `cloud.google.com/go/datacatalog/lineage`.
+  Dataform invocations with lineage enabled now send their actions' OpenLineage events to it, as on Google
+  Cloud, and a BigQuery table's console page has a Lineage tab (graph and list) in place of "Unavailable".
+  See [docs/datalineage.md](docs/datalineage.md).
+
 - Dataform v1beta1: `lineage_emission_mode` and `effective_lineage_emission_mode` are now Verified with
   the official client on a workflow invocation and a workflow config (#2772): every combination of the
   override and `workflow_settings.yaml`'s `lineage.enabled`, a workflow config's override carried to

@@ -182,7 +182,7 @@ Every RPC and REST method of Google's surface for each API CloudBurrow serves, f
 opt-in whose licence only you may accept, so its tests never run on CI). Each service's page lists its
 501 methods and why.
 
-**4039 methods: 3736 tested, 301 501, 2 licence-gated, 0 missing.**
+**4059 methods: 3756 tested, 301 501, 2 licence-gated, 0 missing.**
 
 | API | Methods | Tested | 501 | Licence-gated | Missing |
 |---|---|---|---|---|---|
@@ -264,6 +264,7 @@ opt-in whose licence only you may accept, so its tests never run on CI). Each se
 | [Workflows and Workflow Executions (v1)](docs/surface/workflows.md) | 10 | 10 | 0 | 0 | 0 |
 | [Kubernetes Engine API (v1)](docs/surface/gke.md) | 37 | 37 | 0 | 0 | 0 |
 | [BigQuery sharing (Analytics Hub) API (v1)](docs/surface/analyticshub.md) | 29 | 29 | 0 | 0 | 0 |
+| [Data Lineage API (v1)](docs/surface/datalineage.md) | 20 | 20 | 0 | 0 | 0 |
 | [Cloud Monitoring API (v3) and Dashboards API (v1)](docs/surface/monitoring.md) | 56 | 55 | 1 | 0 | 0 |
 | [BigQuery Data Transfer Service (v1)](docs/surface/datatransfer.md) | 16 | 16 | 0 | 0 | 0 |
 <!-- surface:end -->

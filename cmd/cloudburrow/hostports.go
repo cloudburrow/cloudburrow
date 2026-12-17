@@ -57,6 +57,10 @@ func hostPorts(cfg config.Config) map[string]int {
 		case config.ServiceBigQuery:
 			ports["bigquery"] = e.BigQuery
 			ports["bigquery-storage"] = e.BigQueryStorage
+			// The Data Lineage API (#2783), served beside it.
+			if e.DataLineage >= 0 {
+				ports["datalineage"] = e.DataLineage
+			}
 		case config.ServiceMemorystore:
 			// The admin API (#1302) is bound beside the server it describes.
 			ports["memorystore"] = e.Memorystore

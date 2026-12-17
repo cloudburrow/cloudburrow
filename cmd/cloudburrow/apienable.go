@@ -25,6 +25,7 @@ type apiGated struct {
 	secrets     *secretsService
 	sqlAdmin    *sqladmin.Server
 	backupDR    *backupdr.Server
+	dataLineage *dataLineageSvc
 }
 
 // useAPIEnablement enforces disabled APIs as Google does (#1914): a call
@@ -57,6 +58,9 @@ func useAPIEnablement(su *serviceusage.Server, rm *resourcemanager.Server, g api
 	}
 	if g.secrets != nil {
 		g.secrets.apiGate = su
+	}
+	if g.dataLineage != nil {
+		g.dataLineage.apiGate = su
 	}
 	if g.sqlAdmin != nil {
 		g.sqlAdmin.Wrap = func(h http.Handler) http.Handler { return apienable.Gate(su, "sqladmin.googleapis.com", h) }

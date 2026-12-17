@@ -88,6 +88,9 @@ type dataformService struct {
 	// identity are strict act-as and the invocations' run identities
 	// (#2173, runidentity.go).
 	identity vertexai.Identity
+	// lineage sends OpenLineage events to the Data Lineage API (#2783);
+	// nil without it.
+	lineage dataform.LineageEmitter
 
 	server *grpctransport.Server
 	api    *dataform.Server
@@ -160,6 +163,7 @@ func (s *dataformService) Start(ctx context.Context) error {
 		opts.Notebooks = dataformNotebooks{m: s.notebooks, templates: s.runtimeTemplates}
 	}
 	opts.AccountToken = s.accountToken
+	opts.Lineage = s.lineage
 	opts.ActAs, opts.RunAs = s.identity.ActAs, s.identity.Mint
 	if s.secrets != nil {
 		opts.AccessSecret = s.accessSecret

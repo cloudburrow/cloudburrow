@@ -110,6 +110,7 @@ func TestGenerateServiceIdentityEveryEntry(t *testing.T) {
 		"billingbudgets.googleapis.com":         "",
 		"siteverification.googleapis.com":       "",
 		"analyticshub.googleapis.com":           "gcp-sa-analyticshub.iam.gserviceaccount.com",
+		"datalineage.googleapis.com":            "gcp-sa-datalineage.iam.gserviceaccount.com",
 		"workflows.googleapis.com":              "gcp-sa-workflows.iam.gserviceaccount.com",
 		"parametermanager.googleapis.com":       "gcp-sa-pm.iam.gserviceaccount.com",
 		"dataform.googleapis.com":               "gcp-sa-dataform.iam.gserviceaccount.com",

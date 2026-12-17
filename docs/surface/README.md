@@ -22,7 +22,7 @@ fails when these pages or README.md's support matrix are stale, when a method is
 [`tools/surface/baseline.tsv`](../../tools/surface/baseline.tsv) does not list, and when the baseline
 lists a method that is no longer missing or gained one: the baseline only shrinks.
 
-**4039 methods: 3736 tested, 301 501, 2 licence-gated, 0 missing.**
+**4059 methods: 3756 tested, 301 501, 2 licence-gated, 0 missing.**
 
 | Service | Methods | Tested | 501 | Licence-gated | Missing |
 |---|---|---|---|---|---|
@@ -104,6 +104,7 @@ lists a method that is no longer missing or gained one: the baseline only shrink
 | [Workflows and Workflow Executions (v1)](workflows.md) | 10 | 10 | 0 | 0 | 0 |
 | [Kubernetes Engine API (v1)](gke.md) | 37 | 37 | 0 | 0 | 0 |
 | [BigQuery sharing (Analytics Hub) API (v1)](analyticshub.md) | 29 | 29 | 0 | 0 | 0 |
+| [Data Lineage API (v1)](datalineage.md) | 20 | 20 | 0 | 0 | 0 |
 | [Cloud Monitoring API (v3) and Dashboards API (v1)](monitoring.md) | 56 | 55 | 1 | 0 | 0 |
 | [BigQuery Data Transfer Service (v1)](datatransfer.md) | 16 | 16 | 0 | 0 | 0 |
 

@@ -109,6 +109,9 @@ type consoleDeps struct {
 	privateCA *privateCAService
 	// analyticsHub is BigQuery sharing (#1960), nil without BigQuery.
 	analyticsHub *analyticsHubSvc
+	// dataLineage is the Data Lineage API (#2783), nil without BigQuery:
+	// BigQuery's Lineage tab.
+	dataLineage *dataLineageSvc
 	// workflows is Workflows (#1986), nil unless enabled.
 	workflows *workflowsService
 	// parameterManager is Parameter Manager (#2054), nil unless enabled.
@@ -710,7 +713,8 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 				d.notebooks.BigQuery = func() string { return a }
 			}
 			return bigqueryProvider{endpoint: a, project: d.cfg.DefaultProject(), registry: d.projects,
-				savedQueries: filepath.Join(d.cfg.InstanceDir(), bqSavedQueriesFile), notebooks: d.notebooks, colab: colabAPI}
+				savedQueries: filepath.Join(d.cfg.InstanceDir(), bqSavedQueriesFile), notebooks: d.notebooks, colab: colabAPI,
+				lineage: d.dataLineage.API}
 		}},
 		// Job history, BigQuery's second screen (#993).
 		{config.ServiceBigQuery, func(a string) console.Provider {

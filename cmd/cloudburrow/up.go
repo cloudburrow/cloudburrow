@@ -459,6 +459,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		analyticsHub.bigquery = func() *netfwd.Forwarder { return forwarderFor(forwarders, "bigquery") }
 	}
 	analyticsHub.register(coord)
+	// The Data Lineage API (#2783), in process beside BigQuery; Dataform's
+	// invocations send it their OpenLineage events.
+	dataLineage := newDataLineageService(cfg)
+	dataLineage.register(coord)
 	// Workflows and Workflow Executions (#1986), in process; executions
 	// call this instance's own endpoints, with tokens minted locally.
 	workflowsSvc := newWorkflowsService(cfg)
@@ -494,6 +498,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	dataformSvc := newDataformService(cfg)
 	if dataformSvc != nil {
 		dataformSvc.secrets = secretsSvc
+		if dataLineage != nil {
+			// OpenLineage events (#2783), when an invocation's
+			// effective lineage emission mode is ENABLED.
+			dataformSvc.lineage = dataLineage.emit
+		}
 		dataformSvc.bigquery = func() *netfwd.Forwarder { return forwarderFor(forwarders, "bigquery") }
 		dataformSvc.storage = func() *netfwd.Forwarder { return forwarderFor(forwarders, "storage") }
 		// v1beta1's account_connector (#2105): the caller's token from
@@ -822,6 +831,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if appHubSvc != nil {
 		appHubSvc.registry = func() *resourcemanager.Registry { return projectRegistry }
 	}
+	if dataLineage != nil {
+		dataLineage.registry = func() *resourcemanager.Registry { return projectRegistry }
+	}
 	if dataTransfer != nil {
 		dataTransfer.registry = func() *resourcemanager.Registry { return projectRegistry }
 	}
@@ -903,6 +915,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		scheduler:        schedulerSvc,
 		privateCA:        privateCASvc,
 		analyticsHub:     analyticsHub,
+		dataLineage:      dataLineage,
 		workflows:        workflowsSvc,
 		parameterManager: parameterManagerSvc,
 		dataform:         dataformSvc,
@@ -1143,6 +1156,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		analyticsHub.orgOf = func(project string) string {
 			return organizationOf(registrySource{reg: func() *resourcemanager.Registry { return projectRegistry }}, project)
 		}
+	}
+	if dataLineage != nil {
+		dataLineage.tracing = tracing
+		dataLineage.calls = callEvents(recorder, requestMetrics, "datalineage")
+		dataLineage.interpose = append(dataLineage.interpose, grpctransport.LogInterceptor(logger, "datalineage"), faults.Interceptor("datalineage"))
+		dataLineage.requests = requestEvents(recorder, requestMetrics, "datalineage")
 	}
 	if privateCASvc != nil {
 		privateCASvc.calls = callEvents(recorder, requestMetrics, "privateca")
@@ -1711,7 +1730,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// Disabled APIs are enforced as Google enforces them (#1914): every
 	// API is enabled in every project until someone disables it.
 	useAPIEnablement(serviceUsageSrv, rmSrv, apiGated{tasks: tasksSvc, run: runSvc, scheduler: schedulerSvc,
-		memorystore: memorystoreAdminSvc, logging: loggingSvc, kms: kmsSvc, secrets: secretsSvc, sqlAdmin: sqlAdminSrv, backupDR: backupDRSrv})
+		memorystore: memorystoreAdminSvc, logging: loggingSvc, kms: kmsSvc, secrets: secretsSvc, sqlAdmin: sqlAdminSrv, backupDR: backupDRSrv,
+		dataLineage: dataLineage})
 	// Cloud Asset Inventory (#2361): every served service feeds the
 	// inventory its resources, and the feeds publish their changes.
 	registerAssetSources(&assetOut.inventory().reg, assetDeps{out: assetOut, e: iamEnforcer,
@@ -1955,6 +1975,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		sqlAdmin:         sqlAdminSrv,
 		privateCA:        privateCASvc,
 		analyticsHub:     analyticsHub,
+		dataLineage:      dataLineage,
 		workflows:        workflowsSvc,
 		parameterManager: parameterManagerSvc,
 		dataform:         dataformSvc,
@@ -2161,6 +2182,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		if a := analyticsHub.Addr(); a != "" {
 			live["analyticshub"] = a
+		}
+		if a := dataLineage.Addr(); a != "" {
+			live["datalineage"] = a
 		}
 		if a := computeSvc.Addr(); a != "" {
 			live["compute"] = a

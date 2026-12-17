@@ -20,6 +20,8 @@ import (
 	"cloud.google.com/go/certificatemanager/apiv1/certificatemanagerpb"
 	dmspb "cloud.google.com/go/clouddms/apiv1/clouddmspb"
 	"cloud.google.com/go/cloudquotas/apiv1/cloudquotaspb"
+	dlpb "cloud.google.com/go/datacatalog/lineage/apiv1/lineagepb"
+	dlcmpb "cloud.google.com/go/datacatalog/lineage/configmanagement/apiv1/configmanagementpb"
 	dfpb "cloud.google.com/go/dataform/apiv1/dataformpb"
 	dataprocpb "cloud.google.com/go/dataproc/v2/apiv1/dataprocpb"
 	"cloud.google.com/go/filestore/apiv1/filestorepb"
@@ -59,6 +61,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/cloudquotas"
 	dataflowsvc "github.com/cloudburrow/cloudburrow/internal/service/dataflow"
 	"github.com/cloudburrow/cloudburrow/internal/service/dataform"
+	"github.com/cloudburrow/cloudburrow/internal/service/datalineage"
 	"github.com/cloudburrow/cloudburrow/internal/service/datamigration"
 	"github.com/cloudburrow/cloudburrow/internal/service/dataproc"
 	"github.com/cloudburrow/cloudburrow/internal/service/datatransfer"
@@ -257,6 +260,14 @@ func TestTheRegistryMatchesTheServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	ahpb.RegisterAnalyticsHubServiceServer(srv, hub)
+	// The Data Lineage API (#2783) alone: its Operations mixin is another
+	// service's row.
+	lineage, err := datalineage.NewServer("", datalineage.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dlpb.RegisterLineageServer(srv, lineage)
+	dlcmpb.RegisterConfigManagementServiceServer(srv, lineage.ConfigManagement())
 	mon, err := monitoring.NewServer("")
 	if err != nil {
 		t.Fatal(err)

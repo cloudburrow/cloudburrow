@@ -484,6 +484,7 @@ func (s *Server) run(ctx context.Context, name string, comp *compilation, action
 	}
 	outcome := map[string]dfpb.WorkflowInvocationAction_State{}
 	failed := false
+	lineage := s.lineageFor(name, comp)
 	for i, a := range actions {
 		key := targetKey(a.GetTarget())
 		s.mu.Lock()
@@ -524,8 +525,10 @@ func (s *Server) run(ctx context.Context, name string, comp *compilation, action
 		}
 		wa.State = dfpb.WorkflowInvocationAction_RUNNING
 		wa.InvocationTiming = &interval.Interval{StartTime: s.now()}
+		started := wa.InvocationTiming.GetStartTime().AsTime()
 		_ = s.save()
 		s.mu.Unlock()
+		lineage.event(ctx, a, "START", started, time.Time{})
 
 		var err error
 		var detail func(*dfpb.WorkflowInvocationAction)
@@ -570,8 +573,11 @@ func (s *Server) run(ctx context.Context, name string, comp *compilation, action
 			wa.State = dfpb.WorkflowInvocationAction_SUCCEEDED
 		}
 		outcome[key] = wa.State
+		ended, state := wa.InvocationTiming.GetEndTime().AsTime(), wa.State
 		_ = s.save()
 		s.mu.Unlock()
+		lineage.event(ctx, a, map[dfpb.WorkflowInvocationAction_State]string{dfpb.WorkflowInvocationAction_SUCCEEDED: "COMPLETE",
+			dfpb.WorkflowInvocationAction_FAILED: "FAIL", dfpb.WorkflowInvocationAction_CANCELLED: "ABORT"}[state], started, ended)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

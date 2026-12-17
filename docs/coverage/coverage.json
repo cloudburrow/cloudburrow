@@ -36183,6 +36183,155 @@
     ]
   },
   {
+    "Key": "datalineage",
+    "Title": "Data Lineage API (v1)",
+    "counts": {
+      "Verified": 20
+    },
+    "rows": [
+      {
+        "method": "google.cloud.datacatalog.lineage.configmanagement.v1.ConfigManagementService/GetConfig",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:409 TestDataLineageConfig2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.configmanagement.v1.ConfigManagementService/UpdateConfig",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:409 TestDataLineageConfig2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/BatchSearchLinkProcesses",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/CreateLineageEvent",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/CreateProcess",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/CreateRun",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/DeleteLineageEvent",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/DeleteProcess",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/DeleteRun",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/GetLineageEvent",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/GetProcess",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/GetRun",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/ListLineageEvents",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/ListProcesses",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/ListRuns",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/ProcessOpenLineageRunEvent",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:271 TestDataLineageOpenLineage2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/SearchLineageStreaming",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:271 TestDataLineageOpenLineage2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/SearchLinks",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/UpdateProcess",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      },
+      {
+        "method": "google.cloud.datacatalog.lineage.v1.Lineage/UpdateRun",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datalineage2783_test.go:97 TestDataLineageResources2783"
+        ]
+      }
+    ]
+  },
+  {
     "Key": "monitoring",
     "Title": "Cloud Monitoring API (v3) and Dashboards API (v1)",
     "counts": {

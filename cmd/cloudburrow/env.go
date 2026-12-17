@@ -660,6 +660,14 @@ func envVars(cfg config.Config, project, adcPath string) []envVar {
 			envVar{cliEndpointVar("analyticshub"), ah,
 				"BigQuery sharing (Analytics Hub) v1, gRPC and JSON, plaintext; read by no client library: pass it to option.WithEndpoint"})
 	}
+	// The Data Lineage API (#2783): the Go clients (lineage and
+	// configmanagement). gcloud has no command for it.
+	if dataLineageEnabled(cfg) && cfg.Endpoints.DataLineage != 0 {
+		dl := addr(cfg.Endpoints.DataLineage)
+		vars = append(vars,
+			envVar{cliEndpointVar("datalineage"), dl,
+				"Data Lineage v1 (lineage and configmanagement), gRPC and JSON, plaintext; read by no client library: pass it to option.WithEndpoint (gRPC), or http://" + dl + " (REST)"})
+	}
 	// Workflows (#1986): gcloud workflows, the Go clients of both APIs, and
 	// Terraform's google_workflows_workflow through
 	// workflows_custom_endpoint.
@@ -1077,6 +1085,7 @@ func withLivePorts(cfg config.Config, live map[string]string) config.Config {
 		"clouddns":               &e.CloudDNS,
 		"servicedirectory":       &e.ServiceDirectory,
 		"analyticshub":           &e.AnalyticsHub,
+		"datalineage":            &e.DataLineage,
 		"workflows":              &e.Workflows,
 		"parametermanager":       &e.ParameterManager,
 		"dataform":               &e.Dataform,

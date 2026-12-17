@@ -400,6 +400,7 @@ func (s *Server) compile(ctx context.Context, parent string, c *dfpb.Compilation
 	var actions []*dfpb.CompilationResultAction
 	var merge map[string][]string
 	var lineage bool
+	var location string
 	if p := cfg.GetPipelineConfig(); p != nil && p.GetPipelineType() != dfpb.PipelineConfig_DATAFORM {
 		// A single file asset: its one file, compiled here.
 		actions, err = singleFileActions(dir, project, p, cfg)
@@ -427,6 +428,7 @@ func (s *Server) compile(ctx context.Context, parent string, c *dfpb.Compilation
 		actions = g.actions(project)
 		merge = g.mergeKeys(project)
 		lineage = g.ProjectConfig.LineageEnabled
+		location = g.ProjectConfig.DefaultLocation
 	}
 	if len(c.GetCompilationErrors()) == 0 {
 		md, err := s.uploadSnapshot(ctx, dir, id, cfg.GetDefaultNotebookRuntimeOptions())
@@ -440,7 +442,7 @@ func (s *Server) compile(ctx context.Context, parent string, c *dfpb.Compilation
 	c.ResolvedGitCommitSha = sha
 	c.CreateTime = s.now()
 	c.DataEncryptionState, c.InternalMetadata = nil, nil
-	rec := &compilation{C: c, Actions: actions, Merge: merge, Lineage: lineage}
+	rec := &compilation{C: c, Actions: actions, Merge: merge, Lineage: lineage, Location: location}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.repos[parent]; !ok {
@@ -688,7 +690,8 @@ type dfGraph struct {
 	// ProjectConfig is workflow_settings.yaml as Dataform core compiled
 	// it; lineageEnabled is its lineage.enabled (lineage.go).
 	ProjectConfig struct {
-		LineageEnabled bool `json:"lineageEnabled"`
+		LineageEnabled  bool   `json:"lineageEnabled"`
+		DefaultLocation string `json:"defaultLocation"`
 	} `json:"projectConfig"`
 	// PropertyGraphs are BigQuery property graph actions (Dataform core's
 	// CompiledGraph.property_graphs), which errors refuses.

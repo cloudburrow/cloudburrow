@@ -4122,6 +4122,28 @@
 {"service":"analyticshub","method":"google.cloud.bigquery.analyticshub.v1.AnalyticsHubService/UpdateListing","status":"tested","evidence":"call","tests":["TestAnalyticsHubPublishSubscribeQuery","TestIAMEnforcementAnalyticsHub"]},
 {"service":"analyticshub","method":"google.cloud.bigquery.analyticshub.v1.AnalyticsHubService/UpdateQueryTemplate","status":"tested","evidence":"call","tests":["TestAnalyticsHubDataCleanRoom"]}
 ]},
+{"key": "datalineage", "title": "Data Lineage API (v1)", "rows": [
+{"service":"datalineage","method":"google.cloud.datacatalog.lineage.configmanagement.v1.ConfigManagementService/GetConfig","status":"tested","evidence":"call","tests":["TestDataLineageConfig2783"]},
+{"service":"datalineage","method":"google.cloud.datacatalog.lineage.configmanagement.v1.ConfigManagementService/UpdateConfig","status":"tested","evidence":"call","tests":["TestDataLineageConfig2783"]},
+{"service":"datalineage","method":"google.cloud.datacatalog.lineage.v1.Lineage/BatchSearchLinkProcesses","status":"tested","evidence":"call","tests":["TestDataLineageResources2783"]},
+{"service":"datalineage","method":"google.cloud.datacatalog.lineage.v1.Lineage/CreateLineageEvent","status":"tested","evidence":"call","tests":["TestDataLineageResources2783"]},
+{"service":"datalineage","method":"google.cloud.datacatalog.lineage.v1.Lineage/CreateProcess","status":"tested","evidence":"call","tests":["TestDataLineageResources2783"]},
+{"service":"datalineage","method":"google.cloud.datacatalog.lineage.v1.Lineage/CreateRun","status":"tested","evidence":"call","tests":["TestDataLineageResources2783"]},
+{"service":"datalineage","method":"google.cloud.datacatalog.lineage.v1.Lineage/DeleteLineageEvent","status":"tested","evidence":"call","tests":["TestDataLineageResources2783"]},
+{"service":"datalineage","method":"google.cloud.datacatalog.lineage.v1.Lineage/DeleteProcess","status":"tested","evidence":"call","tests":["TestDataLineageResources2783"]},
+{"service":"datalineage","method":"google.cloud.datacatalog.lineage.v1.Lineage/DeleteRun","status":"tested","evidence":"call","tests":["TestDataLineageResources2783"]},
+{"service":"datalineage","method":"google.cloud.datacatalog.lineage.v1.Lineage/GetLineageEvent","status":"tested","evidence":"call","tests":["TestDataLineageResources2783"]},
+{"service":"datalineage","method":"google.cloud.datacatalog.lineage.v1.Lineage/GetProcess","status":"tested","evidence":"call","tests":["TestDataLineageResources2783"]},
+{"service":"datalineage","method":"google.cloud.datacatalog.lineage.v1.Lineage/GetRun","status":"tested","evidence":"call","tests":["TestDataLineageResources2783"]},
+{"service":"datalineage","method":"google.cloud.datacatalog.lineage.v1.Lineage/ListLineageEvents","status":"tested","evidence":"call","tests":["TestDataLineageResources2783"]},
+{"service":"datalineage","method":"google.cloud.datacatalog.lineage.v1.Lineage/ListProcesses","status":"tested","evidence":"call","tests":["TestDataLineageResources2783"]},
+{"service":"datalineage","method":"google.cloud.datacatalog.lineage.v1.Lineage/ListRuns","status":"tested","evidence":"call","tests":["TestDataLineageResources2783"]},
+{"service":"datalineage","method":"google.cloud.datacatalog.lineage.v1.Lineage/ProcessOpenLineageRunEvent","status":"tested","evidence":"call","tests":["TestDataLineageOpenLineage2783"]},
+{"service":"datalineage","method":"google.cloud.datacatalog.lineage.v1.Lineage/SearchLineageStreaming","status":"tested","evidence":"call","tests":["TestDataLineageOpenLineage2783"]},
+{"service":"datalineage","method":"google.cloud.datacatalog.lineage.v1.Lineage/SearchLinks","status":"tested","evidence":"call","tests":["TestDataLineageResources2783"]},
+{"service":"datalineage","method":"google.cloud.datacatalog.lineage.v1.Lineage/UpdateProcess","status":"tested","evidence":"call","tests":["TestDataLineageResources2783"]},
+{"service":"datalineage","method":"google.cloud.datacatalog.lineage.v1.Lineage/UpdateRun","status":"tested","evidence":"call","tests":["TestDataLineageResources2783"]}
+]},
 {"key": "monitoring", "title": "Cloud Monitoring API (v3) and Dashboards API (v1)", "rows": [
 {"service":"monitoring","method":"google.monitoring.dashboard.v1.DashboardsService/CreateDashboard","status":"tested","evidence":"call","tests":["TestMonitoringDashboards"]},
 {"service":"monitoring","method":"google.monitoring.dashboard.v1.DashboardsService/DeleteDashboard","status":"tested","evidence":"call","tests":["TestMonitoringDashboards"]},
