@@ -70,7 +70,7 @@ func (r *Registry) unlock() {
 		}
 	}()
 	for _, id := range purged {
-		if err := runHooks(hooks, id); err != nil {
+		if err := r.runPurgeHooks(hooks, id); err != nil {
 			slog.Warn("project purged, but not all of its state could be deleted", "project", id, "error", err)
 		}
 	}
@@ -84,6 +84,39 @@ func (r *Registry) OnCreated(fn func(name string)) {
 	r.mu.Lock()
 	defer r.unlock()
 	r.onCreated = append(r.onCreated, fn)
+}
+
+// markPurging marks project id as being purged, so that EnsureExists does
+// not register it again while its OnPurge hooks run (#3086). The caller
+// holds r.mu, so no lookup sees the record gone before the mark, and
+// calls runPurgeHooks for id once r.mu is released.
+func (r *Registry) markPurging(id string) {
+	r.purgingMu.Lock()
+	defer r.purgingMu.Unlock()
+	if r.purging == nil {
+		r.purging = map[string]int{}
+	}
+	r.purging[id]++
+}
+
+// runPurgeHooks runs the OnPurge hooks for project id, which markPurging
+// marked, and then clears the mark. It is called without r.mu held.
+func (r *Registry) runPurgeHooks(hooks []func(string) error, id string) error {
+	defer func() {
+		r.purgingMu.Lock()
+		if r.purging[id]--; r.purging[id] <= 0 {
+			delete(r.purging, id)
+		}
+		r.purgingMu.Unlock()
+	}()
+	return runHooks(hooks, id)
+}
+
+// isPurging reports whether project id's OnPurge hooks are running.
+func (r *Registry) isPurging(id string) bool {
+	r.purgingMu.Lock()
+	defer r.purgingMu.Unlock()
+	return r.purging[id] > 0
 }
 
 func runHooks(hooks []func(string) error, id string) error {
@@ -117,8 +150,9 @@ func (r *Registry) Purge(id string) error {
 	_ = r.st.Delete(key(id))
 	err = r.dropProjectStateLocked(id)
 	hooks := r.onPurge
+	r.markPurging(id)
 	r.unlock()
-	return errors.Join(err, runHooks(hooks, id))
+	return errors.Join(err, r.runPurgeHooks(hooks, id))
 }
 
 // purgeLocked removes a project's record and what the registry keeps for it,
@@ -130,6 +164,7 @@ func (r *Registry) purgeLocked(p Project) {
 	if err := r.dropProjectStateLocked(id); err != nil {
 		slog.Warn("project purged, but not all of its Resource Manager state could be deleted", "project", id, "error", err)
 	}
+	r.markPurging(id)
 	r.purged = append(r.purged, id)
 }
 
