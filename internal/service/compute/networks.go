@@ -217,13 +217,13 @@ func (s *Server) switchToCustomMode(project, name string) (obj, error) {
 	return s.done(project, "global", "switchToCustomMode", rel, o["id"])
 }
 
-func (s *Server) deleteNetwork(project, name string) (obj, error) {
+func (s *Server) deleteNetwork(project, name string, others []string) (obj, error) {
 	rel := networkRel(project, name)
 	o, ok := s.res[rel]
 	if !ok {
 		return nil, notFound(rel)
 	}
-	if users := s.networkUsersLocked(rel); len(users) > 0 {
+	if users := s.networkUsersLocked(rel, others); len(users) > 0 {
 		return nil, inUse("network", rel, users[0])
 	}
 	// "The network cannot be deleted if there are any reserved internal
@@ -253,7 +253,7 @@ func (s *Server) deleteNetwork(project, name string) (obj, error) {
 // networkUsersLocked names what keeps a network from being deleted: a
 // subnet it did not make itself, a firewall rule, a static route, an
 // address, or a resource of another service.
-func (s *Server) networkUsersLocked(rel string) []string {
+func (s *Server) networkUsersLocked(rel string, others []string) []string {
 	var users []string
 	for k, r := range s.res {
 		switch {
@@ -286,9 +286,9 @@ func (s *Server) networkUsersLocked(rel string) []string {
 	// Network firewall policies associated with it (#2359).
 	users = append(users, s.fpNetworkPolicyUsers(rel)...)
 	sort.Strings(users)
-	if s.opts.NetworkUsers != nil {
-		users = append(users, s.opts.NetworkUsers(rel)...)
-	}
+	// Other services' (Options.NetworkUsers), as Do read them before it
+	// took s.mu (outside.go, #3117).
+	users = append(users, others...)
 	return users
 }
 
