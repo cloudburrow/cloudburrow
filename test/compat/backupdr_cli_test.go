@@ -74,7 +74,12 @@ func TestGcloudBackupDR(t *testing.T) {
 	if out := run("data-sources", "list", "--backup-vault", vault, "--format", "value(name)"); !strings.Contains(out, ds) {
 		t.Errorf("data-sources list: %s", out)
 	}
-	run("backup-plan-associations", "trigger-backup", assoc, "--backup-rule-id", "daily")
+	// gcloud's trigger-backup is --async by default (its Args:
+	// base.ASYNC_FLAG.SetDefault(parser, True); "Enabled by default, use
+	// --no-async to disable"), so without --no-async it returns with the
+	// backup still CREATING (#3077); --no-async polls operations.get until
+	// the triggerBackup operation ends, when the backup is taken.
+	run("backup-plan-associations", "trigger-backup", assoc, "--backup-rule-id", "daily", "--no-async")
 	dsID := ds[strings.LastIndex(ds, "/")+1:]
 	if out := run("backups", "list", "--backup-vault", vault, "--data-source", dsID, "--format", "value(state)"); !strings.Contains(out, "ACTIVE") {
 		t.Errorf("backups list after trigger-backup: %s", out)
