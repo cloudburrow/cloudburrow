@@ -127,6 +127,9 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
+          # The newest patch release, not the runner image's: the action
+          # jobs set up the same one from the file below (#3098).
+          check-latest: true
           cache: false
       # Go's module downloads, restored only: ci.yml's check job saves them on
       # main, the one Go cache (docs/ci.md, "The Actions cache budget").
@@ -158,10 +161,13 @@ jobs:
         run: |
           tar -cf - -C "$GOCACHE_DIR" . | zstd -T0 -3 -q -o "$RUNNER_TEMP/build-warm.tar.zst"
           ls -l "$RUNNER_TEMP/build-warm.tar.zst"
+          go env GOVERSION > "$RUNNER_TEMP/build-warm.goversion"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: action-selftest-build-warm-${{ matrix.part }}
-          path: ${{ runner.temp }}/build-warm.tar.zst
+          path: |
+            ${{ runner.temp }}/build-warm.tar.zst
+            ${{ runner.temp }}/build-warm.goversion
           compression-level: 0
           retention-days: 1
           if-no-files-found: error
@@ -187,9 +193,27 @@ jobs:
       # Which flags reach which CLI version (#679): seconds, no dependencies.
       - name: Action unit tests
         run: node --test action/lib.test.js
+      # build-warm's caches, merged: Go's build cache is content-addressed,
+      # so the same file from two of them is the same file. A build-warm
+      # part that failed leaves this job to compile cold, as before #3019.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.build-warm.result == 'success'
+        with:
+          pattern: action-selftest-build-warm-*
+          path: ${{ runner.temp }}/build-warm
+      # Go's build cache is keyed on the exact compiler, so the action's
+      # build sets up the patch release build-warm built with (#3098);
+      # with no caches (a release tag, or build-warm failed), 1.27.
+      - name: The Go build-warm built with
+        id: warm-go
+        if: needs.build-warm.result == 'success'
+        run: |
+          v=$(cat "$RUNNER_TEMP/build-warm/action-selftest-build-warm-storage/build-warm.goversion")
+          echo "$v" | grep -Eq '^go1\.[0-9]+\.[0-9]+$' || { echo "::error::build-warm recorded Go '$v'"; exit 1; }
+          echo "version=${v#go}" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27"
+          go-version: ${{ steps.warm-go.outputs.version || '1.27' }}
           cache: false
       # Go's module downloads, restored only: ci.yml's check job saves them on
       # main, the one Go cache (docs/ci.md, "The Actions cache budget").
@@ -199,14 +223,6 @@ jobs:
           path: ~/go/pkg/mod/cache/download
           key: go-mod-${{ hashFiles('go.sum') }}
           restore-keys: go-mod-
-      # build-warm's caches, merged: Go's build cache is content-addressed,
-      # so the same file from two of them is the same file. A build-warm
-      # part that failed leaves this job to compile cold, as before #3019.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: needs.build-warm.result == 'success'
-        with:
-          pattern: action-selftest-build-warm-*
-          path: ${{ runner.temp }}/build-warm
       - name: Merge the build-warm build caches
         if: needs.build-warm.result == 'success'
         run: |
@@ -214,6 +230,14 @@ jobs:
           mkdir -p "$cache"
           n=0
           for f in "$RUNNER_TEMP"/build-warm/*/build-warm.tar.zst; do
+            # One built by another Go (a Go release between the build-warm
+            # parts) would be no use: left out, with a warning.
+            built=$(cat "${f%.tar.zst}.goversion")
+            if [ "$built" != "$(go env GOVERSION)" ]; then
+              echo "::warning::$f was built by $built, this job has $(go env GOVERSION): not merged"
+              n=$((n + 1))
+              continue
+            fi
             zstd -dc -q "$f" | tar -xf - -C "$cache"
             n=$((n + 1))
           done
@@ -255,9 +279,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref }}
+      # build-warm's caches, merged: Go's build cache is content-addressed,
+      # so the same file from two of them is the same file. A build-warm
+      # part that failed leaves this job to compile cold, as before #3019.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.build-warm.result == 'success'
+        with:
+          pattern: action-selftest-build-warm-*
+          path: ${{ runner.temp }}/build-warm
+      # Go's build cache is keyed on the exact compiler, so the action's
+      # build sets up the patch release build-warm built with (#3098);
+      # with no caches (a release tag, or build-warm failed), 1.27.
+      - name: The Go build-warm built with
+        id: warm-go
+        if: needs.build-warm.result == 'success'
+        run: |
+          v=$(cat "$RUNNER_TEMP/build-warm/action-selftest-build-warm-storage/build-warm.goversion")
+          echo "$v" | grep -Eq '^go1\.[0-9]+\.[0-9]+$' || { echo "::error::build-warm recorded Go '$v'"; exit 1; }
+          echo "version=${v#go}" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27"
+          go-version: ${{ steps.warm-go.outputs.version || '1.27' }}
           cache: false
       # Go's module downloads, restored only: ci.yml's check job saves them on
       # main, the one Go cache (docs/ci.md, "The Actions cache budget").
@@ -267,14 +309,6 @@ jobs:
           path: ~/go/pkg/mod/cache/download
           key: go-mod-${{ hashFiles('go.sum') }}
           restore-keys: go-mod-
-      # build-warm's caches, merged: Go's build cache is content-addressed,
-      # so the same file from two of them is the same file. A build-warm
-      # part that failed leaves this job to compile cold, as before #3019.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: needs.build-warm.result == 'success'
-        with:
-          pattern: action-selftest-build-warm-*
-          path: ${{ runner.temp }}/build-warm
       - name: Merge the build-warm build caches
         if: needs.build-warm.result == 'success'
         run: |
@@ -282,6 +316,14 @@ jobs:
           mkdir -p "$cache"
           n=0
           for f in "$RUNNER_TEMP"/build-warm/*/build-warm.tar.zst; do
+            # One built by another Go (a Go release between the build-warm
+            # parts) would be no use: left out, with a warning.
+            built=$(cat "${f%.tar.zst}.goversion")
+            if [ "$built" != "$(go env GOVERSION)" ]; then
+              echo "::warning::$f was built by $built, this job has $(go env GOVERSION): not merged"
+              n=$((n + 1))
+              continue
+            fi
             zstd -dc -q "$f" | tar -xf - -C "$cache"
             n=$((n + 1))
           done

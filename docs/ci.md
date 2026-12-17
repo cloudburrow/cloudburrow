@@ -159,7 +159,11 @@ from a warm Go build cache (#3019). Cold, that build took about 8 of their 10 to
 one past 15 on a slow runner (Landing 241). Four `build cache` jobs side by side first compile the
 same things cold: `make storage-binaries` with the self-test's test package, and the three groups of
 `scripts/race-warm.sh pkgs` built the way the action builds the CLI. Their build caches reach the
-action jobs as artifacts, not through `actions/cache` (see "The Actions cache budget"). With a
+action jobs as artifacts, not through `actions/cache` (see "The Actions cache budget"). As with `ci.yml`'s
+warm jobs ("One Go patch release for a warm cache and its consumer", #3098), the `build cache`
+jobs set up the newest 1.27 patch and record it, and the action jobs set up that same one before
+the action builds, falling back to 1.27 when there are no caches;
+`TestActionSelftestWarmCacheSharesOneGoPatch` checks it. With a
 release tag nothing is compiled, and these jobs are skipped. On the pull request's first run (49922305458) the
 parts took 3 to 4.5 minutes; in selftest `make storage-binaries` then took 14 s, the CLI 2.6
 minutes, and the whole job 5.6 minutes (failing-test 4.6).

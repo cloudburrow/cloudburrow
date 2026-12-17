@@ -1013,6 +1013,42 @@ func TestWarmCacheJobsShareOneGoPatch(t *testing.T) {
 	}
 }
 
+// The same for action-selftest.yml (#3098): its build-warm parts compile
+// what the action's version: source build compiles, for the selftest and
+// failing-test jobs, which set up the Go build-warm recorded (1.27 when
+// build-warm was skipped or failed and there are no caches).
+func TestActionSelftestWarmCacheSharesOneGoPatch(t *testing.T) {
+	_, jobs := workflowJobs(t, "action-selftest.yml")
+	setupGo := regexp.MustCompile(`(?m)^          go-version: (.*)$`)
+	w := jobs["build-warm"]
+	if got := setupGo.FindAllStringSubmatch(w, -1); len(got) != 1 || !strings.Contains(w, "          check-latest: true\n") {
+		t.Errorf("action-selftest.yml's build-warm job sets up Go %v, want one setup-go with check-latest: true", got)
+	}
+	if !strings.Contains(w, `go env GOVERSION > "$RUNNER_TEMP/build-warm.goversion"`) ||
+		!strings.Contains(w, "            ${{ runner.temp }}/build-warm.goversion\n") ||
+		!strings.Contains(w, "part: [storage, 1, 2, 3]") {
+		t.Error("action-selftest.yml's build-warm job does not upload the Go its cache was built by, or has no storage part")
+	}
+	read := `v=$(cat "$RUNNER_TEMP/build-warm/action-selftest-build-warm-storage/build-warm.goversion")`
+	for _, id := range []string{"selftest", "failing-test"} {
+		c := jobs[id]
+		if c == "" {
+			t.Fatalf("action-selftest.yml has no %s job", id)
+		}
+		got := setupGo.FindAllStringSubmatch(c, -1)
+		if len(got) != 1 || got[0][1] != "${{ steps.warm-go.outputs.version || '1.27' }}" {
+			t.Errorf("action-selftest.yml's %s job sets up Go %v, not the one build-warm recorded", id, got)
+		}
+		if i, j := strings.Index(c, read), strings.Index(c, "uses: actions/setup-go@"); i < 0 || j < i {
+			t.Errorf("action-selftest.yml's %s job does not read %s before setup-go", id, read)
+		}
+		if !strings.Contains(c, `built=$(cat "${f%.tar.zst}.goversion")`) ||
+			!strings.Contains(c, `if [ "$built" != "$(go env GOVERSION)" ]; then`) {
+			t.Errorf("action-selftest.yml's %s job merges caches without checking they were built by its Go", id)
+		}
+	}
+}
+
 // checkWarmGroups checks race-warm.sh's mode (pkgs or vet-pkgs): its groups
 // are the dependencies outside this module of root, with its tests, each in
 // exactly one group, and ci.yml's job runs one part a group and its
