@@ -958,6 +958,13 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   installer, and the 7 packages of the Functions Framework's lockfile. Under `up --offline` a Ruby
   or PHP build runs the mirror beside it: the build resolves those hosts to it, and trusts a CA
   made for that one build (`SSL_CERT_FILE`). Other gems still need the network or `vendor/cache`.
+- CI: the Compute Engine image import tests load the debian-12 VM image from the vm-images job's tar
+  (`CLOUDBURROW_VM_IMAGES`), as the instance does, instead of building it from nothing (#3121).
+  `TestComputeImageImportFromAVirtualDiskThroughTheGoClient` ran 213 to 328 s in main runs and
+  timed out its crossservice 3/38 part in main run 50117738506 with its VM already booted. No
+  operation hung: the import, the disk's copy and the boot each finished, and the test's own
+  `docker build` used most of the 2m47s before the import began. The same image is used either way,
+  since its tag is named by its build's inputs. The image is still built when there is no tar.
 - CI: the compat parts' "setup ran long" gate after `up` counts the part's browser tests as well as
   its compat tests, since both still have to run on the instance. Main run 49268166348's run 21/29
   had a slow runner: setup took 216 s and `up` 230 s. The gate passed it with 309 s left for 297 s

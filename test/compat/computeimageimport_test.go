@@ -22,6 +22,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
+	"github.com/cloudburrow/cloudburrow/internal/vmimages"
 )
 
 // TestComputeImageImportFromCloudStorageThroughTheGoClient (#2139), the
@@ -176,13 +177,32 @@ func TestComputeImageImportFromCloudStorageThroughTheGoClient(t *testing.T) {
 	}
 }
 
-// buildVMImage builds a public image's VM container image as CloudBurrow
-// does (a no-op when it is already built) and returns its reference.
+// buildVMImage makes Docker have a public image's VM container image as
+// CloudBurrow does and returns its reference: nothing when it is already
+// there; loaded from the images tools/vmimages saved, when
+// CLOUDBURROW_VM_IMAGES names them (CI's vm-images job, which the compat
+// parts load rather than build, vmimages.Load), as the instance's own
+// ensureImage loads it; built otherwise. The image is the same either way
+// (ImageRef is named by its build's inputs, and Load reports it built only
+// when the saved image carries that tag). In main run 50117738506
+// (crossservice 3/38) this test's build of debian-12 from nothing, with the
+// tar in the part, took most of the 2m47s before the import began, and
+// TestComputeImageImportFromAVirtualDiskThroughTheGoClient ran past its
+// part's 5m24s with its VM booted (#3121).
 func buildVMImage(t *testing.T, ctx context.Context, img compute.PublicImage, dir string) string {
 	t.Helper()
 	ref := img.ImageRef()
-	if exec.CommandContext(ctx, "docker", "image", "inspect", ref).Run() == nil {
+	if vmimages.Built(ctx, img) {
 		return ref
+	}
+	start := time.Now()
+	if path, ok, err := vmimages.Load(ctx, img); err != nil {
+		t.Logf("the %s image from %s: %v; building it", img.Family, path, err)
+	} else if ok {
+		t.Logf("loaded the %s image %s from %s in %s", img.Family, ref, path, time.Since(start).Round(time.Second))
+		return ref
+	} else if path != "" {
+		t.Logf("no %s image %s in %s; building it", img.Family, ref, path)
 	}
 	for p, c := range img.BuildContext() {
 		full := filepath.Join(dir, filepath.FromSlash(p))
