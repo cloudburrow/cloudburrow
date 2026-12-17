@@ -340,6 +340,7 @@ func (c *instances) maintain(name string) {
 	if from.ha() {
 		var rs ReplicaSet
 		if rs, err = c.replicaSet(); err == nil {
+			c.catchUp(ctx, &from, addrs)
 			err = c.failover(ctx, rs, &from, addrs, redispb.FailoverInstanceRequest_FORCE_DATA_LOSS)
 		}
 	} else if rp, ok := c.prov.(Restarter); ok {
