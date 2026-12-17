@@ -21,6 +21,9 @@ type call struct {
 	parts   []string // the path after projects/P/
 	query   map[string][]string
 	body    obj
+	// outside is what the call reads of other services, which Do reads
+	// before it takes s.mu (outside.go, #3117).
+	outside outside
 }
 
 // ServeHTTP serves the API, and the batch endpoint gcloud sends to.
@@ -197,6 +200,9 @@ func (s *Server) Do(c call) (obj, error) {
 	if c.project == "" {
 		return nil, required("project")
 	}
+	// Other services' answers first, outside s.mu: they take their own
+	// locks, whose holders ask this API in turn (#3117).
+	c.outside = s.readOutside(c)
 	s.mu.Lock()
 	out, err := s.doLocked(c)
 	// What a call returns can be the stored resource itself, which an
@@ -304,7 +310,7 @@ func (s *Server) doLocked(c call) (obj, error) {
 			case n == 3 && get:
 				return s.getRes(rel + "/" + p[2])
 			case n == 3 && del:
-				return s.deleteNetwork(c.project, p[2])
+				return s.deleteNetwork(c.project, p[2], c.outside.netUsers)
 			case n == 3 && patch:
 				return s.patchNetwork(c.project, p[2], c.body)
 			case n == 4 && post && p[3] == "switchToCustomMode":
@@ -396,7 +402,7 @@ func (s *Server) doLocked(c call) (obj, error) {
 			case n == 4 && get:
 				return s.getRes(rel + "/" + p[3])
 			case n == 4 && del:
-				return s.deleteSubnetwork(c.project, region, p[3])
+				return s.deleteSubnetwork(c.project, region, p[3], c.outside.netUsers)
 			case n == 4 && patch:
 				return s.patchSubnetwork(c.project, region, p[3], c.body)
 			case n == 5 && post && p[4] == "expandIpCidrRange":

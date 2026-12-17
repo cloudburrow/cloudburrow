@@ -320,7 +320,7 @@ func (s *Server) subnetLocked(project, region, name string) (obj, string, error)
 	return o, rel, nil
 }
 
-func (s *Server) deleteSubnetwork(project, region, name string) (obj, error) {
+func (s *Server) deleteSubnetwork(project, region, name string, others []string) (obj, error) {
 	o, rel, err := s.subnetLocked(project, region, name)
 	if err != nil {
 		return nil, err
@@ -341,10 +341,10 @@ func (s *Server) deleteSubnetwork(project, region, name string) (obj, error) {
 	if u := s.pscUsersLocked(rel); len(u) > 0 {
 		return nil, inUse("subnetwork", rel, u[0])
 	}
-	if s.opts.NetworkUsers != nil {
-		if users := s.opts.NetworkUsers(rel); len(users) > 0 {
-			return nil, inUse("subnetwork", rel, users[0])
-		}
+	// Other services' users (Options.NetworkUsers), as Do read them
+	// before it took s.mu (outside.go, #3117).
+	if len(others) > 0 {
+		return nil, inUse("subnetwork", rel, others[0])
 	}
 	s.removeSubnetLocked(rel)
 	return s.done(project, "regions/"+region, "delete", rel, o["id"])

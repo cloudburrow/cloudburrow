@@ -346,8 +346,9 @@ func (s *Server) instanceGroupManagers(c call, l igLoc) (obj, error) {
 				s.refreshManagerLocked(e)
 			}
 			if s.opts.ExtraGroups != nil && first(c.query, "filter") == "" && !l.regional() {
-				// Kubernetes Engine's node-pool groups (#1913).
-				extra := s.opts.ExtraGroups(c.project, l.zone)
+				// Kubernetes Engine's node-pool groups (#1913), as Do
+				// read them before it took s.mu (outside.go, #3117).
+				extra := c.outside.groups
 				names := make([]string, 0, len(extra))
 				for n := range extra {
 					names = append(names, n)
@@ -371,7 +372,7 @@ func (s *Server) instanceGroupManagers(c call, l igLoc) (obj, error) {
 	m, ok := s.res[rel]
 	if !ok {
 		if s.opts.ExtraGroups != nil && !l.regional() {
-			if g := s.opts.ExtraGroups(c.project, l.zone)[p[3]]; g != nil && n == 4 && get {
+			if g := c.outside.groups[p[3]]; g != nil && n == 4 && get {
 				return obj(g), nil
 			}
 		}
