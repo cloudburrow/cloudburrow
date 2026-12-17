@@ -27705,7 +27705,7 @@
         "method": "google.cloud.dataplex.v1.DataScanService/GenerateDataQualityRules",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplexscans3064_test.go:481 TestDataplexDataProfileScans"
+          "test/compat/dataplexscans3064_test.go:482 TestDataplexDataProfileScans"
         ]
       },
       {

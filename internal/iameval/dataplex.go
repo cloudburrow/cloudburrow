@@ -9,10 +9,10 @@ package iameval
 // scan table has them; GenerateDataQualityRules, which that table leaves
 // out, reads a profile's results, so it takes getData (UNVERIFIED). Each method's permission
 // is its own, as the IAM permissions reference lists Dataplex's
-// (https://docs.cloud.google.com/dataplex/docs/iam-permissions, read
-// 2026-12-16): dataplex.COLLECTION.VERB on the parent (create, list) or
+// (https://docs.cloud.google.com/dataplex/docs/iam-permissions,
+// re-read 2026-12-16): dataplex.COLLECTION.VERB on the parent (create, list) or
 // the resource. Google's wording of a denial is UNVERIFIED: its generic
-// "The caller does not have permission".
+// "The caller does not have permission" (re-read 2026-12-16).
 var Dataplex = &Service{
 	Name: "dataplex.googleapis.com",
 	Types: map[string]string{"lakes": "dataplex.googleapis.com/Lake", "zones": "dataplex.googleapis.com/Zone",

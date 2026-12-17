@@ -326,6 +326,7 @@ func (s *Server) DeleteLake(_ context.Context, req *pb.DeleteLakeRequest) (*long
 	if len(zs) > 0 {
 		// DeleteLake: "All zones within the lake must be deleted before the
 		// lake can be deleted." The code is UNVERIFIED.
+		// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 		return nil, status.Errorf(codes.FailedPrecondition, "Lake %s has %d zone(s): all zones within the lake must be deleted before the lake can be deleted.", l.GetName(), len(zs))
 	}
 	l.State = pb.State_DELETING
@@ -556,6 +557,7 @@ func (s *Server) DeleteZone(_ context.Context, req *pb.DeleteZoneRequest) (*long
 	if n := s.assetCount(r.zoneTail() + "/"); n > 0 {
 		// DeleteZone: "All assets within a zone must be deleted before the
 		// zone can be deleted." The code is UNVERIFIED.
+		// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 		return nil, status.Errorf(codes.FailedPrecondition, "Zone %s has %d asset(s): all assets within a zone must be deleted before the zone can be deleted.", z.GetName(), n)
 	}
 	z.State = pb.State_DELETING
@@ -608,6 +610,7 @@ var (
 // ID, a dataset with its project's ID. Either is accepted with the
 // project's ID or number, or a bucket by its ID alone (UNVERIFIED beyond
 // the templates: Google's reference shows only the relative names).
+// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 func (s *Server) normalizeResource(spec *pb.Asset_ResourceSpec) error {
 	switch spec.GetType() {
 	case pb.Asset_ResourceSpec_STORAGE_BUCKET:
@@ -662,6 +665,7 @@ func (s *Server) assetDefaults(z *pb.Zone, a *pb.Asset) {
 		// "If unspecified, the access mode is DIRECT" (UNVERIFIED: the
 		// enum's comment says only that DIRECT is "Data is accessed
 		// directly using storage APIs").
+		// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 		a.ResourceSpec.ReadAccessMode = pb.Asset_ResourceSpec_DIRECT
 	}
 	a.ResourceStatus = &pb.Asset_ResourceStatus{State: pb.Asset_ResourceStatus_READY, UpdateTime: now}
@@ -739,6 +743,7 @@ func (s *Server) CreateAsset(_ context.Context, req *pb.CreateAssetRequest) (*lo
 // manages: "a given storage bucket or BigQuery dataset can only be
 // attached to a single lake" (UNVERIFIED: the docs' "you can add a bucket
 // or dataset as an asset to only one zone").
+// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 func (s *Server) resourceInUse(resource, name string) error {
 	ks, err := s.st.List(keyPrefix + "asset/")
 	if err != nil {
@@ -902,6 +907,7 @@ func (s *Server) DeleteAsset(_ context.Context, req *pb.DeleteAssetRequest) (*lo
 		// (default) or deleted based on the associated Lifecycle policy."
 		// Detached: the bucket or dataset stays; the asset's entities, its
 		// metadata in the zone, go with it (UNVERIFIED).
+		// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 		if err := s.deleteEntities(r, r.leaf); err != nil {
 			return nil, err
 		}
@@ -928,6 +934,7 @@ func (s *Server) ListAssetActions(_ context.Context, req *pb.ListAssetActionsReq
 // maskPaths are an update mask's paths, each one allowed names; an empty
 // mask is every allowed top-level field (UNVERIFIED: the reference says
 // "Required. Mask of fields to update.").
+// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 func maskPaths(mask *fieldmaskpb.FieldMask, allowed map[string]bool) ([]string, error) {
 	if len(mask.GetPaths()) == 0 {
 		return nil, invalid("update_mask is required.")
@@ -972,6 +979,7 @@ func filterOrder[T proto.Message](filter, orderBy string, items []T) ([]T, error
 // pageItems pages a list of lakes, zones or assets: page_size 0 answers
 // everything (UNVERIFIED: the reference says "The service may return
 // fewer than this value", with no default or maximum; 1000 here).
+// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 func pageItems[T any](scope string, items []T, token string, size int32) ([]T, string, error) {
 	idx := make([]string, len(items))
 	for i := range items {

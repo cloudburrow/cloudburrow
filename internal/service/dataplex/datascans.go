@@ -96,6 +96,7 @@ const (
 	// NotificationSender is the From of a data quality scan's notification
 	// report (UNVERIFIED: Google's sender is not documented; the local one
 	// names no Google domain, as Cloud Monitoring's alerts here do).
+	// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 	NotificationSender = "dataplex-noreply@cloudburrow.localhost"
 	// NotificationSource is the reports' X-CloudBurrow-Source.
 	NotificationSource = "dataplex"
@@ -921,6 +922,7 @@ func (d dataScanServer) UpdateDataScan(ctx context.Context, req *pb.UpdateDataSc
 // (UNVERIFIED: force's comment says without it "the request will only
 // work if the data scan has no child resources"; scans with jobs were
 // deleted with their jobs before force was added, and still are).
+// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 func (d dataScanServer) DeleteDataScan(_ context.Context, req *pb.DeleteDataScanRequest) (*longrunningpb.Operation, error) {
 	s := d.s
 	s.mu.Lock()
@@ -1513,6 +1515,7 @@ func (s *Server) Tables(ctx context.Context, project string) []string {
 // flight: a PENDING job is queued again; a RUNNING or CANCELING one,
 // whose run was lost, ends FAILED, or CANCELLED when it was being
 // cancelled (UNVERIFIED: Google's jobs do not outlive their service).
+// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 func (s *Server) RecoverJobs() {
 	s.mu.Lock()
 	defer s.mu.Unlock()

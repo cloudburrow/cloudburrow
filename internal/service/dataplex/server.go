@@ -47,6 +47,7 @@
 // catalog (entry groups, entries, aspect and entry types), content, data
 // taxonomies, glossaries and data products, CMEK configs. What the docs
 // leave unsaid is marked UNVERIFIED where it is decided.
+// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 package dataplex
 
 import (
@@ -174,6 +175,7 @@ const (
 // regions are the locations Dataplex serves lakes in (UNVERIFIED as a
 // whole list: the locations page names Google Cloud regions; a lake's
 // location_id "refers to a Google Cloud region").
+// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 var regions = map[string]bool{}
 
 func init() {
@@ -215,6 +217,7 @@ func notFound(kind, name string) error {
 // caller wrote (UNVERIFIED: the reference spells
 // projects/{project_number}, its examples a project ID), and both forms
 // name the same resource.
+// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 func (s *Server) project(ref string) (key string, err error) {
 	if s.projects == nil {
 		return ref, nil

@@ -12,6 +12,7 @@ package dataplex
 // the docs' example, or "Aggregate"), rule_parameters (the rule's
 // expectation as JSON, the docs' example {min: 24, max:5345}) and the
 // job configuration's keys beyond trigger and incremental.
+// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 
 import (
 	"strconv"

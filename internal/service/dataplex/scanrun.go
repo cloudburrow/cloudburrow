@@ -38,6 +38,7 @@ package dataplex
 // anywhere in the value (REGEXP_CONTAINS); sampling keeps each row with
 // the sampling probability, chosen by a fingerprint of the row so the
 // same table samples the same rows.
+// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 
 import (
 	"context"
@@ -843,6 +844,7 @@ func (r *scanRun) profileField(ctx context.Context, c Column) (*pb.DataProfileRe
 // (VALIDITY) for one with at most ten distinct values, all among its top
 // values; a range check (VALIDITY) from a number's minimum to its
 // maximum; a length regex check (VALIDITY) for a string.
+// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 func recommend(p *pb.DataProfileResult) []*pb.DataQualityRule {
 	var out []*pb.DataQualityRule
 	for _, f := range p.GetProfile().GetFields() {

@@ -81,6 +81,7 @@ func etag(m proto.Message) string {
 func formatOf(mime string) pb.StorageFormat_Format {
 	// An Iceberg table's mime type is its files' with +iceberg
 	// (application/x-parquet+iceberg): its format is theirs (UNVERIFIED).
+	// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 	m := strings.TrimSuffix(strings.ToLower(mime), "+iceberg")
 	switch {
 	case m == "application/x-parquet":
@@ -112,6 +113,7 @@ func formatOf(mime string) pb.StorageFormat_Format {
 // compatibility is an entity's Hive Metastore and BigQuery compatibility:
 // a table in a format each can read (UNVERIFIED: the reasons' wording;
 // BigQuery external tables read CSV, JSON, Avro, Parquet and ORC).
+// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 func compatibility(e *pb.Entity) *pb.Entity_CompatibilityStatus {
 	ok := func(reason string) *pb.Entity_CompatibilityStatus_Compatibility {
 		if reason == "" {
@@ -378,6 +380,7 @@ func (m metadataServer) UpdateEntity(_ context.Context, req *pb.UpdateEntityRequ
 	}
 	if in.GetEtag() != cur.GetEtag() {
 		// UNVERIFIED: the code of a stale etag.
+		// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 		return nil, status.Errorf(codes.Aborted, "The etag %s of entity %s is out of date.", in.GetEtag(), in.GetName())
 	}
 	// Immutable: type, asset, data_path and system, which an update
@@ -759,6 +762,7 @@ func (m metadataServer) CreatePartition(_ context.Context, req *pb.CreatePartiti
 		// An HTTP 400 whose message says "already exists", which Google's
 		// templates' createOrUpdatePartition relies on (the code itself,
 		// INVALID_ARGUMENT or FAILED_PRECONDITION, is UNVERIFIED).
+		// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 		return nil, status.Errorf(codes.InvalidArgument, "Partition %s already exists.", p.GetName())
 	}
 	if req.GetValidateOnly() {
@@ -797,6 +801,7 @@ func (s *Server) seqNext(r ref) int64 {
 // encoded once or twice in the URL, so each segment is unescaped until it
 // no longer changes, as written (UNVERIFIED beyond the reference's
 // double-encoding example).
+// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 func (s *Server) partitionByName(name string) (ref, string, error) {
 	mm := partRE.FindStringSubmatch(name)
 	if mm == nil {
