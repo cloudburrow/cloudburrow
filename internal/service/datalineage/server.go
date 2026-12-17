@@ -34,6 +34,7 @@
 //     resource name whose project and location must be the process's.
 //
 // What the docs leave unsaid is marked UNVERIFIED where it is decided.
+// Docs re-read 2026-12-16, still unanswered: https://docs.cloud.google.com/dataplex/docs/reference/data-lineage/rest
 package datalineage
 
 import (
@@ -202,6 +203,7 @@ func (s *Server) checkName(re *regexp.Regexp, kind, name string) (string, error)
 // projects/PROJECT_NUMBER/locations/LOCATION/processes/...", the
 // OpenLineage mapping; Google's examples name projects by number
 // throughout). UNVERIFIED for resources a caller names by project ID.
+// Docs re-read 2026-12-16, still unanswered: https://docs.cloud.google.com/dataplex/docs/reference/data-lineage/rest
 func (s *Server) projectNumber(project, location string) (string, error) {
 	if !projectRE.MatchString(project) {
 		return "", apierror.InvalidArgument("%q is not a project ID or number", project)

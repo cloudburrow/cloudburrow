@@ -20,6 +20,7 @@ import (
 // to UpdateConfig, then the existing config, if any, will be overwritten";
 // a stale one is refused ABORTED, as AIP-154 has it. UNVERIFIED: the
 // status of a stale etag, and whether another location is refused.
+// Docs re-read 2026-12-16, still unanswered: https://docs.cloud.google.com/dataplex/docs/reference/data-lineage/rest
 
 var configRE = regexp.MustCompile(`^(projects|folders|organizations)/([^/]+)/locations/([^/]+)/config$`)
 

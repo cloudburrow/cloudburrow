@@ -91,7 +91,7 @@ merged test drives it through an official Google Cloud client library or tool, a
 implemented-but-undriven operations are listed as such. [docs/status.md](docs/status.md) is the
 one-page version, [docs/gaps.md](docs/gaps.md) lists every remaining gap, and
 [docs/coverage](docs/coverage/README.md) lists every RPC of every served API with its status,
-generated from the proto surface: 3,738 of 4,039 methods Verified across 80 API surfaces.
+generated from the proto surface: 3,758 of 4,059 methods Verified across 81 API surfaces.
 
 ## Using gcloud with no Google login
 

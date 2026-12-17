@@ -24,6 +24,7 @@ import (
 // starts, its end the latest of their ends (an event without an end ends
 // at its start). Its ID is a digest of the four, so it is stable.
 // UNVERIFIED: Google's link ID format.
+// Docs re-read 2026-12-16, still unanswered: https://docs.cloud.google.com/dataplex/docs/reference/data-lineage/rest
 
 // SearchLineageStreaming's documented limits.
 const (
@@ -236,6 +237,7 @@ func (s *Server) BatchSearchLinkProcesses(_ context.Context, req *lpb.BatchSearc
 	}
 	// UNVERIFIED: the default page size, which the proto does not give;
 	// SearchLinks's 10.
+	// Docs re-read 2026-12-16, still unanswered: https://docs.cloud.google.com/dataplex/docs/reference/data-lineage/rest
 	size, err := clampList(req.GetPageSize(), defaultLinksSize, maxLinksSize)
 	if err != nil {
 		return nil, err

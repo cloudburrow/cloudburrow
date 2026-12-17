@@ -51,6 +51,7 @@ import (
 // ABORT; a message with no inputs or no outputs makes no lineage event; a
 // dataset whose namespace the FQN table does not convert (or marks "Not
 // supported") is left out of the links; the hashes are SHA-256.
+// Docs re-read 2026-12-16, still unanswered: https://docs.cloud.google.com/dataplex/docs/open-lineage
 
 const (
 	maxOpenLineageBytes = 5 << 20

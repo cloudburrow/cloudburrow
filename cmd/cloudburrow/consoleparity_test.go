@@ -723,7 +723,7 @@ var parityRows = []parityRow{
 		Excluded: "Google's console only reads lineage, on an entity's Lineage tab (https://docs.cloud.google.com/dataplex/docs/lineage-views, read 2026-12-16): processes, runs and events are written by integrations (Dataform's invocations here) and the API, and the views read links with SearchLinks; streaming search is an API surface"},
 	{Resource: "Data lineage ingestion config", Service: "datalineage",
 		Methods:  []string{"ConfigManagementService/GetConfig", "ConfigManagementService/UpdateConfig"},
-		Excluded: "the ingestion rules are set through the API (https://docs.cloud.google.com/dataplex/docs/reference/data-lineage/rest, read 2026-12-16); Google documents no console page for them (UNVERIFIED)"},
+		Excluded: "the ingestion rules are set through the API (https://docs.cloud.google.com/dataplex/docs/reference/data-lineage/rest, read 2026-12-16); Google documents no console page for them (UNVERIFIED, re-read 2026-12-16: https://docs.cloud.google.com/dataplex/docs/lineage-views)"},
 	{Resource: "Serverless for Apache Spark batches", Service: "dataproc",
 		Methods:  []string{"BatchController/CreateBatch", "BatchController/GetBatch", "BatchController/ListBatches", "BatchController/DeleteBatch"},
 		Provider: "dataproc-batches", Offers: "Dataproc's Batches page (#2156): every region's batches (status, region, creation and elapsed time, type, labels); Create batch on a page of its own (Spark, PySpark, SparkR or Spark SQL, its main file, arguments, files, runtime version, service account, key, properties and labels); a batch's page with Summary, State history, Output (the driver output from Cloud Storage) and Job logs; Cancel and Delete",

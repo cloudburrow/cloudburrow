@@ -249,6 +249,7 @@ func (s *Server) DeleteProcess(_ context.Context, req *lpb.DeleteProcessRequest)
 		// A process's runs and their lineage events go with it.
 		// UNVERIFIED: the docs do not say; a run cannot outlive the
 		// process it is named under.
+		// Docs re-read 2026-12-16, still unanswered: https://docs.cloud.google.com/dataplex/docs/reference/data-lineage/rest
 		delete(s.processes, name)
 		s.deleteUnder(name + "/")
 	}
@@ -295,6 +296,7 @@ func checkRun(r *lpb.Run) error {
 	}
 	// UNVERIFIED: state is REQUIRED and UNKNOWN is its zero value, so an
 	// unset state is refused as a missing required field.
+	// Docs re-read 2026-12-16, still unanswered: https://docs.cloud.google.com/dataplex/docs/reference/data-lineage/rest
 	if r.GetState() == lpb.Run_UNKNOWN {
 		return apierror.InvalidArgument("run.state is required")
 	}
