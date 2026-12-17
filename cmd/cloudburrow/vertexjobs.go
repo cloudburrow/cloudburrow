@@ -124,17 +124,45 @@ func (p colabPipelines) loadFromRegistry(ctx context.Context, ref, local, locati
 	if err != nil {
 		return fmt.Errorf("the image %s: %v", ref, err)
 	}
-	cmd := exec.CommandContext(ctx, p.bin(), "load")
+	return dockerLoad(ctx, p.bin(), ref, func(w io.Writer) error { return tarball.Write(tag, img, w) })
+}
+
+// errLoadEnded is what writing the image tarball meets once docker load
+// has exited.
+var errLoadEnded = errors.New("docker load exited before it read the whole image")
+
+// dockerLoad streams the image tarball write produces into `docker load`.
+//
+// When docker load ends before the stream does (killed because ctx was
+// cancelled, as cancelling a CustomJob or training pipeline whose image
+// is still loading does, or failed on its own), nothing reads the pipe
+// any more: its read side is closed then, so write fails instead of
+// blocking for good. A write that blocked kept the job's run from ending,
+// and a cancelled training pipeline stayed CANCELLING (#3088).
+func dockerLoad(ctx context.Context, bin, ref string, write func(io.Writer) error) error {
+	cmd := exec.CommandContext(ctx, bin, "load")
 	pr, pw := io.Pipe()
 	cmd.Stdin = pr
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
+	// A docker that leaves a child holding its output does not keep Wait
+	// waiting once ctx is done.
+	cmd.WaitDelay = 10 * time.Second
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	werr := tarball.Write(tag, img, pw)
+	waited := make(chan error, 1)
+	go func() {
+		err := cmd.Wait()
+		_ = pr.CloseWithError(errLoadEnded)
+		waited <- err
+	}()
+	werr := write(pw)
 	_ = pw.CloseWithError(werr)
-	if err := cmd.Wait(); err != nil {
+	if err := <-waited; err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("load %s into Docker: %w", ref, ctx.Err())
+		}
 		return fmt.Errorf("load %s into Docker: %v: %s", ref, err, strings.TrimSpace(out.String()))
 	}
 	return werr

@@ -185,6 +185,10 @@ func TestVertexAICancelTrainingPipelineAndBatchPrediction2623(t *testing.T) {
 	if err := pc.CancelTrainingPipeline(ctx, &aiplatformpb.CancelTrainingPipelineRequest{Name: tp.GetName()}); err != nil {
 		t.Fatalf("CancelTrainingPipeline: %v", err)
 	}
+	// The cancel lands whatever the run was doing, loading the job's image
+	// included (#3088): two minutes, well inside the package's deadline, so
+	// a pipeline that stays CANCELLING fails here, by name.
+	cancelled := time.Now().Add(2 * time.Minute)
 	for {
 		gotTP, err = pc.GetTrainingPipeline(ctx, &aiplatformpb.GetTrainingPipelineRequest{Name: tp.GetName()})
 		if err != nil {
@@ -194,8 +198,8 @@ func TestVertexAICancelTrainingPipelineAndBatchPrediction2623(t *testing.T) {
 		if s == aiplatformpb.PipelineState_PIPELINE_STATE_CANCELLED || s == aiplatformpb.PipelineState_PIPELINE_STATE_FAILED || s == aiplatformpb.PipelineState_PIPELINE_STATE_SUCCEEDED {
 			break
 		}
-		if ctx.Err() != nil {
-			t.Fatal("the cancelled pipeline did not end")
+		if ctx.Err() != nil || time.Now().After(cancelled) {
+			t.Fatalf("the cancelled pipeline did not end within 2 minutes: %v", s)
 		}
 		time.Sleep(time.Second)
 	}
