@@ -1034,6 +1034,12 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Memorystore for Redis: a Standard tier maintenance waits up to 10 seconds for a replica to reach the primary's
+  replication offset before it fails over, as a planned failover does, so a write acknowledged just before the
+  maintenance is not lost (#3115).
+- Compute Engine: a zonal instance group managers list or get, and a network or subnetwork delete, no longer
+  deadlock with a Kubernetes Engine node sync. Compute asks the other services what a call needs before it takes
+  its own lock (#3117).
 - Memorystore: a node replaced by a node type change, maintenance or a release change in a cluster-mode instance
   drains for 2 minutes, as Google's does: its host address leads to a node of its shard, which answers keyed
   commands with MOVED and cluster topology with the new nodes, so a client that has not refreshed yet finds them
