@@ -161,13 +161,9 @@ func TestGateServesOnTheReservation(t *testing.T) {
 // backend down rather than riding through its restart (main CI
 // 47593152474, TestMemorystoreValkeyReaderAndFailover).
 func TestGateHoldsOrResetsWhileTheTunnelIsDown(t *testing.T) {
-	// A port nothing listens on, until the tunnel comes back on it.
-	probe, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	down := probe.Addr().String()
-	_ = probe.Close()
+	// A port nothing listens on, until the tunnel comes back on it: held
+	// meanwhile, so that no other process can take it (#3107).
+	down, release := holdRefusingAddr(t)
 
 	reset, err := startGate("127.0.0.1:0", nil, func() string { return down }, nil, 0)
 	if err != nil {
@@ -196,6 +192,7 @@ func TestGateHoldsOrResetsWhileTheTunnelIsDown(t *testing.T) {
 	done := make(chan bool, 1)
 	go func() { done <- echoes(held.ln.Addr().String()) }()
 	time.Sleep(300 * time.Millisecond)
+	release()
 	back, err := net.Listen("tcp", down)
 	if err != nil {
 		t.Skipf("the down port was taken meanwhile: %v", err)

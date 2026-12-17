@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -231,15 +232,9 @@ func TestDirectTunnelSurvivesAConnectionTheBackendResets(t *testing.T) {
 // already taken is refused in kubectl's words, which launch reads.
 func TestDirectTunnelEndsOnAPodError(t *testing.T) {
 	// Nothing listens at the backend's address: the pod refuses.
-	dead, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	deadAddr := dead.Addr().String()
-	dead.Close()
 	var mu sync.Mutex
 	sessions := 0
-	srv := fakeKubeletPortForward(t, deadAddr, &sessions, &mu)
+	srv := fakeKubeletPortForward(t, refusingAddr(t), &sessions, &mu)
 	local, err := freePort(kubeBind)
 	if err != nil {
 		t.Fatal(err)
@@ -259,7 +254,7 @@ func TestDirectTunnelEndsOnAPodError(t *testing.T) {
 	defer c.Close()
 	select {
 	case <-exited:
-	case <-time.After(5 * time.Second):
+	case <-time.After(refusalWait):
 		t.Fatalf("the tunnel did not end on a refused stream: %s", stderr.String())
 	}
 	if msg, bad := stderr.streamError(); !bad {
@@ -283,8 +278,158 @@ func TestDirectTunnelEndsOnAPodError(t *testing.T) {
 	if proc2.Wait() == nil {
 		t.Error("a tunnel on a taken port did not fail")
 	}
+	// The supervisor may Kill a tunnel that never listened: a no-op, where
+	// it panicked closing the ended tunnel again (#3107).
+	_ = proc2.Kill()
+	if proc2.Wait() == nil {
+		t.Error("a tunnel on a taken port did not fail after Kill")
+	}
 	if _, refused := stderr2.listenRefused(); !refused {
 		t.Errorf("stderr %q does not say the port was taken", stderr2.String())
+	}
+}
+
+// refusalWait is how long a tunnel has to end on a stream the pod refused:
+// the session's handshake, which directDialTimeout bounds, and then the
+// pod's refusal, which ends the tunnel at once. Under -race on a loaded
+// runner the whole takes milliseconds; the bound is what the tunnel
+// guarantees, not a guess at the runner's speed (#3107).
+var refusalWait = directDialTimeout + 5*time.Second
+
+// refusingAddr is a loopback address that refuses every connection, and
+// that stays so while the test runs: the local end of a connection the
+// test holds, which listens on nothing, and whose port the OS hands no
+// other socket bound to port 0 while it is in use. A port listened on and
+// closed again was free for any process to take, other test binaries
+// running beside this one included, before the fake kubelet dialed it; the
+// kubelet's dial was then taken, not refused, and the tunnel rightly
+// carried the session on (#3107).
+func refusingAddr(t *testing.T) string {
+	t.Helper()
+	addr, _ := holdRefusingAddr(t)
+	return addr
+}
+
+// holdRefusingAddr is refusingAddr, and release, which frees the port for
+// a listener of the test's own.
+func holdRefusingAddr(t *testing.T) (addr string, release func()) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		c, _ := ln.Accept()
+		accepted <- c
+	}()
+	client, err := net.DialTimeout("tcp", ln.Addr().String(), 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := <-accepted
+	var once sync.Once
+	release = func() {
+		once.Do(func() {
+			// The server's end closes first, so the time-wait is its
+			// port's and not addr's.
+			if server != nil {
+				_ = server.Close()
+			}
+			_ = client.Close()
+		})
+	}
+	t.Cleanup(release)
+	addr = client.LocalAddr().String()
+	if c, err := net.DialTimeout("tcp", addr, 2*time.Second); err == nil {
+		c.Close()
+		t.Fatalf("%s took a connection; want it refused", addr)
+	} else if !errors.Is(err, syscall.ECONNREFUSED) {
+		t.Fatalf("a connection to %s: %v; want it refused", addr, err)
+	}
+	return addr, release
+}
+
+// A refusal the pod reports after the client reset its connection still
+// ends the tunnel (#3107). The session closed at once on a local reset, so
+// a refusal that had not arrived by then was lost, and the tunnel stayed
+// up on a pod that refuses: a client that gives up on a connection (a TCP
+// probe, a timeout) kept the supervisor from ever binding again. The fake
+// kubelet holds its refusal until the tunnel has closed the session, which
+// the old tunnel did on the reset, or until well after the reset; the
+// tunnel now waits for the pod's verdict, as kubectl waits for the error
+// stream's end, so the refusal reaches it in every interleaving.
+func TestDirectTunnelEndsOnARefusalAfterTheClientReset(t *testing.T) {
+	saved := directHalfCloseIdle
+	directHalfCloseIdle = time.Minute // only the pod's refusal ends the wait
+	t.Cleanup(func() { directHalfCloseIdle = saved })
+	reset := make(chan struct{})
+	sessionClosed := make(chan struct{}, 1)
+	up := websocket.Upgrader{Subprotocols: []string{portForwardProtocol}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ws, err := up.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer ws.Close()
+		closed := make(chan struct{})
+		go func() {
+			defer close(closed)
+			for {
+				if _, _, err := ws.ReadMessage(); err != nil {
+					return
+				}
+			}
+		}()
+		var pb [2]byte
+		binary.LittleEndian.PutUint16(pb[:], 6379)
+		_ = ws.WriteMessage(websocket.BinaryMessage, append([]byte{dataChannel}, pb[:]...))
+		_ = ws.WriteMessage(websocket.BinaryMessage, append([]byte{errorChannel}, pb[:]...))
+		<-reset
+		select {
+		case <-closed:
+			// The tunnel gave the session up before the pod's verdict.
+			sessionClosed <- struct{}{}
+			return
+		case <-time.After(200 * time.Millisecond):
+		}
+		_ = ws.WriteMessage(websocket.BinaryMessage, append([]byte{errorChannel}, "error forwarding port 6379 to pod node-0, uid : failed to execute portforward in network namespace: dial tcp4 127.0.0.1:6379: connect: connection refused"...))
+	}))
+	t.Cleanup(srv.Close)
+	local, err := freePort(kubeBind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr := &syncBuffer{}
+	proc, err := startDirect(&rest.Config{Host: srv.URL}, "ns", "node-0", kubeBind, local, 6379, stderr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proc.Kill()
+	exited := make(chan struct{})
+	go func() { _ = proc.Wait(); close(exited) }()
+	c, err := net.DialTimeout("tcp", net.JoinHostPort(kubeBind, strconv.Itoa(local)), 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The client resets as soon as it is connected, whether or not the
+	// session is open yet: the fake holds its refusal until after the
+	// reset either way.
+	_ = c.(*net.TCPConn).SetLinger(0)
+	_ = c.Close()
+	close(reset)
+	select {
+	case <-exited:
+	case <-sessionClosed:
+		t.Fatalf("the session was closed on the client's reset, before the pod's refusal: %s", stderr.String())
+	case <-time.After(refusalWait):
+		t.Fatalf("the tunnel did not end on a refusal after the client's reset: %s", stderr.String())
+	}
+	if msg, bad := stderr.streamError(); !bad {
+		t.Errorf("stderr %q has no failed stream for launch to read", stderr.String())
+	} else if !strings.Contains(msg, "connection refused") {
+		t.Errorf("failed stream %q, want the pod's words", msg)
 	}
 }
 
