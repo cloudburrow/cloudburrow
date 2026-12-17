@@ -1034,6 +1034,10 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Memorystore: a node replaced by a node type change, maintenance or a release change in a cluster-mode instance
+  drains for 2 minutes, as Google's does: its host address leads to a node of its shard, which answers keyed
+  commands with MOVED and cluster topology with the new nodes, so a client that has not refreshed yet finds them
+  instead of a refused connection (#3109).
 - Tunnels: a direct port-forward tunnel ends when the pod refuses a connection even if the client reset its side
   first, so the supervisor binds again instead of keeping a tunnel to a pod that refuses everything; and stopping a
   tunnel that never started listening no longer panics (#3107).

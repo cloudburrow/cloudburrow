@@ -36,7 +36,8 @@ import (
 // with the new node type and no update info, its discovery (or primary
 // and reader) endpoint the same address, every node new (CLUSTER NODES,
 // or the primary's run_id) with the new type's maxmemory, and the keys
-// kept. A change to SHARED_CORE_NANO is INVALID_ARGUMENT ("You can't scale
+// kept. In CLUSTER mode a client idle through the change still reaches
+// the cluster through the replaced nodes' addresses, which drain (#3109). A change to SHARED_CORE_NANO is INVALID_ARGUMENT ("You can't scale
 // your instance down to the shared-core-nano node type"), as is a custom
 // node type in CLUSTER mode.
 func TestValkeyNodeTypeReplacesNodes2750(t *testing.T) {
@@ -152,6 +153,13 @@ func TestValkeyNodeTypeReplacesNodes2750(t *testing.T) {
 	if len(before) != 2 {
 		t.Fatalf("CLUSTER NODES before = %v", before)
 	}
+	// idle is a cluster client that knows the nodes from before and is
+	// not used during the change (#3109).
+	idle := redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{seed}})
+	t.Cleanup(func() { idle.Close() })
+	if got := clusterNodeIDs(h, idle); len(got) != 2 {
+		t.Fatalf("CLUSTER NODES through a second client = %v", got)
+	}
 	for _, nt := range []memorystorepb.Instance_NodeType{memorystorepb.Instance_CUSTOM_MINI} {
 		_, err := c.UpdateInstance(h.Context(), &memorystorepb.UpdateInstanceRequest{UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"node_type"}},
 			Instance: &memorystorepb.Instance{Name: cname, NodeType: nt}})
@@ -188,6 +196,21 @@ func TestValkeyNodeTypeReplacesNodes2750(t *testing.T) {
 	}
 	if !replaced {
 		t.Errorf("CLUSTER NODES before %v, after %v; want every node replaced", before, after)
+	}
+	// The client idle through the change, its slot map naming only the
+	// replaced nodes, sends CLUSTER NODES to one of them at once, with no
+	// refresh first: a replaced node is kept "around for a certain drain
+	// period", "typically on the order of minutes", redirecting to its
+	// shard's primary (About maintenance, re-read 2026-12-17), so it is
+	// answered, with the nodes there are now.
+	if nodes, err := idle.ClusterNodes(h.Context()).Result(); err != nil {
+		t.Errorf("CLUSTER NODES through a client idle during the change: %v; want a replaced node's address to serve for its drain period", err)
+	} else {
+		for _, l := range strings.Split(strings.TrimSpace(nodes), "\n") {
+			if f := strings.Fields(l); len(f) > 0 && (before[f[0]] || !after[f[0]]) {
+				t.Errorf("CLUSTER NODES through a client idle during the change names %s; want the nodes after the change, %v", f[0], after)
+			}
+		}
 	}
 	n := 0
 	_ = rc.ForEachShard(h.Context(), func(_ context.Context, cl *redis.Client) error {
