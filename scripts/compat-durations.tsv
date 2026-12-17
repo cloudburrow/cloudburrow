@@ -3529,3 +3529,6 @@ vpcvms	b	TestSharedVPCIndividualSubnetsThroughTheBrowser2140	10
 # #2959 (2026-12-14, an estimate until a CI run measures it): five rounds of a held row lock, its session deleted, five sessions
 # made and deleted and a second writer that commits, a few RPCs each, on the database spannerDataClient makes.
 emulators	c	TestSpannerDeletedSessionReleasesLocks2959	5
+# #2568 (2026-12-16, an estimate until a CI run measures it): twice the slowest of three Mac runs (97, 121, 140 s): a VM with an
+# instanceEncryptionKey suspended and resumed, its backup restored three times (Go client twice, gcloud once).
+sql	c	TestBackupDRRestoreInstanceEncryptionKey2568	280
