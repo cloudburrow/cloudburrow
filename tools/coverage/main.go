@@ -99,6 +99,7 @@ import (
 	_ "cloud.google.com/go/dataproc/v2/apiv1/dataprocpb"
 	_ "cloud.google.com/go/datastore/admin/apiv1/adminpb"
 	_ "cloud.google.com/go/datastore/apiv1/datastorepb"
+	_ "cloud.google.com/go/datastream/apiv1/datastreampb"
 	_ "cloud.google.com/go/developerconnect/apiv1/developerconnectpb"
 	_ "cloud.google.com/go/documentai/apiv1/documentaipb"
 	_ "cloud.google.com/go/documentai/apiv1beta3/documentaipb"
@@ -467,6 +468,9 @@ var areas = []area{
 	// on one port; its Locations, Operations and IAM mixins are other
 	// areas' rows.
 	{Key: "datamigration", Title: "Database Migration Service (v1)", Own: true, Services: []string{"google.cloud.clouddms.v1.DataMigrationService"}},
+	// Datastream (#3040): CloudBurrow's own, gRPC and JSON on one port;
+	// its Locations and Operations mixins are other areas' rows.
+	{Key: "datastream", Title: "Datastream (v1)", Own: true, Services: []string{"google.cloud.datastream.v1.Datastream"}},
 	// Managed Service for Apache Kafka (#2358): CloudBurrow's own, gRPC and
 	// JSON on one port; Connect and ACLs refused until round 2.
 	{Key: "managedkafka", Title: "Managed Service for Apache Kafka (v1)", Own: true, Services: []string{"google.cloud.managedkafka.v1.ManagedKafka", "google.cloud.managedkafka.v1.ManagedKafkaConnect",

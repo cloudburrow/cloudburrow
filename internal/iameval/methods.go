@@ -148,6 +148,8 @@ var Services = map[string]*Service{
 	"google.cloud.parametermanager.v1.ParameterManager":         ParameterManager,
 	"google.cloud.apphub.v1.AppHub":                             AppHub,
 	"google.cloud.clouddms.v1.DataMigrationService":             DataMigration,
+	// Datastream (#3040).
+	"google.cloud.datastream.v1.Datastream": Datastream,
 	// Managed Service for Apache Kafka (#2358 round 6).
 	"google.cloud.managedkafka.v1.ManagedKafka":                         ManagedKafka,
 	"google.cloud.managedkafka.v1.ManagedKafkaConnect":                  ManagedKafka,

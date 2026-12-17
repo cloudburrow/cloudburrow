@@ -180,6 +180,12 @@ const (
 	// on its own port; its migration jobs copy a MySQL or PostgreSQL
 	// source into the instance's Cloud SQL or AlloyDB and replicate it.
 	ServiceDataMigration Service = "datamigration"
+	// ServiceDatastream is Datastream (datastream.googleapis.com v1,
+	// #3040), served in the CLI process on its own port; its streams read
+	// MySQL's binary log and PostgreSQL's logical replication from Cloud
+	// SQL, AlloyDB or any server the host reaches, and write Cloud Storage
+	// files and BigQuery tables.
+	ServiceDatastream Service = "datastream"
 )
 
 // AllServices lists the default services in a stable order, so startup
@@ -192,7 +198,7 @@ func AllServices() []Service {
 
 // OptionalServices lists the opt-in services, in a stable order.
 func OptionalServices() []Service {
-	return []Service{ServiceFirestore, ServiceDatastore, ServiceBigtable, ServiceSpanner, ServiceCloudSQL, ServiceBigQuery, ServiceMemorystore, ServiceCloudSQLMySQL, ServiceScheduler, ServiceLogging, ServiceKMS, ServiceBackupDR, ServicePrivateCA, ServiceGKE, ServiceMonitoring, ServiceCompute, ServiceWorkflows, ServiceParameterManager, ServiceDataform, ServiceAppHub, ServiceTrace, ServiceDataproc, ServiceAlloyDB, ServiceFilestore, ServiceDataflow, ServiceDataMigration, ServiceManagedKafka}
+	return []Service{ServiceFirestore, ServiceDatastore, ServiceBigtable, ServiceSpanner, ServiceCloudSQL, ServiceBigQuery, ServiceMemorystore, ServiceCloudSQLMySQL, ServiceScheduler, ServiceLogging, ServiceKMS, ServiceBackupDR, ServicePrivateCA, ServiceGKE, ServiceMonitoring, ServiceCompute, ServiceWorkflows, ServiceParameterManager, ServiceDataform, ServiceAppHub, ServiceTrace, ServiceDataproc, ServiceAlloyDB, ServiceFilestore, ServiceDataflow, ServiceDataMigration, ServiceManagedKafka, ServiceDatastream}
 }
 
 // KnownServices lists every selectable service.
@@ -253,7 +259,7 @@ func (s Service) Persistence() Persistence {
 		// Key material is in Kubernetes Secrets, like Secret Manager's
 		// payloads, which the cluster keeps.
 		return PersistenceVolume
-	case ServiceStorage, ServiceTasks, ServiceSecrets, ServiceScheduler, ServiceBackupDR, ServicePrivateCA, ServiceGKE, ServiceMonitoring, ServiceCompute, ServiceWorkflows, ServiceParameterManager, ServiceDataform, ServiceAppHub, ServiceTrace, ServiceDataproc, ServiceAlloyDB, ServiceFilestore, ServiceDataflow, ServiceDataMigration, ServiceManagedKafka:
+	case ServiceStorage, ServiceTasks, ServiceSecrets, ServiceScheduler, ServiceBackupDR, ServicePrivateCA, ServiceGKE, ServiceMonitoring, ServiceCompute, ServiceWorkflows, ServiceParameterManager, ServiceDataform, ServiceAppHub, ServiceTrace, ServiceDataproc, ServiceAlloyDB, ServiceFilestore, ServiceDataflow, ServiceDataMigration, ServiceManagedKafka, ServiceDatastream:
 		return PersistenceVolume
 	case ServiceRun:
 		// Workload definitions live in the Kubernetes API, which the cluster
@@ -485,6 +491,9 @@ type Endpoints struct {
 	// DataMigration is the host port of Database Migration Service
 	// (datamigration.googleapis.com v1, #2252): gRPC and JSON on one port.
 	DataMigration int `json:"dataMigration"`
+	// Datastream is the host port of Datastream (datastream.googleapis.com
+	// v1, #3040): gRPC and JSON on one port.
+	Datastream int `json:"datastream"`
 	// ManagedKafka is the host port of Managed Service for Apache Kafka's
 	// API (managedkafka.googleapis.com v1, #2358): gRPC and JSON on one
 	// port.
@@ -599,6 +608,7 @@ func (e *Endpoints) fields() []endpointField {
 		{"trace", &e.Trace},
 		{"alloydb", &e.AlloyDB},
 		{"datamigration", &e.DataMigration},
+		{"datastream", &e.Datastream},
 		{"managedkafka", &e.ManagedKafka},
 		{"managedkafka-broker", &e.ManagedKafkaBroker},
 		{"managedkafka-mtls", &e.ManagedKafkaMTLS},
@@ -756,6 +766,8 @@ func (e Endpoints) OptionalPort(s Service) int {
 		return e.AlloyDB
 	case ServiceDataMigration:
 		return e.DataMigration
+	case ServiceDatastream:
+		return e.Datastream
 	case ServiceManagedKafka:
 		return e.ManagedKafka
 	default:
@@ -1297,6 +1309,9 @@ func Default() Config {
 			// Database Migration Service (#2252): 9075 is left to open
 			// branches.
 			DataMigration: 9076,
+			// Datastream (#3040): 9081 is Data Lineage's on an open
+			// branch, so 9082.
+			Datastream: 9082,
 			// Cloud DNS's DNS server (#2350): 9077 is free on main and on
 			// every open branch (2026-11-30).
 			CloudDNS: 9077,

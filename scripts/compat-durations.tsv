@@ -3529,3 +3529,8 @@ vpcvms	b	TestSharedVPCIndividualSubnetsThroughTheBrowser2140	10
 # #2959 (2026-12-14, an estimate until a CI run measures it): five rounds of a held row lock, its session deleted, five sessions
 # made and deleted and a second writer that commits, a few RPCs each, on the database spannerDataClient makes.
 emulators	c	TestSpannerDeletedSessionReleasesLocks2959	5
+# #3040 (2026-12-16, estimates until a CI run measures them): Datastream's resources (no source), and streams from a
+# private-IP Cloud SQL for PostgreSQL and MySQL instance to Cloud Storage and BigQuery: 70 s and 48 s on an M-series Mac, doubled.
+alloydb	c	TestDatastreamResources	10
+alloydb	c	TestDatastreamCloudSQLPostgres	140
+alloydb	c	TestDatastreamCloudSQLMySQL	100

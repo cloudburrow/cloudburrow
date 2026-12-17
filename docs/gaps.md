@@ -41,6 +41,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Filestore | 6 | 1 | 4 | 1 | 0 |
 | Dataflow | 3 | 1 | 1 | 1 | 0 |
 | Database Migration Service | 15 | 3 | 4 | 8 | 0 |
+| Datastream | 5 | 4 | 0 | 1 | 0 |
 | Managed Service for Apache Kafka | 6 | 0 | 2 | 4 | 0 |
 | Dataform | 9 | 1 | 2 | 6 | 0 |
 | Cloud DNS | 19 | 1 | 6 | 12 | 0 |
@@ -48,7 +49,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Console | 27 | 9 | 12 | 6 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 1 | 0 | 0 | 0 | 1 |
-| **Total** | **262** | **45** | **77** | **132** | **8** |
+| **Total** | **267** | **49** | **77** | **133** | **8** |
 
 ## Cloud Storage
 
@@ -674,6 +675,18 @@ settings' `dataCacheConfig` (MySQL Enterprise Plus only) and Hyperdisk Balanced'
 | IAM database authentication (`enableIamAuthentication`) on a source or a MySQL profile is refused `INVALID_ARGUMENT`, as gcloud documents ("only supported for PostgreSQL Destinations"); on a PostgreSQL destination (#2257, round 4) a conversion workspace's seed and apply sign in as the service agent, while a migration job's own copy into its destination runs on the destination's server as before. A job's own `cmekKeyName` is refused `INVALID_ARGUMENT` for these homogeneous migrations, as Google documents (the destination profile's key is used); customer-managed keys on Cloud SQL and AlloyDB destinations are served since #2257 (Cloud SQL checks the key with Cloud KMS; AlloyDB encrypts the cluster with it since #2313) | not built yet | M |
 | Cancelling a running operation other than a verification, a conversion workspace's seed or apply is refused `FAILED_PRECONDITION` (#2257: they change their destination's server); VPC peering private connections are recorded and route nothing (the instance's network already reaches the source) | no emulator support | S |
 | The source representation instance's name (`<id>-master`), a one-time job promoting itself to COMPLETED, an AlloyDB destination promoted when its job is deleted mid-migration, the error texts and the IAM refusal wording are CloudBurrow's choices (UNVERIFIED in compatibility.md's section). After promoting some databases (#2257) the job stays in its state and CDC phase until its last database is promoted, then is COMPLETED; a promoted database's object is COMPLETED, and a restart of it is refused `FAILED_PRECONDITION`; a restart of some databases during the job's FULL_DUMP phase is refused `FAILED_PRECONDITION` (Google documents none of these: postgres/promote-migration and postgres/migration-job-actions, re-read 2026-11-30) | not documented by Google | S |
+
+## Datastream
+
+Built (#3040): the Datastream v1 API over gRPC and JSON. It covers connection profiles (MySQL, PostgreSQL, Cloud Storage, BigQuery) with discover, private connectivity configurations and routes, fetchStaticIps, streams with validation, run, pause and resume, stream objects and their backfill jobs, operations and locations. Streams really move data: they backfill and stream changes from Cloud SQL for MySQL (binary log) and PostgreSQL (`pgoutput` replication slot) into Cloud Storage (JSON or Avro, Datastream's layout and record) and BigQuery (merge or append-only, one dataset or one per schema). A position is acked only once written, so streams survive a restart.
+
+| Gap | Why open | Size |
+|---|---|---|
+| Google's four Datastream Dataflow templates (`Cloud_Datastream_to_BigQuery`, `_to_Spanner`, `_to_SQL`, `Cloud_Datastream_MongoDB_to_Firestore`) are not offered (#3057) | not built yet | L |
+| Oracle, SQL Server, Salesforce, MongoDB and Spanner sources answer UNIMPLEMENTED; Oracle and SQL Server are to be end-user licence opt-ins (#3058) | not built yet | L |
+| Forward-SSH connectivity, `rule_sets`, a stream's `customer_managed_encryption_key` and BigLake Iceberg tables (`blmt_config`) answer UNIMPLEMENTED. BigQuery tables get no `max_staleness` from `data_freshness`. Cloud Storage destinations send no Pub/Sub notifications (#3059) | not built yet | M |
+| No compat test streams from an AlloyDB source; gcloud `datastream`, Terraform's `google_datastream_*` and the Python and Node.js clients are not driven by a test yet (#3060) | not built yet | S |
+| The wording of refusals (a bad peering subnet, a used profile or private connection), the validation messages, and a Cloud Storage file's name after its folder are CloudBurrow's (UNVERIFIED, re-read 2026-12-16: create-a-private-connectivity-configuration, destinations/cloud-storage) (#3040) | not documented by Google | S |
 
 ## Managed Service for Apache Kafka
 

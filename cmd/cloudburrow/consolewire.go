@@ -129,6 +129,8 @@ type consoleDeps struct {
 	// dataMigration is Database Migration Service (#2252), nil unless
 	// enabled.
 	dataMigration *dataMigrationService
+	// datastream is Datastream (#3040), nil unless enabled.
+	datastream *datastreamService
 	// managedKafka is Managed Service for Apache Kafka (#2358), nil unless
 	// enabled.
 	managedKafka *managedKafkaService
@@ -480,6 +482,11 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 		providers = append(providers, dmsJobsProvider{svc: d.dataMigration}, dmsConversionProvider{svc: d.dataMigration},
 			dmsProfilesProvider{svc: d.dataMigration, compute: computeAPIIf(enabled[config.ServiceCompute] && enabled[config.ServiceAlloyDB], d.compute)},
 			dmsPrivateProvider{svc: d.dataMigration})
+	}
+	// Datastream (#3040), in process: Streams, Connection profiles and
+	// Private connectivity configurations.
+	if enabled[config.ServiceDatastream] && d.datastream != nil {
+		providers = append(providers, dsStreamsProvider{svc: d.datastream}, dsProfilesProvider{svc: d.datastream}, dsPrivateProvider{svc: d.datastream})
 	}
 	if enabled[config.ServiceAppHub] && d.appHub != nil {
 		providers = append(providers, appHubProvider{svc: d.appHub}, appHubDiscoveredProvider{svc: d.appHub}, appHubSettingsProvider{svc: d.appHub})
@@ -1038,6 +1045,7 @@ var serviceTitles = map[config.Service]string{
 	config.ServiceDataproc:         "Serverless for Apache Spark",
 	config.ServiceAppHub:           "App Hub",
 	config.ServiceDataMigration:    "Database Migration Service",
+	config.ServiceDatastream:       "Datastream",
 	config.ServiceManagedKafka:     "Managed Service for Apache Kafka",
 	config.ServiceAlloyDB:          "AlloyDB",
 	config.ServiceFilestore:        "Filestore",

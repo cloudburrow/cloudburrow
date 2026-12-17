@@ -30,6 +30,7 @@ require (
 	cloud.google.com/go/dataform v1.10.0
 	cloud.google.com/go/dataproc/v2 v2.29.0
 	cloud.google.com/go/datastore v1.28.1
+	cloud.google.com/go/datastream v1.24.1
 	cloud.google.com/go/developerconnect v1.4.0
 	cloud.google.com/go/documentai v1.52.0
 	cloud.google.com/go/eventarc v1.27.1
@@ -99,6 +100,7 @@ require (
 	github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1
 	github.com/gen2brain/gav1d v0.2.7
 	github.com/gen2brain/h265 v0.2.5
+	github.com/go-mysql-org/go-mysql v1.17.0
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/golang/geo v0.0.0-20261029132150-f51d36688936
 	github.com/golang/protobuf v1.5.4
@@ -159,7 +161,16 @@ require (
 	sigs.k8s.io/yaml v1.6.0
 )
 
-require cloud.google.com/go/sql v0.7.0 // indirect
+require (
+	cloud.google.com/go/sql v0.7.0 // indirect
+	github.com/coreos/go-semver v0.3.1 // indirect
+	github.com/pingcap/errors v0.11.5-0.20260310054046-9c8b3586e4b2 // indirect
+	github.com/pingcap/log v1.1.1-0.20260227082333-572e590d08f1 // indirect
+	github.com/pingcap/tidb/pkg/parser v0.0.0-20260504140133-511dba1dbe17 // indirect
+	go.uber.org/multierr v1.11.0 // indirect
+	go.uber.org/zap v1.28.0 // indirect
+	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
+)
 
 require (
 	cloud.google.com/go/accesscontextmanager v1.15.0 // indirect
@@ -270,7 +281,7 @@ require (
 	github.com/rubenv/sql-migrate v1.8.1 // indirect
 	github.com/russross/blackfriday/v2 v2.1.0 // indirect
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 // indirect
-	github.com/shopspring/decimal v1.6.0 // indirect
+	github.com/shopspring/decimal v1.6.0
 	github.com/sirupsen/logrus v1.10.2 // indirect
 	github.com/spf13/cast v1.7.0 // indirect
 	github.com/spf13/cobra v1.10.2 // indirect

@@ -22,7 +22,7 @@ fails when these pages or README.md's support matrix are stale, when a method is
 [`tools/surface/baseline.tsv`](../../tools/surface/baseline.tsv) does not list, and when the baseline
 lists a method that is no longer missing or gained one: the baseline only shrinks.
 
-**4039 methods: 3736 tested, 301 501, 2 licence-gated, 0 missing.**
+**4065 methods: 3762 tested, 301 501, 2 licence-gated, 0 missing.**
 
 | Service | Methods | Tested | 501 | Licence-gated | Missing |
 |---|---|---|---|---|---|
@@ -88,6 +88,7 @@ lists a method that is no longer missing or gained one: the baseline only shrink
 | [Dataproc (v1): clusters, jobs, workflow templates, autoscaling policies and Serverless for Apache Spark](dataproc.md) | 44 | 44 | 0 | 0 | 0 |
 | [Dataflow (v1b3): jobs, messages, metrics, snapshots and templates](dataflow.md) | 18 | 18 | 0 | 0 | 0 |
 | [Database Migration Service (v1)](datamigration.md) | 41 | 38 | 1 | 2 | 0 |
+| [Datastream (v1)](datastream.md) | 26 | 26 | 0 | 0 | 0 |
 | [Managed Service for Apache Kafka (v1)](managedkafka.md) | 62 | 61 | 1 | 0 | 0 |
 | [App Hub (v1)](apphub.md) | 31 | 31 | 0 | 0 | 0 |
 | [AlloyDB for PostgreSQL (v1)](alloydb.md) | 37 | 37 | 0 | 0 | 0 |

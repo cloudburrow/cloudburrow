@@ -32123,6 +32123,226 @@
     ]
   },
   {
+    "Key": "datastream",
+    "Title": "Datastream (v1)",
+    "counts": {
+      "Verified": 26
+    },
+    "rows": [
+      {
+        "method": "google.cloud.datastream.v1.Datastream/CreateConnectionProfile",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:115 TestDatastreamResources",
+          "test/compat/datastream3040_test.go:783 TestDatastreamCloudSQLMySQL"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/CreatePrivateConnection",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:115 TestDatastreamResources"
+        ],
+        "unverified": [
+          {
+            "code": "INVALID_ARGUMENT",
+            "case": "the wording of a bad subnet's refusal",
+            "test": "test/compat/datastream3040_test.go:115 TestDatastreamResources"
+          }
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/CreateRoute",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:115 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/CreateStream",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:115 TestDatastreamResources",
+          "test/compat/datastream3040_test.go:582 TestDatastreamCloudSQLPostgres",
+          "test/compat/datastream3040_test.go:783 TestDatastreamCloudSQLMySQL"
+        ],
+        "unverified": [
+          {
+            "code": "OK",
+            "case": "a Cloud Storage file's name after its folder (Google's pages give it only by example)",
+            "test": "test/compat/datastream3040_test.go:582 TestDatastreamCloudSQLPostgres"
+          }
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/DeleteConnectionProfile",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:115 TestDatastreamResources"
+        ],
+        "unverified": [
+          {
+            "code": "FAILED_PRECONDITION",
+            "case": "the wording of a used profile's refusal",
+            "test": "test/compat/datastream3040_test.go:115 TestDatastreamResources"
+          }
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/DeletePrivateConnection",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:115 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/DeleteRoute",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:115 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/DeleteStream",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:115 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/DiscoverConnectionProfile",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:582 TestDatastreamCloudSQLPostgres",
+          "test/compat/datastream3040_test.go:783 TestDatastreamCloudSQLMySQL"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/FetchStaticIps",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:115 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/GetConnectionProfile",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:115 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/GetPrivateConnection",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:115 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/GetRoute",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:115 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/GetStream",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:115 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/GetStreamObject",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:582 TestDatastreamCloudSQLPostgres"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/ListConnectionProfiles",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:115 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/ListPrivateConnections",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:115 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/ListRoutes",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:115 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/ListStreamObjects",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:115 TestDatastreamResources",
+          "test/compat/datastream3040_test.go:582 TestDatastreamCloudSQLPostgres"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/ListStreams",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:115 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/LookupStreamObject",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:582 TestDatastreamCloudSQLPostgres",
+          "test/compat/datastream3040_test.go:783 TestDatastreamCloudSQLMySQL"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/RunStream",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:582 TestDatastreamCloudSQLPostgres"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/StartBackfillJob",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:582 TestDatastreamCloudSQLPostgres"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/StopBackfillJob",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:582 TestDatastreamCloudSQLPostgres"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/UpdateConnectionProfile",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:115 TestDatastreamResources"
+        ]
+      },
+      {
+        "method": "google.cloud.datastream.v1.Datastream/UpdateStream",
+        "status": "Verified",
+        "tests": [
+          "test/compat/datastream3040_test.go:115 TestDatastreamResources",
+          "test/compat/datastream3040_test.go:582 TestDatastreamCloudSQLPostgres",
+          "test/compat/datastream3040_test.go:783 TestDatastreamCloudSQLMySQL"
+        ]
+      }
+    ]
+  },
+  {
     "Key": "managedkafka",
     "Title": "Managed Service for Apache Kafka (v1)",
     "counts": {

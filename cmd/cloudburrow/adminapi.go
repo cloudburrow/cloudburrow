@@ -112,6 +112,8 @@ type adminDeps struct {
 	// dataMigration is Database Migration Service (#2252), nil unless
 	// enabled.
 	dataMigration *dataMigrationService
+	// datastream is Datastream (#3040), nil unless enabled.
+	datastream *datastreamService
 	// managedKafka is Managed Service for Apache Kafka (#2358), nil unless
 	// enabled.
 	managedKafka *managedKafkaService
@@ -270,6 +272,9 @@ func mountAdmin(control *lifecycle.ControlServer, rec *admin.Recorder, cfg confi
 	// destination it makes is theirs to remove (#2401).
 	if d.dataMigration != nil {
 		api.RegisterResetter(&dataMigrationResetter{svc: d.dataMigration})
+	}
+	if d.datastream != nil {
+		api.RegisterResetter(&datastreamResetter{svc: d.datastream})
 	}
 	if d.alloyDB != nil {
 		api.RegisterResetter(&alloyDBResetter{svc: d.alloyDB})
