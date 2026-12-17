@@ -427,6 +427,7 @@ func TestCompatPartsFitTheirShardsTime(t *testing.T) {
 		}
 	}
 	prog := `set -eu; . "$1"
+echo "walkphase $COMPAT_WALK_PHASE_SECONDS"
 for s in $COMPAT_SHARDS; do
   n=$(compat_parts "$s")
   for p in $(seq 1 "$n"); do
@@ -464,7 +465,14 @@ done`
 	}
 	var parts []*part
 	var cur *part
+	walkPhase := -1
 	for _, line := range strings.Split(strings.TrimRight(string(out), "\n"), "\n") {
+		if v, ok := strings.CutPrefix(line, "walkphase "); ok && cur == nil {
+			if walkPhase, err = strconv.Atoi(v); err != nil || walkPhase <= 0 {
+				t.Fatalf("COMPAT_WALK_PHASE_SECONDS %q", v)
+			}
+			continue
+		}
 		if f := strings.Fields(line); len(f) == 5 && f[0] == "==" {
 			cur = &part{shard: f[1]}
 			cur.part, _ = strconv.Atoi(f[2])
@@ -486,6 +494,11 @@ done`
 		if d := durations[cur.shard+"\t"+k+"\t"+name]; d > 0 {
 			cur.sum += d
 			cur.timed = append(cur.timed, name)
+		}
+		// A walk-through phase's own setup and checks, beside its test
+		// (#3048).
+		if k == "w" {
+			cur.sum += walkPhase
 		}
 	}
 	if len(parts) == 0 {

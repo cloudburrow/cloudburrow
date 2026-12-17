@@ -45,7 +45,9 @@ func TestCompatInstanceGateCountsBrowserTests(t *testing.T) {
 	if err != nil {
 		t.Fatalf("compat_part_tests: %v\n%s", err, out)
 	}
-	want := "tests:\nc\tTestCompatA\nb\tTestBrowserWCAG\nc\tTestCompatB\nw\tTestWalkThrough\nplanned=390\n"
+	// 200 + 53 + 97 + 40, and the walk-through phase's own setup and
+	// checks beside its test (COMPAT_WALK_PHASE_SECONDS, 190; #3048).
+	want := "tests:\nc\tTestCompatA\nb\tTestBrowserWCAG\nc\tTestCompatB\nw\tTestWalkThrough\nplanned=580\n"
 	if string(out) != want {
 		t.Errorf("compat_part_tests and compat_part_seconds printed\n%s\nwant\n%s(the compat, browser and walk-through tests, not the shard's steps)", out, want)
 	}
