@@ -32,6 +32,21 @@ import (
 // down, never hang: a reader waits at most replaceReaderWait for a
 // replacement, and a replacement at most replaceDrainWait for the
 // requests in flight.
+//
+// The front makes a table again in two steps in other places too (#3130),
+// and each holds the gate from the deletion until the table is whole
+// again: an ALTER TABLE it carries out (alterremake.go: remakeTable, and
+// renameTable from making the new table to deleting the old), tables.patch
+// and tables.update that add columns (schemaupdate.go addColumns), a copy
+// job's WRITE_TRUNCATE (copyjob.go), a query job's WRITE_TRUNCATE with the
+// result's schema or ALLOW_FIELD_ADDITION (querywrite.go), a Parquet, Avro
+// or ORC load's WRITE_TRUNCATE or schema change (parquetload.go
+// carryOutParquet, whose WRITE_TRUNCATE empties the table before it copies
+// the rows in), CREATE OR REPLACE MATERIALIZED VIEW (materializedviews.go),
+// CREATE OR REPLACE EXTERNAL TABLE of an object table (objecttables.go),
+// and a load with autodetect whose new table is made again with FLOAT64
+// columns, its properties or mapped column names (floattype.go
+// remakeTable, charmap.go renameLoadedColumns).
 
 // replaceReaderWait bounds how long a request waits for a replacement's
 // window, after which it is sent anyway.
@@ -129,9 +144,15 @@ wait:
 // hold takes the gate for a replacement of r's: it waits for another
 // replacement to end and for the engine requests in flight to end
 // (bounded), and returns r with the hold in its context, whose requests
-// pass, and the func that releases the gate.
+// pass, and the func that releases the gate. A request that already holds
+// the gate keeps it: the release returned does nothing, and the outer
+// hold's ends the window (a path that makes a table again inside another's
+// window, #3130).
 func (g *replaceGate) hold(r *http.Request) (*http.Request, func()) {
 	if g == nil {
+		return r, func() {}
+	}
+	if m, ok := r.Context().Value(replaceHoldKey{}).(replaceHoldMark); ok && m.g == g {
 		return r, func() {}
 	}
 	g.mu.Lock()

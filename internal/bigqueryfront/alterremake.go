@@ -251,6 +251,11 @@ func (s *scriptRun) remakeTable(st alterStmt, ds, table, name string, got []byte
 	if hasHistory {
 		defer f.dropSavedHistory(r, saved)
 	}
+	// No other request reaches the engine from the deletion until the
+	// table is whole again: each reads the old table or the new one
+	// (replacegate.go, #3130).
+	r, release := gateOf(r).hold(r)
+	defer release()
 	if status, got := f.send(r, http.MethodDelete, tablePath(ds, table), nil); status != http.StatusOK && status != http.StatusNoContent {
 		return failWith(http.StatusInternalServerError, "internalError", "cloudburrow: could not make "+name+" again: "+
 			errorMessage(got, status), text)
@@ -301,6 +306,10 @@ func (s *scriptRun) renameTable(src tableRef, to string, raw []any, meta map[str
 	if s.dry { // #1416, altertabledry.go
 		return nil
 	}
+	// The new name is not seen until it holds every row, nor both names
+	// at once (replacegate.go, #3130).
+	r, release := gateOf(r).hold(r)
+	defer release()
 	if msg := f.makeParquetTable(r, dest, map[string]any{"fields": raw}, carriedTableProperties(meta, true)); msg != "" {
 		return failWith(http.StatusInternalServerError, "internalError", "cloudburrow: "+msg, text)
 	}

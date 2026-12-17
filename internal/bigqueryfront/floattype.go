@@ -249,6 +249,10 @@ func (f front) remakeTable(r *http.Request, ref tableRef, schema json.RawMessage
 		f.send(r, http.MethodDelete, tablePath(scratch.DatasetID, scratch.TableID), nil)
 		return err
 	}
+	// No other request reaches the engine from the deletion until the
+	// table is whole again (replacegate.go, #3130).
+	r, release := gateOf(r).hold(r)
+	defer release()
 	f.send(r, http.MethodDelete, tablePath(ref.DatasetID, ref.TableID), nil)
 	if err := f.makeTableWith(r, ref, schema, extra); err != "" {
 		return err + "; the loaded rows are in " + scratch.DatasetID + "." + scratch.TableID

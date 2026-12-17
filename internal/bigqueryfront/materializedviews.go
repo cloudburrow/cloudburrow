@@ -464,18 +464,26 @@ func (f front) serveMV(w http.ResponseWriter, r *http.Request, q queryOptions, i
 			failed(http.StatusConflict, "duplicate", "Already Exists: Table "+name)
 			return
 		}
+		held, release := r, func() {}
 		if exists {
 			if !isMV {
 				failed(http.StatusBadRequest, "invalidQuery", name+" is not a materialized view; it is a "+meta.Type+
 					". CREATE OR REPLACE MATERIALIZED VIEW replaces only a materialized view.")
 				return
 			}
-			if code, msg := f.dropMV(r, ds, table); code != 0 {
+			// No other request reaches the engine from the deletion until
+			// the new view is made: each reads the old one or the new one
+			// (replacegate.go, #3130).
+			held, release = gateOf(r).hold(r)
+			if code, msg := f.dropMV(held, ds, table); code != 0 {
+				release()
 				failed(code, "backendError", msg)
 				return
 			}
 		}
-		if code, msg := f.createMV(r, q, ds, table, &st.d); code != 0 {
+		code, msg := f.createMV(held, q, ds, table, &st.d)
+		release()
+		if code != 0 {
 			reason := "invalidQuery"
 			if code == http.StatusNotFound {
 				reason = "notFound"

@@ -299,6 +299,10 @@ func (f front) addColumns(w http.ResponseWriter, r *http.Request, dataset, table
 	if hasHistory {
 		defer f.dropSavedHistory(r, saved)
 	}
+	// No other request reaches the engine from the deletion until the
+	// table is whole again (replacegate.go, #3130).
+	r, release := gateOf(r).hold(r)
+	defer release()
 	f.send(r, http.MethodDelete, tablePath(dataset, table), nil)
 	if st, got := f.createTable(r, dataset, remade); st != http.StatusOK {
 		return failed(http.StatusInternalServerError, errorMessage(got, st)+lost)
