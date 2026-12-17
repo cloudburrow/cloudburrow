@@ -39,11 +39,15 @@
 // partition fields N is inconsistent with the current count M"
 // (DataplexBigQueryToGcs.createNewEntity's comment quotes it).
 //
+// Data quality and data profile scans (DataScanService) are #3064's, in
+// datascans.go.
+//
 // Not served yet (UNIMPLEMENTED): discovery (a zone or asset whose
-// discovery spec is enabled is refused), tasks and jobs, data scans, the
+// discovery spec is enabled is refused), tasks and jobs, the
 // catalog (entry groups, entries, aspect and entry types), content, data
 // taxonomies, glossaries and data products, CMEK configs. What the docs
 // leave unsaid is marked UNVERIFIED where it is decided.
+// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 package dataplex
 
 import (
@@ -107,13 +111,20 @@ type Server struct {
 	ops   map[string]*longrunningpb.Operation
 	order []string
 	seq   int64
+
+	// wh runs the data scans (#3064) and mail sends their notification
+	// reports; jobState is the data scan jobs in flight.
+	wh   Warehouse
+	mail Mailer
+	jobState
 }
 
 // NewServer keeps the API's resources in st. projects, when set, resolves
 // a project ID or number in a name; nil accepts every project as given.
 func NewServer(st store.Store, projects Projects) *Server {
 	return &Server{st: st, now: time.Now, projects: projects, pending: map[string]func() (proto.Message, error){},
-		ops: map[string]*longrunningpb.Operation{}}
+		ops: map[string]*longrunningpb.Operation{}, jobState: jobState{running: map[string]map[string]context.CancelFunc{},
+			cancelled: map[string]bool{}, scanLocks: map[string]*sync.Mutex{}}}
 }
 
 // Desc is DataplexService's gRPC description.
@@ -164,6 +175,7 @@ const (
 // regions are the locations Dataplex serves lakes in (UNVERIFIED as a
 // whole list: the locations page names Google Cloud regions; a lake's
 // location_id "refers to a Google Cloud region").
+// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 var regions = map[string]bool{}
 
 func init() {
@@ -205,6 +217,7 @@ func notFound(kind, name string) error {
 // caller wrote (UNVERIFIED: the reference spells
 // projects/{project_number}, its examples a project ID), and both forms
 // name the same resource.
+// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 func (s *Server) project(ref string) (key string, err error) {
 	if s.projects == nil {
 		return ref, nil
@@ -330,6 +343,9 @@ func (s *Server) ResetProject(project string) error {
 		if p, err := s.project(project); err == nil {
 			project = p
 		}
+	}
+	if err := s.resetScans(project); err != nil {
+		return err
 	}
 	for _, kind := range []string{"lake", "zone", "asset", "entity", "partition"} {
 		prefix := keyPrefix + kind + "/"
@@ -543,9 +559,6 @@ type (
 	catalogService struct {
 		pb.UnimplementedCatalogServiceServer
 	}
-	dataScanService struct {
-		pb.UnimplementedDataScanServiceServer
-	}
 	dataTaxonomyService struct {
 		pb.UnimplementedDataTaxonomyServiceServer
 	}
@@ -560,8 +573,8 @@ type (
 	}
 )
 
-// Services are the API's gRPC services: DataplexService and
-// MetadataService served, the others (catalog, data scans, data
+// Services are the API's gRPC services: DataplexService, MetadataService
+// and DataScanService (#3064) served, the others (catalog, data
 // taxonomies, business glossaries, data products, CMEK) registered so
 // each of their methods answers UNIMPLEMENTED rather than not found.
 func (s *Server) Services() []Impl {
@@ -569,7 +582,7 @@ func (s *Server) Services() []Impl {
 		{Desc(), s},
 		{MetadataDesc(), s.Metadata()},
 		{&pb.CatalogService_ServiceDesc, catalogService{}},
-		{&pb.DataScanService_ServiceDesc, dataScanService{}},
+		{&pb.DataScanService_ServiceDesc, s.DataScans()},
 		{&pb.DataTaxonomyService_ServiceDesc, dataTaxonomyService{}},
 		{&pb.BusinessGlossaryService_ServiceDesc, businessGlossaryService{}},
 		{&pb.DataProductService_ServiceDesc, dataProductService{}},

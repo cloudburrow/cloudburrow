@@ -1,18 +1,24 @@
 package iameval
 
 // Dataplex is Dataplex Universal Catalog's API v1 table, as far as #3041
-// serves it: lakes, zones, assets, their actions, the metadata API's
-// entities and partitions, and the operations. Each method's permission
+// and #3064 serve it: lakes, zones, assets, their actions, the metadata
+// API's entities and partitions, data scans and their jobs, and the
+// operations. A data scan's or a job's FULL view needs
+// dataplex.datascans.getData instead of dataplex.datascans.get, and
+// cancelling a job dataplex.datascans.cancel, as the reference's data
+// scan table has them; GenerateDataQualityRules, which that table leaves
+// out, reads a profile's results, so it takes getData (UNVERIFIED). Each method's permission
 // is its own, as the IAM permissions reference lists Dataplex's
-// (https://docs.cloud.google.com/dataplex/docs/iam-permissions, read
-// 2026-12-16): dataplex.COLLECTION.VERB on the parent (create, list) or
+// (https://docs.cloud.google.com/dataplex/docs/iam-permissions,
+// re-read 2026-12-16): dataplex.COLLECTION.VERB on the parent (create, list) or
 // the resource. Google's wording of a denial is UNVERIFIED: its generic
-// "The caller does not have permission".
+// "The caller does not have permission" (re-read 2026-12-16).
 var Dataplex = &Service{
 	Name: "dataplex.googleapis.com",
 	Types: map[string]string{"lakes": "dataplex.googleapis.com/Lake", "zones": "dataplex.googleapis.com/Zone",
 		"assets": "dataplex.googleapis.com/Asset", "entities": "dataplex.googleapis.com/Entity",
-		"partitions": "dataplex.googleapis.com/Partition"},
+		"partitions": "dataplex.googleapis.com/Partition", "dataScans": "dataplex.googleapis.com/DataScan",
+		"jobs": "dataplex.googleapis.com/DataScanJob"},
 	Methods: merge(methodRows("/google.cloud.dataplex.v1.DataplexService/", map[string]Method{
 		"CreateLake":       {Permission: "dataplex.lakes.create", Field: "parent"},
 		"GetLake":          {Permission: "dataplex.lakes.get", Field: "name"},
@@ -42,6 +48,19 @@ var Dataplex = &Service{
 		"GetPartition":    {Permission: "dataplex.partitions.get", Field: "name"},
 		"ListPartitions":  {Permission: "dataplex.partitions.list", Field: "parent"},
 		"DeletePartition": {Permission: "dataplex.partitions.delete", Field: "name"},
+	}), methodRows("/google.cloud.dataplex.v1.DataScanService/", map[string]Method{
+		"CreateDataScan": {Permission: "dataplex.datascans.create", Field: "parent"},
+		"GetDataScan": {Permission: "dataplex.datascans.get", Field: "name",
+			ByValue: &ByValue{Field: "view", Values: []string{"FULL", "10"}, Permission: "dataplex.datascans.getData"}},
+		"ListDataScans":  {Permission: "dataplex.datascans.list", Field: "parent"},
+		"UpdateDataScan": {Permission: "dataplex.datascans.update", Field: "data_scan.name"},
+		"DeleteDataScan": {Permission: "dataplex.datascans.delete", Field: "name"},
+		"RunDataScan":    {Permission: "dataplex.datascans.run", Field: "name"},
+		"GetDataScanJob": {Permission: "dataplex.datascans.get", Field: "name",
+			ByValue: &ByValue{Field: "view", Values: []string{"FULL", "10"}, Permission: "dataplex.datascans.getData"}},
+		"ListDataScanJobs":         {Permission: "dataplex.datascans.get", Field: "parent"},
+		"CancelDataScanJob":        {Permission: "dataplex.datascans.cancel", Field: "name"},
+		"GenerateDataQualityRules": {Permission: "dataplex.datascans.getData", Field: "name"},
 	})),
 	Deny: func(permission, resource string) error {
 		return grpcDenied("The caller does not have permission", permission, resource, true)
@@ -51,4 +70,5 @@ var Dataplex = &Service{
 func init() {
 	Services["google.cloud.dataplex.v1.DataplexService"] = Dataplex
 	Services["google.cloud.dataplex.v1.MetadataService"] = Dataplex
+	Services["google.cloud.dataplex.v1.DataScanService"] = Dataplex
 }

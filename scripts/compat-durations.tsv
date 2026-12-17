@@ -3549,3 +3549,8 @@ alloydb	c	TestDatastreamCloudSQLMySQL	100
 # #3041 (2026-12-16, an estimate until a CI run measures it): both Dataplex templates took 114 s on a Mac
 # (File Format Conversion 44 s, JDBC Ingestion 70 s); the Dataplex API tests are under 2 s.
 dataflow	c	TestDataflowProvidedDataplex	150
+# #3064 (2026-12-16, an estimate until a CI run measures it): on a Mac the data quality scans test took 53 s
+# (its scheduled scan waits for the next minute), the profile and console tests 2 s each.
+emulators	c	TestDataplexDataQualityScans	75
+emulators	c	TestDataplexDataProfileScans	5
+emulators	c	TestDataplexDataScansThroughTheConsole	5

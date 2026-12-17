@@ -16,6 +16,7 @@ import (
 // which only the first 10 filter. Values compare as numbers when both
 // sides are numbers, as strings otherwise (UNVERIFIED: the reference does
 // not say how values compare).
+// Proto re-read 2026-12-16: google/cloud/dataplex/v1 in cloud.google.com/go/dataplex v1.39.0.
 func partitionFilter(filter string, fields []*pb.Schema_PartitionField) (func(*pb.Partition) bool, error) {
 	if strings.TrimSpace(filter) == "" {
 		return func(*pb.Partition) bool { return true }, nil

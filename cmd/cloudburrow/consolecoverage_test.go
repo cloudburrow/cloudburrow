@@ -105,7 +105,7 @@ var clusterScreens = []string{
 	// Billing (#2109), always served on the Resource Manager port.
 	// Dataplex's lakes (#3041), always served on the Resource Manager
 	// port.
-	"dataplex-lakes",
+	"dataplex-lakes", "dataplex-quality",
 	"billing", "billing-projects", "billing-budgets", "billing-pricing",
 	// Sensitive Data Protection's templates (#2571), always served on the
 	// Resource Manager port.

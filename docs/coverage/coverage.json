@@ -27422,8 +27422,8 @@
     "Key": "dataplex",
     "Title": "Dataplex Universal Catalog API (v1)",
     "counts": {
-      "Unimplemented": 103,
-      "Verified": 27
+      "Unimplemented": 93,
+      "Verified": 37
     },
     "rows": [
       {
@@ -27773,53 +27773,73 @@
       },
       {
         "method": "google.cloud.dataplex.v1.DataScanService/CancelDataScanJob",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplexscans3064_test.go:186 TestDataplexDataQualityScans"
+        ]
       },
       {
         "method": "google.cloud.dataplex.v1.DataScanService/CreateDataScan",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplexscans3064_test.go:186 TestDataplexDataQualityScans"
+        ]
       },
       {
         "method": "google.cloud.dataplex.v1.DataScanService/DeleteDataScan",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplexscans3064_test.go:186 TestDataplexDataQualityScans"
+        ]
       },
       {
         "method": "google.cloud.dataplex.v1.DataScanService/GenerateDataQualityRules",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplexscans3064_test.go:482 TestDataplexDataProfileScans"
+        ]
       },
       {
         "method": "google.cloud.dataplex.v1.DataScanService/GetDataScan",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplexscans3064_test.go:186 TestDataplexDataQualityScans"
+        ]
       },
       {
         "method": "google.cloud.dataplex.v1.DataScanService/GetDataScanJob",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplexscans3064_test.go:186 TestDataplexDataQualityScans"
+        ]
       },
       {
         "method": "google.cloud.dataplex.v1.DataScanService/ListDataScanJobs",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplexscans3064_test.go:186 TestDataplexDataQualityScans"
+        ]
       },
       {
         "method": "google.cloud.dataplex.v1.DataScanService/ListDataScans",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplexscans3064_test.go:186 TestDataplexDataQualityScans"
+        ]
       },
       {
         "method": "google.cloud.dataplex.v1.DataScanService/RunDataScan",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplexscans3064_test.go:186 TestDataplexDataQualityScans"
+        ]
       },
       {
         "method": "google.cloud.dataplex.v1.DataScanService/UpdateDataScan",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataplexscans3064_test.go:186 TestDataplexDataQualityScans"
+        ]
       },
       {
         "method": "google.cloud.dataplex.v1.DataTaxonomyService/CreateDataAttribute",
@@ -27905,14 +27925,14 @@
         "method": "google.cloud.dataplex.v1.DataplexService/CreateAsset",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
         ]
       },
       {
         "method": "google.cloud.dataplex.v1.DataplexService/CreateLake",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
         ]
       },
       {
@@ -27924,21 +27944,21 @@
         "method": "google.cloud.dataplex.v1.DataplexService/CreateZone",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
         ]
       },
       {
         "method": "google.cloud.dataplex.v1.DataplexService/DeleteAsset",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
         ]
       },
       {
         "method": "google.cloud.dataplex.v1.DataplexService/DeleteLake",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
         ]
       },
       {
@@ -27950,14 +27970,14 @@
         "method": "google.cloud.dataplex.v1.DataplexService/DeleteZone",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
         ]
       },
       {
         "method": "google.cloud.dataplex.v1.DataplexService/GetAsset",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
         ]
       },
       {
@@ -27969,7 +27989,7 @@
         "method": "google.cloud.dataplex.v1.DataplexService/GetLake",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
         ]
       },
       {
@@ -27981,21 +28001,21 @@
         "method": "google.cloud.dataplex.v1.DataplexService/GetZone",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
         ]
       },
       {
         "method": "google.cloud.dataplex.v1.DataplexService/ListAssetActions",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
         ]
       },
       {
         "method": "google.cloud.dataplex.v1.DataplexService/ListAssets",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
         ]
       },
       {
@@ -28007,14 +28027,14 @@
         "method": "google.cloud.dataplex.v1.DataplexService/ListLakeActions",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
         ]
       },
       {
         "method": "google.cloud.dataplex.v1.DataplexService/ListLakes",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
         ]
       },
       {
@@ -28026,14 +28046,14 @@
         "method": "google.cloud.dataplex.v1.DataplexService/ListZoneActions",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
         ]
       },
       {
         "method": "google.cloud.dataplex.v1.DataplexService/ListZones",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
         ]
       },
       {
@@ -28045,14 +28065,14 @@
         "method": "google.cloud.dataplex.v1.DataplexService/UpdateAsset",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
         ]
       },
       {
         "method": "google.cloud.dataplex.v1.DataplexService/UpdateLake",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
         ]
       },
       {
@@ -28064,70 +28084,70 @@
         "method": "google.cloud.dataplex.v1.DataplexService/UpdateZone",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:77 TestDataplexLakesZonesAssets"
+          "test/compat/dataplex3041_test.go:82 TestDataplexLakesZonesAssets"
         ]
       },
       {
         "method": "google.cloud.dataplex.v1.MetadataService/CreateEntity",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:297 TestDataplexEntitiesPartitions"
+          "test/compat/dataplex3041_test.go:303 TestDataplexEntitiesPartitions"
         ]
       },
       {
         "method": "google.cloud.dataplex.v1.MetadataService/CreatePartition",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:297 TestDataplexEntitiesPartitions"
+          "test/compat/dataplex3041_test.go:303 TestDataplexEntitiesPartitions"
         ]
       },
       {
         "method": "google.cloud.dataplex.v1.MetadataService/DeleteEntity",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:297 TestDataplexEntitiesPartitions"
+          "test/compat/dataplex3041_test.go:303 TestDataplexEntitiesPartitions"
         ]
       },
       {
         "method": "google.cloud.dataplex.v1.MetadataService/DeletePartition",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:297 TestDataplexEntitiesPartitions"
+          "test/compat/dataplex3041_test.go:303 TestDataplexEntitiesPartitions"
         ]
       },
       {
         "method": "google.cloud.dataplex.v1.MetadataService/GetEntity",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:297 TestDataplexEntitiesPartitions"
+          "test/compat/dataplex3041_test.go:303 TestDataplexEntitiesPartitions"
         ]
       },
       {
         "method": "google.cloud.dataplex.v1.MetadataService/GetPartition",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:297 TestDataplexEntitiesPartitions"
+          "test/compat/dataplex3041_test.go:303 TestDataplexEntitiesPartitions"
         ]
       },
       {
         "method": "google.cloud.dataplex.v1.MetadataService/ListEntities",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:297 TestDataplexEntitiesPartitions"
+          "test/compat/dataplex3041_test.go:303 TestDataplexEntitiesPartitions"
         ]
       },
       {
         "method": "google.cloud.dataplex.v1.MetadataService/ListPartitions",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:297 TestDataplexEntitiesPartitions"
+          "test/compat/dataplex3041_test.go:303 TestDataplexEntitiesPartitions"
         ]
       },
       {
         "method": "google.cloud.dataplex.v1.MetadataService/UpdateEntity",
         "status": "Verified",
         "tests": [
-          "test/compat/dataplex3041_test.go:297 TestDataplexEntitiesPartitions"
+          "test/compat/dataplex3041_test.go:303 TestDataplexEntitiesPartitions"
         ]
       }
     ]
