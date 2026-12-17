@@ -1874,6 +1874,8 @@ compat_shard() {
       # balancers in front of its Cloud Run services and VMs.
       # trace (#2118): Cloud Run's request spans, exported by Knative's
       # queue-proxy to Cloud Trace, read back as RUN_TRACE.
+      # The Data Lineage API (#2783), served with BigQuery, as DATALINEAGE:
+      # its suite and Dataform's OpenLineage events.
       SERVICES=run,secretmanager,tasks,storage,pubsub,firestore,datastore,gke,memorystore,kms,scheduler,logging,bigquery,cloudsql,cloudsql-mysql,workflows,monitoring,dataform,apphub,trace,compute
       # Cloud Run (#336). For the revisions that reach Storage and Pub/Sub
       # with no client options (#576) and call KMS, Scheduler and Logging
@@ -1915,7 +1917,7 @@ compat_shard() {
       # RUN_MONITORING (#2214): Vertex AI Model Monitoring's alerts, read
       # through this instance's Cloud Monitoring (the Monitoring suite keeps
       # to served).
-      TEST_VARS+=,RUN,SECRETS,TASKS,RUN_STORAGE,RUN_PUBSUB,RUN_FIRESTORE,RUN_DATASTORE,RUN_GKE,RUN_MEMORYSTORE_ADMIN,RUN_KMS,RUN_LOCALAI,RUN_SCHEDULER,RUN_LOGGING,RUN_BIGQUERY,RUN_SQLADMIN,RUN_RESOURCEMANAGER,RUN_SERVICEUSAGE,RUN_APIKEYS,RUN_MYSQL,MYSQL_PASSWORD,CLOUDSQL_PASSWORD,BIGQUERY_PROJECT,APPENGINE_URL,WORKFLOWS,DATAFORM,APPHUB,RUN_TRACE,RUN_COMPUTE,RUN_MONITORING
+      TEST_VARS+=,RUN,SECRETS,TASKS,RUN_STORAGE,RUN_PUBSUB,RUN_FIRESTORE,RUN_DATASTORE,RUN_GKE,RUN_MEMORYSTORE_ADMIN,RUN_KMS,RUN_LOCALAI,RUN_SCHEDULER,RUN_LOGGING,RUN_BIGQUERY,RUN_SQLADMIN,RUN_RESOURCEMANAGER,RUN_SERVICEUSAGE,RUN_APIKEYS,RUN_MYSQL,MYSQL_PASSWORD,CLOUDSQL_PASSWORD,BIGQUERY_PROJECT,APPENGINE_URL,WORKFLOWS,DATAFORM,DATALINEAGE,APPHUB,RUN_TRACE,RUN_COMPUTE,RUN_MONITORING
       # The Cloud SQL connector listener when --cloudsql-connector moved it
       # (empty, so unset, in CI): never another instance's 3307 (#3031).
       TEST_VARS+=,CLOUDSQL_CONNECTOR

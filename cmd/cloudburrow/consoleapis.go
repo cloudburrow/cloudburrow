@@ -70,6 +70,7 @@ var apiLibrary = map[string]apiLibraryInfo{
 	"bigquerystorage.googleapis.com":      {"Big data", "Reads and writes BigQuery table data in streams.", "bigquery"},
 	"bigquerydatatransfer.googleapis.com": {"Big data", "Schedules queries and copies datasets on a recurring schedule.", "bigquery"},
 	"analyticshub.googleapis.com":         {"Big data", "Shares BigQuery datasets through data exchanges, listings and subscriptions.", "bigquery"},
+	"datalineage.googleapis.com":          {"Big data", "Records and queries the lineage of data between systems: processes, runs and lineage events.", "bigquery"},
 	"redis.googleapis.com":                {"Databases", "Creates and manages Redis instances.", "memorystore"},
 	"sqladmin.googleapis.com":             {"Databases", "Administers Cloud SQL instances, databases, users and backups.", ""},
 	"backupdr.googleapis.com":             {"Storage", "Manages backup vaults, backup plans and the backups in them.", ""},

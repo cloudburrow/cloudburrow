@@ -95,6 +95,8 @@ type adminDeps struct {
 	privateCA *privateCAService
 	// analyticsHub is BigQuery sharing (#1960), nil without BigQuery.
 	analyticsHub *analyticsHubSvc
+	// dataLineage is the Data Lineage API (#2783), nil without BigQuery.
+	dataLineage *dataLineageSvc
 	// workflows is Workflows (#1986), nil unless enabled.
 	workflows *workflowsService
 	// parameterManager is Parameter Manager (#2054), nil unless enabled.
@@ -260,6 +262,9 @@ func mountAdmin(control *lifecycle.ControlServer, rec *admin.Recorder, cfg confi
 	}
 	if d.analyticsHub != nil {
 		api.RegisterResetter(&analyticsHubResetter{svc: d.analyticsHub})
+	}
+	if d.dataLineage != nil {
+		api.RegisterResetter(&dataLineageResetter{svc: d.dataLineage})
 	}
 	if d.workflows != nil {
 		api.RegisterResetter(&workflowsResetter{svc: d.workflows})

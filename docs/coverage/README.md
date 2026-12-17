@@ -89,6 +89,7 @@ Do not edit these files by hand.
 | [Workflows and Workflow Executions (v1)](workflows.md) | 10 | 10 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Kubernetes Engine API (v1)](gke.md) | 37 | 37 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [BigQuery sharing (Analytics Hub) API (v1)](analyticshub.md) | 29 | 29 | 0 | 0 | 0 | 0 | 0 | 0 |
+| [Data Lineage API (v1)](datalineage.md) | 20 | 20 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Cloud Monitoring API (v3) and Dashboards API (v1)](monitoring.md) | 56 | 55 | 0 | 1 | 0 | 0 | 0 | 0 |
 | [BigQuery Data Transfer Service (v1)](datatransfer.md) | 16 | 16 | 0 | 0 | 0 | 0 | 0 | 0 |
 

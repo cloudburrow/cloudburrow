@@ -93,6 +93,8 @@ import (
 	_ "cloud.google.com/go/cloudquotas/apiv1/cloudquotaspb"
 	_ "cloud.google.com/go/cloudtasks/apiv2/cloudtaskspb"
 	_ "cloud.google.com/go/container/apiv1/containerpb"
+	_ "cloud.google.com/go/datacatalog/lineage/apiv1/lineagepb"
+	_ "cloud.google.com/go/datacatalog/lineage/configmanagement/apiv1/configmanagementpb"
 	_ "cloud.google.com/go/dataflow/apiv1beta3/dataflowpb"
 	_ "cloud.google.com/go/dataform/apiv1/dataformpb"
 	_ "cloud.google.com/go/dataform/apiv1beta1/dataformpb"
@@ -532,6 +534,11 @@ var areas = []area{
 	// gRPC and JSON on one port; its subscriptions make linked datasets in
 	// the instance's BigQuery.
 	{Key: "analyticshub", Title: "BigQuery sharing (Analytics Hub) API (v1)", Own: true, Services: []string{"google.cloud.bigquery.analyticshub.v1.AnalyticsHubService"}},
+	// The Data Lineage API (#2783): CloudBurrow's own, gRPC and JSON on
+	// one port beside BigQuery; Dataform's invocations send it their
+	// OpenLineage events.
+	{Key: "datalineage", Title: "Data Lineage API (v1)", Own: true, Services: []string{"google.cloud.datacatalog.lineage.v1.Lineage",
+		"google.cloud.datacatalog.lineage.configmanagement.v1.ConfigManagementService"}},
 	// Cloud Monitoring (#1939, #1964): CloudBurrow's own, gRPC and JSON on
 	// one port, with the Dashboards API v1 beside v3. The Query service
 	// (MQL) is not registered and answers UNIMPLEMENTED.

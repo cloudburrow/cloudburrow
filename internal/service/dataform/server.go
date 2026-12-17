@@ -136,6 +136,10 @@ type Options struct {
 	RunAs func(account string) (string, error)
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
+	// Lineage sends OpenLineage events to the Data Lineage API for
+	// invocations whose effective lineage emission mode is ENABLED
+	// (lineage.go); nil sends none.
+	Lineage LineageEmitter
 }
 
 // Server serves google.cloud.dataform.v1.Dataform.
@@ -184,6 +188,9 @@ type compilation struct {
 	Merge map[string][]string
 	// Lineage is the compiled project's lineage.enabled (lineage.go).
 	Lineage bool
+	// Location is the compiled project's defaultLocation: the code
+	// compilation config's, else workflow_settings.yaml's.
+	Location string `json:",omitempty"`
 }
 
 type invocation struct {

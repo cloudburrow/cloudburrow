@@ -19,6 +19,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/console"
 	"github.com/cloudburrow/cloudburrow/internal/nbruntime"
+	"github.com/cloudburrow/cloudburrow/internal/service/datalineage"
 	"github.com/cloudburrow/cloudburrow/internal/service/resourcemanager"
 )
 
@@ -62,6 +63,9 @@ type bigqueryProvider struct {
 	// when a Colab Enterprise runtime is RUNNING (its post-startup script
 	// done); its zero value reads none.
 	colab vertexAPI
+	// lineage is the Data Lineage API (#2783), for a table's Lineage tab;
+	// nil, or nil-returning, without it.
+	lineage func() *datalineage.Server
 }
 
 func (bigqueryProvider) ID() string    { return "bigquery" }
@@ -426,8 +430,15 @@ func (p bigqueryProvider) tableDetail(ctx context.Context, datasetID, tableID st
 		return detail, nil
 	}
 	// Lineage, Data profile and Data quality follow Preview, as on Google's
-	// table page (#1861). Each is another service's (the Data Lineage API,
-	// Dataplex's profile and quality scans), none of which CloudBurrow runs.
+	// table page (#1861). Lineage is the Data Lineage API's (#2783,
+	// consolebigquerylineage.go); the profile and quality are Dataplex
+	// scans, which CloudBurrow does not run.
+	var lineageAPI *datalineage.Server
+	if p.lineage != nil {
+		lineageAPI = p.lineage()
+	}
+	detail.Sections = append(detail.Sections, lineageSections(ctx, lineageAPI, p.project, md.Location,
+		"bigquery:"+p.project+"."+datasetID+"."+tableID)...)
 	detail.Sections = append(detail.Sections, bigqueryUnservedTabs()...)
 	if sec, ok := p.partitionsSection(ctx, c, datasetID, tableID, md); ok {
 		detail.Sections = append(detail.Sections, sec)
@@ -831,8 +842,6 @@ var (
 // does not run, in Google's place and saying so (#1861).
 func bigqueryUnservedTabs() []console.Section {
 	return []console.Section{
-		{ID: "lineage", Label: "Lineage", Unavailable: "Not available locally: lineage is recorded by the Data Lineage API, " +
-			"which CloudBurrow does not run. A table's source jobs are listed in Job history."},
 		{ID: "profile", Label: "Data profile", Unavailable: "Not available locally: a data profile is a Dataplex data profile scan, " +
 			"which CloudBurrow does not run. Query the table for its column statistics instead."},
 		{ID: "quality", Label: "Data quality", Unavailable: "Not available locally: data quality is a Dataplex data quality scan, " +

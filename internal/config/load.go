@@ -227,6 +227,7 @@ type rawFlags struct {
 	privateca        int
 	gke              int
 	analyticsHub     int
+	dataLineage      int
 	monitoring       int
 	trace            int
 	compute          int
@@ -342,6 +343,7 @@ func newFlagSet(out io.Writer) (*flag.FlagSet, *rawFlags) {
 	fs.IntVar(&r.storageTransfer, "port-storagetransfer", 0, "Storage Transfer Service API (storagetransfer.googleapis.com) host port (0 = OS-assigned; default 9037)")
 	fs.IntVar(&r.gke, "port-gke", 0, "Kubernetes Engine API host port (0 = OS-assigned; default 9030)")
 	fs.IntVar(&r.analyticsHub, "port-analyticshub", 0, "BigQuery sharing (Analytics Hub) API host port (0 = OS-assigned; default 9042)")
+	fs.IntVar(&r.dataLineage, "port-datalineage", 0, "Data Lineage API (datalineage.googleapis.com) host port, gRPC and JSON, with bigquery (0 = OS-assigned; default 9081)")
 	fs.IntVar(&r.monitoring, "port-monitoring", 0, "Cloud Monitoring API host port (0 = OS-assigned; default 9033)")
 	fs.IntVar(&r.trace, "port-trace", 0, "Cloud Trace API and OTLP trace ingestion host port (0 = OS-assigned; default 9052)")
 	fs.IntVar(&r.compute, "port-compute", 0, "Compute Engine API (VPC networking) host port (0 = OS-assigned; default 9031)")
@@ -612,6 +614,7 @@ func applyEnv(cfg *Config, getenv func(string) string) error {
 		{"PORT_PRIVATECA", &cfg.Endpoints.PrivateCA},
 		{"PORT_GKE", &cfg.Endpoints.GKE},
 		{"PORT_ANALYTICSHUB", &cfg.Endpoints.AnalyticsHub},
+		{"PORT_DATALINEAGE", &cfg.Endpoints.DataLineage},
 		{"PORT_MONITORING", &cfg.Endpoints.Monitoring},
 		{"PORT_TRACE", &cfg.Endpoints.Trace},
 		{"PORT_COMPUTE", &cfg.Endpoints.Compute},
@@ -859,6 +862,7 @@ func applyFlags(cfg *Config, raw *rawFlags, set map[string]bool) {
 		{"port-privateca", raw.privateca, &cfg.Endpoints.PrivateCA},
 		{"port-gke", raw.gke, &cfg.Endpoints.GKE},
 		{"port-analyticshub", raw.analyticsHub, &cfg.Endpoints.AnalyticsHub},
+		{"port-datalineage", raw.dataLineage, &cfg.Endpoints.DataLineage},
 		{"port-monitoring", raw.monitoring, &cfg.Endpoints.Monitoring},
 		{"port-trace", raw.trace, &cfg.Endpoints.Trace},
 		{"port-compute", raw.compute, &cfg.Endpoints.Compute},

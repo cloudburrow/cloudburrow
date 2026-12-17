@@ -436,6 +436,10 @@ type Endpoints struct {
 	// Analytics Hub (analyticshub.googleapis.com, #1960): gRPC and JSON on
 	// one port, served when BigQuery is.
 	AnalyticsHub int `json:"analyticsHub"`
+	// DataLineage is the host port of the Data Lineage API
+	// (datalineage.googleapis.com, #2783): gRPC and JSON on one port,
+	// served when BigQuery is.
+	DataLineage int `json:"dataLineage"`
 	// Workflows is the host port of Workflows and Workflow Executions
 	// (workflows.googleapis.com and workflowexecutions.googleapis.com,
 	// #1986): gRPC and JSON on one port, with the executions' callback
@@ -587,6 +591,7 @@ func (e *Endpoints) fields() []endpointField {
 		{"datatransfer", &e.DataTransfer},
 		{"firebaserules", &e.FirebaseRules},
 		{"analyticshub", &e.AnalyticsHub},
+		{"datalineage", &e.DataLineage},
 		{"workflows", &e.Workflows},
 		{"parametermanager", &e.ParameterManager},
 		{"clouddns", &e.CloudDNS},
@@ -1269,6 +1274,9 @@ func Default() Config {
 			// branches (BigQuery Data Transfer, the Storage companions,
 			// Workflows), so 9042.
 			AnalyticsHub: 9042,
+			// The Data Lineage API (#2783): 9081 is free on main and on
+			// every open branch (2026-12-16), after the ingress's 9080.
+			DataLineage: 9081,
 			// The Firebase Rules API (#2048), beside Firestore: the next
 			// free port after BigQuery sharing's 9042.
 			FirebaseRules: 9043,

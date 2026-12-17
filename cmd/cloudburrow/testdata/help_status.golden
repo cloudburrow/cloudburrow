@@ -118,6 +118,8 @@ Flags:
     	Dataflow API host port (0 = OS-assigned; default 9074)
   -port-dataform int
     	Dataform API host port (0 = OS-assigned; default 9058)
+  -port-datalineage int
+    	Data Lineage API (datalineage.googleapis.com) host port, gRPC and JSON, with bigquery (0 = OS-assigned; default 9081)
   -port-datamigration int
     	Database Migration Service API host port (0 = OS-assigned; default 9076)
   -port-dataproc int
