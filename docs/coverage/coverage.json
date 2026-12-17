@@ -19460,8 +19460,8 @@
     "Key": "compute",
     "Title": "Compute Engine API (v1): VPC networking",
     "counts": {
-      "Unimplemented": 70,
-      "Verified": 645
+      "Unimplemented": 71,
+      "Verified": 655
     },
     "rows": [
       {
@@ -21295,6 +21295,7 @@
           "test/compat/computemigabandon2319_test.go:44 TestComputeMIGAbandonInstances2319",
           "test/compat/computemigconfig2319_test.go:39 TestComputeMIGAllInstancesConfig2319",
           "test/compat/computereopen2572_test.go:204 TestComputeReopenAcrossRestart2572",
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053",
           "test/compat/computetunnels2679_test.go:231 TestComputeTunnelsAcrossRestart2679",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
@@ -21378,6 +21379,7 @@
           "test/compat/computeimagevdisk_test.go:43 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
           "test/compat/computeimagevdisk_test.go:55 TestComputeImageImportFromAVHDThroughTheGoClient",
           "test/compat/computepublicimages2759_test.go:24 TestComputeVMFromEachPublicImage2759",
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
           "test/compat/gkeipv6nodes_2483_test.go:38 TestGKEDualStackCrossClusterIPv6_2483",
@@ -21516,6 +21518,7 @@
           "test/compat/computediskencryption_test.go:224 TestComputeDiskCMEKSealedAndKeyStateThroughTheGoClient",
           "test/compat/computediskencryption_test.go:290 TestComputeDiskCSEKStartWithEncryptionKeyThroughTheGoClient",
           "test/compat/computereopen2572_test.go:204 TestComputeReopenAcrossRestart2572",
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
         ]
       },
@@ -21542,6 +21545,7 @@
           "test/compat/computediskencryption_test.go:427 TestComputeInstanceScheduleStartsTheVMThroughTheGoClient",
           "test/compat/computemigrepair2220_test.go:34 TestComputeMIGRepairs2220",
           "test/compat/computemigrepairzone2275_test.go:39 TestComputeMIGRepairZone2275",
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
         ]
       },
@@ -23569,6 +23573,81 @@
         "tests": [
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
           "test/compat/terraform_vpc1578_test.go:77 TestTerraformComputeFirewallRouteAndPeering"
+        ]
+      },
+      {
+        "method": "compute.reservations.aggregatedList",
+        "status": "Verified",
+        "tests": [
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053"
+        ]
+      },
+      {
+        "method": "compute.reservations.delete",
+        "status": "Verified",
+        "tests": [
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053"
+        ]
+      },
+      {
+        "method": "compute.reservations.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053"
+        ]
+      },
+      {
+        "method": "compute.reservations.getIamPolicy",
+        "status": "Verified",
+        "tests": [
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053"
+        ]
+      },
+      {
+        "method": "compute.reservations.insert",
+        "status": "Verified",
+        "tests": [
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053"
+        ]
+      },
+      {
+        "method": "compute.reservations.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053"
+        ]
+      },
+      {
+        "method": "compute.reservations.performMaintenance",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.reservations.resize",
+        "status": "Verified",
+        "tests": [
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053"
+        ]
+      },
+      {
+        "method": "compute.reservations.setIamPolicy",
+        "status": "Verified",
+        "tests": [
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053"
+        ]
+      },
+      {
+        "method": "compute.reservations.testIamPermissions",
+        "status": "Verified",
+        "tests": [
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053"
+        ]
+      },
+      {
+        "method": "compute.reservations.update",
+        "status": "Verified",
+        "tests": [
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053"
         ]
       },
       {
@@ -26195,7 +26274,8 @@
           "test/compat/backupdrrestorekeys1524_test.go:53 TestBackupDRRestoreEncryptionKeys1524",
           "test/compat/backupdrupserthyperdisk2413_test.go:115 TestBackupDRRestoreHyperdiskPerf2424",
           "test/compat/backupdrupserthyperdisk2413_test.go:331 TestBackupDRVMRestoreHyperdiskPerf2491",
-          "test/compat/backupdrvaultcmek2321_test.go:280 TestBackupDRComputeCMEKVaultRoundTrip"
+          "test/compat/backupdrvaultcmek2321_test.go:280 TestBackupDRComputeCMEKVaultRoundTrip",
+          "test/compat/computereservations3053_test.go:47 TestComputeReservationsAndBackupDRRestore3053"
         ]
       },
       {

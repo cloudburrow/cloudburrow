@@ -284,6 +284,15 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   `--instance-kms-key`; it answered 501). The console's Create an instance (Security) and Backup
   and DR's Restore take the key, and an instance's details show it. Reservations, storage pools,
   Confidential VMs and GPUs, the other restore settings that still answer 501, are #3053 to #3056.
+- Compute Engine reservations are served (#3053): `reservations.insert`, `get`, `list`,
+  `aggregatedList`, `delete`, `resize`, `update` and IAM, with specific or automatic consumption,
+  shared reservations (gated by `compute.sharedReservationsOwnerProjects`, as on Google), instance
+  templates as the source, auto-delete, and an instance's `reservationAffinity` (instances and
+  instance templates), which takes a slot while the VM runs and is refused with Google's "No
+  available resources in specified reservations" when it can't. Backup and DR restores apply
+  `computeInstanceRestoreProperties.reservationAffinity` (gcloud `--reservation-affinity`,
+  `--reservation`; it answered 501). The console has a Reservations page, Create an instance's
+  Advanced > Reservations, an instance's Consumed reservation and the restore's Reservations choice.
 - Firewall policy rules' FQDN objects (`srcFqdns` in ingress, `destFqdns` in egress rules of
   hierarchical, global and regional network policies) are served (#2561); they answered 501. Names
   are checked as Google's FQDN objects page states (two or more labels, no wildcard, 255 bytes, IDNs

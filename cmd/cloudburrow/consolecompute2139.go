@@ -245,7 +245,7 @@ func (p computeTemplatesProvider) Create(ctx context.Context, project string, va
 		return "", err
 	}
 	props := map[string]any{"machineType": vpcLast(vpcStr(body, "machineType"))}
-	for _, k := range []string{"disks", "networkInterfaces", "metadata", "tags", "labels", "scheduling", "serviceAccounts"} {
+	for _, k := range []string{"disks", "networkInterfaces", "metadata", "tags", "labels", "scheduling", "serviceAccounts", "reservationAffinity"} {
 		if v, ok := body[k]; ok {
 			props[k] = v
 		}

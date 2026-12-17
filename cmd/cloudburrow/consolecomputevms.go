@@ -568,6 +568,13 @@ func (p computeInstancesProvider) createFields(schedules, networks []string) []c
 			Pattern: `^(projects/[^\/]+/locations/[^\/]+/keyRings/[^\/]+/cryptoKeys/[^\/]+)?$`,
 			Help:    "Optional: projects/PROJECT/locations/LOCATION/keyRings/RING/cryptoKeys/KEY, in the instance's region, a multi-region containing it, or global. Suspend and resume need the key enabled."},
 		{Name: "deletionProtection", Label: "Enable deletion protection", Type: "checkbox", Section: adv},
+		// Advanced > Reservations (#3053, compute/docs/instances/reservations-consume).
+		{Name: "reservations", Label: "Reservations", Type: "radio", Section: adv, Default: reservationAuto,
+			Options: []string{reservationAuto, reservationChoose, reservationNone},
+			Help:    "Automatic selection consumes a matching reservation that VMs consume automatically, if one has room; otherwise the VM runs on demand."},
+		{Name: "reservation", Label: "Reservation", Type: "text", Section: adv, VisibleWhen: map[string]string{"reservations": reservationChoose},
+			Pattern: `^$|^[a-z]([-a-z0-9]*[a-z0-9])?$|^projects/[^/]+/reservations/[a-z]([-a-z0-9]*[a-z0-9])?$`,
+			Help:    "A reservation of the instance's zone: its name, or projects/PROJECT/reservations/NAME for one shared by another project. Create one on the Reservations page."},
 		{Name: "startupScript", Label: "Startup script", Type: "textarea", Section: adv,
 			Help: "Runs as root at every boot (the startup-script metadata key); its output is on the serial port."},
 		{Name: "metadata", Label: "Metadata", Type: console.GroupFieldType, Section: adv, AddLabel: "Add item", Group: []console.Field{
@@ -745,6 +752,13 @@ func (p computeInstancesProvider) createBody(project string, values map[string]s
 	if k := strings.TrimSpace(values["instanceKmsKey"]); k != "" {
 		body["instanceEncryptionKey"] = map[string]any{"kmsKeyName": k}
 	}
+	aff, err := reservationAffinityBody(values["reservations"], values["reservation"])
+	if err != nil {
+		return nil, err
+	}
+	if aff != nil {
+		body["reservationAffinity"] = aff
+	}
 	if sh := shieldedCreateBody(values); sh != nil {
 		body["shieldedInstanceConfig"] = sh
 	}
@@ -846,6 +860,9 @@ func (p computeInstancesProvider) Detail(ctx context.Context, project string, pa
 			{Label: "Creation time", Value: vpcStr(o, "creationTimestamp")}, {Label: "Zone", Value: zone},
 			{Label: "Labels", Value: vpcDash(vmLabelsText(o))},
 			{Label: "Deletion protection", Value: map[bool]string{true: "Enabled", false: "Disabled"}[o["deletionProtection"] == true]},
+			// "Consumed reservation" (#3053, reservations-consume).
+			{Label: "Consumed reservation", Value: vpcDash(vmConsumedReservation(o))},
+			{Label: "Reservation affinity", Value: vmReservationAffinityText(o)},
 		}},
 		{Heading: "Machine configuration", Properties: []console.Property{
 			{Label: "Machine type", Value: vpcLast(vpcStr(o, "machineType"))}, {Label: "CPU platform", Value: vpcStr(o, "cpuPlatform")},
@@ -2172,4 +2189,61 @@ func vmInstanceKeyText(o map[string]any) string {
 		return "Customer-supplied (SHA-256 " + vpcStr(ek, "sha256") + ")"
 	}
 	return "Google-managed"
+}
+
+// Create an instance's Advanced > Reservations choices (#3053,
+// compute/docs/instances/reservations-consume).
+const (
+	reservationAuto   = "Use automatic selection"
+	reservationChoose = "Choose a reservation"
+	reservationNone   = "Don't use a reservation"
+)
+
+// reservationAffinityBody is the reservationAffinity a Reservations choice
+// sends: nil for automatic selection (Compute Engine's default).
+func reservationAffinityBody(choice, reservation string) (map[string]any, error) {
+	switch choice {
+	case "", reservationAuto:
+		return nil, nil
+	case reservationNone:
+		return map[string]any{"consumeReservationType": "NO_RESERVATION"}, nil
+	case reservationChoose:
+		r := strings.TrimSpace(reservation)
+		if r == "" {
+			return nil, fmt.Errorf("reservations: choose a reservation")
+		}
+		return map[string]any{"consumeReservationType": "SPECIFIC_RESERVATION", "key": "compute.googleapis.com/reservation-name", "values": []any{r}}, nil
+	}
+	return nil, fmt.Errorf("reservations: %q is not a choice", choice)
+}
+
+// vmConsumedReservation is the reservation an instance consumes: NAME of
+// its project's, PROJECT/NAME of another's.
+func vmConsumedReservation(o map[string]any) string {
+	r := vpcStr(vmMap(vmMap(o, "resourceStatus"), "reservationConsumptionInfo"), "consumedReservation")
+	if r == "" {
+		return ""
+	}
+	parts := strings.Split(r, "/")
+	self := vpcStr(o, "selfLink")
+	if i := strings.Index(self, "projects/"); i >= 0 {
+		self = self[i:]
+	}
+	if len(parts) == 6 && !strings.HasPrefix(self, "projects/"+parts[1]+"/") {
+		return parts[1] + "/" + parts[5]
+	}
+	return parts[len(parts)-1]
+}
+
+// vmReservationAffinityText is an instance's reservationAffinity as its
+// details show it.
+func vmReservationAffinityText(o map[string]any) string {
+	a := vmMap(o, "reservationAffinity")
+	switch vpcStr(a, "consumeReservationType") {
+	case "NO_RESERVATION":
+		return reservationNone
+	case "SPECIFIC_RESERVATION":
+		return "Specific: " + strings.Join(vpcStrs(a, "values"), ", ")
+	}
+	return "Automatic"
 }

@@ -121,6 +121,58 @@ With `--services compute,kms`, `diskEncryptionKey.kmsKeyName` (gcloud `--kms-key
 
 **The instance's key for suspended data** (#2568): `instances.insert` takes `instanceEncryptionKey`, which Google documents as "Encrypts suspended data for an instance with a customer-managed encryption key": a Cloud KMS `kmsKeyName` (same location rules as a disk's key) or a customer-supplied `rawKey` or `rsaEncryptedKey`. The instance gets a data key of its own wrapped by it and answers the key version (or only `sha256`). Suspend and resume unwrap it, so a disabled or destroyed version refuses them, and an instance with a customer-supplied key resumes only with `instanceEncryptionKey` in the resume request (Google's beta `instances.resume` body; v1's has none). **Difference:** a suspended VM here is a frozen container whose memory stays in the host's RAM, so no suspended data is written anywhere for the key to encrypt: the key is checked, not used for storage. The console's Create an instance takes the Cloud KMS key under Security, and the instance's details show it. Backup and DR restores set it with `computeInstanceRestoreProperties.instanceEncryptionKey` ([backupdr.md](backupdr.md)).
 
+### Reservations (#3053)
+
+On-demand reservations, as [Google documents them](https://docs.cloud.google.com/compute/docs/instances/reservations-overview)
+(each page re-read 2026-12-16): `reservations.insert`, `get`, `list`, `aggregatedList`, `delete`,
+`resize`, `update` and the IAM methods (gcloud `compute reservations`, Terraform
+`google_compute_reservation`, the console's **Reservations** page). `performMaintenance` is 501:
+a local reservation holds no hosts to maintain.
+
+- **What it reserves:** `specificReservation.count` VMs (1 to 1,000: "Must be less than or equal to
+  1000") of `instanceProperties` (machine type, `minCpuPlatform`, GPUs, local SSDs) or of an
+  instance template (`sourceInstanceTemplate`, in the same project and zone or region; with
+  properties beside it, "Reservation cannot override properties populated by source resource.").
+  Fields Google serves for other reservation kinds (`deploymentType`, `resourcePolicies`,
+  `aggregateReservation` and the like) are 501, naming them.
+- **Consumption:** an instance's `reservationAffinity` (on instances and instance templates)
+  is `ANY_RESERVATION` by default, `SPECIFIC_RESERVATION` with `key`
+  `compute.googleapis.com/reservation-name` and one value (the name, or
+  `projects/OWNER/reservations/NAME` for a shared one), or `NO_RESERVATION`. A running or starting
+  VM whose properties match takes one slot: `resourceStatus.reservationConsumptionInfo.consumedReservation`
+  names it and the reservation's `inUseCount` counts it. `ANY_RESERVATION` takes the project's own
+  reservations first, then shared ones, and falls back to on-demand; a reservation with
+  `specificReservationRequired` is consumed only by VMs that name it. Spot and preemptible VMs
+  consume none. A `SPECIFIC_RESERVATION` VM that can't consume is refused "Invalid value for field
+  'resource.reservationAffinity': ... No available resources in specified reservations [NAME]",
+  with the reason (no such reservation, not shared with the project, properties that differ, every
+  VM in use). Stopping, suspending or deleting a VM frees its slot; starting or resuming takes one
+  again.
+- **Shared reservations:** `shareSettings.shareType` `SPECIFIC_PROJECTS` with up to 100 projects of
+  the owner's organization (Google's messages for none, more than 100, the owner itself and a
+  project outside the organization), refused in a project with no organization. The owner must be
+  allowed by the organization policy `compute.sharedReservationsOwnerProjects`, whose allowlist is
+  empty by default: "Constraint constraints/compute.sharedReservationsOwnerProjects violated for
+  project projects/NUMBER". `reservationSharingPolicy.serviceShareType` is kept.
+- **Changes:** `resize` changes the count (below the VMs in use, a specifically targeted reservation
+  is refused and an automatically consumed one frees the excess VMs, which run on-demand).
+  `update` takes Google's paths: `specificReservationRequired` (refused while VMs consume it),
+  `shareSettings.shareType`, `shareSettings.projectMap.PROJECT`, `reservationSharingPolicy.serviceShareType`,
+  `deleteAtTime` and `deleteAfterDuration`; any other path is refused. A specifically targeted
+  reservation can't be deleted while VMs consume it; an automatically consumed one can, and its
+  VMs keep running. A reservation is deleted at its `deleteAtTime` or after `deleteAfterDuration`.
+- **Console:** the Reservations page lists each reservation's VMs in use and total, share type,
+  consumption and auto-delete time; **Create reservation**, Resize, the shared projects, service
+  sharing, consumption and auto-delete edits, Delete and Permissions. Create an instance's
+  **Advanced > Reservations** offers "Use automatic selection", "Choose a reservation" and "Don't
+  use a reservation", and an instance's details show its **Consumed reservation**. Backup and DR's
+  Restore takes the same choice (`computeInstanceRestoreProperties.reservationAffinity`).
+
+Tests: `TestReservationsOfIssue3053`, `TestReservationTemplatesOfIssue3053`,
+`TestSharedReservationsOwnerProjectsOfIssue3053`, `TestConsoleComputeReservations3053` and, on a
+real instance with the official Compute Engine, Org Policy and Backup and DR Go clients and gcloud,
+`TestComputeReservationsAndBackupDRRestore3053`.
+
 ### Instance schedules and placement policies (#2206)
 
 `instances.addResourcePolicies` and `removeResourcePolicies` (gcloud `compute instances add-resource-policies`, `instances create --resource-policies`, Terraform `google_compute_instance.resource_policies`) attach a region's resource policies to a VM, one of each type:

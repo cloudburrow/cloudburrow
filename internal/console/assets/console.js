@@ -849,6 +849,10 @@ const ROUTES = [
     section: "Compute", product: "compute", productTitle: "Compute Engine" },
   { path: "/compute/machineImages", service: "compute-machine-images", icon: "compute", title: "Machine images", kind: "Machine image",
     section: "Compute", product: "compute", productTitle: "Compute Engine" },
+  // Reservations (#3053): Compute Engine > Reservations, its On-demand
+  // reservations.
+  { path: "/compute/reservations", service: "compute-reservations", icon: "compute", title: "Reservations", kind: "Reservation",
+    section: "Compute", product: "compute", productTitle: "Compute Engine" },
   { path: "/compute/machineTypes", service: "compute-machinetypes", icon: "compute", title: "Machine types", kind: "Machine type",
     section: "Compute", product: "compute", productTitle: "Compute Engine" },
   { path: "/compute/metadata", service: "compute-metadata", icon: "compute", title: "Metadata", tabTitle: "Metadata", kind: "Metadata item",

@@ -303,6 +303,7 @@ func (s *Server) RecoverInstances(ctx context.Context) []string {
 			}, func(error) {
 				if cur, ok := s.res[rel]; ok && s.queued[rel] == 0 {
 					cur["status"], cur["lastStopTimestamp"] = stTerminated, s.stamp()
+					s.releaseReservationLocked(cur)
 				}
 			})
 			what := "its encrypted disks could not be opened again: "
@@ -335,6 +336,7 @@ func (s *Server) RecoverInstances(ctx context.Context) []string {
 		}, func(err error) {
 			if cur, ok := s.res[rel]; ok && err != nil && s.queued[rel] == 0 {
 				cur["status"], cur["lastStopTimestamp"] = stTerminated, s.stamp()
+				s.releaseReservationLocked(cur)
 			}
 		})
 		if err == nil {

@@ -582,6 +582,8 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 			computeInternalAddressesProvider{computeAddressesProvider{screen}}, computeEffectiveRoutesProvider{screen},
 			computeInstanceSchedulesProvider{screen}, computeSnapshotSchedulesProvider{screen}, computeTemplatesProvider{screen},
 			computeGroupsProvider{screen}, computeMachineImagesProvider{screen}, computeSSHKeysProvider{computeMetadataProvider{screen}},
+			// Reservations (#3053, consolecomputereservations3053.go).
+			computeReservationsProvider{screen},
 			// Compute Engine (#1965): VM instances, disks, snapshots,
 			// images and machine types, over the same API.
 			computeInstancesProvider{screen}, computeDisksProvider{screen}, computeSnapshotsProvider{screen},
