@@ -313,7 +313,7 @@ func TestTheRegistryMatchesTheServers(t *testing.T) {
 	scheduler.NewGRPCServer(schedStore, scheduler.NewRunner(schedStore, nil, nil, nil, time.Second), nil).Register(srv)
 	// The Locations mixin is registered once, by KMS above (#1291): Cloud
 	// Scheduler serves it too, on its own port, and the registry key is global.
-	logging.NewServer(logging.NewStore(10)).Register(srv)
+	logging.NewServer(logging.NewStore()).Register(srv)
 	redis := redisadmin.NewServer(redisadmin.Instance{Project: "coverage"}, nil)
 	redis.EnableCreate(context.Background(), nil, nil, nil, nil)
 	redis.Register(srv)
