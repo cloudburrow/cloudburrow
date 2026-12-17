@@ -4,10 +4,12 @@ import (
 	"bufio"
 	"context"
 	"net"
+	"strconv"
 	"testing"
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/netfwd"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // TestDrainedNodeAddressLeadsToItsReplacement3109 (#3109): a retired
@@ -80,4 +82,39 @@ func TestDrainedNodeAddressLeadsToItsReplacement3109(t *testing.T) {
 		c2.Close()
 		t.Errorf("the old node's address %s still accepts after the drain", old)
 	}
+}
+
+// TestDrainedNodePortStaysTheRanges3109 (#3109, #2376): a drained node's
+// port, the instance's from its range, is held from the range for the
+// drain, so nothing else is handed it, and given back when the drain ends.
+func TestDrainedNodePortStaysTheRanges3109(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	// A range of one free loopback port: the node's.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	ln.Close()
+	portrange.Configure(portrange.Range{Lo: port, Hi: port}, nil)
+	t.Cleanup(portrange.Reset)
+	p := &memorystoreProvisioner{bg: ctx, tunnels: map[string]*netfwd.Forwarder{}}
+
+	const drain = 500 * time.Millisecond
+	p.drainTo("old", "new", []string{net.JoinHostPort("127.0.0.1", strconv.Itoa(port))}, drain)
+	if portrange.Claim(port) {
+		t.Fatalf("port %d was free in the range during the drain", port)
+	}
+	if _, err := portrange.Pick("127.0.0.1"); err == nil {
+		t.Errorf("the range handed out a port during the drain; its one port %d is the drained node's", port)
+	}
+	deadline := time.Now().Add(drain + 3*time.Second)
+	for !portrange.Claim(port) {
+		if time.Now().After(deadline) {
+			t.Fatalf("port %d was not given back to the range after the drain", port)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	portrange.Free(port)
 }

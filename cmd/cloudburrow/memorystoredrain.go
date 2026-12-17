@@ -53,6 +53,10 @@ func (p *memorystoreProvisioner) Retire(ctx context.Context, server, to string, 
 func (p *memorystoreProvisioner) drainTo(server, to string, addrs []string, drain time.Duration) {
 	_, ps, _ := net.SplitHostPort(addrs[0])
 	port, _ := strconv.Atoi(ps)
+	// The port is the instance's, from its range (ReserveKept, when the
+	// node started): the stopped tunnel gave it back to the range, so it
+	// is claimed again at once, and kept from anything else the range
+	// hands out until the drain ends, when it is freed.
 	claimed := port != 0 && portrange.Claim(port)
 	var lns []net.Listener
 	for _, a := range addrs {
@@ -151,10 +155,11 @@ func (p *memorystoreProvisioner) carryDrained(c net.Conn, host, to string, track
 }
 
 // listenAgain listens on addr, which a tunnel that has just stopped held:
-// its listener may take a moment to close.
+// its listener may take a moment to close. Its port is fixed, the range's
+// (drainTo claims it), so portrange.Listen binds it as it is.
 func listenAgain(addr string) (net.Listener, error) {
 	for i := 0; ; i++ {
-		ln, err := net.Listen("tcp", addr)
+		ln, err := portrange.Listen("tcp", addr)
 		if err == nil || i == 40 {
 			return ln, err
 		}
