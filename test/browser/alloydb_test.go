@@ -129,6 +129,26 @@ func TestAlloyDBThroughThePage(t *testing.T) {
 	}
 }
 
+// alloyDBBusy is whether d, an AlloyDB cluster's page from the console API,
+// shows the cluster or one of its instances in a passing state, or the
+// cluster not Ready. A state is a status field's value, the cluster's in
+// the summary and each instance's in its row: the page also has a section
+// headed "Maintenance" (#2251), which is not a state. An instance's row
+// counts too: an Edit that restarts the instance (database flags,
+// connection pooling, advanced query insights) leaves the cluster Ready
+// and the instance in MAINTENANCE after the dialog has closed, and AlloyDB
+// Studio, like Google's, signs in only to a READY primary (#3034: a wait
+// that read the cluster's status alone opened Studio during the restart).
+func alloyDBBusy(d string) bool {
+	for _, s := range []string{"CREATING", "BOOTSTRAPPING", "MAINTENANCE", "PROMOTING", "UPDATING", "Creating", "Maintenance"} {
+		if strings.Contains(d, `"status":"`+s+`"`) || strings.Contains(d, `"Status":"`+s+`"`) ||
+			strings.Contains(d, `{"label":"Status","value":"`+s+`"}`) {
+			return true
+		}
+	}
+	return !strings.Contains(d, `{"label":"Status","value":"Ready"}`)
+}
+
 // TestAlloyDBReplicationAndTransfersThroughThePage (#2191), in the sql
 // shard, whose instance serves AlloyDB and Cloud Storage. On a cluster's
 // page: Export writes the postgres database to a Cloud Storage object,
@@ -158,19 +178,7 @@ func TestAlloyDBReplicationAndTransfersThroughThePage(t *testing.T) {
 	ready := func(name string) {
 		t.Helper()
 		deadline := time.Now().Add(8 * time.Minute)
-		// A state is a status field's value, the cluster's in the summary
-		// and each instance's in its row: the page also has a section
-		// headed "Maintenance" (#2251), which is not a state.
-		busy := func(d string) bool {
-			for _, s := range []string{"CREATING", "BOOTSTRAPPING", "MAINTENANCE", "PROMOTING", "UPDATING", "Creating", "Maintenance"} {
-				if strings.Contains(d, `"status":"`+s+`"`) || strings.Contains(d, `"Status":"`+s+`"`) ||
-					strings.Contains(d, `{"label":"Status","value":"`+s+`"}`) {
-					return true
-				}
-			}
-			return !strings.Contains(d, `{"label":"Status","value":"Ready"}`)
-		}
-		for d := detail(name); busy(d); d = detail(name) {
+		for d := detail(name); alloyDBBusy(d); d = detail(name) {
 			if time.Now().After(deadline) {
 				t.Fatalf("%s is not ready: %s", name, d)
 			}
