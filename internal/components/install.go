@@ -56,14 +56,21 @@ func httpFetch(ctx context.Context, url string) ([]byte, error) {
 }
 
 // kubectl runs kubectl --kubeconfig K ARGS, in kubectl's default context;
-// a call that acts in a namespace names it in args.
+// a call that acts in a namespace names it in args. Each call is one step
+// of up, which a failure fails: one that is safe to run again
+// (k8s.RetrySafe) runs again while the API server or etcd fails
+// transiently (k8s.IsTransient, #3101), within kubeRetry.
 func (i *Installer) kubectl(ctx context.Context, stdin string, args ...string) (string, error) {
 	inv := i.Kube
 	if inv == nil {
 		inv = k8s.Subprocess{}
 	}
-	return k8s.NewWith(inv, i.Kubeconfig, "", "").Do(ctx, stdin, args...)
+	return k8s.NewWith(inv, i.Kubeconfig, "", "").WithRetry(kubeRetry).Do(ctx, stdin, args...)
 }
+
+// kubeRetry is Installer.kubectl's retry of a transient failure; tests
+// shorten it.
+var kubeRetry = k8s.UpBackoff
 
 // logMu serializes logf: Start waits for the cluster's DNS in a goroutine
 // beside InstallBackends (#1781), and both log to the same Out.

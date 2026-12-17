@@ -204,6 +204,9 @@ type Runner struct {
 	kubeconfig string
 	context    string
 	namespace  string
+	// retry, when its Attempts is above one, runs a call again that
+	// failed transiently (RetryTransient); WithRetry sets it.
+	retry Backoff
 }
 
 // New returns a Runner over the real kubectl. An empty kubeconfig or context
@@ -215,6 +218,15 @@ func New(kubeconfig, kubeContext, namespace string) *Runner {
 // NewWith returns a Runner over inv, for tests.
 func NewWith(inv Invoker, kubeconfig, kubeContext, namespace string) *Runner {
 	return &Runner{inv: inv, kubeconfig: kubeconfig, context: kubeContext, namespace: namespace}
+}
+
+// WithRetry returns a copy of r whose calls that are RetrySafe run again,
+// within b, while they fail transiently (IsTransient): what a one-shot
+// kubectl during `up` uses (UpBackoff, #3101).
+func (r *Runner) WithRetry(b Backoff) *Runner {
+	c := *r
+	c.retry = b
+	return &c
 }
 
 // Namespace is the namespace every call acts in.
@@ -238,7 +250,8 @@ func (r *Runner) global(args ...string) []string {
 
 // run runs kubectl after the global flags and classifies a failure.
 func (r *Runner) run(ctx context.Context, stdin string, args ...string) (string, error) {
-	out, err := r.inv.Run(ctx, stdin, r.global(args...)...)
+	full := r.global(args...)
+	out, err := RetryTransient(ctx, r.retry, full, func() (string, error) { return r.inv.Run(ctx, stdin, full...) })
 	if err != nil {
 		return out, &Error{Reason: reasonOf(err.Error()), err: err}
 	}

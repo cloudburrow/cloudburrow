@@ -327,10 +327,10 @@ func (c *Cluster) setupGPU(ctx context.Context, progress func(string), offline b
 		if cc := gpus[0].ComputeCapability; cc != "" {
 			labels = append(labels, GPUComputeLabel+"="+cc)
 		}
-		if _, err := c.kubectl(ctx, labels...); err != nil {
+		if _, err := c.upKubectl(ctx, labels...); err != nil {
 			return nil, err
 		}
-		if _, err := c.kubectl(ctx, "annotate", "node", node, "--overwrite", GPUNameAnnotation+"="+gpus[0].Name); err != nil {
+		if _, err := c.upKubectl(ctx, "annotate", "node", node, "--overwrite", GPUNameAnnotation+"="+gpus[0].Name); err != nil {
 			return nil, err
 		}
 	}
@@ -344,7 +344,7 @@ func (c *Cluster) setupGPU(ctx context.Context, progress func(string), offline b
 	if err := os.WriteFile(manifest, []byte(DevicePluginManifest()), 0o600); err != nil {
 		return nil, err
 	}
-	if _, err := c.kubectl(ctx, "apply", "-f", manifest); err != nil {
+	if _, err := c.upKubectl(ctx, "apply", "-f", manifest); err != nil {
 		return nil, fmt.Errorf("apply NVIDIA's device plugin: %w", err)
 	}
 	progress("Waiting for the node to advertise " + GPUResource)
