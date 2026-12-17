@@ -91,7 +91,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sso v1.39.5
 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.44.5
 	github.com/aws/aws-sdk-go-v2/service/sts v1.53.0
-	github.com/aws/smithy-go v1.28.9
+	github.com/aws/smithy-go v1.29.0
 	github.com/beevik/etree v1.7.1
 	github.com/bufbuild/protocompile v0.14.1
 	github.com/chromedp/cdproto v0.158.4
