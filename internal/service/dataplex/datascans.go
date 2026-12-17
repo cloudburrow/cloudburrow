@@ -1334,8 +1334,10 @@ func (s *Server) Tick() {
 	}
 }
 
-// StartScheduler calls Tick every interval until ctx is done.
+// StartScheduler recovers the jobs a previous run of the instance left
+// unfinished, then calls Tick every interval until ctx is done.
 func (s *Server) StartScheduler(ctx context.Context, interval time.Duration) {
+	s.RecoverJobs()
 	go func() {
 		t := time.NewTicker(interval)
 		defer t.Stop()
@@ -1483,3 +1485,76 @@ func (s *Server) resetScans(project string) error {
 	}
 	return nil
 }
+
+// TableLister is a Warehouse that also lists a project's tables, for the
+// console's Table field.
+type TableLister interface {
+	Tables(ctx context.Context, project string) ([]string, error)
+}
+
+// Tables are a project's BigQuery tables as PROJECT.DATASET.TABLE, nil
+// when the warehouse cannot list them.
+func (s *Server) Tables(ctx context.Context, project string) []string {
+	s.mu.Lock()
+	wh := s.wh
+	s.mu.Unlock()
+	tl, ok := wh.(TableLister)
+	if !ok {
+		return nil
+	}
+	out, err := tl.Tables(ctx, project)
+	if err != nil {
+		return nil
+	}
+	return out
+}
+
+// RecoverJobs settles the jobs an instance stopped while they were in
+// flight: a PENDING job is queued again; a RUNNING or CANCELING one,
+// whose run was lost, ends FAILED, or CANCELLED when it was being
+// cancelled (UNVERIFIED: Google's jobs do not outlive their service).
+func (s *Server) RecoverJobs() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ks, err := s.st.List(keyPrefix + "datascan/")
+	if err != nil {
+		return
+	}
+	for _, k := range ks {
+		sc := &pb.DataScan{}
+		if err := s.load(k, sc); err != nil {
+			continue
+		}
+		r, _, err := s.parseScan(sc.GetName())
+		if err != nil {
+			continue
+		}
+		jks, jobs, err := s.scanJobs(r)
+		if err != nil {
+			continue
+		}
+		// Oldest first, so the queue keeps its order.
+		for i := len(jobs) - 1; i >= 0; i-- {
+			j := jobs[i]
+			switch j.GetState() {
+			case pb.DataScanJob_PENDING:
+				if _, running := s.running[r.key()][lastSegment(j.GetName())]; !running {
+					s.enqueue(r, sc, lastSegment(j.GetName()))
+				}
+			case pb.DataScanJob_RUNNING, pb.DataScanJob_CANCELING:
+				if _, running := s.running[r.key()][lastSegment(j.GetName())]; running {
+					continue
+				}
+				j.EndTime = s.ts()
+				if j.GetState() == pb.DataScanJob_CANCELING {
+					j.State, j.Message = pb.DataScanJob_CANCELLED, "The job was cancelled."
+				} else {
+					j.State, j.Message = pb.DataScanJob_FAILED, "The job did not finish: the instance stopped while it ran."
+				}
+				_ = s.save(jks[i], j)
+			}
+		}
+	}
+}
+
+func lastSegment(name string) string { return name[strings.LastIndex(name, "/")+1:] }

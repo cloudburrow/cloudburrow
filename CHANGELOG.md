@@ -46,12 +46,23 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 - Dataplex's API v1 is served on the Resource Manager port, over gRPC and JSON (#3041, first part). It covers lakes,
   zones and assets, created, updated and deleted through long-running operations, and the metadata API's entities
   and partitions, with Google's documented rules: ID formats, a zone ID unique in the project, immutable zone types,
-  update masks, etags and page sizes. Zone and asset discovery, data scans, the Universal Catalog, tasks and the other
+  update masks, etags and page sizes. Zone and asset discovery, the Universal Catalog, tasks and the other
   services answer UNIMPLEMENTED for now. The console has Dataplex Universal Catalog > Manage lakes, with lakes, zones,
   assets, entities and partitions.
 - Google's Dataplex: Convert Cloud Storage File Format and Dataplex JDBC Ingestion Flex Templates run with Google's
   own code. They read and register their entities and partitions through the instance's Dataplex API.
   Dataplex: Tier Data from BigQuery to Cloud Storage is not served yet.
+- Dataplex data quality and data profile scans run on the instance's BigQuery (#3064). A data quality scan checks
+  its rules (null, range, set, regex, uniqueness and statistic checks, SQL row and aggregate checks and SQL
+  assertions, with thresholds, ignore-null, debug queries and `${data()}`) over a row filter, a sample or the rows
+  added since the last job, and reports each rule's counts, a failing rows query and the scores of the job, its
+  dimensions and its columns. A data profile scan reports each column's null and distinct ratios, top values,
+  string lengths and number statistics with quartiles. Scans run on demand, on a cron schedule or once, one job
+  at a time, can be cancelled, export their results to a BigQuery table and mail their notification reports to
+  the instance's mail sink; GenerateDataQualityRules recommends rules from a profile. IAM checks each method's
+  `dataplex.datascans.*` permission, `getData` for the FULL view. The console has Dataplex Universal Catalog > Data
+  profiling & quality. Data discovery and documentation scans, rule templates and catalog publishing answer
+  UNIMPLEMENTED.
 
 ### Cloud DNS
 - A VM no longer gets NXDOMAIN, or public DNS's answer, for a name of a private zone just after the zone is made,

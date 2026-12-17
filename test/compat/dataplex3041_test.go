@@ -31,7 +31,12 @@ type dataplexClients struct {
 
 func newDataplexClients(t *testing.T, h *Harness) map[string]dataplexClients {
 	t.Helper()
-	ep := h.Endpoint(EnvResourceManager)
+	return newDataplexClientsAt(t, h, h.Endpoint(EnvResourceManager))
+}
+
+// newDataplexClientsAt are the clients on the Resource Manager port at ep.
+func newDataplexClientsAt(t *testing.T, h *Harness, ep string) map[string]dataplexClients {
+	t.Helper()
 	rest := []option.ClientOption{option.WithEndpoint("http://" + ep), option.WithoutAuthentication(), option.WithHTTPClient(&http.Client{})}
 	var g, r dataplexClients
 	var err error
@@ -73,7 +78,7 @@ func newDataplexClients(t *testing.T, h *Harness) map[string]dataplexClients {
 // reserved or project-wide taken zone ID, a zone without a type, a bucket
 // in two assets, an update without a mask, a lake or zone that still has
 // children, and discovery (not served yet) UNIMPLEMENTED; and the
-// DataScanService, not served yet, UNIMPLEMENTED.
+// project's data scans (#3064), none.
 func TestDataplexLakesZonesAssets(t *testing.T) {
 	h := New(t)
 	ctx := h.Context()
@@ -278,8 +283,9 @@ func TestDataplexLakesZonesAssets(t *testing.T) {
 			if o, err := c.lakes.GetOperation(ctx, &longrunningpb.GetOperationRequest{Name: dop.Name()}); err != nil || !o.GetDone() {
 				t.Errorf("GetOperation(%s) = %v, %v; want done", dop.Name(), o, err)
 			}
-			if _, err := c.scans.ListDataScans(ctx, &pb.ListDataScansRequest{Parent: parent}).Next(); quotaCode(err) != codes.Unimplemented {
-				t.Errorf("ListDataScans = %v; want UNIMPLEMENTED until data scans are served", err)
+			// Data scans are served (#3064): this project has none.
+			if _, err := c.scans.ListDataScans(ctx, &pb.ListDataScansRequest{Parent: parent}).Next(); !errors.Is(err, iterator.Done) {
+				t.Errorf("ListDataScans = %v; want no data scans", err)
 			}
 		})
 	}

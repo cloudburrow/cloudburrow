@@ -198,3 +198,36 @@ func (w dataplexWarehouse) Insert(ctx context.Context, project, dataset, table s
 	}
 	return nil
 }
+
+// Tables lists the project's tables (at most 500), for the console's
+// Create data scan forms.
+func (w dataplexWarehouse) Tables(ctx context.Context, project string) ([]string, error) {
+	c, err := w.client(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	var out []string
+	dit := c.Datasets(ctx)
+	for len(out) < 500 {
+		ds, err := dit.Next()
+		if errors.Is(err, iterator.Done) {
+			break
+		}
+		if err != nil {
+			return out, dpError(err)
+		}
+		tit := ds.Tables(ctx)
+		for len(out) < 500 {
+			t, err := tit.Next()
+			if errors.Is(err, iterator.Done) {
+				break
+			}
+			if err != nil {
+				return out, dpError(err)
+			}
+			out = append(out, project+"."+ds.DatasetID+"."+t.TableID)
+		}
+	}
+	return out, nil
+}

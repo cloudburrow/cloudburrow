@@ -101,7 +101,7 @@ var clusterScreens = []string{
 	// Billing (#2109), always served on the Resource Manager port.
 	// Dataplex's lakes (#3041), always served on the Resource Manager
 	// port.
-	"dataplex-lakes",
+	"dataplex-lakes", "dataplex-quality",
 	"billing", "billing-projects", "billing-budgets", "billing-pricing",
 	"documentai-overview", "documentai-gallery", "documentai", "speech-transcriptions", "speech-recognizers",
 	"speech-custom-classes", "speech-phrase-sets",

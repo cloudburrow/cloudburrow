@@ -703,6 +703,11 @@ const ROUTES = [
   // Dataplex Universal Catalog Manage lakes page").
   { path: "/dataplex/lakes", service: "dataplex-lakes", icon: "bigquery", title: "Manage lakes", kind: "Lake",
     section: "Databases", product: "dataplex", productTitle: "Dataplex Universal Catalog" },
+  // Its Data profiling & quality page (#3064), at Google's address
+  // (console.cloud.google.com/dataplex/govern/data-profiling-and-quality,
+  // read 2026-12-16: https://docs.cloud.google.com/dataplex/docs/use-data-profiling).
+  { path: "/dataplex/govern/data-profiling-and-quality", service: "dataplex-quality", icon: "bigquery", title: "Data profiling & quality",
+    kind: "Data scan", section: "Databases", product: "dataplex", productTitle: "Dataplex Universal Catalog" },
   // Dataproc on Compute Engine (#2162): clusters, jobs, workflow templates
   // and autoscaling policies, above Serverless as Google's Dataproc menu
   // has them.

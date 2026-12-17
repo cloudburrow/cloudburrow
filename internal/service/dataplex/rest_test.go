@@ -110,7 +110,11 @@ func TestTemplateRESTCalls(t *testing.T) {
 	if code, l := call("GET", "/v1/"+zone+"/entities/t1/partitions", ""); code != 200 || l["partitions"] != nil || l["nextPageToken"] != nil {
 		t.Fatalf("partitions.list %d %v", code, l)
 	}
-	if code, _ := call("GET", "/v1/"+parent+"/dataScans", ""); code != 501 {
-		t.Errorf("dataScans.list = %d, want 501", code)
+	// Data scans are served (#3064); the catalog is not yet.
+	if code, l := call("GET", "/v1/"+parent+"/dataScans", ""); code != 200 || l["dataScans"] != nil {
+		t.Errorf("dataScans.list = %d %v, want 200 and none", code, l)
+	}
+	if code, _ := call("GET", "/v1/"+parent+"/entryGroups", ""); code != 501 {
+		t.Errorf("entryGroups.list = %d, want 501", code)
 	}
 }

@@ -600,6 +600,8 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 	// port.
 	if d.dataplex != nil {
 		providers = append(providers, dataplexLakesProvider{srv: d.dataplex})
+		// Its Data profiling & quality page (#3064).
+		providers = append(providers, dataplexScansProvider{srv: d.dataplex, tables: d.dataplex.Tables})
 	}
 	// Billing (#2109): always served, on the Resource Manager port.
 	if d.billing != nil {

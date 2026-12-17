@@ -182,7 +182,7 @@ Every RPC and REST method of Google's surface for each API CloudBurrow serves, f
 opt-in whose licence only you may accept, so its tests never run on CI). Each service's page lists its
 501 methods and why.
 
-**4169 methods: 3763 tested, 404 501, 2 licence-gated, 0 missing.**
+**4169 methods: 3773 tested, 394 501, 2 licence-gated, 0 missing.**
 
 | API | Methods | Tested | 501 | Licence-gated | Missing |
 |---|---|---|---|---|---|
@@ -235,7 +235,7 @@ opt-in whose licence only you may accept, so its tests never run on CI). Each se
 | [Cloud Identity API (v1)](docs/surface/cloudidentity.md) | 70 | 70 | 0 | 0 | 0 |
 | [Cloud Asset Inventory API (v1)](docs/surface/cloudasset.md) | 23 | 23 | 0 | 0 | 0 |
 | [Cloud Quotas API (v1)](docs/surface/cloudquotas.md) | 8 | 8 | 0 | 0 | 0 |
-| [Dataplex Universal Catalog API (v1)](docs/surface/dataplex.md) | 130 | 27 | 103 | 0 | 0 |
+| [Dataplex Universal Catalog API (v1)](docs/surface/dataplex.md) | 130 | 37 | 93 | 0 | 0 |
 | [Cloud Billing API and Budget API (v1)](docs/surface/billing.md) | 18 | 18 | 0 | 0 | 0 |
 | [Site Verification API (v1)](docs/surface/siteverification.md) | 7 | 7 | 0 | 0 | 0 |
 | [Observability API (v1)](docs/surface/observability.md) | 51 | 51 | 0 | 0 | 0 |

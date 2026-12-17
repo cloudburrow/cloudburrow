@@ -2947,16 +2947,16 @@ dataplex	google.cloud.dataplex.v1.DataProductService/ListDataProducts	501	unimpl
 dataplex	google.cloud.dataplex.v1.DataProductService/RequestDataProductAccess	501	unimplemented	
 dataplex	google.cloud.dataplex.v1.DataProductService/UpdateDataAsset	501	unimplemented	
 dataplex	google.cloud.dataplex.v1.DataProductService/UpdateDataProduct	501	unimplemented	
-dataplex	google.cloud.dataplex.v1.DataScanService/CancelDataScanJob	501	unimplemented	
-dataplex	google.cloud.dataplex.v1.DataScanService/CreateDataScan	501	unimplemented	
-dataplex	google.cloud.dataplex.v1.DataScanService/DeleteDataScan	501	unimplemented	
-dataplex	google.cloud.dataplex.v1.DataScanService/GenerateDataQualityRules	501	unimplemented	
-dataplex	google.cloud.dataplex.v1.DataScanService/GetDataScan	501	unimplemented	
-dataplex	google.cloud.dataplex.v1.DataScanService/GetDataScanJob	501	unimplemented	
-dataplex	google.cloud.dataplex.v1.DataScanService/ListDataScanJobs	501	unimplemented	
-dataplex	google.cloud.dataplex.v1.DataScanService/ListDataScans	501	unimplemented	
-dataplex	google.cloud.dataplex.v1.DataScanService/RunDataScan	501	unimplemented	
-dataplex	google.cloud.dataplex.v1.DataScanService/UpdateDataScan	501	unimplemented	
+dataplex	google.cloud.dataplex.v1.DataScanService/CancelDataScanJob	tested	call	TestDataplexDataQualityScans
+dataplex	google.cloud.dataplex.v1.DataScanService/CreateDataScan	tested	call	TestDataplexDataQualityScans
+dataplex	google.cloud.dataplex.v1.DataScanService/DeleteDataScan	tested	call	TestDataplexDataQualityScans
+dataplex	google.cloud.dataplex.v1.DataScanService/GenerateDataQualityRules	tested	call	TestDataplexDataProfileScans
+dataplex	google.cloud.dataplex.v1.DataScanService/GetDataScan	tested	call	TestDataplexDataQualityScans
+dataplex	google.cloud.dataplex.v1.DataScanService/GetDataScanJob	tested	call	TestDataplexDataQualityScans
+dataplex	google.cloud.dataplex.v1.DataScanService/ListDataScanJobs	tested	call	TestDataplexDataQualityScans
+dataplex	google.cloud.dataplex.v1.DataScanService/ListDataScans	tested	call	TestDataplexDataQualityScans
+dataplex	google.cloud.dataplex.v1.DataScanService/RunDataScan	tested	call	TestDataplexDataQualityScans
+dataplex	google.cloud.dataplex.v1.DataScanService/UpdateDataScan	tested	call	TestDataplexDataQualityScans
 dataplex	google.cloud.dataplex.v1.DataTaxonomyService/CreateDataAttribute	501	unimplemented	
 dataplex	google.cloud.dataplex.v1.DataTaxonomyService/CreateDataAttributeBinding	501	unimplemented	
 dataplex	google.cloud.dataplex.v1.DataTaxonomyService/CreateDataTaxonomy	501	unimplemented	

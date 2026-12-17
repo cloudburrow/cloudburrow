@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -144,11 +145,16 @@ func (e *Enforcer) Interceptor(svc *Service) grpc.UnaryServerInterceptor {
 			return e.filterGRPC(ctx, svc, m, req, handler)
 		}
 		resources := fieldValues(msg.ProtoReflect(), m.Field)
+		byValue := m.ByValue != nil && m.ByValue.matches(scalarValue(msg.ProtoReflect(), m.ByValue.Field))
 		for _, resource := range resources {
 			if resource == "" && m.Optional {
 				continue
 			}
-			if err := e.Authorize(ctx, svc, bearer(ctx), m.PermissionOf(resource), resource); err != nil {
+			perm := m.PermissionOf(resource)
+			if byValue {
+				perm = m.ByValue.Permission
+			}
+			if err := e.Authorize(ctx, svc, bearer(ctx), perm, resource); err != nil {
 				return nil, err
 			}
 		}
@@ -411,11 +417,16 @@ func (e *Enforcer) HTTP(svc *Service, m *rest.Matcher, next http.Handler) http.H
 			}
 		}
 		resources := jsonResources(fields, raw, route.Body, row.Field)
+		byValue := row.ByValue != nil && row.ByValue.matches(jsonValue(r, raw, route.Body, row.ByValue.Field))
 		for _, resource := range resources {
 			if resource == "" && row.Optional {
 				continue
 			}
-			if err := e.Authorize(r.Context(), svc, Bearer(r.Header.Get("Authorization")), row.PermissionOf(resource), resource); err != nil {
+			perm := row.PermissionOf(resource)
+			if byValue {
+				perm = row.ByValue.Permission
+			}
+			if err := e.Authorize(r.Context(), svc, Bearer(r.Header.Get("Authorization")), perm, resource); err != nil {
 				WriteJSONStatus(w, err)
 				return
 			}
@@ -632,4 +643,78 @@ func jsonHas(raw []byte, body, path string) bool {
 		doc = v
 	}
 	return true
+}
+
+// scalarValue is the request's field at path as ByValue matches it: an
+// enum's value name, any other scalar as fmt writes it, "" when unset.
+func scalarValue(m protoreflect.Message, path string) string {
+	parts := strings.Split(path, ".")
+	for i, p := range parts {
+		fd := m.Descriptor().Fields().ByName(protoreflect.Name(p))
+		if fd == nil || fd.IsList() || fd.IsMap() || !m.Has(fd) {
+			return ""
+		}
+		if i < len(parts)-1 {
+			if fd.Kind() != protoreflect.MessageKind {
+				return ""
+			}
+			m = m.Get(fd).Message()
+			continue
+		}
+		v := m.Get(fd)
+		if fd.Kind() == protoreflect.EnumKind {
+			if ev := fd.Enum().Values().ByNumber(v.Enum()); ev != nil {
+				return string(ev.Name())
+			}
+			return fmt.Sprint(int32(v.Enum()))
+		}
+		if fd.Kind() == protoreflect.MessageKind {
+			return ""
+		}
+		return fmt.Sprint(v.Interface())
+	}
+	return ""
+}
+
+// jsonValue is a JSON request's field at path as ByValue matches it: its
+// query parameter (lowerCamel or as written), else its body's value.
+func jsonValue(r *http.Request, raw []byte, body, path string) string {
+	q := r.URL.Query()
+	for _, k := range []string{lowerCamel(path), path} {
+		if v := q.Get(k); v != "" {
+			return v
+		}
+	}
+	if body == "" || len(raw) == 0 {
+		return ""
+	}
+	var doc any
+	if json.Unmarshal(raw, &doc) != nil {
+		return ""
+	}
+	parts := strings.Split(path, ".")
+	if body != "*" {
+		if parts[0] != body {
+			return ""
+		}
+		parts = parts[1:]
+	}
+	for _, p := range parts {
+		m, ok := doc.(map[string]any)
+		if !ok {
+			return ""
+		}
+		v, ok := m[lowerCamel(p)]
+		if !ok {
+			v = m[p]
+		}
+		doc = v
+	}
+	switch x := doc.(type) {
+	case string:
+		return x
+	case float64, bool:
+		return fmt.Sprint(x)
+	}
+	return ""
 }
