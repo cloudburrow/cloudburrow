@@ -3490,6 +3490,9 @@ gke	c	TestGKENodeLocalDNSDefault2880	360
 # 406 s in main run 49221467433 and past its part's 480 s in 49234822310 (crossservice 2/35, a part of its own); split in two, a VMDK and a
 # VHD, each planned at 300: TestComputeImageImportFromCloudStorageThroughTheGoClient's 278 s (the same raw disk made, imported and booted
 # once) and the virtual disk's writing and upload, until a CI run gives their own.
+# #3121 (2026-12-17): the VMDK one ran 213 to 328 s in main runs 49942834446 to 50096994316 and past its part's 5m24s in 50117738506
+# (crossservice 3/38), its VM booted: each of the three built the debian-12 VM image from nothing (about two minutes) though the part had
+# the vm-images job's tar. buildVMImage now loads that tar, as the instance does; the rows stay at 300 until CI runs give the new times.
 crossservice	c	TestComputeImageImportFromAVirtualDiskThroughTheGoClient	300
 crossservice	c	TestComputeImageImportFromAVHDThroughTheGoClient	300
 # #2971 (2026-12-14): every row re-timed from the --- PASS lines (a test's own, or its subtests' where longer) in main
