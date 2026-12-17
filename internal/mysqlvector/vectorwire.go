@@ -56,6 +56,15 @@ type hooks struct {
 	nearest    func(db, tbl string) nearestInfo
 	withColumn func(tables []vecTable, col string) []vecTable
 	session    *sessionDB
+	// noVector is a server with cloudsql_vector off, whose statements are
+	// not rewritten (#3047).
+	noVector bool
+	// skipHandshake is skipHandshakeCommand's body on a server with
+	// skip_character_set_client_handshake on MySQL 8.4 (#3047), sent
+	// again on up once a COM_CHANGE_USER is answered OK (reinit).
+	skipHandshake []byte
+	reinit        atomic.Bool
+	up            io.Writer
 }
 
 // sessionDB is a session's current database, as the front follows it
@@ -206,6 +215,9 @@ func armOf(q, out string) *stmtArm {
 // a table with a vector index, or modifies a column of a table with a
 // vector embedding column (#2716), checked (guardVectorDDL).
 func (h *hooks) rewriteStatement(q string) (out string, changed bool, err *VectorError) {
+	if h.noVector {
+		return q, false, nil
+	}
 	src := q
 	nq, near, nerr := rewriteNearest(q, nearestLookup{sessionDB: h.session.get(), info: h.nearest, withColumn: h.withColumn})
 	if nerr != nil {
@@ -310,6 +322,9 @@ func (h *hooks) command(body []byte, caps uint32) ([]byte, *VectorError) {
 		if body[0] == myComChangeUser {
 			if db, ok := changeUserDB(body, caps); ok {
 				h.session.change(db)
+			}
+			if h.skipHandshake != nil {
+				h.reinit.Store(true)
 			}
 		}
 		return body, nil
@@ -416,6 +431,17 @@ func copyReplies(toClient io.Writer, up io.Reader, caps uint32, h *hooks) error 
 					id = binary.LittleEndian.Uint32(pkt[5:])
 				}
 				h.stmts.prepared(okPrep, id)
+			}
+		}
+		if n > 0 && (pkt[4] == 0x00 || pkt[4] == 0xff) && h.reinit.Swap(false) && pkt[4] == 0x00 && h.up != nil {
+			// A COM_CHANGE_USER's OK (#3047): the session's character
+			// sets are the server's again before the client learns of
+			// it; the client sends nothing until then.
+			if _, err := h.up.Write(myPacket(0, h.skipHandshake)); err != nil {
+				return err
+			}
+			if _, err := readRawPacket(r); err != nil {
+				return err
 			}
 		}
 		if _, err := toClient.Write(pkt); err != nil {

@@ -196,14 +196,16 @@ func TestCompatRetryTakesOnlyRefusedParts2902(t *testing.T) {
 		t.Fatal("the compat job has no \"Check the time setup left\" step")
 	}
 
-	// Both "setup ran long" gates refuse through compat-refusal.sh, which
-	// decides whether the part may be retried; none fails on its own.
+	// Both "setup ran long" gates, and the walk-through phase that could
+	// not start its test in time (#3048), refuse through
+	// compat-refusal.sh, which decides whether the part may be retried;
+	// none fails on its own.
 	ci := readWorkflow(t, "ci.yml")
-	if n := strings.Count(ci, "scripts/compat-refusal.sh refuse \"setup took "); n != 2 {
-		t.Errorf("ci.yml calls compat-refusal.sh refuse at %d gates, want 2", n)
+	if n := strings.Count(ci, "scripts/compat-refusal.sh refuse \"setup took "); n != 3 {
+		t.Errorf("ci.yml calls compat-refusal.sh refuse at %d gates, want 3", n)
 	}
-	if n := strings.Count(ci, ". The tests were not started.\" || exit 1\n"); n != 2 {
-		t.Errorf("%d gates fail when compat-refusal.sh refuses the retry, want 2", n)
+	if n := strings.Count(ci, ". The tests were not started.\" || exit 1\n"); n != 3 {
+		t.Errorf("%d gates fail when compat-refusal.sh refuses the retry, want 3", n)
 	}
 	if strings.Contains(ci, "::error title=setup ran long::") {
 		t.Error("ci.yml fails a part as \"setup ran long\" without asking compat-refusal.sh whether it may be retried")
