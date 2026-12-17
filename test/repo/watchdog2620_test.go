@@ -36,10 +36,14 @@ const watchdogGoMargin = 30
 
 type deadlineJob struct{ file, id string }
 
-// The jobs that start an instance and run a suite on it: each has the
-// deadlines and its test steps the watchdog.
+// The jobs that start an instance and run a suite on it, and ci.yml's race
+// unit jobs (#3125: main run 50141835589's macOS rest-6 ran out the job's
+// 15 minutes with its go test's 12m timeout not yet due, and uploaded no
+// log): each has the deadlines and its test steps the watchdog.
 var watchdogJobs = []deadlineJob{
 	{"ci.yml", "compat"},
+	{"ci.yml", "unit"},
+	{"ci.yml", "unit-cli"},
 	{"nightly-sql-ephemeral.yml", "sql-ephemeral"},
 	{"nightly-sql-ephemeral.yml", "spark"},
 	{"nightly-sql-ephemeral.yml", "dataflow"},
@@ -257,6 +261,32 @@ echo reached
 		}
 		if strings.Contains(out, "reached") || strings.Contains(out, "Running: TestQuick") {
 			t.Errorf("the step went on, or named a test that had passed:\n%s", out)
+		}
+		if took > 20*time.Second {
+			t.Errorf("the step took %s, past its deadline's 3 s and the watchdog's stop", took)
+		}
+	})
+	t.Run("a hung test with no -v log", func(t *testing.T) {
+		// ci.yml's unit steps (#3125): go test without -v, so no log
+		// names the running test; the error points at the stacks, which
+		// do, and never says the hang is outside the tests.
+		out, took := step(t, `
+watchdog_start
+./hang.test -test.timeout 1h
+echo reached
+`)
+		for _, want := range []string{
+			"::error title=step deadline (#2620)::",
+			"Running: the tests of the test binaries below (no -v log names them)",
+			"SIGQUIT",
+			"hang.TestHangs(",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("the step's output has no %q:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "reached") || strings.Contains(out, "the hang is outside the test binaries") {
+			t.Errorf("the step went on, or put the hang outside its test binary:\n%s", out)
 		}
 		if took > 20*time.Second {
 			t.Errorf("the step took %s, past its deadline's 3 s and the watchdog's stop", took)
