@@ -710,13 +710,18 @@ func (f front) replace(w http.ResponseWriter, r *http.Request, q queryOptions, c
 			}
 		}
 	}
-	f.send(r, http.MethodDelete, tablePath(dataset, table), nil)
+	// No other request reaches the engine from the deletion until the
+	// statement is answered: each reads the old table or the new one, as
+	// in BigQuery (replacegate.go, #3122).
+	held, release := gateOf(r).hold(r)
+	f.send(held, http.MethodDelete, tablePath(dataset, table), nil)
+	rec := newRecorder()
+	f.forward(rec, held, jobText{query: q.Query})
+	release()
 	if !hasHistory {
-		f.forward(w, r, jobText{query: q.Query})
+		rec.copyTo(w)
 		return
 	}
-	rec := newRecorder()
-	f.forward(rec, r, jobText{query: q.Query})
 	if (rec.status == 0 || rec.status == http.StatusOK) && !jobFailed(rec) {
 		if st, got := f.get(r, tablePath(dataset, table)); st == http.StatusOK {
 			if msg := f.carryHistory(r, quotePath([]string{saved.DatasetID, saved.TableID}), dataset, table,

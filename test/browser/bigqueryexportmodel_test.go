@@ -51,12 +51,11 @@ func TestBigQueryExportModelThroughThePage(t *testing.T) {
 			t.Fatalf("%s through the console API = %d: %s", stmt, code, body)
 		}
 	}
-	// exported reports whether gs://bucket/dir/saved_model.pb is there.
+	// exported reports whether gs://bucket/dir/saved_model.pb is there. The
+	// dialog closes once the export job has started (#3126), as Google's
+	// does, so the job may still be writing: it waits for the file.
 	exported := func(dir string) bool {
-		v := url.Values{"project": {project}, "name": {"_details", bucket, dir + "/saved_model.pb"}}
-		code, body := consoleDo(t, http.MethodGet, "/api/detail/storage?"+v.Encode(), "")
-		var d struct{ Unavailable string }
-		return code == http.StatusOK && json.Unmarshal([]byte(body), &d) == nil && d.Unavailable == ""
+		return exportWritten(t, project, bucket, dir+"/saved_model.pb")
 	}
 	modelPage := "/bigquery/" + ds + "/models/m" + q
 	formOpen := `document.querySelector(".modal.is-open #f-uri") !== null`
@@ -139,12 +138,10 @@ func TestBigQueryExportTransformModelThroughThePage(t *testing.T) {
 			t.Fatalf("%s through the console API = %d: %s", stmt, code, body)
 		}
 	}
-	// exported reports whether gs://bucket/path is there.
+	// exported reports whether gs://bucket/path is there, once the export
+	// job the dialog started has written it (#3126).
 	exported := func(path string) bool {
-		v := url.Values{"project": {project}, "name": {"_details", bucket, path}}
-		code, body := consoleDo(t, http.MethodGet, "/api/detail/storage?"+v.Encode(), "")
-		var d struct{ Unavailable string }
-		return code == http.StatusOK && json.Unmarshal([]byte(body), &d) == nil && d.Unavailable == ""
+		return exportWritten(t, project, bucket, path)
 	}
 	modelPage := "/bigquery/" + ds + "/models/m" + q
 	formOpen := `document.querySelector(".modal.is-open #f-uri") !== null`
@@ -186,4 +183,21 @@ func TestBigQueryExportTransformModelThroughThePage(t *testing.T) {
 				`[...document.querySelectorAll("#view .page-actions button")].find((b) => b.textContent.trim() === "Export model").click()`},
 		})
 	})
+}
+
+// exportWritten reports whether gs://bucket/path is there, waiting for it
+// as long as an export job may run (exportModel's job, which the dialog
+// leaves running in Job history, as Google's console does, #3126).
+func exportWritten(t *testing.T, project, bucket, path string) bool {
+	v := url.Values{"project": {project}, "name": {"_details", bucket, path}}
+	for deadline := time.Now().Add(10 * time.Minute); ; time.Sleep(time.Second) {
+		code, body := consoleDo(t, http.MethodGet, "/api/detail/storage?"+v.Encode(), "")
+		var d struct{ Unavailable string }
+		if code == http.StatusOK && json.Unmarshal([]byte(body), &d) == nil && d.Unavailable == "" {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+	}
 }

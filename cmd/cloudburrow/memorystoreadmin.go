@@ -782,7 +782,9 @@ func (p *memorystoreProvisioner) RemoveRoles(ctx context.Context, base string) e
 }
 
 // Exec runs argv in the server's container, with stdin: the file copies
-// and server processes import and export run (#1384).
+// and server processes import and export run (#1384). stdin, when not nil,
+// is held open until argv ends (redisadmin.Shell): the end of an exec's
+// stdin can overtake its last bytes, and a copy arrived empty (#3124).
 func (p *memorystoreProvisioner) Exec(ctx context.Context, server string, stdin []byte, argv ...string) ([]byte, error) {
 	select {
 	case <-p.ready:
@@ -790,10 +792,11 @@ func (p *memorystoreProvisioner) Exec(ctx context.Context, server string, stdin 
 		return nil, ctx.Err()
 	}
 	args := append([]string{"-n", p.cfg.Cluster.Namespace, "exec"}, "deployment/"+server)
-	if stdin != nil {
-		args = append(args, "-i")
+	if stdin == nil {
+		out, err := p.installer.Kubectl(ctx, append(append(args, "--"), argv...)...)
+		return []byte(out), err
 	}
-	out, err := p.installer.KubectlIn(ctx, string(stdin), append(append(args, "--"), argv...)...)
+	out, err := p.installer.KubectlHeld(ctx, stdin, append(append(args, "-i", "--"), argv...)...)
 	return []byte(out), err
 }
 

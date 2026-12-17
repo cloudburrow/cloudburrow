@@ -2,7 +2,8 @@
 # watchdog.sh: a test step's deadline, enforced before the job's (#2620).
 # Sourced by every step that starts an instance and runs a suite on it
 # (ci.yml's compat job, nightly-sql-ephemeral.yml's, functions.yml's and
-# arm64.yml's cluster job; test/repo's TestTestStepsEndBeforeTheJobTimeout2620).
+# arm64.yml's cluster job; test/repo's TestTestStepsEndBeforeTheJobTimeout2620),
+# and by ci.yml's unit and unit-cli race steps (#3125).
 #
 # Main run 47796761772's memorystore 5/16 hung in "Start an instance and
 # run the compatibility suite" until the job's timeout-minutes cancelled it:
@@ -138,16 +139,25 @@ _watchdog_run() {
   # end the watchdog before its SIGKILL.
   trap '' TERM INT
   running=$(_watchdog_running "$@")
-  elapsed=""
-  [ -z "$start" ] || elapsed=", $(( $(date +%s) - start )) s into the job"
-  echo "::error title=step deadline (#2620)::the step was still running at its deadline ($(date -u +%T)${elapsed}, $WATCHDOG_RESERVE s before the job's timeout-minutes) and is stopped so the logs and diagnostics upload. Running: ${running:-no test: the hang is outside the test binaries, see the processes below}" >&2
-  echo "== watchdog: the step's processes ($(_watchdog_mem))" >&2
-  # shellcheck disable=SC2046
-  _watchdog_ps $(_watchdog_tree "$step" "$self") >&2
   tests=""
   for p in $(_watchdog_tree "$step" "$self"); do
     case "$(ps -o comm= -p "$p" 2>/dev/null)" in *.test) tests+=" $p" ;; esac
   done
+  # A step with no -v log (ci.yml's unit and unit-cli, #3125) cannot name
+  # its running tests, but its test binaries' stacks below do.
+  if [ -z "$running" ]; then
+    if [ -n "$tests" ] && [ $# -eq 0 ]; then
+      running="the tests of the test binaries below (no -v log names them): see each one's goroutine stacks"
+    else
+      running="no test: the hang is outside the test binaries, see the processes below"
+    fi
+  fi
+  elapsed=""
+  [ -z "$start" ] || elapsed=", $(( $(date +%s) - start )) s into the job"
+  echo "::error title=step deadline (#2620)::the step was still running at its deadline ($(date -u +%T)${elapsed}, $WATCHDOG_RESERVE s before the job's timeout-minutes) and is stopped so the logs and diagnostics upload. Running: $running" >&2
+  echo "== watchdog: the step's processes ($(_watchdog_mem))" >&2
+  # shellcheck disable=SC2046
+  _watchdog_ps $(_watchdog_tree "$step" "$self") >&2
   if [ -n "$tests" ]; then
     echo "== watchdog: SIGQUIT to the test binaries ($tests ): each prints every goroutine's stack" >&2
     # shellcheck disable=SC2086

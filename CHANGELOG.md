@@ -958,6 +958,13 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   installer, and the 7 packages of the Functions Framework's lockfile. Under `up --offline` a Ruby
   or PHP build runs the mirror beside it: the build resolves those hosts to it, and trusts a CA
   made for that one build (`SSL_CERT_FILE`). Other gems still need the network or `vendor/cache`.
+- CI: the Compute Engine image import tests load the debian-12 VM image from the vm-images job's tar
+  (`CLOUDBURROW_VM_IMAGES`), as the instance does, instead of building it from nothing (#3121).
+  `TestComputeImageImportFromAVirtualDiskThroughTheGoClient` ran 213 to 328 s in main runs and
+  timed out its crossservice 3/38 part in main run 50117738506 with its VM already booted. No
+  operation hung: the import, the disk's copy and the boot each finished, and the test's own
+  `docker build` used most of the 2m47s before the import began. The same image is used either way,
+  since its tag is named by its build's inputs. The image is still built when there is no tar.
 - CI: the compat parts' "setup ran long" gate after `up` counts the part's browser tests as well as
   its compat tests, since both still have to run on the instance. Main run 49268166348's run 21/29
   had a slow runner: setup took 216 s and `up` 230 s. The gate passed it with 309 s left for 297 s
@@ -1034,6 +1041,15 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Memorystore for Redis: a self-service maintenance no longer leaves an empty snapshot file in the new server
+  pod. The copy reads exactly the file's size and keeps kubectl's stdin open until the exec ends, so the
+  close of stdin can no longer overtake the data (#3124).
+- BigQuery: `CREATE OR REPLACE TABLE` on an existing table is never seen half done. A query that arrives while
+  the old table is being replaced reads the old table or the new one, never "Not found" (#3122).
+- Console: Export model on a BigQuery model page starts the extract job and closes the dialog while the job
+  runs, as Google's console does, instead of failing with 400 when the export took over 60 seconds (#3126).
+- CI: the unit and unit-cli jobs record step deadlines and run the watchdog, so a hung unit test leaves its
+  goroutine stacks in the log before the 15-minute job limit (#3125).
 - Memorystore for Redis: a Standard tier maintenance waits up to 10 seconds for a replica to reach the primary's
   replication offset before it fails over, as a planned failover does, so a write acknowledged just before the
   maintenance is not lost (#3115).

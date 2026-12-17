@@ -30,7 +30,10 @@ import (
 // imports a file of the instance's version or older.
 
 // Shell runs a program in a created instance's server's container: the
-// file copies and server processes import and export need.
+// file copies and server processes import and export need. A program given
+// stdin (not nil) must end by itself once it has read len(stdin) bytes: its
+// stdin may stay open until it ends, as the provisioner's exec holds it so
+// that the end of stdin cannot overtake the data (#3124).
 type Shell interface {
 	Exec(ctx context.Context, server string, stdin []byte, argv ...string) ([]byte, error)
 }
@@ -265,13 +268,18 @@ func bounded(ctx context.Context, d time.Duration, exec func(context.Context) ([
 // through the exec stream's stdin can end short, and a short RDB file reads
 // as a corrupt one (main run 38919188966), or not end at all (main run
 // 49234822310, #2620). A short or hung copy is made once more.
+//
+// The copy reads exactly len(data) bytes (copyCommand), not to the end of
+// stdin: the exec's stdin is held open until it ends (Shell), since an end
+// of stdin that overtook the data left the file empty, twice in a row, in
+// main run 50141835589 (#3124).
 func copyWhole(ctx context.Context, sh Shell, server, file string, data []byte) error {
 	want := strconv.Itoa(len(data))
 	got := ""
 	var hung error
 	for range 2 {
 		if _, err := bounded(ctx, copyTimeout(len(data)), func(ctx context.Context) ([]byte, error) {
-			return sh.Exec(ctx, server, data, "sh", "-c", "cat > "+file)
+			return sh.Exec(ctx, server, data, "sh", "-c", copyCommand(file, len(data)))
 		}); err != nil {
 			if !errors.Is(err, errExecTimeout) {
 				return fmt.Errorf("copy the file to the server: %w", err)
@@ -294,6 +302,12 @@ func copyWhole(ctx context.Context, sh Shell, server, file string, data []byte) 
 		return fmt.Errorf("copy the file to the server: %w", hung)
 	}
 	return fmt.Errorf("copy the file to the server: %s of its %s bytes arrived", got, want)
+}
+
+// copyCommand is the shell command that writes the n bytes of its stdin to
+// file and ends once it has read them, whether or not stdin ends.
+func copyCommand(file string, n int) string {
+	return "head -c " + strconv.Itoa(n) + " > " + file
 }
 
 // rdbError is what check-rdb found wrong: the lines of its report between
