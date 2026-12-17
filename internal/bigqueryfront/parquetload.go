@@ -321,6 +321,11 @@ func (f front) carryOutParquet(r *http.Request, plan *pqPlan, rows *os.File) str
 		}
 		return copyIn()
 	case pqLoadTruncate, pqLoadTruncateData:
+		// The table is not seen empty between the two statements
+		// (replacegate.go, #3130).
+		var release func()
+		r, release = gateOf(r).hold(r) // copyIn's too
+		defer release()
 		if msg := f.runDML(r, "DELETE FROM "+quotePath([]string{ds, plan.dest.TableID})+" WHERE TRUE"); msg != "" {
 			return msg
 		}
@@ -330,7 +335,10 @@ func (f front) carryOutParquet(r *http.Request, plan *pqPlan, rows *os.File) str
 		}
 		return ""
 	}
-	// pqLoadAdd and pqLoadReplace: the table is made again.
+	// pqLoadAdd and pqLoadReplace: the table is made again, which no
+	// other request sees half done (replacegate.go, #3130).
+	r, release := gateOf(r).hold(r)
+	defer release()
 	f.send(r, http.MethodDelete, tablePath(ds, plan.dest.TableID), nil)
 	if msg := f.makeParquetTable(r, plan.dest, schema, carriedTableProperties(plan.table, plan.kind != pqLoadReplace)); msg != "" {
 		keep = true

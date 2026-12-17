@@ -17,8 +17,8 @@ import (
 
 // tablesEmulator is an emulator of tables and DML for the Parquet loads
 // the front carries out itself: it keeps tables (tables.insert, get,
-// patch, delete) and records every statement sent to jobs.query, which it
-// answers as done. A table's rows are not kept; nonEmpty names the tables
+// patch, update, delete) and records every statement sent to jobs.query,
+// which it answers as done. A table's rows are not kept; nonEmpty names the tables
 // a SELECT 1 ... LIMIT 1 finds a row in.
 type tablesEmulator struct {
 	mu       sync.Mutex
@@ -83,6 +83,11 @@ func (e *tablesEmulator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			for k, v := range p {
 				t[k] = v
 			}
+			writeJSON(w, 200, t)
+		case http.MethodPut: // tables.update (a materialized view's definition, #3130)
+			var t map[string]any
+			_ = json.Unmarshal(b, &t)
+			e.tables[id] = t
 			writeJSON(w, 200, t)
 		case http.MethodDelete:
 			delete(e.tables, id)

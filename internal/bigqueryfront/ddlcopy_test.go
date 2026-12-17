@@ -645,4 +645,12 @@ func TestCopyJobs(t *testing.T) {
 		// #1764: read in its own project; the fake has no such table.
 		t.Errorf("a table of another project: %d %v, %v", code, got, e.log)
 	}
+
+	// WRITE_TRUNCATE makes the destination again, which a concurrent
+	// read does not see missing (#3130, replacegaps_test.go).
+	gap := newGapHold(setup(), creates("full"))
+	gh := Wrap(gap)
+	checkSeenWhole(t, "WRITE_TRUNCATE", gh, gap, asyncRequest(gh, "POST", base+"/jobs",
+		job("jt", []string{"ds.s"}, "ds.full", `,"writeDisposition":"WRITE_TRUNCATE"`)),
+		"DELETE "+tablesBase+"full", tablesBase+"full", http.StatusOK)
 }

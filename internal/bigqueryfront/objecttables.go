@@ -706,6 +706,7 @@ func (f front) createObjectTable(r *http.Request, dataset, table string, s objec
 		return "", nil, code, msg
 	}
 	op = "CREATE"
+	refresh := f.refreshObjectTable
 	if status, _ := f.get(r, tablePath(dataset, table)); status == http.StatusOK {
 		switch {
 		case s.ifNotExists:
@@ -713,6 +714,17 @@ func (f front) createObjectTable(r *http.Request, dataset, table string, s objec
 		case !s.replace:
 			return "", nil, 409, fmt.Sprintf("Already Exists: Table %s:%s.%s", project, dataset, table)
 		}
+		// No other request reaches the engine from the deletion until the
+		// new object table is made and read: each reads the old one or the
+		// new one (replacegate.go, #3130). The refresh lock is taken
+		// first: a refresh of another object table holds it while its
+		// statements wait at the gate.
+		f.objects.refresh.Lock()
+		defer f.objects.refresh.Unlock()
+		refresh = f.refreshObjectTableLocked
+		var release func()
+		r, release = gateOf(r).hold(r)
+		defer release()
 		if st, body := f.send(r, http.MethodDelete, tablePath(dataset, table), nil); st/100 != 2 {
 			return "", nil, st, errorMessage(body, st)
 		}
@@ -750,7 +762,7 @@ func (f front) createObjectTable(r *http.Request, dataset, table string, s objec
 	f.objects.put(key, ot)
 	// "autopopulated when the object table is created": the first read;
 	// a refusal (the service account's access) is the queries' to report.
-	if code, msg := f.refreshObjectTable(r, key); code != 0 && f.objects.logf != nil {
+	if code, msg := refresh(r, key); code != 0 && f.objects.logf != nil {
 		f.objects.logf("bigquery front: object table %s.%s: %s", dataset, table, msg)
 	}
 	_, meta = f.decoratedObjectTable(r, dataset, table)
@@ -855,6 +867,12 @@ func (f front) checkBucketAccess(r *http.Request, project, sa, bucket string) (i
 func (f front) refreshObjectTable(r *http.Request, key string) (int, string) {
 	f.objects.refresh.Lock()
 	defer f.objects.refresh.Unlock()
+	return f.refreshObjectTableLocked(r, key)
+}
+
+// refreshObjectTableLocked is refreshObjectTable when the caller holds
+// f.objects.refresh.
+func (f front) refreshObjectTableLocked(r *http.Request, key string) (int, string) {
 	f.objects.mu.Lock()
 	ot, ok := f.objects.m[key]
 	f.objects.mu.Unlock()

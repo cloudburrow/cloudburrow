@@ -437,6 +437,10 @@ func (f front) copyJob(w http.ResponseWriter, r *http.Request, c *copyConfig) {
 		if err = f.makeTableWith(r, scratch, sources[0].schema, partitionExtra(sources, nil)); err == "" {
 			defer f.send(r, http.MethodDelete, tablePath(scratch.DatasetID, scratch.TableID), nil)
 			if err = f.insertSelect(r, scratch, sources); err == "" {
+				// No other request reaches the engine from the deletion
+				// until the table holds the rows: each reads the old
+				// table or the new one (replacegate.go, #3130).
+				r, release := gateOf(r).hold(r)
 				in.send(r, http.MethodDelete, tablePath(dest.ref.DatasetID, dest.ref.TableID), nil)
 				// The destination keeps its own partitioning and clustering,
 				// which match the source's or, of a partitioned source into
@@ -448,6 +452,7 @@ func (f front) copyJob(w http.ResponseWriter, r *http.Request, c *copyConfig) {
 					err = f.insertSelect(r, dest.ref, []copyTable{{ref: scratch, fields: sources[0].fields,
 						partitionTime: sources[0].partitionTime}})
 				}
+				release()
 			}
 		}
 	}

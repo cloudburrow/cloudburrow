@@ -126,6 +126,10 @@ func (f front) renameLoadedColumns(r *http.Request, ref tableRef, raw json.RawMe
 		fl.Name = names[i]
 		renamed[i] = fl
 	}
+	// No other request reaches the engine from the deletion until the
+	// table is whole again (replacegate.go, #3130).
+	r, release := gateOf(r).hold(r)
+	defer release()
 	f.send(r, http.MethodDelete, tablePath(ref.DatasetID, ref.TableID), nil)
 	if why := f.makeTable(r, ref, schema); why != "" {
 		return nil, why + "; the loaded rows are in " + scratch.DatasetID + "." + scratch.TableID
