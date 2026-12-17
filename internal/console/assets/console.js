@@ -5066,12 +5066,38 @@ async function renderDetail(view, route, resourcePath) {
 
   const panel = el("div", { class: "tab-panel", id: "detail-panel", role: "tabpanel" });
 
-  const drawPanel = () => drawSectionInto(panel, sections[current]);
+  // A group whose members are stacked (Section.Stacked, #3102) draws them
+  // all in its tab, one after another under their labels, each with its
+  // own actions and no strip: Google's Dataform Releases & Scheduling tab
+  // has a Release configurations and a Workflow configurations section,
+  // each with its Create.
+  const groupOf = (section) => section.group ? sections.filter((s) => s.group === section.group) : [section];
+  const stacked = (section) => !!section.group && groupOf(section).some((s) => s.stacked);
+  const drawPanel = () => {
+    const section = sections[current];
+    if (!stacked(section)) return drawSectionInto(panel, section);
+    const parts = groupOf(section).map((m) => ({ m, body: el("div", { class: "group-member-body" }) }));
+    setChildren(panel, ...parts.map(({ m, body }) =>
+      el("section", { class: "group-member", id: `member-${m.id}`, "aria-labelledby": `member-heading-${m.id}` },
+        el("h2", { class: "group-member-heading", id: `member-heading-${m.id}`, text: m.label }), body)));
+    // Each member's list keeps refreshing: one poll runs all of theirs.
+    const ticks = [];
+    for (const { m, body } of parts) {
+      drawSectionInto(body, m);
+      if (LIST_POLL_TICK) ticks.push(LIST_POLL_TICK);
+    }
+    if (ticks.length) registerListPoll(() => ticks.forEach((tick) => tick()));
+    // An address naming a later member (?tab=workflows) opens the tab at it.
+    if (section !== groupOf(section)[0]) {
+      const at = document.getElementById(`member-${section.id}`);
+      if (at) at.scrollIntoView({ block: "start" });
+    }
+  };
   // groupStrip is the strip inside a grouped section's tab (#1845): its
   // group's members by their labels, the one shown selected. Null for a
-  // section in no group.
+  // section in no group, and for a stacked group, which has no strip.
   const groupStrip = (section) => {
-    if (!section.group) return null;
+    if (!section.group || stacked(section)) return null;
     const members = sections.map((s, i) => [s, i]).filter(([s]) => s.group === section.group);
     return el("div", { class: "tab-strip sub-tabs", role: "tablist", "aria-label": `${section.group} tabs` },
       ...members.map(([s, i]) => el("button", {
@@ -5916,7 +5942,8 @@ async function renderDetail(view, route, resourcePath) {
     setChildren(headerActions(crumb), el("div", { class: "page-actions" }, ...pageActions));
   }
 
-  panel.setAttribute("aria-labelledby", `tab-${sections[current].id}`);
+  // A group's tab is its first member's (#3095).
+  panel.setAttribute("aria-labelledby", `tab-${groupOf(sections[current])[0].id}`);
   setChildren(view, ...header, data.sideNav && strip
     ? el("div", { class: "detail-with-nav side-nav-layout" }, strip, panel) : panel);
   drawPanel();

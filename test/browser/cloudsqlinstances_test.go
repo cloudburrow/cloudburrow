@@ -344,8 +344,10 @@ func (p *tab) findAction(label string) string {
 		for (const t of document.querySelectorAll("#view .tab-strip:not(.sub-tab-strip) [role=tab]")) {
 			t.click();
 			if (vis("#view .section-actions button")) return "#view .section-actions button";
-			// A menu page's own tabs (#1860): Connections' Security.
-			for (const s of document.querySelectorAll("#view .sub-tab-strip [role=tab]")) {
+			// A menu page's own tabs (#1860): Connections' Security; and a
+			// grouped tab's members (#1845), which have no tab of their own
+			// in the page's strip (#3095): Firestore's Automatic.
+			for (const s of document.querySelectorAll("#view .sub-tab-strip [role=tab], #view .sub-tabs [role=tab]")) {
 				s.click();
 				if (vis("#view .section-actions button")) return "#view .section-actions button";
 			}
