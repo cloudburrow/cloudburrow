@@ -29,6 +29,9 @@ var serviceUsageAPIs = []struct {
 	// Cloud Billing and the Budget API (#2109), on the Resource Manager port.
 	{"", serviceusage.API{Name: "cloudbilling.googleapis.com", Title: "Cloud Billing API"}},
 	{"", serviceusage.API{Name: "billingbudgets.googleapis.com", Title: "Cloud Billing Budget API"}},
+	// Sensitive Data Protection's DLP API (#2571), on the Resource Manager
+	// port.
+	{"", serviceusage.API{Name: "dlp.googleapis.com", Title: "Sensitive Data Protection (DLP)"}},
 	{config.ServiceStorage, serviceusage.API{Name: "storage.googleapis.com", Title: "Cloud Storage API"}},
 	// The Cloud Storage companion APIs (#1957), served with Cloud Storage.
 	{config.ServiceStorage, serviceusage.API{Name: "storagebatchoperations.googleapis.com", Title: "Storage Batch Operations API"}},

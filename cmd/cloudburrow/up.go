@@ -25,6 +25,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/backupdr"
 	"github.com/cloudburrow/cloudburrow/internal/service/billing"
 	"github.com/cloudburrow/cloudburrow/internal/service/cloudquotas"
+	"github.com/cloudburrow/cloudburrow/internal/service/dlp"
 	"github.com/cloudburrow/cloudburrow/internal/service/firebaserules"
 	"github.com/cloudburrow/cloudburrow/internal/service/logging"
 	"github.com/cloudburrow/cloudburrow/internal/service/monitoring"
@@ -870,6 +871,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	var siteVerificationRef *siteverification.Server
 	// And Cloud Billing and the Budget API (#2109).
 	var billingRef *billing.Server
+	// And Sensitive Data Protection's DLP API (#2571).
+	var dlpRef *dlp.Server
 	var authPlatformRef *authplatform.Store
 	// And the Cloud Storage companion APIs (#1957).
 	var storageJobsRef *storageJobs
@@ -928,6 +931,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		cloudQuotas:      func() *cloudquotas.Server { return cloudQuotasRef },
 		siteVerify:       func() *siteverification.Server { return siteVerificationRef },
 		billing:          func() *billing.Server { return billingRef },
+		dlp:              func() *dlp.Server { return dlpRef },
 		authPlatform:     func() *authplatform.Store { return authPlatformRef },
 		storageJobs:      func() *storageJobs { return storageJobsRef },
 		firebaseRules:    func() *firebaserules.Server { return firebaseRulesRef },
@@ -1447,6 +1451,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// Cloud Billing and the Budget API (#2109), on the same port.
 	billingRef = serveBilling(ctx, rmSrv, projects, func() *serviceusage.Server { return serviceUsageRef }, iamEnforcer,
 		func() *netfwd.Forwarder { return forwarderFor(forwarders, "pubsub") })
+	// Sensitive Data Protection's DLP API (#2571), on the same port.
+	dlpRef = serveDLP(rmSrv, projects, iamEnforcer, kmsSvc)
 	// Google Auth Platform's app and OAuth clients (#2030), whose
 	// authorization code flow the metadata server's token endpoint serves.
 	authPlatformRef = authplatform.NewStore(projects.Backing(), resource.ProjectNumber)
@@ -1948,6 +1954,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		cloudQuotas:      cloudQuotasRef,
 		siteVerify:       siteVerificationRef,
 		billing:          billingRef,
+		dlp:              dlpRef,
 		authPlatform:     authPlatformRef,
 		requestMetrics:   requestMetrics,
 		requestHistory:   requestHistory,

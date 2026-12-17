@@ -98,3 +98,16 @@ func TestWriteRelayTLS(t *testing.T) {
 		t.Errorf("the certificate's names are %v; want only %s", leaf.DNSNames, relayName)
 	}
 }
+
+// TestJobGoogleHostsDLP (#2571): with the instance's Resource Manager
+// port live, the DLP templates' dlp.googleapis.com is the relay's (their
+// DlpServiceClient dials it over gRPC), answered by the DLP API there.
+func TestJobGoogleHostsDLP(t *testing.T) {
+	got := jobGoogleHosts(map[string]string{"resourcemanager": "127.0.0.1:4"})
+	if strings.Join(got, ",") != "dlp.googleapis.com" {
+		t.Fatalf("jobGoogleHosts(resourcemanager only) = %v; want dlp.googleapis.com", got)
+	}
+	if googleHTTPHosts["dlp.googleapis.com"] {
+		t.Error("dlp.googleapis.com is relayed as HTTP; its client speaks gRPC")
+	}
+}

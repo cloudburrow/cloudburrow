@@ -91,7 +91,7 @@ merged test drives it through an official Google Cloud client library or tool, a
 implemented-but-undriven operations are listed as such. [docs/status.md](docs/status.md) is the
 one-page version, [docs/gaps.md](docs/gaps.md) lists every remaining gap, and
 [docs/coverage](docs/coverage/README.md) lists every RPC of every served API with its status,
-generated from the proto surface: 3,738 of 4,039 methods Verified across 80 API surfaces.
+generated from the proto surface: 3,752 of 4,099 methods Verified across 81 API surfaces.
 
 ## Using gcloud with no Google login
 
@@ -182,7 +182,7 @@ Every RPC and REST method of Google's surface for each API CloudBurrow serves, f
 opt-in whose licence only you may accept, so its tests never run on CI). Each service's page lists its
 501 methods and why.
 
-**4039 methods: 3736 tested, 301 501, 2 licence-gated, 0 missing.**
+**4099 methods: 3750 tested, 347 501, 2 licence-gated, 0 missing.**
 
 | API | Methods | Tested | 501 | Licence-gated | Missing |
 |---|---|---|---|---|---|
@@ -236,6 +236,7 @@ opt-in whose licence only you may accept, so its tests never run on CI). Each se
 | [Cloud Asset Inventory API (v1)](docs/surface/cloudasset.md) | 23 | 23 | 0 | 0 | 0 |
 | [Cloud Quotas API (v1)](docs/surface/cloudquotas.md) | 8 | 8 | 0 | 0 | 0 |
 | [Cloud Billing API and Budget API (v1)](docs/surface/billing.md) | 18 | 18 | 0 | 0 | 0 |
+| [Sensitive Data Protection (DLP API v2)](docs/surface/dlp.md) | 60 | 14 | 46 | 0 | 0 |
 | [Site Verification API (v1)](docs/surface/siteverification.md) | 7 | 7 | 0 | 0 | 0 |
 | [Observability API (v1)](docs/surface/observability.md) | 51 | 51 | 0 | 0 | 0 |
 | [Cloud DNS API (v1)](docs/surface/dns.md) | 51 | 51 | 0 | 0 | 0 |

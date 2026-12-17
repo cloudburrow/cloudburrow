@@ -31,6 +31,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/cloudquotas"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/datatransfer"
+	"github.com/cloudburrow/cloudburrow/internal/service/dlp"
 	"github.com/cloudburrow/cloudburrow/internal/service/monitoring"
 	"github.com/cloudburrow/cloudburrow/internal/service/resourcemanager"
 	"github.com/cloudburrow/cloudburrow/internal/service/serviceusage"
@@ -95,6 +96,8 @@ type consoleDeps struct {
 	siteVerify  *siteverification.Server
 	// billing (#2109) backs the Billing pages.
 	billing *billing.Server
+	// dlp is Sensitive Data Protection's DLP API (#2571).
+	dlp *dlp.Server
 	// authPlatform backs the OAuth consent screen and OAuth clients.
 	authPlatform *authplatform.Store
 	// requestMetrics are the request counters, which APIs & Services
@@ -597,6 +600,11 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 	if d.billing != nil {
 		bc := billingConsole{srv: d.billing, catalog: billingCatalogRef, projects: d.projects}
 		providers = append(providers, billingAccountsProvider{bc}, billingProjectsProvider{bc}, billingBudgetsProvider{bc}, billingPricingProvider{bc})
+	}
+	// Sensitive Data Protection's templates (#2571): always served, on the
+	// Resource Manager port.
+	if d.dlp != nil {
+		providers = append(providers, dlpTemplatesProvider{srv: d.dlp, kind: dlpInspect}, dlpTemplatesProvider{srv: d.dlp, kind: dlpDeidentify})
 	}
 	// APIs & Services (#1352): always served, as projects are.
 	if d.serviceUsage != nil {

@@ -82,6 +82,8 @@ var compatSections = map[string]string{
 	"siteverification": "## Site Verification — `siteVerification` v1",
 	// #2109, on the Resource Manager port.
 	"billing": "## Cloud Billing — `google.cloud.billing.v1` and `google.cloud.billing.budgets.v1`",
+	// #2571, on the Resource Manager port.
+	"dlp": "## Sensitive Data Protection — `google.privacy.dlp.v2`",
 	// The Observability API (#2117), named by discovery ID.
 	"observability": "## Observability API — `observability` v1",
 	// Cloud DNS (#2350), named by whole discovery ID.

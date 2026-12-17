@@ -283,6 +283,9 @@ const AP_ROUTES = agentPlatformRoutes();
 const GKE_DISCOVERY = ["/kubernetes/gateways", "/kubernetes/services", "/kubernetes/ingress"];
 // Secret Manager's page tabs (#1850): the global secrets and Regional secrets.
 const SECRET_TABS = ["/secrets", "/secrets-regional"];
+// Sensitive Data Protection's template tabs (#2571).
+const DLP_TABS = ["/security/sensitive-data-protection/configuration/templates/inspect",
+  "/security/sensitive-data-protection/configuration/templates/deidentify"];
 // Certificate Authority Service's tabs (#2144).
 const ALERTING_TABS = ["/monitoring/alerting", "/monitoring/alerting/incidents", "/monitoring/snoozes"];
 const CAS_TABS = ["/security/cas", "/security/cas/certificateAuthorities", "/security/cas/certificates", "/security/cas/templates"];
@@ -1068,6 +1071,19 @@ const ROUTES = [
     pageTabs: SECRET_TABS, section: "Security and identity", product: "secrets", productTitle: "Secret Manager" },
   { path: "/secrets-regional", service: "secrets-regional", icon: "secrets", title: "Secret Manager", tabTitle: "Regional secrets", kind: "Secret",
     navHidden: true, navAs: "/secrets", pageTabs: SECRET_TABS, section: "Security and identity", product: "secrets", productTitle: "Secret Manager" },
+  // Sensitive Data Protection (#2571): Configuration > Templates, its
+  // Inspect and De-identify tabs (read 2026-12-16:
+  // https://docs.cloud.google.com/sensitive-data-protection/docs/creating-templates-inspect).
+  // The path's segments past /security/sensitive-data-protection are
+  // UNVERIFIED (re-read 2026-12-16: the page above says only "go to the
+  // Create template page").
+  { path: "/security/sensitive-data-protection/configuration/templates/inspect", service: "dlp-inspect-templates", icon: "kms",
+    title: "Sensitive Data Protection", tabTitle: "Inspect", kind: "Template", pageTabs: DLP_TABS,
+    section: "Security and identity", product: "dlp", productTitle: "Sensitive Data Protection" },
+  { path: "/security/sensitive-data-protection/configuration/templates/deidentify", service: "dlp-deidentify-templates", icon: "kms",
+    title: "Sensitive Data Protection", tabTitle: "De-identify", kind: "Template", pageTabs: DLP_TABS, navHidden: true,
+    navAs: "/security/sensitive-data-protection/configuration/templates/inspect",
+    section: "Security and identity", product: "dlp", productTitle: "Sensitive Data Protection" },
   // Parameter Manager (#2054), in Secret Manager's menu as Google has it.
   { path: "/secrets-parameters", service: "parametermanager", icon: "secrets", title: "Parameter Manager", kind: "Parameter",
     section: "Security and identity", product: "secrets", productTitle: "Secret Manager" },

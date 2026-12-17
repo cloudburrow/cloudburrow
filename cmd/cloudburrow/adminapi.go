@@ -11,6 +11,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/backupdr"
 	"github.com/cloudburrow/cloudburrow/internal/service/billing"
 	"github.com/cloudburrow/cloudburrow/internal/service/cloudquotas"
+	"github.com/cloudburrow/cloudburrow/internal/service/dlp"
 	"github.com/cloudburrow/cloudburrow/internal/service/firebaserules"
 	"github.com/cloudburrow/cloudburrow/internal/service/resourcemanager"
 	"github.com/cloudburrow/cloudburrow/internal/service/serviceusage"
@@ -75,6 +76,8 @@ type adminDeps struct {
 	siteVerify  func() *siteverification.Server
 	// billing is Cloud Billing and the Budget API (#2109).
 	billing func() *billing.Server
+	// dlp is Sensitive Data Protection's DLP API (#2571).
+	dlp func() *dlp.Server
 	// authPlatform is Google Auth Platform's apps and clients (#2030).
 	authPlatform func() *authplatform.Store
 	// storageJobs is the Cloud Storage companion APIs (#1957), for their
@@ -230,6 +233,10 @@ func mountAdmin(control *lifecycle.ControlServer, rec *admin.Recorder, cfg confi
 	}
 	if d.billing != nil {
 		api.RegisterResetter(&billingResetter{srv: d.billing})
+	}
+	if d.dlp != nil {
+		// Each project's DLP templates (#2571).
+		api.RegisterResetter(&dlpResetter{srv: d.dlp})
 	}
 	if d.firebaseRules != nil && firebaseRulesEnabled(cfg) {
 		// Each project's rulesets and releases (#2048).
