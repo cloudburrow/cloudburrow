@@ -39,7 +39,7 @@ func (fakeHierarchy) Ancestors(name string) ([]string, error) {
 func parentsServer() (*Server, loggingpb.ConfigServiceV2Server) {
 	a := NewAdmin(store.NewMemory())
 	a.UseHierarchy(fakeHierarchy{})
-	s := NewServer(NewStore(0))
+	s := NewServer(NewStore())
 	s.UseAdmin(a)
 	return s, a.ConfigServer()
 }

@@ -25,7 +25,7 @@ const project = "demo-project"
 
 func serve(t *testing.T) (*Store, []option.ClientOption) {
 	t.Helper()
-	st := NewStore(100)
+	st := NewStore()
 	g := grpc.NewServer()
 	NewServer(st).Register(g)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -136,20 +136,46 @@ func TestUnsupportedFiltersAreRefusedByName(t *testing.T) {
 	}
 }
 
-func TestBoundedAndObserved(t *testing.T) {
-	st, opts := serve(t)
+// TestRetainedAndObserved: the store keeps every entry for its bucket's
+// retention, however many (#2895: no count bound), the observer sees each
+// as completed, and once the _Default bucket's 30 days have passed on the
+// Logging clock they are gone.
+func TestRetainedAndObserved(t *testing.T) {
+	st := NewStore()
+	srv := NewServer(st)
+	g := grpc.NewServer()
+	srv.Register(g)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = g.Serve(ln) }()
+	t.Cleanup(g.Stop)
+	opts := []option.ClientOption{option.WithEndpoint(ln.Addr().String()), option.WithoutAuthentication(),
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	var seen []*loggingpb.LogEntry
 	st.Observe(func(e *loggingpb.LogEntry) { seen = append(seen, e) })
-	st.limit = 2
-	write(t, opts)
-	if n := len(st.snapshot()); n != 2 {
-		t.Errorf("store kept %d entries, want the limit of 2", n)
+	for range 3 {
+		write(t, opts)
 	}
-	if len(seen) < 4 {
-		t.Errorf("observer saw %d entries, want at least the 4 written", len(seen))
+	// The client also writes its own instrumentation entry, once.
+	written := len(seen)
+	if written < 12 {
+		t.Errorf("observer saw %d entries, want at least the 12 written", written)
+	}
+	if n := len(st.snapshot()); n != written {
+		t.Errorf("store kept %d entries, want the %d written", n, written)
 	}
 	if seen[0].GetInsertId() == "" || seen[0].GetReceiveTimestamp().AsTime().After(time.Now()) {
 		t.Errorf("entry not completed: %v", seen[0])
+	}
+	srv.Advance(context.Background(), 29*24*time.Hour)
+	if n := len(st.snapshot()); n != written {
+		t.Errorf("after 29 days, store kept %d entries, want %d", n, written)
+	}
+	srv.Advance(context.Background(), 2*24*time.Hour)
+	if n := len(st.snapshot()); n != 0 {
+		t.Errorf("after 31 days, store kept %d entries, want none", n)
 	}
 }
 

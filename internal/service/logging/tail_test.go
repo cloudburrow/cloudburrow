@@ -142,7 +142,7 @@ func TestListMonitoredResourceDescriptors(t *testing.T) {
 // same way.
 func TestTailLogEntriesEndsWithTheContextsStatus(t *testing.T) {
 	t.Parallel()
-	s := NewServer(NewStore(100))
+	s := NewServer(NewStore())
 	run := func(ctx context.Context, window time.Duration) error {
 		return s.TailLogEntries(&jsonTail{ctx: ctx, w: httptest.NewRecorder(),
 			req: &loggingpb.TailLogEntriesRequest{ResourceNames: []string{"projects/" + project}, BufferWindow: durationpb.New(window)}})

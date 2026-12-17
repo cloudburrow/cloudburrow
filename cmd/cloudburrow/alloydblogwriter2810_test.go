@@ -21,7 +21,7 @@ func BenchmarkAlloyDBLogWriter2810(b *testing.B) {
 		text int
 	}{{"plans", 300 << 10}, {"lines", 200}} {
 		b.Run(kind.name, func(b *testing.B) {
-			srv := logging.NewServer(logging.NewStore(20000))
+			srv := logging.NewServer(logging.NewStore())
 			write := alloyDBLogWriter(func() *logging.Server { return srv })
 			at := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
 			text := "2026-12-13 10:00:00.000 UTC [42]: [7-1] db=shop,user=app LOG:  duration: 0.050 ms  plan:\nQuery Text: " +

@@ -56,7 +56,7 @@ func writeText(t *testing.T, srv *Server, project, log, text string) {
 // what it says from then on.
 func TestDefaultSink(t *testing.T) {
 	ctx := context.Background()
-	srv := NewServer(NewStore(0))
+	srv := NewServer(NewStore())
 	a := NewAdmin(store.NewMemory())
 	srv.UseAdmin(a)
 	cs := a.ConfigServer()
@@ -153,7 +153,7 @@ func settingsCall(t *testing.T, h *httptest.Server, method, path, body string) (
 // configured as they say; one made before keeps the built-ins.
 func TestDefaultResourceSettings(t *testing.T) {
 	ctx := context.Background()
-	srv := NewServer(NewStore(0))
+	srv := NewServer(NewStore())
 	a := NewAdmin(store.NewMemory())
 	a.UseHierarchy(bornHierarchy{})
 	srv.UseAdmin(a)

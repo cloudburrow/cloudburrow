@@ -21,7 +21,7 @@ import (
 // TailLogEntriesResponse, opened at once and one element per send, of a
 // view's matching entries.
 func TestTailOverJSON(t *testing.T) {
-	srv := NewServer(NewStore(0))
+	srv := NewServer(NewStore())
 	a := NewAdmin(store.NewMemory())
 	srv.UseAdmin(a)
 	if _, err := a.ConfigServer().CreateView(context.Background(), &loggingpb.CreateViewRequest{

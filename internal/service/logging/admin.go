@@ -108,6 +108,9 @@ type Admin struct {
 	// reprovisioned is what reprovisioning a project's _Trace observability
 	// bucket does to its spans (obsresources.go, #2117), or nil.
 	reprovisioned func(project string)
+	// cuts are buckets' shortened retentions still in their grace period,
+	// by bucket name (retention.go, #2895).
+	cuts map[string][]retentionCut
 }
 
 // NewAdmin returns the admin services over db.

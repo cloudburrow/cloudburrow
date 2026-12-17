@@ -103,7 +103,7 @@ func (f *fakeLinked) rows(key string) ([]map[string]any, bool) {
 func TestLinkedDatasets(t *testing.T) {
 	ctx := context.Background()
 	a := NewAdmin(store.NewMemory())
-	srv := NewServer(NewStore(100))
+	srv := NewServer(NewStore())
 	srv.UseAdmin(a)
 	cfg := a.ConfigServer()
 	bucket := "projects/proj-1/locations/global/buckets/_Default"
@@ -179,7 +179,7 @@ func TestLinkedDatasets(t *testing.T) {
 func TestLinkedDatasetsFollowTheBucket(t *testing.T) {
 	ctx := context.Background()
 	a := NewAdmin(store.NewMemory())
-	srv := NewServer(NewStore(100))
+	srv := NewServer(NewStore())
 	srv.UseAdmin(a)
 	cfg := a.ConfigServer()
 	fake := newFakeLinked()
@@ -329,7 +329,7 @@ func TestLinkedDatasetsRetentionByTheLoggingClock(t *testing.T) {
 	start := time.Date(2026, 10, 17, 12, 0, 0, 0, time.UTC)
 	a := NewAdmin(store.NewMemory())
 	a.now = func() time.Time { return start }
-	srv := NewServer(NewStore(100))
+	srv := NewServer(NewStore())
 	srv.now = a.now
 	srv.UseAdmin(a)
 	cfg := a.ConfigServer()

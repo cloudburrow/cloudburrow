@@ -27,7 +27,7 @@ import (
 // over an in-process Logging service, as up wires them.
 func loggingConsole(t *testing.T) (*httptest.Server, *loggingService) {
 	t.Helper()
-	st := logging.NewStore(100)
+	st := logging.NewStore()
 	svc := &loggingService{store: st, api: logging.NewServer(st), admin: logging.NewAdmin(store.NewMemory())}
 	svc.api.UseAdmin(svc.admin)
 	screen := loggingAdminScreen{svc: svc}

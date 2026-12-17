@@ -46,7 +46,9 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"net/url"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -75,6 +77,14 @@ type ObjectWriter interface {
 	WriteObject(ctx context.Context, bucket, name, contentType string, data []byte) error
 }
 
+// ObjectStreamWriter is an ObjectWriter that also writes an object of size
+// bytes from a reader, so a copy's object is never whole in memory
+// (#2895). CopyLogEntries uses it when its ObjectWriter has it.
+type ObjectStreamWriter interface {
+	ObjectWriter
+	WriteObjectFrom(ctx context.Context, bucket, name, contentType string, body io.Reader, size int64) error
+}
+
 // copyOp is one CopyLogEntries operation.
 type copyOp struct {
 	name string
@@ -91,10 +101,15 @@ type copies struct {
 	ops     map[string]*copyOp
 	order   []string
 	storage ObjectWriter
-	entries func(bucketRef) ([]*loggingpb.LogEntry, error)
+	// entries snapshots a bucket's entries, to stream them
+	// (Server.streamBucket).
+	entries func(bucketRef) (entryStream, func(), error)
 	delay   time.Duration
 	// pace is waited between objects, for tests that cancel mid-copy.
 	pace time.Duration
+	// spoolDir is where a copy spools its objects (the store's spill
+	// directory), "" for the system's temporary directory.
+	spoolDir func() string
 }
 
 // UseStorage sets where CopyLogEntries writes: the instance's Cloud Storage.
@@ -104,7 +119,7 @@ func (a *Admin) UseStorage(w ObjectWriter) {
 	a.copies.mu.Unlock()
 }
 
-func (a *Admin) useEntries(fn func(bucketRef) ([]*loggingpb.LogEntry, error)) {
+func (a *Admin) useEntries(fn func(bucketRef) (entryStream, func(), error)) {
 	a.copies.mu.Lock()
 	a.copies.entries = fn
 	a.copies.mu.Unlock()
@@ -131,40 +146,80 @@ func (op *copyOp) operation() (*longrunningpb.Operation, error) {
 	return out, nil
 }
 
-// copyFile is one object a copy writes.
+// A copy's objects are spooled (#2895): as CopyLogEntries reads the
+// bucket, one entry at a time (Server.streamBucket), each entry the filter
+// matches is written to an unlinked temporary file as its JSON line, and
+// only where that line is stays in memory. runCopy then writes each
+// object from the file, its lines in timestamp order. So a copy of a
+// bucket of any size holds neither the bucket's entries nor, with an
+// ObjectStreamWriter, a whole object in memory, and it copies the entries
+// stored when it started, whatever is deleted or aged out after.
+
+// copySpool is a copy's spool file and its objects.
+type copySpool struct {
+	f     *os.File
+	files []copyFile
+}
+
+// copyFile is one object a copy writes: its entries' lines in the spool,
+// in order.
 type copyFile struct {
+	name  string
+	lines []copyLine
+	size  int64
+}
+
+// copyLine is one entry's JSON line in the spool, newline included.
+type copyLine struct {
+	at  cursor
+	off int64
+	n   int
+}
+
+// objectName is the object a Cloud Storage sink writes e to, for a copy
+// started at start, and false for an entry outside any log.
+func objectName(e *loggingpb.LogEntry, start time.Time) (string, bool) {
+	// Any parent's log: {parent}/logs/LOG_ID.
+	_, logID, ok := strings.Cut(e.GetLogName(), "/logs/")
+	if !ok || logID == "" {
+		return "", false
+	}
+	if u, err := url.PathUnescape(logID); err == nil {
+		logID = u
+	}
+	ts := e.GetTimestamp().AsTime().UTC()
+	hour := ts.Truncate(time.Hour)
+	shard := "S0"
+	if rt := e.GetReceiveTimestamp(); rt != nil && !rt.AsTime().UTC().Truncate(time.Hour).Equal(hour) {
+		shard = fmt.Sprintf("A0:%d", start.Unix())
+	}
+	return fmt.Sprintf("%s/%s/%s_%s_%s.json", logID, hour.Format("2006/01/02"),
+		hour.Format("15:04:05"), hour.Add(time.Hour-time.Second).Format("15:04:05"), shard), true
+}
+
+// sinkFile is one object a Cloud Storage sink writes (deliver.go).
+type sinkFile struct {
 	name    string
 	entries []*loggingpb.LogEntry
 }
 
-// copyFiles lays entries out as a Cloud Storage sink names its objects.
-func copyFiles(entries []*loggingpb.LogEntry, start time.Time) ([]copyFile, error) {
-	byName := map[string]*copyFile{}
+// sinkFiles lays an hour's batch of a Cloud Storage sink out as objects,
+// each its entries in timestamp order.
+func sinkFiles(entries []*loggingpb.LogEntry, start time.Time) ([]sinkFile, error) {
+	byName := map[string]*sinkFile{}
 	for _, e := range entries {
-		// Any parent's log: {parent}/logs/LOG_ID.
-		_, logID, ok := strings.Cut(e.GetLogName(), "/logs/")
-		if !ok || logID == "" {
+		name, ok := objectName(e, start)
+		if !ok {
 			continue
 		}
-		if u, err := url.PathUnescape(logID); err == nil {
-			logID = u
-		}
-		ts := e.GetTimestamp().AsTime().UTC()
-		hour := ts.Truncate(time.Hour)
-		shard := "S0"
-		if rt := e.GetReceiveTimestamp(); rt != nil && !rt.AsTime().UTC().Truncate(time.Hour).Equal(hour) {
-			shard = fmt.Sprintf("A0:%d", start.Unix())
-		}
-		name := fmt.Sprintf("%s/%s/%s_%s_%s.json", logID, hour.Format("2006/01/02"),
-			hour.Format("15:04:05"), hour.Add(time.Hour-time.Second).Format("15:04:05"), shard)
 		f := byName[name]
 		if f == nil {
-			f = &copyFile{name: name}
+			f = &sinkFile{name: name}
 			byName[name] = f
 		}
 		f.entries = append(f.entries, e)
 	}
-	out := make([]copyFile, 0, len(byName))
+	out := make([]sinkFile, 0, len(byName))
 	for _, f := range byName {
 		sort.SliceStable(f.entries, func(i, j int) bool { return cursorOf(f.entries[i]).compare(cursorOf(f.entries[j])) < 0 })
 		out = append(out, *f)
@@ -173,7 +228,7 @@ func copyFiles(entries []*loggingpb.LogEntry, start time.Time) ([]copyFile, erro
 	return out, nil
 }
 
-func (f copyFile) body() ([]byte, error) {
+func (f sinkFile) body() ([]byte, error) {
 	var b bytes.Buffer
 	for _, e := range f.entries {
 		j, err := protojson.Marshal(e)
@@ -184,6 +239,103 @@ func (f copyFile) body() ([]byte, error) {
 		b.WriteByte('\n')
 	}
 	return b.Bytes(), nil
+}
+
+// spoolCopy reads each entry of a bucket's stream that match matches into
+// a new spool in dir, laid out as a Cloud Storage sink names its objects.
+// A nil stream copies nothing. On an error the spool is closed.
+func spoolCopy(each entryStream, match pred, start time.Time, dir string) (*copySpool, error) {
+	sp := &copySpool{}
+	if each == nil {
+		return sp, nil
+	}
+	byName := map[string]*copyFile{}
+	logs := map[string]string{} // log names, interned
+	var end int64
+	err := each(func(e *loggingpb.LogEntry) error {
+		if !match(e) {
+			return nil
+		}
+		name, ok := objectName(e, start)
+		if !ok {
+			return nil
+		}
+		j, err := protojson.Marshal(e)
+		if err != nil {
+			return err
+		}
+		if sp.f == nil {
+			f, err := os.CreateTemp(dir, "cloudburrow-logging-copy-*")
+			if err != nil {
+				return err
+			}
+			// Unlinked at once: the space goes with the open file.
+			if err := os.Remove(f.Name()); err != nil {
+				_ = f.Close()
+				return err
+			}
+			sp.f = f
+		}
+		j = append(j, '\n')
+		if _, err := sp.f.WriteAt(j, end); err != nil {
+			return err
+		}
+		f := byName[name]
+		if f == nil {
+			f = &copyFile{name: name}
+			byName[name] = f
+		}
+		at := cursorOf(e)
+		if l, ok := logs[at.Log]; ok {
+			at.Log = l
+		} else {
+			logs[at.Log] = at.Log
+		}
+		f.lines = append(f.lines, copyLine{at: at, off: end, n: len(j)})
+		f.size += int64(len(j))
+		end += int64(len(j))
+		return nil
+	})
+	if err != nil {
+		sp.close()
+		return nil, err
+	}
+	sp.files = make([]copyFile, 0, len(byName))
+	for _, f := range byName {
+		sort.SliceStable(f.lines, func(i, j int) bool { return f.lines[i].at.compare(f.lines[j].at) < 0 })
+		sp.files = append(sp.files, *f)
+	}
+	sort.Slice(sp.files, func(i, j int) bool { return sp.files[i].name < sp.files[j].name })
+	return sp, nil
+}
+
+func (sp *copySpool) close() {
+	if sp.f != nil {
+		_ = sp.f.Close()
+	}
+}
+
+// body reads f's lines from the spool, in order.
+func (sp *copySpool) body(f copyFile) io.Reader {
+	rs := make([]io.Reader, len(f.lines))
+	for i, l := range f.lines {
+		rs[i] = io.NewSectionReader(sp.f, l.off, int64(l.n))
+	}
+	return io.MultiReader(rs...)
+}
+
+// write writes f to the bucket: streamed from the spool to an
+// ObjectStreamWriter, else read whole first.
+func (sp *copySpool) write(ctx context.Context, w ObjectWriter, bucket string, f copyFile) error {
+	if sw, ok := w.(ObjectStreamWriter); ok {
+		return sw.WriteObjectFrom(ctx, bucket, f.name, "application/json", sp.body(f), f.size)
+	}
+	data := make([]byte, 0, f.size)
+	b := bytes.NewBuffer(data)
+	if _, err := b.ReadFrom(sp.body(f)); err != nil {
+		return err
+	}
+	return w.WriteObject(ctx, bucket, f.name, "application/json", b.Bytes())
 }
 
 // CopyLogEntries starts a copy and answers its operation, not yet done.
@@ -211,30 +363,29 @@ func (s configServer) CopyLogEntries(_ context.Context, req *loggingpb.CopyLogEn
 	}
 	c := &a.copies
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.storage == nil {
+	storage, entriesOf, spoolDir, delay, pace := c.storage, c.entries, c.spoolDir, c.delay, c.pace
+	c.mu.Unlock()
+	if storage == nil {
 		return nil, apierror.Wrap(apierror.FailedPrecondition("CopyLogEntries writes to this instance's Cloud Storage, which is not served: start it with storage"))
 	}
-	// Only entries stored when the copy starts are copied.
-	var picked []*loggingpb.LogEntry
-	if c.entries != nil {
-		es, err := c.entries(ref)
-		if err != nil {
+	// Only entries stored when the copy starts are copied: they are
+	// spooled now, one at a time.
+	var each entryStream
+	if entriesOf != nil {
+		var release func()
+		if each, release, err = entriesOf(ref); err != nil {
 			return nil, apierror.Wrap(err)
 		}
-		for _, e := range es {
-			if match(e) {
-				picked = append(picked, e)
-			}
-		}
+		defer release()
+	}
+	dir := ""
+	if spoolDir != nil {
+		dir = spoolDir()
 	}
 	now := a.now()
-	files, err := copyFiles(picked, now)
+	sp, err := spoolCopy(each, match, now, dir)
 	if err != nil {
 		return nil, apierror.Wrap(apierror.Internal(err, "laying out the copy"))
-	}
-	if c.ops == nil {
-		c.ops = map[string]*copyOp{}
 	}
 	a.mu.Lock()
 	a.ops++
@@ -247,18 +398,24 @@ func (s configServer) CopyLogEntries(_ context.Context, req *loggingpb.CopyLogEn
 			WriterIdentity: "serviceAccount:" + serviceAccount(ref.parent)},
 		stop: make(chan struct{}),
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.ops == nil {
+		c.ops = map[string]*copyOp{}
+	}
 	c.ops[op.name] = op
 	c.order = append(c.order, op.name)
-	delay := c.delay
 	if delay == 0 {
 		delay = copyDelay
 	}
-	go a.runCopy(op, bucket, files, delay, c.pace)
+	go a.runCopy(op, bucket, sp, delay, pace)
 	return op.operation()
 }
 
 // runCopy writes files, one at a time, until done, cancelled or failed.
-func (a *Admin) runCopy(op *copyOp, bucket string, files []copyFile, delay, pace time.Duration) {
+func (a *Admin) runCopy(op *copyOp, bucket string, sp *copySpool, delay, pace time.Duration) {
+	defer sp.close()
+	files := sp.files
 	c := &a.copies
 	finish := func(st loggingpb.OperationState, copied int64, fail *spb.Status) {
 		c.mu.Lock()
@@ -286,7 +443,7 @@ func (a *Admin) runCopy(op *copyOp, bucket string, files []copyFile, delay, pace
 	c.mu.Unlock()
 	total := 0
 	for _, f := range files {
-		total += len(f.entries)
+		total += len(f.lines)
 	}
 	var copied int64
 	for i, f := range files {
@@ -302,18 +459,15 @@ func (a *Admin) runCopy(op *copyOp, bucket string, files []copyFile, delay, pace
 			return
 		default:
 		}
-		body, err := f.body()
-		if err == nil {
-			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-			err = storage.WriteObject(ctx, bucket, f.name, "application/json", body)
-			cancel()
-		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		err := sp.write(ctx, storage, bucket, f)
+		cancel()
 		if err != nil {
 			finish(loggingpb.OperationState_OPERATION_STATE_FAILED, copied,
 				&spb.Status{Code: int32(codes.PermissionDenied), Message: "Failed to write export data: " + err.Error()})
 			return
 		}
-		copied += int64(len(f.entries))
+		copied += int64(len(f.lines))
 		c.mu.Lock()
 		op.md.Progress = int32(copied * 100 / int64(max(total, 1)))
 		c.mu.Unlock()

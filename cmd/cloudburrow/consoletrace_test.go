@@ -37,7 +37,7 @@ func TestConsoleTraceExplorer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := logging.NewStore(logging.DefaultLimit)
+	store := logging.NewStore()
 	logs := &loggingService{store: store, api: logging.NewServer(store)}
 	p := traceExplorerProvider{svc: &traceService{api: api}, logging: logs}
 	const project, tid = "trace-console", "4bf92f3577b34da6a3ce929d0e0e4736"

@@ -24,7 +24,7 @@ func TestLogMetricsAndLogMatchFollowTheLoggingClock(t *testing.T) {
 	now := func() time.Time { return wall }
 	a := NewAdmin(store.NewMemory())
 	a.now = now
-	srv := NewServer(NewStore(100))
+	srv := NewServer(NewStore())
 	srv.now = now
 	srv.UseAdmin(a)
 	srv.Advance(ctx, time.Hour)

@@ -21,7 +21,7 @@ import (
 // cmd/cloudburrow registers it.
 func restServer(t *testing.T) *httptest.Server {
 	t.Helper()
-	api := NewServer(NewStore(100))
+	api := NewServer(NewStore())
 	srv := httptest.NewServer(NewRESTHandler(func(g grpc.ServiceRegistrar) { api.Register(g) }))
 	t.Cleanup(srv.Close)
 	return srv

@@ -921,6 +921,18 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   `collation_connection` and `character_set_results` once it is signed in and again after each `COM_CHANGE_USER`,
   as mysqld 8.0 does with the option, so the character set a client asks for in its handshake is ignored and a later
   `SET NAMES` still applies. MySQL 8.0 is unchanged: its mysqld still takes the option itself.
+- Cloud Logging keeps entries for their buckets' retention instead of the newest 100,000 (#2895).
+  An entry goes once every bucket holding it has aged it out by its `retention_days`, from the
+  entry's timestamp: 30 days for `_Default` and user buckets unless set, 400 for `_Required`, a
+  user bucket's own up to 3,650. As Google documents, a shortened retention's expired entries are
+  hidden at once but kept for 7 days, and extending the retention within them shows them again; a
+  deleted bucket keeps its entries until it is purged 7 days later. Entries are aged out by the
+  Logging clock, at most once a minute as writes come in and at each clock advance. There is no
+  count bound any more: each entry keeps a small stub in memory, its body spilled to disk past 256
+  MiB. `CopyLogEntries`, linked datasets and Log Analytics queries read a bucket one entry at a
+  time instead of loading its spilled entries into memory at once: a copy spools its objects to an
+  unlinked file and uploads each streamed, and datasets are filled 500 rows or 10 MB at a time.
+  Copying or querying a 600 MB bucket keeps the live heap near 50 MB (it reached 625 MB before).
 - Console terminal: a newly opened drawer tab no longer sometimes says "Reattached" in place of "Connected"
   (#3010). The shell starts sending output as soon as it opens, and when its first prompt arrived before the tab
   attached, the console counted that waiting output as a resume. Only a later attach to the same shell, by its

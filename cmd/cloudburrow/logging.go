@@ -100,10 +100,23 @@ type storageObjectWriter struct {
 }
 
 func (w storageObjectWriter) WriteObject(ctx context.Context, bucket, name, contentType string, data []byte) error {
+	return w.WriteObjectFrom(ctx, bucket, name, contentType, bytes.NewReader(data), int64(len(data)))
+}
+
+var _ logging.ObjectStreamWriter = storageObjectWriter{}
+
+// WriteObjectFrom uploads size bytes read from body, streamed: a
+// CopyLogEntries object is never whole in memory (logging.ObjectStreamWriter,
+// #2895).
+func (w storageObjectWriter) WriteObjectFrom(ctx context.Context, bucket, name, contentType string, body io.Reader, size int64) error {
 	u := w.src.base() + "/upload/storage/v1/b/" + url.PathEscape(bucket) + "/o?uploadType=media&name=" + url.QueryEscape(name)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, io.NopCloser(body))
 	if err != nil {
 		return err
+	}
+	req.ContentLength = size
+	if size == 0 {
+		req.Body = http.NoBody
 	}
 	req.Header.Set("Content-Type", contentType)
 	resp, err := w.client.Do(req)
@@ -193,7 +206,7 @@ func newLoggingService(cfg config.Config) *loggingService {
 	if !serviceEnabled(cfg, config.ServiceLogging) {
 		return nil
 	}
-	store := logging.NewStore(logging.DefaultLimit)
+	store := logging.NewStore()
 	return &loggingService{cfg: cfg, store: store, api: logging.NewServer(store)}
 }
 

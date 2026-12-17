@@ -28,7 +28,7 @@ func TestBurstKeepsEarlierEntries2875(t *testing.T) {
 	if raceEnabled {
 		t.Skip("the race detector makes 1.1 GiB of writes take minutes")
 	}
-	srv := NewServer(NewStore(DefaultLimit))
+	srv := NewServer(NewStore())
 	ctx := context.Background()
 	const logName = "projects/proj-1/logs/alloydb.googleapis.com%2Fpostgres.log"
 	res := &monitoredres.MonitoredResource{Type: "alloydb.googleapis.com/Instance", Labels: map[string]string{"resource_container": "proj-1"}}
@@ -95,7 +95,7 @@ func TestBurstKeepsEarlierEntries2875(t *testing.T) {
 // than the 20,000 entries the store kept before main run 49172733506, so
 // the plan written before them went by the count bound as well.
 func TestBurstOfManyKeepsEarlierEntries2875(t *testing.T) {
-	srv := NewServer(NewStore(DefaultLimit))
+	srv := NewServer(NewStore())
 	ctx := context.Background()
 	const logName = "projects/proj-1/logs/alloydb.googleapis.com%2Fpostgres.log"
 	res := &monitoredres.MonitoredResource{Type: "alloydb.googleapis.com/Instance", Labels: map[string]string{"resource_container": "proj-1"}}
