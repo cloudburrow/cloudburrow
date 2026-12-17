@@ -2101,7 +2101,13 @@ func (st *telemetryState) observeRecord(rec []string, admin string) (LogLine, bo
 	// A session on the server's own socket is CloudBurrow's (its set-up
 	// runs psql in the server's pod; clients connect over TCP): its
 	// executions are left out of Query insights, as AlloyDB's own are.
-	own := rec[csvFrom] == "[local]"
+	// So are the emulator's background workers' (ScaNN index maintenance,
+	// the columnar engine's scheduler, #2317), which run SQL with no
+	// client connection (no connection_from): their plans are logged from
+	// the server's start (TelemetryArgs, #3080), and they are not the
+	// customer's queries (a local run read their SELECT as a per-query
+	// series with no user or client_addr).
+	own := rec[csvFrom] == "[local]" || rec[csvFrom] == ""
 	if msText, durKind, body, isDur := parseDuration(rec[csvMessage]); isDur && rec[csvSeverity] == "LOG" {
 		ms, _ := strconv.ParseFloat(msText, 64)
 		kind, _, _ := strings.Cut(durKind, " ")

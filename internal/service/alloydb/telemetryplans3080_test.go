@@ -93,3 +93,25 @@ func TestFirstInsertHasItsRows3080(t *testing.T) {
 		t.Fatalf("the INSERT's figures %+v, the SELECT's %+v", ins, q)
 	}
 }
+
+// TestBackgroundWorkersLeftOut3080 (#3080): a background worker's
+// statement (no connection_from, no user), whose plan the server logs
+// from its start, is not a query of Query insights': no execution, no
+// plan sample, and its duration and plan lines are not postgres.log's.
+func TestBackgroundWorkersLeftOut3080(t *testing.T) {
+	st := testState(defaultInsights())
+	st.explain = insightsExplain
+	q := "SELECT EXISTS (SELECT $1 FROM pg_extension WHERE extname = $2) AND to_regproc($3) IS NOT NULL"
+	plan := logRecord("", "", `duration: 0.050 ms  insights plan:
+{"Query Text": "`+q+`", "Plan": {"Node Type": "Result", "Actual Rows": 1, "Actual Loops": 1, "Shared Hit Blocks": 4}}`, 31)
+	dur := logRecord("", "", "duration: 0.060 ms  statement: "+q, 31)
+	for _, r := range [][]string{plan, dur} {
+		r[csvFrom], r[csvUser], r[csvDatabase], r[csvBackend] = "", "", "", "scann index maintenance"
+		if _, shipped := st.observeRecord(r, "alloydbadmin"); shipped {
+			t.Errorf("the worker's line was shipped: %q", r[csvMessage])
+		}
+	}
+	if len(st.exA) != 0 || len(st.exQ) != 0 || len(st.agg) != 0 || len(st.plans) != 0 {
+		t.Fatalf("the worker's statement was recorded: %v %v %v, plans %d", st.exA, st.exQ, st.agg, len(st.plans))
+	}
+}
