@@ -23,6 +23,12 @@ func TestVMRestoreReservationAffinity3053(t *testing.T) {
 	if a["consumeReservationType"] != "SPECIFIC_RESERVATION" || a["key"] != "compute.googleapis.com/reservation-name" || len(a["values"].([]any)) != 1 {
 		t.Errorf("reservationAffinity = %v", ins["reservationAffinity"])
 	}
+	// The Go REST client's enum number: 3 is SPECIFIC_RESERVATION.
+	ins, err = instanceInsert(run, map[string]any{"name": "vm", "reservationAffinity": map[string]any{"consumeReservationType": float64(3),
+		"key": "compute.googleapis.com/reservation-name", "values": []any{"r"}}}, "p", "us-central1-a", clears)
+	if err != nil || ins["reservationAffinity"].(map[string]any)["consumeReservationType"] != "SPECIFIC_RESERVATION" {
+		t.Fatalf("numeric enum: %v %v", ins, err)
+	}
 	ins, err = instanceInsert(run, map[string]any{"name": "vm", "reservationAffinity": map[string]any{"consumeReservationType": "NO_RESERVATION"}}, "p", "us-central1-a", clears)
 	if err != nil || ins["reservationAffinity"].(map[string]any)["consumeReservationType"] != "NO_RESERVATION" {
 		t.Errorf("NO_RESERVATION: %v %v", ins["reservationAffinity"], err)

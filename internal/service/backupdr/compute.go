@@ -1107,7 +1107,12 @@ func instanceInsert(run computeRun, props map[string]any, project, zone string, 
 	// the VM can't consume.
 	if a, ok := props["reservationAffinity"].(map[string]any); ok && !setsNothing(a) {
 		aff := map[string]any{}
-		switch t := str(a, "consumeReservationType"); t {
+		// The Go REST client sends the enum as its number.
+		t, _ := enumName(a["consumeReservationType"], []string{"TYPE_UNSPECIFIED", "NO_RESERVATION", "ANY_RESERVATION", "SPECIFIC_RESERVATION"}).(string)
+		if n, ok := a["consumeReservationType"].(float64); ok && t == "" {
+			t = fmt.Sprint(n)
+		}
+		switch t {
 		case "", "TYPE_UNSPECIFIED":
 		case "NO_RESERVATION", "ANY_RESERVATION", "SPECIFIC_RESERVATION":
 			aff["consumeReservationType"] = t
