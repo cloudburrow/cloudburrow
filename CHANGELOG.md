@@ -713,6 +713,15 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Data and analytics
 
+- Dataflow: Google's `Bigtable_Change_Streams_to_Vector_Search` Flex Template runs (#2569). It
+  reads a Bigtable table's change stream and upserts and removes the datapoints of an Agent
+  Platform Vector Search STREAM_UPDATE index of the instance: each row's embedding column is a
+  datapoint's vector, its mapped columns the restricts and crowding tag, and deleting the row
+  removes the datapoint. A job's containers reach `aiplatform.googleapis.com` and the
+  regional hosts of its region and of the locations its options name
+  (`REGION-aiplatform.googleapis.com`) through the job's relay, which sends them to the instance's
+  Agent Platform endpoint. Vector Search indexes are now also found by their project's number
+  (`projects/NUMBER/locations/REGION/indexes/ID`), the only form the template accepts.
 - Dataform v1beta1: `lineage_emission_mode` and `effective_lineage_emission_mode` are now Verified with
   the official client on a workflow invocation and a workflow config (#2772): every combination of the
   override and `workflow_settings.yaml`'s `lineage.enabled`, a workflow config's override carried to

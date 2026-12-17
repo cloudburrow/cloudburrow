@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +22,8 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/structpb"
+
+	"github.com/cloudburrow/cloudburrow/internal/resource"
 )
 
 // memObjects is an in-memory Cloud Storage.
@@ -537,5 +540,66 @@ not json
 		if e.typ != want[i] {
 			t.Errorf("record %d: %v (%s), want %v", i, e.typ, e.msg, want[i])
 		}
+	}
+}
+
+// An index is named by its project's number as well as its ID (#2569):
+// Google's Bigtable_Change_Streams_to_Vector_Search template upserts and
+// removes datapoints of projects/NUMBER/locations/REGION/indexes/ID, and
+// the index is deleted by that name too. Another project's number, or
+// another location, finds nothing.
+func TestVectorSearchIndexByProjectNumber2569(t *testing.T) {
+	ctx := context.Background()
+	s, _, is, es, ms := newVSServer(t)
+	op, err := is.CreateIndex(ctx, &aiplatformpb.CreateIndexRequest{Parent: vsParentName, Index: &aiplatformpb.Index{DisplayName: "stream",
+		IndexUpdateMethod: aiplatformpb.Index_STREAM_UPDATE, Metadata: vsMeta(t, "", bruteCfg(3, vsSquaredL2))}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ix := opIndex(t, vsWait(t, s, op))
+	project, location, id, err := parseChild("name", "indexes", ix.GetName())
+	if err != nil {
+		t.Fatal(err)
+	}
+	byNumber := fmt.Sprintf("projects/%d/locations/%s/indexes/%s", resource.ProjectNumber(project), location, id)
+	e := publicEndpoint(t, s, es)
+	if _, err := es.DeployIndex(ctx, &aiplatformpb.DeployIndexRequest{IndexEndpoint: e.GetName(),
+		DeployedIndex: &aiplatformpb.DeployedIndex{Id: "live", Index: byNumber}}); err != nil {
+		t.Fatalf("DeployIndex by number: %v", err)
+	}
+	if _, err := is.UpsertDatapoints(ctx, &aiplatformpb.UpsertDatapointsRequest{Index: byNumber,
+		Datapoints: []*aiplatformpb.IndexDatapoint{vsDP("a", 0, 0, 0), vsDP("b", 1, 1, 1)}}); err != nil {
+		t.Fatalf("UpsertDatapoints by number: %v", err)
+	}
+	if _, err := is.RemoveDatapoints(ctx, &aiplatformpb.RemoveDatapointsRequest{Index: byNumber, DatapointIds: []string{"a"}}); err != nil {
+		t.Fatalf("RemoveDatapoints by number: %v", err)
+	}
+	resp, err := ms.ReadIndexDatapoints(ctx, &aiplatformpb.ReadIndexDatapointsRequest{IndexEndpoint: e.GetName(), DeployedIndexId: "live", Ids: []string{"a", "b"}})
+	if err != nil || len(resp.GetDatapoints()) != 1 || resp.GetDatapoints()[0].GetDatapointId() != "b" {
+		t.Errorf("the deployed index holds %v (%v); want b alone", resp.GetDatapoints(), err)
+	}
+	got, err := is.GetIndex(ctx, &aiplatformpb.GetIndexRequest{Name: byNumber})
+	if err != nil || got.GetName() != ix.GetName() || len(got.GetDeployedIndexes()) != 1 {
+		t.Errorf("GetIndex by number = %v, %v", got, err)
+	}
+	for _, other := range []string{
+		fmt.Sprintf("projects/%d/locations/%s/indexes/%s", resource.ProjectNumber(project)+1, location, id),
+		fmt.Sprintf("projects/%d/locations/europe-west4/indexes/%s", resource.ProjectNumber(project), id),
+	} {
+		if _, err := is.UpsertDatapoints(ctx, &aiplatformpb.UpsertDatapointsRequest{Index: other,
+			Datapoints: []*aiplatformpb.IndexDatapoint{vsDP("c", 1, 1, 1)}}); status.Code(err) != codes.NotFound {
+			t.Errorf("UpsertDatapoints of %s = %v, want NotFound", other, err)
+		}
+	}
+	if _, err := es.UndeployIndex(ctx, &aiplatformpb.UndeployIndexRequest{IndexEndpoint: e.GetName(), DeployedIndexId: "live"}); err != nil {
+		t.Fatal(err)
+	}
+	dop, err := is.DeleteIndex(ctx, &aiplatformpb.DeleteIndexRequest{Name: byNumber})
+	if err != nil {
+		t.Fatalf("DeleteIndex by number: %v", err)
+	}
+	vsWait(t, s, dop)
+	if _, err := is.GetIndex(ctx, &aiplatformpb.GetIndexRequest{Name: ix.GetName()}); status.Code(err) != codes.NotFound {
+		t.Errorf("GetIndex after the delete by number = %v, want NotFound", err)
 	}
 }

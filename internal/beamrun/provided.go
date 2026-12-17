@@ -114,6 +114,10 @@ var ProvidedFlexNames = map[string]string{
 	"Bigtable_Change_Streams_to_BigQuery":             "v2/googlecloud-to-googlecloud",
 	"Bigtable_Change_Streams_to_Google_Cloud_Storage": "v2/googlecloud-to-googlecloud",
 	"Bigtable_Change_Streams_to_PubSub":               "v2/googlecloud-to-googlecloud",
+	// #2569: and to Agent Platform Vector Search, whose workers reach
+	// the instance's IndexService at the index's regional endpoint
+	// ({region}-aiplatform.googleapis.com, through the job's relay).
+	"Bigtable_Change_Streams_to_Vector_Search": "v2/googlecloud-to-googlecloud",
 	// #2266: Pub/Sub to Redis, whose workers reach the Memorystore for
 	// Redis instances authorized on their network (Docker.Private).
 	"Cloud_PubSub_to_Redis": "v2/pubsub-to-redis",

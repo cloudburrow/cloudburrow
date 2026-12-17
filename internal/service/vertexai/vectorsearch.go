@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -389,15 +390,37 @@ func vsConfigOf(ix *aiplatformpb.Index) (vsSpace, vsConfig, error) {
 
 func vsParent(parent string) (string, string, error) { return parseParent("parent", parent) }
 
+// index is the index name names, by its project's ID or its number: a
+// Google API takes either in a resource name, and Google's
+// Bigtable_Change_Streams_to_Vector_Search template (#2569) takes only
+// projects/NUMBER/locations/REGION/indexes/ID.
 func (st *vsStore) index(name string) (*vsIndex, error) {
-	if _, _, _, err := parseChild("name", "indexes", name); err != nil {
+	project, location, id, err := parseChild("name", "indexes", name)
+	if err != nil {
 		return nil, err
 	}
-	v, ok := st.indexes[name]
-	if !ok {
-		return nil, apierror.NotFound("Index `%s` is not found.", name)
+	if v, ok := st.indexes[name]; ok {
+		return v, nil
 	}
-	return v, nil
+	if isDigits(project) {
+		for n, v := range st.indexes {
+			p, l, i, _ := parseChild("name", "indexes", n)
+			if l == location && i == id && strconv.FormatInt(resource.ProjectNumber(p), 10) == project {
+				return v, nil
+			}
+		}
+	}
+	return nil, apierror.NotFound("Index `%s` is not found.", name)
+}
+
+// isDigits is whether s is a non-empty string of ASCII digits.
+func isDigits(s string) bool {
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return s != ""
 }
 
 func (st *vsStore) endpoint(name string) (*aiplatformpb.IndexEndpoint, error) {
@@ -777,7 +800,7 @@ func (is *indexService) DeleteIndex(_ context.Context, req *aiplatformpb.DeleteI
 		return nil, grpcError(apierror.FailedPrecondition("The Index `%s` is still deployed to IndexEndpoint `%s` as DeployedIndex `%s`; "+
 			"undeploy it before deleting the Index.", req.GetName(), refs[0].GetIndexEndpoint(), refs[0].GetDeployedIndexId()))
 	}
-	delete(st.indexes, req.GetName())
+	delete(st.indexes, v.ix.GetName())
 	st.save()
 	st.mu.Unlock()
 	return is.s.finished(req.GetName(), &aiplatformpb.DeleteOperationMetadata{GenericMetadata: generic()}, &emptypb.Empty{}, nil)
@@ -1110,6 +1133,8 @@ func (es *indexEndpointService) DeployIndex(ctx context.Context, req *aiplatform
 		st.mu.Unlock()
 		return nil, grpcError(err)
 	}
+	// The deployment names the index as it is kept (by project ID).
+	d.Index = v.ix.GetName()
 	// A deployed index's ID is unique within the project.
 	for _, n := range sortedNames(st.endpoints) {
 		if !strings.HasPrefix(n, "projects/"+ep+"/") {
