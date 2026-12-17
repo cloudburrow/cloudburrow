@@ -59,10 +59,25 @@ func exportModelAction() console.Action {
 	}}
 }
 
+// exportModelWait is how long Export model waits for its extract job
+// before closing its dialog (#3126). Google's console submits the export
+// and leaves it running: "To check on the progress of the job, in the
+// Explorer pane, click Job history, and look for an EXTRACT type job"
+// (https://docs.cloud.google.com/bigquery/docs/exporting-models, read
+// 2026-12-17). A job that ends within the wait reports its error in the
+// dialog; one still running goes on in Job history. Waiting for the job's
+// end instead outlasted the minute the console gives an action whenever
+// the first export built the TensorFlow converter (main run 50141835589:
+// 47 s of build, then a TRANSFORM model's two SavedModels; the action
+// failed "context deadline exceeded" and the dialog stayed open). It is
+// well inside bigqueryJobTimeout, which is inside that minute.
+var exportModelWait = 20 * time.Second
+
 // exportModel exports a model to values["uri"] with an extract job
-// (Model.ExtractorTo), in its type's format.
+// (Model.ExtractorTo), in its type's format: it starts the job and waits
+// at most exportModelWait for it.
 func (p bigqueryProvider) exportModel(ctx context.Context, datasetID, modelID string, values map[string]string) error {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, bigqueryJobTimeout)
 	defer cancel()
 	c, err := p.client(ctx)
 	if err != nil {
@@ -83,8 +98,13 @@ func (p bigqueryProvider) exportModel(ctx context.Context, datasetID, modelID st
 	if err != nil {
 		return bigqueryRefusal(err)
 	}
-	st, err := job.Wait(ctx)
+	wait, stop := context.WithTimeout(ctx, exportModelWait)
+	defer stop()
+	st, err := job.Wait(wait)
 	if err != nil {
+		if wait.Err() != nil && ctx.Err() == nil {
+			return nil // still running: it goes on, in Job history
+		}
 		return bigqueryRefusal(err)
 	}
 	return bigqueryRefusal(st.Err())
