@@ -1034,6 +1034,9 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Console: a page's grouped sections are one tab in its tab strip, as in Google's console (#3095). A BigQuery
+  table's Lineage tab holds its Graph and List views, with no separate List tab, and the strip inside a group's
+  tab stays when the selected view is unavailable.
 - Resource Manager: purging a project removes it again (#3086). Dataplex's per-project reset, added in #3041,
   looked the purged project up in a way that registered it again, so `GetProject` still found it and creating the
   ID again failed with `ALREADY_EXISTS`. While a purge runs, no service can bring the project back, and a repo
