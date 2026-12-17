@@ -969,6 +969,86 @@ func TestVetWarmGroupsCoverEveryDependencyOnce(t *testing.T) {
 	}
 }
 
+// The jobs that hand Go build caches to one another (vet-warm to vet,
+// race-warm to race-binaries, build-warm-macos to build-macos) build with
+// one exact patch release. Go's build cache is keyed on the exact
+// compiler, and with "1.27" from the runner image build-warm-macos's caches
+// were go1.27.4's while build-macos ran go1.27.5, compiled everything cold
+// and ran out its 15 minutes (main run 50020775565, #3098). The warm jobs
+// take the newest patch (check-latest) and record it beside their cache;
+// the consumer sets up that one, and merges no cache of another Go. No job
+// is added in front of the warm jobs: macOS runners are taken in the order
+// jobs are queued, and the warm jobs must queue with the run's first.
+func TestWarmCacheJobsShareOneGoPatch(t *testing.T) {
+	_, ci := workflowJobs(t, "ci.yml")
+	setupGo := regexp.MustCompile(`(?m)^          go-version: (.*)\n          check-latest: (.*)$`)
+	for _, pair := range []struct{ warm, consumer, file, first string }{
+		{"vet-warm", "vet", "vet-warm", "vet-warm-${{ matrix.os }}-go${{ matrix.go }}-1"},
+		{"race-warm", "race-binaries", "race-warm", "race-warm-${{ matrix.os }}-go${{ matrix.go }}-1"},
+		{"build-warm-macos", "build-macos", "build-warm", "build-warm-macos-latest-go1.27-1"},
+	} {
+		w, c := ci[pair.warm], ci[pair.consumer]
+		if strings.Contains(w, "    needs:") {
+			t.Errorf("ci.yml's %s job waits for another job: it must queue with the run's first jobs", pair.warm)
+		}
+		if got := setupGo.FindAllStringSubmatch(w, -1); len(got) != 1 || got[0][2] != "true" {
+			t.Errorf("ci.yml's %s job sets up Go %v, want one setup-go with check-latest: true", pair.warm, got)
+		}
+		if !strings.Contains(w, `go env GOVERSION > "$RUNNER_TEMP/`+pair.file+`.goversion"`) ||
+			!strings.Contains(w, "            ${{ runner.temp }}/"+pair.file+".goversion\n") {
+			t.Errorf("ci.yml's %s job does not upload the Go its cache was built by", pair.warm)
+		}
+		read := `v=$(cat "$RUNNER_TEMP/` + pair.file + `/` + pair.first + `/` + pair.file + `.goversion")`
+		got := setupGo.FindAllStringSubmatch(c, -1)
+		if len(got) != 1 || got[0][1] != "${{ steps.warm-go.outputs.version }}" || got[0][2] != "false" {
+			t.Errorf("ci.yml's %s job sets up Go %v, not the one its warm jobs recorded", pair.consumer, got)
+		}
+		if i, j := strings.Index(c, read), strings.Index(c, "uses: actions/setup-go@"); i < 0 || j < i {
+			t.Errorf("ci.yml's %s job does not read %s before setup-go", pair.consumer, read)
+		}
+		if !strings.Contains(c, `built=$(cat "${f%.tar.zst}.goversion")`) ||
+			!strings.Contains(c, `if [ "$built" != "$(go env GOVERSION)" ]; then`) {
+			t.Errorf("ci.yml's %s job merges caches without checking they were built by its Go", pair.consumer)
+		}
+	}
+}
+
+// The same for action-selftest.yml (#3098): its build-warm parts compile
+// what the action's version: source build compiles, for the selftest and
+// failing-test jobs, which set up the Go build-warm recorded (1.27 when
+// build-warm was skipped or failed and there are no caches).
+func TestActionSelftestWarmCacheSharesOneGoPatch(t *testing.T) {
+	_, jobs := workflowJobs(t, "action-selftest.yml")
+	setupGo := regexp.MustCompile(`(?m)^          go-version: (.*)$`)
+	w := jobs["build-warm"]
+	if got := setupGo.FindAllStringSubmatch(w, -1); len(got) != 1 || !strings.Contains(w, "          check-latest: true\n") {
+		t.Errorf("action-selftest.yml's build-warm job sets up Go %v, want one setup-go with check-latest: true", got)
+	}
+	if !strings.Contains(w, `go env GOVERSION > "$RUNNER_TEMP/build-warm.goversion"`) ||
+		!strings.Contains(w, "            ${{ runner.temp }}/build-warm.goversion\n") ||
+		!strings.Contains(w, "part: [storage, 1, 2, 3]") {
+		t.Error("action-selftest.yml's build-warm job does not upload the Go its cache was built by, or has no storage part")
+	}
+	read := `v=$(cat "$RUNNER_TEMP/build-warm/action-selftest-build-warm-storage/build-warm.goversion")`
+	for _, id := range []string{"selftest", "failing-test"} {
+		c := jobs[id]
+		if c == "" {
+			t.Fatalf("action-selftest.yml has no %s job", id)
+		}
+		got := setupGo.FindAllStringSubmatch(c, -1)
+		if len(got) != 1 || got[0][1] != "${{ steps.warm-go.outputs.version || '1.27' }}" {
+			t.Errorf("action-selftest.yml's %s job sets up Go %v, not the one build-warm recorded", id, got)
+		}
+		if i, j := strings.Index(c, read), strings.Index(c, "uses: actions/setup-go@"); i < 0 || j < i {
+			t.Errorf("action-selftest.yml's %s job does not read %s before setup-go", id, read)
+		}
+		if !strings.Contains(c, `built=$(cat "${f%.tar.zst}.goversion")`) ||
+			!strings.Contains(c, `if [ "$built" != "$(go env GOVERSION)" ]; then`) {
+			t.Errorf("action-selftest.yml's %s job merges caches without checking they were built by its Go", id)
+		}
+	}
+}
+
 // checkWarmGroups checks race-warm.sh's mode (pkgs or vet-pkgs): its groups
 // are the dependencies outside this module of root, with its tests, each in
 // exactly one group, and ci.yml's job runs one part a group and its

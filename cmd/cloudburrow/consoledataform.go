@@ -291,9 +291,13 @@ func (p dataformProvider) repositoryDetail(ctx context.Context, s *dataform.Serv
 		Summary: []console.Property{{Label: "Region", Value: kmsLocation(name)}, {Label: "Service account", Value: dataformServiceAccount(repo.GetServiceAccount())}},
 		Sections: []console.Section{
 			{ID: "workspaces", Label: "Development workspaces", Listing: workspaces, Actions: []console.Action{p.createWorkspaceAction()}},
-			{ID: "releases", Label: "Release configurations", Group: "Releases & Scheduling", Listing: releases,
+			// One Releases & Scheduling tab with a Release configurations
+			// and a Workflow configurations section, each with its Create
+			// (https://docs.cloud.google.com/dataform/docs/release-configurations,
+			// .../workflow-configurations; #3102).
+			{ID: "releases", Label: "Release configurations", Group: "Releases & Scheduling", Stacked: true, Listing: releases,
 				Actions: []console.Action{p.releaseAction("createrelease", "Create release configuration", nil)}},
-			{ID: "workflows", Label: "Workflow configurations", Group: "Releases & Scheduling", Listing: workflows,
+			{ID: "workflows", Label: "Workflow configurations", Group: "Releases & Scheduling", Stacked: true, Listing: workflows,
 				Actions: []console.Action{p.workflowAction(ctx, s, name, "createworkflow", "Create workflow configuration", nil)}},
 			{ID: "logs", Label: "Workflow Execution Logs", Listing: logs},
 			{ID: "settings", Label: "Settings", Kind: console.KindProperties, Groups: []console.PropertyGroup{

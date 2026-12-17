@@ -359,7 +359,9 @@ func (h *clusterHost) Start(ctx context.Context) error {
 		}
 		ports[name], targets[name] = port, target
 	}
-	kube := k8s.NewWith(h.kube, h.cfg.KubeconfigPath(), "", "")
+	// up applies this once: a transient API server or etcd failure runs
+	// it again (#3101).
+	kube := k8s.NewWith(h.kube, h.cfg.KubeconfigPath(), "", "").WithRetry(k8s.UpBackoff)
 	if err := kube.Apply(ctx, clusterHostManifest(h.cfg.Cluster.Namespace, h.cfg.Name, address, ports, targets), k8s.ApplyOptions{}); err != nil {
 		stop()
 		return fmt.Errorf("apply the %s Service: %w", ClusterHostService, err)

@@ -1829,6 +1829,11 @@ tr.is-inspected { background: var(--nav-selected); }
 .tab.is-selected { color: var(--accent); border-bottom-color: var(--accent); }
 
 .tab-panel { min-width: 0; }
+/* A stacked group's members (#3102), one after another in the group's tab
+   under their headings, as Google's Dataform Releases & Scheduling tab. */
+.group-member + .group-member { margin-top: 32px; }
+.group-member-heading { font-size: var(--text-heading-size); line-height: var(--text-heading-line);
+  font-weight: 500; margin: 0 0 12px; color: var(--text); }
 /* A page's tabs that are pages of their own (#1857). */
 .tab-strip.page-tabs { margin: 0 0 12px; border-bottom: 1px solid var(--border); }
 .page-tabs a.tab { text-decoration: none; }

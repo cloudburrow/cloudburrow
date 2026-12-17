@@ -1034,6 +1034,13 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- `up` retries a Kubernetes call that is safe to repeat when the API server or etcd does not answer (an etcd
+  timeout, a refused connection while the API server restarts), for about 23 seconds, instead of failing the whole
+  instance on the first such error (#3101). Real errors still fail at once.
+- Console: Dataform's Releases & Scheduling tab shows its Release configurations and Workflow configurations
+  sections one after the other, each with its own Create, as Google's console does, instead of as sub-tabs (#3102).
+- CI: the jobs that warm Go's build cache and the jobs that use it run the same Go patch release, so a runner image
+  rollout no longer turns a 5-minute macOS build into a 15-minute timeout (#3098).
 - Console: a page's grouped sections are one tab in its tab strip, as in Google's console (#3095). A BigQuery
   table's Lineage tab holds its Graph and List views, with no separate List tab, and the strip inside a group's
   tab stays when the selected view is unavailable.
