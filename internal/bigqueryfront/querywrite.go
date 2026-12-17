@@ -260,18 +260,24 @@ func (f front) queryWrite(w http.ResponseWriter, r *http.Request, job jobBody) b
 				"keeps, has a REQUIRED column or field. The table was not changed."
 		}
 	}
+	held, release := r, func() {}
 	if msg == "" && len(target) > len(old) {
-		if why := f.remakeWithColumns(r, *dest, table, target[len(old):], sm.Schema); why != "" {
+		// The table made again with the columns is empty until
+		// writeResult copies the rows in: no other request reaches the
+		// engine meanwhile (replacegate.go, #3130).
+		held, release = gateOf(r).hold(r)
+		if why := f.remakeWithColumns(held, *dest, table, target[len(old):], sm.Schema); why != "" {
 			msg = "CloudBurrow could not add the result's new columns to " + name + ": " + why
 		}
 	}
 	if msg == "" {
 		var kept bool
-		if msg, kept = f.writeResult(r, *dest, scratch, write, table, written, fields.Fields, sm.Schema); msg != "" {
+		if msg, kept = f.writeResult(held, *dest, scratch, write, table, written, fields.Fields, sm.Schema); msg != "" {
 			keep = kept
 			msg = "CloudBurrow could not write the query's result into " + name + ": " + msg
 		}
 	}
+	release()
 	if msg != "" {
 		e.Message = msg
 		out := newRecorder()
@@ -478,6 +484,10 @@ func (f front) writeResult(r *http.Request, dest, scratch tableRef, write string
 	if !ok {
 		return "could not read the result's schema", false
 	}
+	// No other request reaches the engine from the deletion until the
+	// table holds the result (replacegate.go, #3130).
+	r, release := gateOf(r).hold(r)
+	defer release()
 	if status, got := f.send(r, http.MethodDelete, tablePath(dest.DatasetID, dest.TableID), nil); status != http.StatusOK &&
 		status != http.StatusNoContent {
 		return "could not delete the table: " + errorMessage(got, status), false

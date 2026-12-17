@@ -1041,6 +1041,11 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- BigQuery: ALTER TABLE rebuilds and renames, WRITE_TRUNCATE copy, query and load jobs, schema-adding
+  tables.patch/update, CREATE OR REPLACE MATERIALIZED VIEW and object table replaces are never seen half done.
+  A concurrent read gets the old table or the new one, never "Not found" or an empty table (#3130).
+- BigQuery: a materialized view refresh and an object table cache refresh are never seen empty by a
+  concurrent read (#3136).
 - Memorystore for Redis: a self-service maintenance no longer leaves an empty snapshot file in the new server
   pod. The copy reads exactly the file's size and keeps kubectl's stdin open until the exec ends, so the
   close of stdin can no longer overtake the data (#3124).
