@@ -345,6 +345,9 @@ type memorystoreProvisioner struct {
 	// "" until it is published: a CMEK server's pod asks it to unwrap
 	// the data key its files are sealed with (#2113). nil without KMS.
 	kmsAddr func() string
+	// drains are the replaced cluster nodes' Services still draining to
+	// a node of their shard, by the replaced node's server (#3112).
+	drains map[string]*serviceDrain
 }
 
 // cmek is the keeper of a CMEK server's files (#2113), nil without a
@@ -939,6 +942,14 @@ func (p *memorystoreProvisioner) Remove(ctx context.Context, server string) erro
 }
 
 func (p *memorystoreProvisioner) remove(ctx context.Context, server string, volume bool) error {
+	return p.removeServer(ctx, server, volume, false)
+}
+
+// removeServer is remove; keepService keeps server's Service, which a
+// retired node's drain has pointed at another node (#3112). The Services
+// draining to server end their drains as it goes.
+func (p *memorystoreProvisioner) removeServer(ctx context.Context, server string, volume, keepService bool) error {
+	p.endDrainsTo(server)
 	p.mu.Lock()
 	f := p.tunnels[server]
 	delete(p.tunnels, server)
@@ -951,7 +962,10 @@ func (p *memorystoreProvisioner) remove(ctx context.Context, server string, volu
 	case <-ctx.Done():
 		return ctx.Err()
 	}
-	objects := []string{"deployment/" + server, "service/" + server}
+	objects := []string{"deployment/" + server}
+	if !keepService {
+		objects = append(objects, "service/"+server)
+	}
 	if volume {
 		objects = append(objects, "persistentvolumeclaim/"+server+"-data")
 	}
@@ -964,15 +978,20 @@ func (p *memorystoreProvisioner) remove(ctx context.Context, server string, volu
 // ephemeral mode, whose instances went with the last run. An ephemeral
 // run keeps their volumes, as it keeps the one of the server `up` runs:
 // the persistent run after it has its instances back, with their data.
+//
+// The Services of replaced nodes a drain had kept when the last run ended
+// (#3112) are deleted, or, while their drain lasts and the node they lead
+// to is kept, kept until it ends.
 func (p *memorystoreProvisioner) tidy(ctx context.Context, keep []string) {
+	kept := map[string]bool{}
+	for _, k := range keep {
+		kept[k] = true
+	}
+	p.tidyDrains(ctx, kept)
 	out, err := p.installer.Kubectl(ctx, "-n", p.cfg.Cluster.Namespace, "get", "deployments",
 		"-l", "cloudburrow.dev/instance="+p.cfg.Name, "-o", "name")
 	if err != nil {
 		return
-	}
-	kept := map[string]bool{}
-	for _, k := range keep {
-		kept[k] = true
 	}
 	for _, line := range strings.Fields(out) {
 		name := strings.TrimPrefix(line, "deployment.apps/")
