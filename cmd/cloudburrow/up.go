@@ -612,6 +612,21 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if dataMigrationSvc != nil && computeSvc != nil {
 		dataMigrationSvc.compute = computeSvc.API
 	}
+	// Datastream (#3040), in process: its streams read the instance's
+	// Cloud SQL and AlloyDB, or any server the host reaches, and write its
+	// Cloud Storage and BigQuery.
+	datastreamSvc := newDatastreamService(cfg)
+	if datastreamSvc != nil {
+		if computeSvc != nil {
+			datastreamSvc.compute = computeSvc.API
+		}
+		datastreamSvc.secrets = secretsSvc
+		datastreamSvc.storage = func() *netfwd.Forwarder { return forwarderFor(forwarders, "storage") }
+		if serviceEnabled(cfg, config.ServiceBigQuery) {
+			datastreamSvc.bigquery = func() *netfwd.Forwarder { return forwarderFor(forwarders, "bigquery") }
+			datastreamSvc.bigqueryStorage = func() *netfwd.Forwarder { return forwarderFor(forwarders, "bigquery-storage") }
+		}
+	}
 	// Managed Service for Apache Kafka (#2358), in process; its clusters'
 	// brokers run in the cluster, so it is registered after it.
 	managedKafkaSvc := newManagedKafkaService(cfg)
@@ -928,6 +943,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		filestore:        filestoreSvc,
 		dataflow:         dataflowSvc,
 		dataMigration:    dataMigrationSvc,
+		datastream:       datastreamSvc,
 		managedKafka:     managedKafkaSvc,
 		trace:            traceSvc,
 		gke:              gkeSvc,
@@ -1053,6 +1069,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		dataMigrationSvc.calls = callEvents(recorder, requestMetrics, "datamigration")
 		dataMigrationSvc.interpose = append(dataMigrationSvc.interpose, grpctransport.LogInterceptor(logger, "datamigration"), faults.Interceptor("datamigration"))
 		dataMigrationSvc.requests = requestEvents(recorder, requestMetrics, "datamigration")
+	}
+	if datastreamSvc != nil {
+		datastreamSvc.tracing = tracing
+		datastreamSvc.calls = callEvents(recorder, requestMetrics, "datastream")
+		datastreamSvc.interpose = append(datastreamSvc.interpose, grpctransport.LogInterceptor(logger, "datastream"), faults.Interceptor("datastream"))
+		datastreamSvc.requests = requestEvents(recorder, requestMetrics, "datastream")
 	}
 	if dataflowSvc != nil {
 		dataflowSvc.tracing = tracing
@@ -1243,6 +1265,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// policies of its applications.
 	useIAMEnforcementAppHub(iamEnforcer, appHubSvc)
 	useIAMEnforcementDataMigration(iamEnforcer, dataMigrationSvc)
+	useIAMEnforcementDatastream(iamEnforcer, datastreamSvc)
 	// Managed Service for Apache Kafka's clients' connections (#2358):
 	// managedkafka.clusters.connect, checked at the front; and its API's
 	// methods (round 6).
@@ -1733,6 +1756,14 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		dataMigrationSvc.alloy = alloyDBSvc
 		dataMigrationSvc.register(coord)
 	}
+	if datastreamSvc != nil {
+		// Its sources' private IPs are Cloud SQL's and AlloyDB's.
+		datastreamSvc.sql = sqlAdminSrv
+		if alloyDBSvc != nil {
+			datastreamSvc.alloy = alloyDBSvc.API
+		}
+		datastreamSvc.register(coord)
+	}
 	// Disabled APIs are enforced as Google enforces them (#1914): every
 	// API is enabled in every project until someone disables it.
 	useAPIEnablement(serviceUsageSrv, rmSrv, apiGated{tasks: tasksSvc, run: runSvc, scheduler: schedulerSvc,
@@ -1992,6 +2023,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		filestore:        filestoreSvc,
 		dataflow:         dataflowSvc,
 		dataMigration:    dataMigrationSvc,
+		datastream:       datastreamSvc,
 		managedKafka:     managedKafkaSvc,
 		trace:            traceSvc,
 		gke:              gkeSvc,
@@ -2165,6 +2197,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		if a := dataMigrationSvc.Addr(); a != "" {
 			live["datamigration"] = a
+		}
+		if a := datastreamSvc.Addr(); a != "" {
+			live["datastream"] = a
 		}
 		if a := managedKafkaSvc.Addr(); a != "" {
 			live["managedkafka"] = a

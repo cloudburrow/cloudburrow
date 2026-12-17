@@ -30,6 +30,18 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ## [Unreleased]
 
+### Datastream
+- Datastream (`datastream.googleapis.com` v1) is served with `--services datastream` on `--port-datastream`
+  (default 9082), over gRPC and JSON, with IAM permission checks (#3040). It covers connection profiles (MySQL,
+  PostgreSQL, Cloud Storage, BigQuery) with discover, private connectivity configurations and routes,
+  fetchStaticIps, streams (validate, run, pause, resume), stream objects and their backfill jobs, and
+  operations. Streams really replicate: they backfill and then stream changes from Cloud SQL for MySQL (binary
+  log) and PostgreSQL (`pgoutput` logical replication) into Cloud Storage, as Datastream's JSON or Avro files in
+  its folder layout, or into BigQuery, in merge or append-only mode. A private connection reaches Cloud SQL and
+  AlloyDB private IPs on its network. Running streams resume after a restart. Verified with the official Go
+  client. Oracle, SQL Server and the other sources answer 501 (#3058), and Google's Datastream Dataflow
+  templates follow in #3057.
+
 ### AlloyDB
 - System insights' CPU utilization has a reading at the first sample after an instance's server starts serving, a
   minute at most, as the page says. Before, the first sample only set a baseline, so a new instance showed "No

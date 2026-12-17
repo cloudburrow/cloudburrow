@@ -3541,3 +3541,8 @@ sql	c	TestBackupDRRestoreInstanceEncryptionKey2568	280
 # #3053 (2026-12-16, an estimate until a CI run measures it): twice the slowest of three Mac runs (214, 231, 234 s): reservations
 # made, resized, shared and consumed by real VMs (specific and automatic), a VM's backup restored with a reservationAffinity.
 sql	c	TestComputeReservationsAndBackupDRRestore3053	468
+# #3040 (2026-12-16, estimates until a CI run measures them): Datastream's resources (no source), and streams from a
+# private-IP Cloud SQL for PostgreSQL and MySQL instance to Cloud Storage and BigQuery: 70 s and 48 s on an M-series Mac, doubled.
+alloydb	c	TestDatastreamResources	10
+alloydb	c	TestDatastreamCloudSQLPostgres	140
+alloydb	c	TestDatastreamCloudSQLMySQL	100

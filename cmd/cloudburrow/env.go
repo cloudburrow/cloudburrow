@@ -776,6 +776,14 @@ func envVars(cfg config.Config, project, adcPath string) []envVar {
 			envVar{cliEndpointVar("datamigration"), dm,
 				"Database Migration Service v1, gRPC and JSON, plaintext; read by no client library: pass it to option.WithEndpoint"})
 	}
+	// Datastream (#3040): gcloud datastream and the Go client.
+	if datastreamEnabled(cfg) && cfg.Endpoints.Datastream != 0 {
+		ds := addr(cfg.Endpoints.Datastream)
+		vars = append(vars,
+			envVar{"CLOUDSDK_API_ENDPOINT_OVERRIDES_DATASTREAM", "http://" + ds + "/", "read by gcloud; gcloud datastream"},
+			envVar{cliEndpointVar("datastream"), ds,
+				"Datastream v1, gRPC and JSON, plaintext; read by no client library: pass it to option.WithEndpoint"})
+	}
 	// Managed Service for Apache Kafka (#2358): gcloud managed-kafka and
 	// the Go client; its clusters' SASL_SSL listener, and the CA it is
 	// signed by.
@@ -1095,6 +1103,7 @@ func withLivePorts(cfg config.Config, live map[string]string) config.Config {
 		"filestore":              &e.Filestore,
 		"dataflow":               &e.Dataflow,
 		"datamigration":          &e.DataMigration,
+		"datastream":             &e.Datastream,
 		"managedkafka":           &e.ManagedKafka,
 		"managedkafka-broker":    &e.ManagedKafkaBroker,
 		"managedkafka-mtls":      &e.ManagedKafkaMTLS,

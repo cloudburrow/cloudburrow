@@ -247,6 +247,7 @@ type rawFlags struct {
 	filestore        int
 	dataflow         int
 	dataMigration    int
+	datastream       int
 	managedKafka     int
 	managedKafkaBkr  int
 	managedKafkaMTLS int
@@ -360,6 +361,7 @@ func newFlagSet(out io.Writer) (*flag.FlagSet, *rawFlags) {
 	fs.IntVar(&r.filestore, "port-filestore", 0, "Filestore API host port (0 = OS-assigned; default 9071)")
 	fs.IntVar(&r.dataflow, "port-dataflow", 0, "Dataflow API host port (0 = OS-assigned; default 9074)")
 	fs.IntVar(&r.dataMigration, "port-datamigration", 0, "Database Migration Service API host port (0 = OS-assigned; default 9076)")
+	fs.IntVar(&r.datastream, "port-datastream", 0, "Datastream API host port (0 = OS-assigned; default 9082)")
 	fs.IntVar(&r.managedKafka, "port-managedkafka", 0, "Managed Service for Apache Kafka API host port (0 = OS-assigned; default 9078)")
 	fs.IntVar(&r.managedKafkaBkr, "port-managedkafka-broker", 0, "Managed Service for Apache Kafka clusters' SASL_SSL listener host port (0 = OS-assigned; default 9092)")
 	fs.IntVar(&r.managedKafkaMTLS, "port-managedkafka-mtls", 0, "Managed Service for Apache Kafka clusters' mTLS listener host port (0 = OS-assigned; default 9093)")
@@ -634,6 +636,7 @@ func applyEnv(cfg *Config, getenv func(string) string) error {
 		{"PORT_FILESTORE", &cfg.Endpoints.Filestore},
 		{"PORT_DATAFLOW", &cfg.Endpoints.Dataflow},
 		{"PORT_DATAMIGRATION", &cfg.Endpoints.DataMigration},
+		{"PORT_DATASTREAM", &cfg.Endpoints.Datastream},
 		{"PORT_MANAGEDKAFKA", &cfg.Endpoints.ManagedKafka},
 		{"PORT_MANAGEDKAFKA_BROKER", &cfg.Endpoints.ManagedKafkaBroker},
 		{"PORT_MANAGEDKAFKA_MTLS", &cfg.Endpoints.ManagedKafkaMTLS},
@@ -882,6 +885,7 @@ func applyFlags(cfg *Config, raw *rawFlags, set map[string]bool) {
 		{"port-filestore", raw.filestore, &cfg.Endpoints.Filestore},
 		{"port-dataflow", raw.dataflow, &cfg.Endpoints.Dataflow},
 		{"port-datamigration", raw.dataMigration, &cfg.Endpoints.DataMigration},
+		{"port-datastream", raw.datastream, &cfg.Endpoints.Datastream},
 		{"port-managedkafka", raw.managedKafka, &cfg.Endpoints.ManagedKafka},
 		{"port-managedkafka-broker", raw.managedKafkaBkr, &cfg.Endpoints.ManagedKafkaBroker},
 		{"port-managedkafka-mtls", raw.managedKafkaMTLS, &cfg.Endpoints.ManagedKafkaMTLS},

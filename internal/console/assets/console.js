@@ -533,6 +533,14 @@ const ROUTES = [
     section: "Databases", product: "datamigration", productTitle: "Database Migration Service" },
   { path: "/dbmigrate/private-connections", service: "datamigration-private", icon: "datamigration", title: "Private connectivity configurations", kind: "Private connectivity configuration",
     section: "Databases", product: "datamigration", productTitle: "Database Migration Service" },
+  // Datastream (#3040), Google's menu in its order: Streams, Connection
+  // profiles, Private connectivity.
+  { path: "/datastream/streams", service: "datastream", title: "Streams", kind: "Stream",
+    section: "Databases", product: "datastream", productTitle: "Datastream" },
+  { path: "/datastream/connection-profiles", service: "datastream-profiles", icon: "datastream", title: "Connection profiles", kind: "Connection profile",
+    section: "Databases", product: "datastream", productTitle: "Datastream" },
+  { path: "/datastream/private-connections", service: "datastream-private", icon: "datastream", title: "Private connectivity configurations", kind: "Private connectivity configuration",
+    section: "Databases", product: "datastream", productTitle: "Datastream" },
 
   // Storage Transfer Service (#1957), Google's Data Transfer pages: Transfer
   // jobs, with each job's run history, and Agent pools for POSIX file
@@ -1488,6 +1496,7 @@ const ICONS = {
   filestore: '<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v4H3z"/><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M7 17h2"/>',
   // Dataflow: a pipeline's steps joined top to bottom.
   // Database Migration Service (#2252): a source database, an arrow, a destination.
+  datastream: '<ellipse cx="6" cy="6" rx="3.5" ry="1.5"/><path d="M2.5 6v6c0 .8 1.6 1.5 3.5 1.5s3.5-.7 3.5-1.5V6M10 9h4M14 13h4M18 17h3M12 9c2 0 2 4 4 4s2 4 4 4"/>',
   datamigration: '<ellipse cx="6" cy="6" rx="3.5" ry="1.5"/><path d="M2.5 6v7c0 .8 1.6 1.5 3.5 1.5s3.5-.7 3.5-1.5V6"/><ellipse cx="18" cy="11" rx="3.5" ry="1.5"/><path d="M14.5 11v7c0 .8 1.6 1.5 3.5 1.5s3.5-.7 3.5-1.5v-7M8 18.5h4l-1.5-1.5M12 18.5l-1.5 1.5"/>',
   managedkafka: '<circle cx="12" cy="5" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><path d="M12 7v10M7 12h10"/>',
   dataflow: '<rect x="4" y="3" width="7" height="5" rx="1"/><rect x="13" y="10" width="7" height="5" rx="1"/><rect x="4" y="16" width="7" height="5" rx="1"/><path d="M7.5 8v8M11 12.5h2"/>',

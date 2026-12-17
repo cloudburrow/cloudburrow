@@ -66,6 +66,7 @@ var consoleCoverages = map[config.Service]consoleCoverage{
 	config.ServiceDataflow:         {Providers: []string{"dataflow", "dataflow-snapshots"}},
 	config.ServiceManagedKafka:     {Providers: []string{"managedkafka", "managedkafka-connect", "managedkafka-schemaregistry"}},
 	config.ServiceDataMigration:    {Providers: []string{"datamigration", "datamigration-conversion", "datamigration-profiles", "datamigration-private"}},
+	config.ServiceDatastream:       {Providers: []string{"datastream", "datastream-profiles", "datastream-private"}},
 	config.ServiceTrace:            {Providers: []string{"trace-explorer"}},
 	config.ServiceDataproc:         {Providers: []string{"dataproc-batches", "dataproc-sessions", "dataproc-templates", "dataproc-clusters", "dataproc-jobs", "dataproc-workflows", "dataproc-autoscaling"}},
 	// The Kubernetes Engine API (#1913): its clusters are on Kubernetes
@@ -216,6 +217,7 @@ func coverageDeps(t *testing.T) consoleDeps {
 		filestore:        &filestoreService{},
 		dataflow:         &dataflowService{},
 		dataMigration:    &dataMigrationService{},
+		datastream:       &datastreamService{},
 		managedKafka:     &managedKafkaService{},
 		trace:            &traceService{},
 		// The APIs & Services page (#1352) reads the Service Usage server.

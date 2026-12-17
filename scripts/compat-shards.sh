@@ -1052,7 +1052,7 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # #2838 (2026-12-16): TestMultiNICPacketMirroring2838 (200 s, an estimate)
 # takes vpcvms's fullest part to 481 s at 20 parts: vpcvms to 21
 # (compat_part_items and compat_part_seconds, each part checked).
-COMPAT_SHARD_PARTS="storage:13 served:30 gke:39 gkeupgrade:8 computevms:12 vpcvms:21 run:31 crossservice:38 scale:9 emulators:14 memorystore:19 sql:36 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
+COMPAT_SHARD_PARTS="storage:13 served:30 gke:39 gkeupgrade:8 computevms:12 vpcvms:21 run:31 crossservice:38 scale:9 emulators:14 memorystore:19 sql:36 sqlreplicas:21 alloydb:24 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
 # COMPAT_PART_SECONDS: the most seconds of tests (compat_part_seconds) a
 # part may plan, unless one test alone plans more (it cannot be split):
 # 480 s, which with a median setup (about 110 s) and `up` (about 60 s)
@@ -1325,7 +1325,7 @@ COMPAT_SQL_REPLICA_TESTS='^Test[A-Za-z]*SQL[A-Za-z0-9]*(HighAvailability|Replica
 # The alloydb shard's tests: AlloyDB's own, gcloud's and Terraform's, Backup
 # and DR's of AlloyDB, and Database Migration Service's, whose destinations
 # are this instance's Cloud SQL instances and AlloyDB clusters.
-COMPAT_SQL_ALLOYDB_TESTS='^Test(AlloyDB|GcloudAlloyDB|TerraformAlloyDB|BackupDRAlloyDB|DataMigration|GcloudDatabaseMigration)[A-Za-z0-9_]*$'
+COMPAT_SQL_ALLOYDB_TESTS='^Test(AlloyDB|GcloudAlloyDB|TerraformAlloyDB|BackupDRAlloyDB|DataMigration|GcloudDatabaseMigration|Datastream)[A-Za-z0-9_]*$'
 # And alloydbmetrics, the instance a fourth time, for pgAudit's and read
 # pool autoscaling's tests (#2278), about 400 s (an autoscaled pool starts
 # a server for each node it adds), which the alloydb shard skips: it was
@@ -2344,8 +2344,10 @@ compat_shard() {
       # pooling's metrics; MONITORING is not exported, so the Monitoring
       # suites stay in theirs.
       # Database Migration Service (#2252), whose destinations are this
-      # shard's Cloud SQL instances and AlloyDB clusters.
-      SERVICES=cloudsql,cloudsql-mysql,backupdr,storage,secretmanager,kms,privateca,logging,compute,monitoring,alloydb,datamigration
+      # shard's Cloud SQL instances and AlloyDB clusters. Datastream
+      # (#3040), whose sources are this shard's Cloud SQL instances: its
+      # tests run in alloydb, with BigQuery.
+      SERVICES=cloudsql,cloudsql-mysql,backupdr,storage,secretmanager,kms,privateca,logging,compute,monitoring,alloydb,datamigration,datastream
       # AlloyDB's customer-managed keys checked every 10 s, not Google's
       # five minutes, and its encrypted volumes started at 512 MiB, not
       # 10 GiB, so TestAlloyDBCMEK sees a cluster stop and start and
@@ -2366,6 +2368,9 @@ compat_shard() {
         # project BigQuery serves.
         SERVICES+=,bigquery
         TEST_VARS+=,ALLOYDB_BIGQUERY,BIGQUERY_PROJECT
+        # Datastream (#3040): its streams write NOPUBSUB_STORAGE's Cloud
+        # Storage and ALLOYDB_BIGQUERY's BigQuery.
+        TEST_VARS+=,DATASTREAM
       elif [ "$1" = alloydbmetrics ]; then
         COMPAT_RUN=$COMPAT_SQL_ALLOYDB_METRICS_TESTS
       else
