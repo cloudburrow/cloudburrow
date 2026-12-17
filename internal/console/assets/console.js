@@ -5067,6 +5067,19 @@ async function renderDetail(view, route, resourcePath) {
   const panel = el("div", { class: "tab-panel", id: "detail-panel", role: "tabpanel" });
 
   const drawPanel = () => drawSectionInto(panel, sections[current]);
+  // groupStrip is the strip inside a grouped section's tab (#1845): its
+  // group's members by their labels, the one shown selected. Null for a
+  // section in no group.
+  const groupStrip = (section) => {
+    if (!section.group) return null;
+    const members = sections.map((s, i) => [s, i]).filter(([s]) => s.group === section.group);
+    return el("div", { class: "tab-strip sub-tabs", role: "tablist", "aria-label": `${section.group} tabs` },
+      ...members.map(([s, i]) => el("button", {
+        class: "tab" + (i === current ? " is-selected" : ""), role: "tab", id: `subtab-${s.id}`,
+        "aria-selected": i === current ? "true" : "false", tabindex: i === current ? "0" : "-1",
+        text: s.label, onclick: () => SELECT_SECTION && SELECT_SECTION(i),
+      })));
+  };
   const drawSectionInto = (panel, section) => {
     const reload = () => renderDetail(view, route, segments);
     // The previous tab's list poll redraws its table into this same panel:
@@ -5080,7 +5093,9 @@ async function renderDetail(view, route, resourcePath) {
     // holds nothing.
     const failure = section.unavailable || (section.listing || {}).unavailable;
     if (failure) {
-      return setChildren(panel,
+      // A grouped section keeps its strip: its siblings stay one click
+      // away, as Google's Lineage tab keeps Graph and List (#3095).
+      return setChildren(panel, groupStrip(section),
         section.kind === "permissions" ? permissionsNote(section.permissions) : null,
         errorState(`${section.label} unavailable`, failure, reload));
     }
@@ -5120,16 +5135,8 @@ async function renderDetail(view, route, resourcePath) {
     }
 
     // A grouped section's own strip, its siblings' labels (#1845).
-    if (section.group) {
-      const members = sections.map((s, i) => [s, i]).filter(([s]) => s.group === section.group);
-      const sub = el("div", { class: "tab-strip sub-tabs", role: "tablist", "aria-label": `${section.group} tabs` },
-        ...members.map(([s, i]) => el("button", {
-          class: "tab" + (i === current ? " is-selected" : ""), role: "tab", id: `subtab-${s.id}`,
-          "aria-selected": i === current ? "true" : "false", tabindex: i === current ? "0" : "-1",
-          text: s.label, onclick: () => SELECT_SECTION && SELECT_SECTION(i),
-        })));
-      note = note ? el("div", {}, sub, note) : sub;
-    }
+    const sub = groupStrip(section);
+    if (sub) note = note ? el("div", {}, sub, note) : sub;
 
     // A section's own tabs (#1860): Google's Cloud SQL Connections page
     // has Summary, Networking and Security. The strip is a tablist of its
@@ -5699,26 +5706,29 @@ async function renderDetail(view, route, resourcePath) {
     // Sections sharing a `group` are one tab under the group's name, with
     // their own labels on a strip inside it (#1845): Google's Indexes page
     // holds its Manual and Automatic tabs. The group's tab is its first
-    // member's; selecting it opens that member.
+    // member's; selecting it opens that member. The group's other members
+    // have no tab of their own in this strip, not even a hidden one (#3095:
+    // the table's Lineage tab holds Graph and List, and a hidden "List"
+    // here read as a top-level tab to anything reading the strip).
     const leadOf = (i) => {
       const g = sections[i].group;
       return g ? sections.findIndex((s) => s.group === g) : i;
     };
-    const tabs = sections.map((section, i) =>
+    const tabs = sections.map((section, i) => leadOf(i) !== i ? null :
       el("button", {
         class: "tab" + (leadOf(current) === i ? " is-selected" : ""),
         role: "tab", id: `tab-${section.id}`,
         "aria-selected": leadOf(current) === i ? "true" : "false",
         "aria-controls": "detail-panel",
         tabindex: leadOf(current) === i ? "0" : "-1",
-        hidden: leadOf(i) !== i,
-        text: section.group && leadOf(i) === i ? section.group : section.label,
+        text: section.group ? section.group : section.label,
         onclick: () => select(i),
       }));
 
     const select = (i) => {
       current = i;
       tabs.forEach((tab, j) => {
+        if (!tab) return;
         const on = j === leadOf(i);
         tab.classList.toggle("is-selected", on);
         tab.setAttribute("aria-selected", on ? "true" : "false");
@@ -5734,9 +5744,9 @@ async function renderDetail(view, route, resourcePath) {
         url.searchParams.set("tab", sections[i].id);
         history.replaceState({}, "", url);
       }
-      panel.setAttribute("aria-labelledby", `tab-${sections[i].id}`);
+      panel.setAttribute("aria-labelledby", `tab-${sections[leadOf(i)].id}`);
       drawPanel();
-      if (!tabs[i].hidden) tabs[i].focus();
+      if (leadOf(i) === i) tabs[i].focus();
       announce(`${sections[i].label} selected`);
     };
     SELECT_SECTION = select;

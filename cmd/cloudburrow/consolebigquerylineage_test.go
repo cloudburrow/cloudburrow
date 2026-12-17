@@ -8,6 +8,7 @@ import (
 	lpb "cloud.google.com/go/datacatalog/lineage/apiv1/lineagepb"
 	"google.golang.org/protobuf/types/known/structpb"
 
+	"github.com/cloudburrow/cloudburrow/internal/console"
 	"github.com/cloudburrow/cloudburrow/internal/service/datalineage"
 )
 
@@ -63,5 +64,30 @@ func TestBigQueryTableLineageTab2783(t *testing.T) {
 	}
 	if s := lineageSections(ctx, nil, "proj-p", "US", "bigquery:proj-p.d.mid"); s[0].Unavailable == "" {
 		t.Error("no API: no explanation")
+	}
+}
+
+// TestLineageSectionsAreOneLineageTab3095: the table's Graph and List are
+// views inside one Lineage tab, as in Google's console (#3095), whether the
+// Data Lineage API is served or not and whether the table has lineage.
+func TestLineageSectionsAreOneLineageTab3095(t *testing.T) {
+	ctx := context.Background()
+	api, err := datalineage.NewServer("", datalineage.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, s := range map[string][]console.Section{
+		"no API":     lineageSections(ctx, nil, "proj-p", "US", "bigquery:proj-p.d.t"),
+		"no lineage": lineageSections(ctx, api, "proj-p", "US", "bigquery:proj-p.d.t"),
+	} {
+		if len(s) != 2 || s[0].Label != "Graph" || s[1].Label != "List" {
+			t.Errorf("%s: sections %+v; want Graph then List", name, s)
+			continue
+		}
+		for _, sec := range s {
+			if sec.Group != "Lineage" {
+				t.Errorf("%s: %s is in group %q, so it would be a tab of its own; want Lineage", name, sec.Label, sec.Group)
+			}
+		}
 	}
 }
