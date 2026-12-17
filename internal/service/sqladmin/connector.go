@@ -332,15 +332,32 @@ func holderPath(addr string) string {
 // heldBy says which CloudBurrow instance holds addr, from its record, or
 // "" when no running instance recorded it.
 func heldBy(addr string) string {
-	b, err := os.ReadFile(holderPath(addr))
-	if err != nil {
-		return ""
-	}
-	var h holder
-	if json.Unmarshal(b, &h) != nil || h.Instance == "" || !processAlive(h.PID) {
+	h, ok := liveHolder(addr)
+	if !ok {
 		return ""
 	}
 	return fmt.Sprintf("CloudBurrow instance %q (pid %d)", h.Instance, h.PID)
+}
+
+// ConnectorHolder is the name of the running CloudBurrow instance whose
+// connector listener recorded addr, or "" when none did. The compat
+// harness reads it before it lets a test dial the default 3307 (#3031):
+// that port is the instance under test's only when that instance holds it.
+func ConnectorHolder(addr string) string {
+	h, _ := liveHolder(addr)
+	return h.Instance
+}
+
+func liveHolder(addr string) (holder, bool) {
+	b, err := os.ReadFile(holderPath(addr))
+	if err != nil {
+		return holder{}, false
+	}
+	var h holder
+	if json.Unmarshal(b, &h) != nil || h.Instance == "" || !processAlive(h.PID) {
+		return holder{}, false
+	}
+	return h, true
 }
 
 func processAlive(pid int) bool {

@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -33,13 +32,9 @@ import (
 )
 
 // EnvAlloyDB points at the local AlloyDB Admin API (#2191), gRPC and JSON
-// on one port; EnvAlloyDBConnector at the connectors' listener when it is
-// not at port 5433 (--alloydb-connector or --port-base moved it, #2386,
-// or another instance holds it).
-const (
-	EnvAlloyDB          = "CLOUDBURROW_TEST_ALLOYDB"
-	EnvAlloyDBConnector = "CLOUDBURROW_TEST_ALLOYDB_CONNECTOR"
-)
+// on one port; EnvAlloyDBConnector (connectorlisteners_test.go) at the
+// connectors' listener when it is not at port 5433.
+const EnvAlloyDB = "CLOUDBURROW_TEST_ALLOYDB"
 
 // alloyDBClients are the official client over gRPC and over REST, both
 // pointed at the local endpoint: AlloyDB has no emulator variable.
@@ -92,7 +87,7 @@ func alloyDBDialer(t *testing.T, h *Harness) *alloydbconn.Dialer {
 		// PSC DNS name (WithPSC).
 		alloydbconn.WithDefaultDialOptions(alloydbconn.WithPublicIP()),
 	}
-	if listener := os.Getenv(EnvAlloyDBConnector); listener != "" {
+	if listener := alloyDBConnectorRedirect(t); listener != "" {
 		opts = append(opts, alloydbconn.WithDialFunc(func(ctx context.Context, network, addr string) (net.Conn, error) {
 			if _, port, _ := net.SplitHostPort(addr); port != "5433" {
 				return nil, fmt.Errorf("the connector dialed %s, want port 5433", addr)

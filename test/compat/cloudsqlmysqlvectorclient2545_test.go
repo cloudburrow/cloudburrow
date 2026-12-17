@@ -158,10 +158,8 @@ func mysqlClientSandbox(ctx context.Context, t *testing.T) mysqlClientRun {
 			t.Fatalf("cloudburrow env exported no %s", k)
 		}
 	}
-	connector := vars["CLOUDBURROW_CLOUDSQL_CONNECTOR_ENDPOINT"]
-	if connector == "" {
-		connector = "127.0.0.1:3307"
-	}
+	// The instance's own listener, never another's 3307 (#3031).
+	connector := cloudSQLConnectorAddress(t)
 	fixture := vars["GOOGLE_APPLICATION_CREDENTIALS"]
 	adc, err := os.ReadFile(fixture)
 	if err != nil {
