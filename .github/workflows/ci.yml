@@ -118,52 +118,6 @@ jobs:
             [ "$n" -le 256 ] || { echo "::error::the $k matrix has $n parts, over GitHub's 256: move a shard to the other"; exit 1; }
           done
 
-  # The exact Go patch release of each minor this run builds with, chosen
-  # once, for the jobs that hand Go build caches to one another (vet-warm
-  # to vet, race-warm to race-binaries, build-warm-macos to build-macos).
-  # Go's build cache is keyed on the exact compiler, so a cache built by
-  # go1.27.4 is a total miss for go1.27.5. With "1.27" and check-latest
-  # off, setup-go takes whatever 1.27 the runner image holds, and images
-  # roll out across a runner fleet over days: in main run 50020775565 the
-  # three build-warm-macos jobs got go1.27.4 and build-macos go1.27.5, so
-  # its make build compiled everything cold and ran out its 15 minutes
-  # (#3098; 4m47s in run 49971900372, all four on go1.27.4, and 7m07s in
-  # 49995044167, one of three caches on its go1.27.4). check-latest here
-  # takes the newest patch of each minor from setup-go's manifest; those
-  # jobs set up exactly that, downloading it when their image holds
-  # another.
-  go-versions:
-    name: Go patch releases
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      versions: ${{ steps.v.outputs.versions }}
-    steps:
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        id: go126
-        with:
-          go-version: "1.26"
-          check-latest: true
-          cache: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        id: go127
-        with:
-          go-version: "1.27"
-          check-latest: true
-          cache: false
-      # {"1.26":"1.26.N","1.27":"1.27.N"}: indexed by a job's matrix go.
-      - id: v
-        env:
-          GO126: ${{ steps.go126.outputs.go-version }}
-          GO127: ${{ steps.go127.outputs.go-version }}
-        run: |
-          set -eu
-          for v in "$GO126" "$GO127"; do
-            echo "$v" | grep -Eq '^1\.2[67]\.[0-9]+$' || { echo "::error::setup-go resolved '$v', not an exact 1.26 or 1.27 patch release"; exit 1; }
-          done
-          echo "versions={\"1.26\":\"$GO126\",\"1.27\":\"$GO127\"}" >> "$GITHUB_OUTPUT"
-          echo "1.26 -> $GO126, 1.27 -> $GO127"
-
   # The patched BigQuery emulator the CLI embeds (#1061), built once per
   # run, for the check and compat jobs (#1087). It is two Go builds of
   # about 200 MB, linux/amd64 and linux/arm64, 8.5 minutes cold on
@@ -474,7 +428,6 @@ jobs:
     if: github.event_name != 'merge_group' && github.event_name != 'pull_request'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
-    needs: go-versions
     strategy:
       fail-fast: false
       matrix:
@@ -486,9 +439,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          # The run's one patch release (go-versions).
-          go-version: ${{ fromJSON(needs.go-versions.outputs.versions)[matrix.go] }}
-          check-latest: false
+          go-version: ${{ matrix.go }}
+          # The newest patch release, not the runner image's: its
+          # consumer sets up the same one from the file below (#3098).
+          check-latest: true
           cache: false
       - name: Go's build cache directory
         id: gopaths
@@ -521,7 +475,7 @@ jobs:
     if: github.event_name != 'merge_group' && github.event_name != 'pull_request'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
-    needs: [go-versions, vet-warm]
+    needs: vet-warm
     strategy:
       fail-fast: false
       matrix:
@@ -529,16 +483,27 @@ jobs:
         go: ["1.27"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          # The patch release its warm jobs built with (go-versions).
-          go-version: ${{ fromJSON(needs.go-versions.outputs.versions)[matrix.go] }}
-          check-latest: false
-          cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: vet-warm-${{ matrix.os }}-go${{ matrix.go }}-*
           path: ${{ runner.temp }}/vet-warm
+      # Go's build cache is keyed on the exact compiler: a cache from
+      # go1.27.4 gives go1.27.5 nothing, and with the runner image's Go
+      # this job compiled cold when its image held another patch than its
+      # warm jobs' (main run 50020775565, #3098). So it sets up the one
+      # they built with.
+      - name: The Go the warm jobs built with
+        id: warm-go
+        run: |
+          v=$(cat "$RUNNER_TEMP/vet-warm/vet-warm-${{ matrix.os }}-go${{ matrix.go }}-1/vet-warm.goversion")
+          echo "$v" | grep -Eq '^go1\.[0-9]+\.[0-9]+$' || { echo "::error::the warm jobs recorded Go '$v'"; exit 1; }
+          echo "version=${v#go}" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          # The patch release its warm jobs built with.
+          go-version: ${{ steps.warm-go.outputs.version }}
+          check-latest: false
+          cache: false
       # Content-addressed, as race-binaries merges race-warm's.
       - name: Merge the vet-warm build caches
         run: |
@@ -546,9 +511,14 @@ jobs:
           mkdir -p "$cache"
           n=0
           for f in "$RUNNER_TEMP"/vet-warm/*/vet-warm.tar.zst; do
-            # Built by another Go, none of it would be reused (#3098).
+            # One built by another Go (a Go release between the warm jobs)
+            # would be no use: left out, with a warning.
             built=$(cat "${f%.tar.zst}.goversion")
-            [ "$built" = "$(go env GOVERSION)" ] || { echo "::error::$f was built by $built, this job has $(go env GOVERSION)"; exit 1; }
+            if [ "$built" != "$(go env GOVERSION)" ]; then
+              echo "::warning::$f was built by $built, this job has $(go env GOVERSION): not merged"
+              n=$((n + 1))
+              continue
+            fi
             zstd -dc -q "$f" | tar -xf - -C "$cache"
             n=$((n + 1))
           done
@@ -653,7 +623,6 @@ jobs:
     name: race build cache (${{ matrix.target.os }}, go ${{ matrix.target.go }}, ${{ matrix.part }} of 3)
     runs-on: ${{ matrix.target.runner }}
     timeout-minutes: 15
-    needs: go-versions
     env:
       GOOS: ${{ matrix.target.goos }}
       GOARCH: ${{ matrix.target.goarch }}
@@ -671,9 +640,10 @@ jobs:
       # varies from run to run; this job is sized for a cold build.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          # The run's one patch release (go-versions).
-          go-version: ${{ fromJSON(needs.go-versions.outputs.versions)[matrix.target.go] }}
-          check-latest: false
+          go-version: ${{ matrix.target.go }}
+          # The newest patch release, not the runner image's: its
+          # consumer sets up the same one from the file below (#3098).
+          check-latest: true
           cache: false
       - name: Go's build cache directory
         id: gopaths
@@ -706,7 +676,7 @@ jobs:
     # macOS's on ubuntu-latest, for darwin/arm64 (see race-warm).
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
-    needs: [go-versions, race-warm]
+    needs: race-warm
     env:
       GOOS: ${{ matrix.goos }}
       GOARCH: ${{ matrix.goarch }}
@@ -717,16 +687,27 @@ jobs:
         include: ${{ fromJSON((github.event_name == 'merge_group' || github.event_name == 'pull_request') && '[{"go":"1.27","os":"ubuntu-latest","runner":"ubuntu-latest","goos":"linux","goarch":"amd64","cgo":"1"}]' || '[{"go":"1.26","os":"ubuntu-latest","runner":"ubuntu-latest","goos":"linux","goarch":"amd64","cgo":"1"},{"go":"1.27","os":"ubuntu-latest","runner":"ubuntu-latest","goos":"linux","goarch":"amd64","cgo":"1"},{"go":"1.27","os":"macos-latest","runner":"ubuntu-latest","goos":"darwin","goarch":"arm64","cgo":"0"}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          # The patch release its warm jobs built with (go-versions).
-          go-version: ${{ fromJSON(needs.go-versions.outputs.versions)[matrix.go] }}
-          check-latest: false
-          cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: race-warm-${{ matrix.os }}-go${{ matrix.go }}-*
           path: ${{ runner.temp }}/race-warm
+      # Go's build cache is keyed on the exact compiler: a cache from
+      # go1.27.4 gives go1.27.5 nothing, and with the runner image's Go
+      # this job compiled cold when its image held another patch than its
+      # warm jobs' (main run 50020775565, #3098). So it sets up the one
+      # they built with.
+      - name: The Go the warm jobs built with
+        id: warm-go
+        run: |
+          v=$(cat "$RUNNER_TEMP/race-warm/race-warm-${{ matrix.os }}-go${{ matrix.go }}-1/race-warm.goversion")
+          echo "$v" | grep -Eq '^go1\.[0-9]+\.[0-9]+$' || { echo "::error::the warm jobs recorded Go '$v'"; exit 1; }
+          echo "version=${v#go}" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          # The patch release its warm jobs built with.
+          go-version: ${{ steps.warm-go.outputs.version }}
+          check-latest: false
+          cache: false
       # The race-warm jobs' caches, merged: Go's build cache is
       # content-addressed, so the same file from two of them is the same
       # file, and what is left to compile is this module's packages.
@@ -736,9 +717,14 @@ jobs:
           mkdir -p "$cache"
           n=0
           for f in "$RUNNER_TEMP"/race-warm/*/race-warm.tar.zst; do
-            # Built by another Go, none of it would be reused (#3098).
+            # One built by another Go (a Go release between the warm jobs)
+            # would be no use: left out, with a warning.
             built=$(cat "${f%.tar.zst}.goversion")
-            [ "$built" = "$(go env GOVERSION)" ] || { echo "::error::$f was built by $built, this job has $(go env GOVERSION)"; exit 1; }
+            if [ "$built" != "$(go env GOVERSION)" ]; then
+              echo "::warning::$f was built by $built, this job has $(go env GOVERSION): not merged"
+              n=$((n + 1))
+              continue
+            fi
             zstd -dc -q "$f" | tar -xf - -C "$cache"
             n=$((n + 1))
           done
@@ -1006,7 +992,6 @@ jobs:
     if: github.event_name != 'merge_group' && github.event_name != 'pull_request'
     runs-on: macos-latest
     timeout-minutes: 15
-    needs: go-versions
     strategy:
       fail-fast: false
       matrix:
@@ -1016,9 +1001,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          # The run's one patch release (go-versions).
-          go-version: ${{ fromJSON(needs.go-versions.outputs.versions)['1.27'] }}
-          check-latest: false
+          go-version: "1.27"
+          # The newest patch release, not the runner image's: its
+          # consumer sets up the same one from the file below (#3098).
+          check-latest: true
           cache: false
       # Go's module downloads, restored only: ci.yml's check job saves them on
       # main, the one Go cache (docs/ci.md, "The Actions cache budget").
@@ -1063,16 +1049,31 @@ jobs:
     if: github.event_name != 'merge_group' && github.event_name != 'pull_request'
     runs-on: macos-latest
     timeout-minutes: 15
-    needs: [go-versions, bigquery-emulator, embedded, build-warm-macos]
+    needs: [bigquery-emulator, embedded, build-warm-macos]
     env:
       BQENGINE_FLAGS: -prebuilt
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: build-warm-macos-latest-go1.27-*
+          path: ${{ runner.temp }}/build-warm
+      # Go's build cache is keyed on the exact compiler: a cache from
+      # go1.27.4 gives go1.27.5 nothing, and with the runner image's Go
+      # this job compiled cold when its image held another patch than its
+      # warm jobs' (main run 50020775565, #3098). So it sets up the one
+      # they built with.
+      - name: The Go the warm jobs built with
+        id: warm-go
+        run: |
+          v=$(cat "$RUNNER_TEMP/build-warm/build-warm-macos-latest-go1.27-1/build-warm.goversion")
+          echo "$v" | grep -Eq '^go1\.[0-9]+\.[0-9]+$' || { echo "::error::the warm jobs recorded Go '$v'"; exit 1; }
+          echo "version=${v#go}" >> "$GITHUB_OUTPUT"
       # Not setup-go's cache: see build-warm-macos.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          # The patch release its warm jobs built with (go-versions).
-          go-version: ${{ fromJSON(needs.go-versions.outputs.versions)['1.27'] }}
+          # The patch release its warm jobs built with.
+          go-version: ${{ steps.warm-go.outputs.version }}
           check-latest: false
           cache: false
       # Go's module downloads, restored only: ci.yml's check job saves them on
@@ -1083,10 +1084,6 @@ jobs:
           path: ~/go/pkg/mod/cache/download
           key: go-mod-${{ hashFiles('go.sum') }}
           restore-keys: go-mod-
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: build-warm-macos-latest-go1.27-*
-          path: ${{ runner.temp }}/build-warm
       # As race-binaries merges race-warm's: Go's build cache is
       # content-addressed, so the same file from two of them is the same
       # file.
@@ -1096,9 +1093,14 @@ jobs:
           mkdir -p "$cache"
           n=0
           for f in "$RUNNER_TEMP"/build-warm/*/build-warm.tar.zst; do
-            # Built by another Go, none of it would be reused (#3098).
+            # One built by another Go (a Go release between the warm jobs)
+            # would be no use: left out, with a warning.
             built=$(cat "${f%.tar.zst}.goversion")
-            [ "$built" = "$(go env GOVERSION)" ] || { echo "::error::$f was built by $built, this job has $(go env GOVERSION)"; exit 1; }
+            if [ "$built" != "$(go env GOVERSION)" ]; then
+              echo "::warning::$f was built by $built, this job has $(go env GOVERSION): not merged"
+              n=$((n + 1))
+              continue
+            fi
             zstd -dc -q "$f" | tar -xf - -C "$cache"
             n=$((n + 1))
           done
@@ -4477,7 +4479,7 @@ jobs:
     name: ci-green
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [changes, go-versions, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, embedded, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, localai-models, node-images, instance-images, tools-image, test-images, maven-fixtures, compat, compat-b, compat-refused, compat-retry, compat-coverage, cloudsql-ml-images]
+    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, embedded, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, localai-models, node-images, instance-images, tools-image, test-images, maven-fixtures, compat, compat-b, compat-refused, compat-retry, compat-coverage, cloudsql-ml-images]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:

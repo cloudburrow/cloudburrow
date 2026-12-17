@@ -932,7 +932,7 @@ func TestBuildJobsCompileBesideTheEmbeddedJob(t *testing.T) {
 			t.Errorf("ci.yml's %s job cannot read the run's artifacts, or builds no fallback when they are not there", job)
 		}
 	}
-	if !strings.Contains(ci["build-macos"], "needs: [go-versions, bigquery-emulator, embedded, build-warm-macos]") || !strings.Contains(ci["build-macos"], "pattern: cloudburrow-embedded-*") {
+	if !strings.Contains(ci["build-macos"], "needs: [bigquery-emulator, embedded, build-warm-macos]") || !strings.Contains(ci["build-macos"], "pattern: cloudburrow-embedded-*") {
 		t.Error("ci.yml's build-macos job does not take the embedded job's binaries")
 	}
 }
@@ -949,7 +949,7 @@ func TestVetWarmGroupsCoverEveryDependencyOnce(t *testing.T) {
 	if !strings.Contains(ci["check"], "      - run: make vet\n        if: runner.os != 'macOS'\n") {
 		t.Error("ci.yml's check job does not run make vet off macOS")
 	}
-	if !strings.Contains(ci["vet"], "      - run: make vet\n") || !strings.Contains(ci["vet"], "needs: [go-versions, vet-warm]") {
+	if !strings.Contains(ci["vet"], "      - run: make vet\n") || !strings.Contains(ci["vet"], "needs: vet-warm") {
 		t.Error("ci.yml's vet job does not run make vet on vet-warm's caches")
 	}
 	for _, id := range []string{"vet-warm", "vet"} {
@@ -970,60 +970,44 @@ func TestVetWarmGroupsCoverEveryDependencyOnce(t *testing.T) {
 }
 
 // The jobs that hand Go build caches to one another (vet-warm to vet,
-// race-warm to race-binaries, build-warm-macos to build-macos) all set up
-// the one exact patch release go-versions picks for the run: Go's build
-// cache is keyed on the exact compiler, and with "1.27" setup-go took
-// whatever the runner image held, so build-warm-macos's caches were
-// go1.27.4's and build-macos ran go1.27.5, compiled everything cold and
-// ran out its 15 minutes (main run 50020775565, #3098). Each warm job
-// records its Go and its consumer refuses a cache from another.
+// race-warm to race-binaries, build-warm-macos to build-macos) build with
+// one exact patch release. Go's build cache is keyed on the exact
+// compiler, and with "1.27" from the runner image build-warm-macos's caches
+// were go1.27.4's while build-macos ran go1.27.5, compiled everything cold
+// and ran out its 15 minutes (main run 50020775565, #3098). The warm jobs
+// take the newest patch (check-latest) and record it beside their cache;
+// the consumer sets up that one, and merges no cache of another Go. No job
+// is added in front of the warm jobs: macOS runners are taken in the order
+// jobs are queued, and the warm jobs must queue with the run's first.
 func TestWarmCacheJobsShareOneGoPatch(t *testing.T) {
 	_, ci := workflowJobs(t, "ci.yml")
-	gv := ci["go-versions"]
-	for _, s := range []string{
-		"          go-version: \"1.26\"\n          check-latest: true\n",
-		"          go-version: \"1.27\"\n          check-latest: true\n",
-		"      versions: ${{ steps.v.outputs.versions }}\n",
+	setupGo := regexp.MustCompile(`(?m)^          go-version: (.*)\n          check-latest: (.*)$`)
+	for _, pair := range []struct{ warm, consumer, file, first string }{
+		{"vet-warm", "vet", "vet-warm", "vet-warm-${{ matrix.os }}-go${{ matrix.go }}-1"},
+		{"race-warm", "race-binaries", "race-warm", "race-warm-${{ matrix.os }}-go${{ matrix.go }}-1"},
+		{"build-warm-macos", "build-macos", "build-warm", "build-warm-macos-latest-go1.27-1"},
 	} {
-		if !strings.Contains(gv, s) {
-			t.Errorf("ci.yml's go-versions job has no %q", s)
+		w, c := ci[pair.warm], ci[pair.consumer]
+		if strings.Contains(w, "    needs:") {
+			t.Errorf("ci.yml's %s job waits for another job: it must queue with the run's first jobs", pair.warm)
 		}
-	}
-	if strings.Contains(gv, "needs:") {
-		t.Error("ci.yml's go-versions job waits for another job")
-	}
-	if !regexp.MustCompile(`(?m)^    needs: \[changes, go-versions, `).MatchString(ci["ci-green"]) {
-		t.Error("ci-green does not need go-versions")
-	}
-	needs := regexp.MustCompile(`(?m)^    needs: (.*)$`)
-	setupGo := regexp.MustCompile(`(?m)^          go-version: (.*)$`)
-	for _, pair := range []struct{ warm, consumer, file, row string }{
-		{"vet-warm", "vet", "vet-warm", "matrix.go"},
-		{"race-warm", "race-binaries", "race-warm", ""},
-		{"build-warm-macos", "build-macos", "build-warm", "'1.27'"},
-	} {
-		for _, id := range []string{pair.warm, pair.consumer} {
-			body := ci[id]
-			m := needs.FindStringSubmatch(body)
-			if m == nil || !strings.Contains(m[1], "go-versions") {
-				t.Errorf("ci.yml's %s job does not need go-versions", id)
-			}
-			row := pair.row
-			if row == "" {
-				row = map[string]string{"race-warm": "matrix.target.go", "race-binaries": "matrix.go"}[id]
-			}
-			want := "${{ fromJSON(needs.go-versions.outputs.versions)[" + row + "] }}"
-			got := setupGo.FindAllStringSubmatch(body, -1)
-			if len(got) != 1 || got[0][1] != want {
-				t.Errorf("ci.yml's %s job sets up Go %v, want the one go-version %s", id, got, want)
-			}
+		if got := setupGo.FindAllStringSubmatch(w, -1); len(got) != 1 || got[0][2] != "true" {
+			t.Errorf("ci.yml's %s job sets up Go %v, want one setup-go with check-latest: true", pair.warm, got)
 		}
-		if !strings.Contains(ci[pair.warm], `go env GOVERSION > "$RUNNER_TEMP/`+pair.file+`.goversion"`) ||
-			!strings.Contains(ci[pair.warm], "            ${{ runner.temp }}/"+pair.file+".goversion\n") {
+		if !strings.Contains(w, `go env GOVERSION > "$RUNNER_TEMP/`+pair.file+`.goversion"`) ||
+			!strings.Contains(w, "            ${{ runner.temp }}/"+pair.file+".goversion\n") {
 			t.Errorf("ci.yml's %s job does not upload the Go its cache was built by", pair.warm)
 		}
-		if !strings.Contains(ci[pair.consumer], `built=$(cat "${f%.tar.zst}.goversion")`) ||
-			!strings.Contains(ci[pair.consumer], `[ "$built" = "$(go env GOVERSION)" ] || {`) {
+		read := `v=$(cat "$RUNNER_TEMP/` + pair.file + `/` + pair.first + `/` + pair.file + `.goversion")`
+		got := setupGo.FindAllStringSubmatch(c, -1)
+		if len(got) != 1 || got[0][1] != "${{ steps.warm-go.outputs.version }}" || got[0][2] != "false" {
+			t.Errorf("ci.yml's %s job sets up Go %v, not the one its warm jobs recorded", pair.consumer, got)
+		}
+		if i, j := strings.Index(c, read), strings.Index(c, "uses: actions/setup-go@"); i < 0 || j < i {
+			t.Errorf("ci.yml's %s job does not read %s before setup-go", pair.consumer, read)
+		}
+		if !strings.Contains(c, `built=$(cat "${f%.tar.zst}.goversion")`) ||
+			!strings.Contains(c, `if [ "$built" != "$(go env GOVERSION)" ]; then`) {
 			t.Errorf("ci.yml's %s job merges caches without checking they were built by its Go", pair.consumer)
 		}
 	}
