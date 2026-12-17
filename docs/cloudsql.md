@@ -300,6 +300,20 @@ answer the lists Google documents for each version served (`POSTGRES_13` to `POS
 `MYSQL_8_0`, `MYSQL_8_4`, #1381): a flag lists every served version it applies to, from the
 version notes in Google's flag tables.
 
+**`skip_character_set_client_handshake` on MySQL 8.4 (#3047).** Google's flags page lists the
+flag for every MySQL version (boolean, `on | off`, default `off`, no version note; re-read
+2026-12-16), but mysqld removed the option in 8.3.0, and mysqld 8.4 refuses to start with it.
+On 8.4 CloudBurrow never passes it to mysqld; while it is on, the server runs its front
+(`internal/mysqlvector`, with `cloudsql_vector` off rewriting nothing) and the front does what
+mysqld 8.0 does with the option (`thd_init_client_charset`): once the server has signed a session
+in, and again after each `COM_CHANGE_USER`, it gives the session the global
+`character_set_client`, `collation_connection` and `character_set_results`, so the character set
+a client asks for in its handshake is ignored, and a later `SET NAMES` still applies
+(`TestCloudSQLMySQL84SkipCharsetHandshake3047`, through the Auth Proxy and the Go connector).
+That Cloud SQL emulates it this way is UNVERIFIED (re-read 2026-12-16, flags page): Google
+documents nothing about it beyond the flags page. On 8.0, mysqld takes the option itself, as
+before.
+
 ### Creating instances (#1330)
 
 `instances.insert`, `patch`, `update`, `delete` and `restart` are served, so

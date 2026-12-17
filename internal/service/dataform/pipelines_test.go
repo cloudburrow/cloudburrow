@@ -414,6 +414,77 @@ func TestSSHRemotes(t *testing.T) {
 	}
 }
 
+// TestSSHFilesWholeWhileRewritten (#3007): every call that reaches an SSH
+// remote writes its key and known_hosts again, while git's ssh in another
+// call reads them. A reader never sees either file empty or half written:
+// the console's Pull failed with "No ED25519 host key is known" when its
+// ssh read known_hosts as the page's ahead/behind read truncated it.
+func TestSSHFilesWholeWhileRewritten(t *testing.T) {
+	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKNqSx03FGDwlcmm6O0orPmVNFZVZjHcJPJbugEDbAtM"
+	cfg := &dfpb.Repository_GitRemoteSettings_SshAuthenticationConfig{UserPrivateKeySecretVersion: "projects/p/secrets/k/versions/1", HostPublicKey: key}
+	s, err := NewServer(Options{DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	const repo, remote = "projects/p/locations/l/repositories/r", "ssh://git@127.0.0.1:2222/r.git"
+	priv := []byte(strings.Repeat("PRIVATE KEY LINE\n", 200))
+	if _, err := s.sshConf(repo, remote, cfg, priv); err != nil {
+		t.Fatal(err)
+	}
+	matches, _ := filepath.Glob(filepath.Join(s.opts.DataDir, "ssh", "*", "known_hosts"))
+	if len(matches) != 1 {
+		t.Fatalf("known_hosts files = %v", matches)
+	}
+	known, id := matches[0], filepath.Join(filepath.Dir(matches[0]), "id")
+	wantKnown, _ := os.ReadFile(known)
+	wantID, _ := os.ReadFile(id)
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				// Alternate keys so the writers really rewrite the files.
+				k := priv
+				if i%2 == 1 {
+					k = []byte(strings.Repeat("OTHER KEY LINE..\n", 200))
+				}
+				if _, err := s.sshConf(repo, remote, cfg, k); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		}(i)
+	}
+	otherID := []byte(strings.TrimSpace(strings.Repeat("OTHER KEY LINE..\n", 200)) + "\n")
+	for deadline := time.Now().Add(time.Second); time.Now().Before(deadline); {
+		if b, err := os.ReadFile(known); err != nil || string(b) != string(wantKnown) {
+			t.Errorf("known_hosts read while rewritten = %q, %v; want %q", b, err, wantKnown)
+			break
+		}
+		if b, err := os.ReadFile(id); err != nil || (string(b) != string(wantID) && string(b) != string(otherID)) {
+			t.Errorf("key read while rewritten: %d bytes, %v; want the whole key", len(b), err)
+			break
+		}
+	}
+	close(stop)
+	wg.Wait()
+	left, _ := filepath.Glob(filepath.Join(filepath.Dir(known), ".*"))
+	if len(left) != 0 {
+		t.Errorf("temporary files left behind: %v", left)
+	}
+	if st, _ := os.Stat(id); st.Mode().Perm() != 0o600 {
+		t.Errorf("key file mode = %v", st.Mode())
+	}
+}
+
 func TestStripOutputs(t *testing.T) {
 	out, err := stripOutputs([]byte(`{"cells":[{"cell_type":"code","outputs":[1],"execution_count":2},{"cell_type":"markdown","source":"x"}]}`))
 	if err != nil {

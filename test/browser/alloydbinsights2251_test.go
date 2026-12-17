@@ -235,7 +235,8 @@ func TestAlloyDBInsightsThroughThePage2251(t *testing.T) {
 	}
 
 	// System insights: the sampler reads the server every 60 seconds;
-	// once it has twice, the summary's CPU utilization is a reading.
+	// its first reading after the server's pod started is the summary's
+	// CPU utilization (#2999), a minute at most after it serves.
 	deadline = time.Now().Add(6 * time.Minute)
 	for d := detail(cluster); !strings.Contains(d, `"label":"CPU utilization - P99 | P50","value":"`) ||
 		strings.Contains(d, `"label":"CPU utilization - P99 | P50","value":"No readings yet`); d = detail(cluster) {

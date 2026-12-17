@@ -180,7 +180,9 @@ sed -n 's/^ *Path = \(.*\);$/\1/p' /etc/ganesha/ganesha.conf | while read -r p; 
 rm -f /run/dbus/pid /run/rpcbind.lock /run/rpc.statd.pid
 dbus-daemon --system --fork
 rpcbind -w
-rpc.statd --no-notify
+# The status monitor on Filestore's port, not one of the ephemeral range
+# (filestoreserver.go's StatdPort).
+rpc.statd --no-notify -p 2046
 /usr/bin/ganesha.nfsd -F -L STDOUT -f /etc/ganesha/ganesha.conf -N NIV_EVENT &
 pid=$!
 stop() {

@@ -150,12 +150,35 @@ func TestBigtableCallsReachMetricsAndTheRequestLog(t *testing.T) {
 		t.Errorf("ReadRows recorded %v; want a stream", e.Detail)
 	}
 	// The refused call names no instance, so no resource and no project:
-	// it is looked for among every project's.
+	// it is looked for among every project's. The CLI reads the front's
+	// call log every 2 s (frontCallScraper), so it is waited for as the
+	// others are: one poll can land between ReadRows and this call (#3001).
+	refused := "/google.bigtable.v2.Bigtable/GetClientConfiguration"
 	url := fmt.Sprintf("http://%s/admin/events?service=bigtable&kind=request&limit=1000&since=%s",
 		h.Endpoint(EnvControl), since.UTC().Format(time.RFC3339Nano))
-	if _, raw := adminDo(t, http.MethodGet, url, "", nil); !strings.Contains(raw, `"target":"/google.bigtable.v2.Bigtable/GetClientConfiguration"`) ||
-		!strings.Contains(raw, `"code":"INVALID_ARGUMENT"`) {
-		t.Errorf("no INVALID_ARGUMENT GetClientConfiguration in /admin/events: %.500s", raw)
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		code, raw := adminDo(t, http.MethodGet, url, "", nil)
+		if code != http.StatusOK {
+			t.Fatalf("GET %s: %d %s", url, code, raw)
+		}
+		var body struct{ Events []adminEvent }
+		if err := json.Unmarshal([]byte(raw), &body); err != nil {
+			t.Fatalf("decode events: %v", err)
+		}
+		found := false
+		for _, e := range body.Events {
+			if e.Target == refused && e.Detail["code"] == "INVALID_ARGUMENT" {
+				found = true
+			}
+		}
+		if found {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no INVALID_ARGUMENT GetClientConfiguration in /admin/events: %.500s", raw)
+		}
+		time.Sleep(250 * time.Millisecond)
 	}
 	measuredInConsole(t, h, "bigtable", `cloudburrow_requests_total{service="bigtable",method="MutateRow",code="OK"}`)
 }

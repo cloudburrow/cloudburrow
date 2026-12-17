@@ -137,7 +137,7 @@ func (g *GKE) holdGoogleAPIs(ctx context.Context, kind string) (func(context.Con
 	r := g.runner()
 	kc := g.kubeconfig(kind)
 	held, ip := false, ""
-	if _, err := patchCorefile(ctx, r, kc, func(cur string) (string, error) {
+	if err := patchCorefile(ctx, r, kc, func(cur string) (string, error) {
 		if strings.Contains(cur, googleTag) || !strings.Contains(cur, googleAPIsTag) {
 			return cur, nil
 		}
@@ -150,10 +150,9 @@ func (g *GKE) holdGoogleAPIs(ctx context.Context, kind string) (func(context.Con
 		return func(context.Context) error { return nil }, nil
 	}
 	return func(ctx context.Context) error {
-		_, err := patchCorefile(ctx, r, kc, func(cur string) (string, error) {
+		return patchCorefile(ctx, r, kc, func(cur string) (string, error) {
 			return withGoogleAPIs(cur, gkeGoogleAPIs(ip)), nil
 		})
-		return err
 	}, nil
 }
 

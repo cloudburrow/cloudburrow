@@ -1059,6 +1059,19 @@ COMPAT_SHARD_PARTS="storage:13 served:30 gke:39 gkeupgrade:8 computevms:12 vpcvm
 # every ci.yml shard's parts to it, which the landings had checked by hand.
 COMPAT_PART_SECONDS=480
 COMPAT_SHARD_PART_SECONDS="run:360 crossservice:360"
+# COMPAT_WALK_PHASE_SECONDS: what a walk-through phase (an own-instance
+# browser test, w; scripts/remote-compute-shard.sh walkthrough) takes
+# beside its test, which compat_part_seconds plans with the test's row:
+# the two VMs' stand-ins, byocfakes, prefetch and the egress block's
+# watches (13 to 21 s), `up` and the sample images (123 to 160 s), and the
+# egress checks and cleanup after (about 25 s). Over the 19 phases of
+# remotehosts 2/6 to 6/6 in main runs 49527542965, 49749187297,
+# 49763715780, 49787124439 and 49923569636 a phase took 144 to 187 s more
+# than its test's --- PASS time, and 381 to 567 s in all. Without it a walk-through part planned its test
+# alone: main run 49923569636's remotehosts 6/6 passed "Check the time
+# setup left" with 480 s left for 378 s planned, and its phase, about 430
+# to 490 s on a typical runner, ran into the part's deadline (#3048).
+COMPAT_WALK_PHASE_SECONDS=190
 # #2623 part 4 (2026-12-06): TestComputeVMResourcesSurface2623 (140 s)
 # and TestComputeManagedGroupsSurface2623 (60 s; 70 s and 25 s on a Mac,
 # doubled for CI's runners) boot VMs: computevms, whose fullest part goes
@@ -1900,6 +1913,9 @@ compat_shard() {
       # through this instance's Cloud Monitoring (the Monitoring suite keeps
       # to served).
       TEST_VARS+=,RUN,SECRETS,TASKS,RUN_STORAGE,RUN_PUBSUB,RUN_FIRESTORE,RUN_DATASTORE,RUN_GKE,RUN_MEMORYSTORE_ADMIN,RUN_KMS,RUN_LOCALAI,RUN_SCHEDULER,RUN_LOGGING,RUN_BIGQUERY,RUN_SQLADMIN,RUN_RESOURCEMANAGER,RUN_SERVICEUSAGE,RUN_APIKEYS,RUN_MYSQL,MYSQL_PASSWORD,CLOUDSQL_PASSWORD,BIGQUERY_PROJECT,APPENGINE_URL,WORKFLOWS,DATAFORM,APPHUB,RUN_TRACE,RUN_COMPUTE,RUN_MONITORING
+      # The Cloud SQL connector listener when --cloudsql-connector moved it
+      # (empty, so unset, in CI): never another instance's 3307 (#3031).
+      TEST_VARS+=,CLOUDSQL_CONNECTOR
       if [ "$1" = crossservice ]; then
         # The run shard's instance again, for COMPAT_CROSSSERVICE_TESTS only, with
         # the plain names of the services they read: COMPAT_RUN keeps every
@@ -1984,7 +2000,7 @@ compat_shard() {
       # Kafka, whose methods and schema registry are checked (#2358 round
       # 6; no cluster is made).
       SERVICES=storage,pubsub,tasks,secretmanager,kms,run,bigquery,scheduler,workflows,logging,monitoring,memorystore,cloudsql,privateca,gke,compute,firestore,datastore,spanner,bigtable,backupdr,parametermanager,apphub,dataform,managedkafka
-      TEST_VARS+=,MANAGEDKAFKA,STORAGE,PUBSUB,TASKS,SECRETS,KMS,RUN,RESOURCEMANAGER,ANALYTICSHUB,BIGQUERY,BIGQUERY_PROJECT,SCHEDULER,WORKFLOWS,LOGGING,MONITORING,MEMORYSTORE_ADMIN,SQLADMIN,PRIVATECA,GKE,COMPUTE,SERVICEDIRECTORY,APIKEYS,SERVICEUSAGE,LOCALAI,FIRESTORE,DATASTORE,SPANNER,BIGTABLE,DATATRANSFER,BACKUPDR,STORAGE_BATCH,STORAGE_INSIGHTS,STORAGE_TRANSFER,IAM_ENFORCEMENT,PARAMETERMANAGER,FIREBASERULES,APPHUB,DATAFORM,PREDICTION
+      TEST_VARS+=,MANAGEDKAFKA,STORAGE,PUBSUB,TASKS,SECRETS,KMS,RUN,RESOURCEMANAGER,ANALYTICSHUB,BIGQUERY,BIGQUERY_PROJECT,SCHEDULER,WORKFLOWS,LOGGING,MONITORING,MEMORYSTORE_ADMIN,SQLADMIN,PRIVATECA,GKE,COMPUTE,SERVICEDIRECTORY,APIKEYS,SERVICEUSAGE,LOCALAI,FIRESTORE,DATASTORE,SPANNER,BIGTABLE,DATATRANSFER,BACKUPDR,STORAGE_BATCH,STORAGE_INSIGHTS,STORAGE_TRANSFER,IAM_ENFORCEMENT,PARAMETERMANAGER,FIREBASERULES,APPHUB,DATAFORM,PREDICTION,CLOUDSQL_CONNECTOR
       UP_FLAGS=(--iam-enforcement=on)
       # And Workload Identity Federation's federated principal reading a
       # bucket, refused until it is granted (#1941), and Workforce Identity
@@ -2047,7 +2063,7 @@ compat_shard() {
       # must-pass check refuses (#2276).
       if [ "$1" = dataflow ]; then
         SERVICES+=,cloudsql,cloudsql-mysql,compute
-        TEST_VARS+=,CLOUDSQL,CLOUDSQL_PASSWORD,MYSQL,MYSQL_PASSWORD,SQLADMIN,COMPUTE
+        TEST_VARS+=,CLOUDSQL,CLOUDSQL_PASSWORD,MYSQL,MYSQL_PASSWORD,SQLADMIN,CLOUDSQL_CONNECTOR,COMPUTE
         # And AlloyDB (#2448): Google's Iceberg_To_AlloyDB_Yaml writes to
         # an instance's private IP on the job's network
         # (TestDataflowProvidedIcebergToAlloyDBYaml).
@@ -2155,9 +2171,11 @@ compat_shard() {
       # against the same local endpoint; PREDICTION, the same endpoint, so
       # gcloud-setup's aiplatform override is checked against the harness's
       # (#2454: it names the local endpoint whenever it is served). The
-      # connector listens at the default 3307, as in the sql shard.
+      # connector listens at the default 3307, as in the sql shard; a local
+      # run with --cloudsql-connector elsewhere passes CLOUDSQL_CONNECTOR
+      # (#3031).
       SERVICES=alloydb,monitoring,cloudsql,cloudsql-mysql
-      TEST_VARS+=,LOCALAI,EMBEDDINGS,PREDICTION,ALLOYDB,ALLOYDB_CONNECTOR,ALLOYDB_TLS,ALLOYDB_CA,ALLOYDB_OMNI_RELAY,ALLOYDB_OMNI_KEYS,SQL_MONITORING,MYSQL,MYSQL_PASSWORD,CLOUDSQL,CLOUDSQL_PASSWORD,SQLADMIN
+      TEST_VARS+=,LOCALAI,EMBEDDINGS,PREDICTION,ALLOYDB,ALLOYDB_CONNECTOR,ALLOYDB_TLS,ALLOYDB_CA,ALLOYDB_OMNI_RELAY,ALLOYDB_OMNI_KEYS,SQL_MONITORING,MYSQL,MYSQL_PASSWORD,CLOUDSQL,CLOUDSQL_PASSWORD,SQLADMIN,CLOUDSQL_CONNECTOR
       UP_FLAGS=(--local-ai-model "${CLOUDBURROW_LOCALAI_MODEL-}" --local-ai-embeddings)
       COMPAT_RUN=$COMPAT_ALLOYDB_AI_TESTS
       COMPAT_TIMEOUT=30m ;;
@@ -2290,6 +2308,10 @@ compat_shard() {
       # its default 3307 (no --cloudsql-connector), the one port Google's
       # Auth Proxy dials, so TestCloudSQLAuthProxyBinary runs here with the
       # binary ci.yml installs from `make cloud-sql-proxy` (#1421).
+      # CLOUDSQL_CONNECTOR is still exported (empty, so unset, in CI): a
+      # local run whose instance has --cloudsql-connector elsewhere, beside
+      # the demo's 3307, must redirect there; without it the tests dialled
+      # the demo's listener (#3031).
       # Secret Manager for the console's Run SQL (Data API), whose password
       # is a secret version (TestCloudSQLInstanceActionsThroughThePage);
       # SECRETS is not in TEST_VARS, so the Secret Manager tests stay in
@@ -2324,7 +2346,7 @@ compat_shard() {
       # 10 GiB, so TestAlloyDBCMEK sees a cluster stop and start and
       # TestAlloyDBCMEKVolumeGrows sees a volume grow (#2313).
       UP_FLAGS=(--alloydb-key-check-interval 10s --alloydb-volume-initial-mib 512)
-      TEST_VARS+=,MYSQL,MYSQL_PASSWORD,CLOUDSQL,CLOUDSQL_PASSWORD,SQLADMIN,BACKUPDR,CMEK_KMS,CLOUDSQL_SECRETS,NOPUBSUB_STORAGE,SQL_RESOURCEMANAGER,SQL_SERVICEUSAGE,SQL_PRIVATECA,SQL_LOGGING,SQL_COMPUTE,SQL_MONITORING,ALLOYDB,ALLOYDB_CONNECTOR,ALLOYDB_TLS,ALLOYDB_CA,DATAMIGRATION
+      TEST_VARS+=,MYSQL,MYSQL_PASSWORD,CLOUDSQL,CLOUDSQL_PASSWORD,SQLADMIN,CLOUDSQL_CONNECTOR,BACKUPDR,CMEK_KMS,CLOUDSQL_SECRETS,NOPUBSUB_STORAGE,SQL_RESOURCEMANAGER,SQL_SERVICEUSAGE,SQL_PRIVATECA,SQL_LOGGING,SQL_COMPUTE,SQL_MONITORING,ALLOYDB,ALLOYDB_CONNECTOR,ALLOYDB_TLS,ALLOYDB_CA,DATAMIGRATION
       # The replica tests run in sqlreplicas and the AlloyDB and Database
       # Migration Service tests in alloydb, against the same instance, and
       # the restart probes in sql.
@@ -2570,12 +2592,14 @@ compat_part_items() {
 
 # compat_part_seconds <shard> <items>: the seconds compat-durations.tsv
 # plans for a part's items (compat_part_items' output, "<kind>\t<name>"
-# lines), a test it has no row for counted as nothing. ci.yml's "Check the
-# time setup left" holds the part's remaining time to it.
+# lines), a test it has no row for counted as nothing, and each walk-through
+# phase's own setup and checks (w, COMPAT_WALK_PHASE_SECONDS) besides its
+# test's row (#3048). ci.yml's "Check the time setup left" holds the part's
+# remaining time to it.
 compat_part_seconds() {
   local shard=$1 items=$2
   [ -r "$COMPAT_DURATIONS" ] || { echo "compat_part_seconds: no $COMPAT_DURATIONS" >&2; return 1; }
-  LC_ALL=C awk -F '\t' -v shard="$shard" -v durfile="$COMPAT_DURATIONS" '
+  LC_ALL=C awk -F '\t' -v shard="$shard" -v durfile="$COMPAT_DURATIONS" -v phase="$COMPAT_WALK_PHASE_SECONDS" '
     BEGIN {
       while ((getline line < durfile) > 0) {
         if (line ~ /^#/ || line == "") continue
@@ -2583,8 +2607,19 @@ compat_part_seconds() {
         if (f[1] == shard) w[f[2] "\t" f[3]] = f[4] + 0
       }
     }
-    NF >= 2 { s += w[$1 "\t" $2] }
+    NF >= 2 { s += w[$1 "\t" $2] + ($1 == "w" ? phase : 0) }
     END { printf "%d\n", s + 0.5 }' "$items"
+}
+
+# compat_test_seconds <shard> <kind> <name>: one test's row in
+# compat-durations.tsv (0 without one), alone: ci.yml gives a walk-through
+# phase its test's as WALK_TEST_SECONDS, by when remote-compute-shard.sh
+# must start the test (walk_start_by, #3048).
+compat_test_seconds() {
+  [ -r "$COMPAT_DURATIONS" ] || { echo "compat_test_seconds: no $COMPAT_DURATIONS" >&2; return 1; }
+  LC_ALL=C awk -F '\t' -v k="$1\t$2\t$3" '
+    !/^#/ && NF == 4 && ($1 "\t" $2 "\t" $3) == k { s = $4 + 0 }
+    END { printf "%d\n", s + 0.5 }' "$COMPAT_DURATIONS"
 }
 
 # compat_part_tests <items>: the part's test lines among its items

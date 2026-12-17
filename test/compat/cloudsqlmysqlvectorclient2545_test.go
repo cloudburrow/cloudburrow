@@ -3,6 +3,7 @@
 package compat
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -129,8 +130,21 @@ func runWithStdin(t *testing.T, run mysqlClientRun, script, conn, flag string) (
 }
 
 // mysqlClientRun runs testdata/sqlconnect's run.sh in the mysql client's
-// container with stdin and the extra docker run arguments.
+// container with stdin and the extra docker run arguments. It returns the
+// container's stdout (run.sh's PROXY and EXIT lines, the client's rows and
+// warnings), then its stderr (the client's errors, in the order the
+// statements ran), each whole: they are read apart, so neither splits the
+// other's lines.
 type mysqlClientRun func(t *testing.T, stdin string, extra []string, script ...string) (string, error)
+
+// joinStreams is stdout then stderr, with a newline between them when
+// stdout lacks its last one.
+func joinStreams(stdout, stderr string) string {
+	if stdout != "" && stderr != "" && !strings.HasSuffix(stdout, "\n") {
+		stdout += "\n"
+	}
+	return stdout + stderr
+}
 
 // mysqlClientSandbox is TestGcloudSQLConnectInContainer's mysql container
 // on an internal Docker network, whose relay alone reaches the instance's
@@ -144,10 +158,8 @@ func mysqlClientSandbox(ctx context.Context, t *testing.T) mysqlClientRun {
 			t.Fatalf("cloudburrow env exported no %s", k)
 		}
 	}
-	connector := vars["CLOUDBURROW_CLOUDSQL_CONNECTOR_ENDPOINT"]
-	if connector == "" {
-		connector = "127.0.0.1:3307"
-	}
+	// The instance's own listener, never another's 3307 (#3031).
+	connector := cloudSQLConnectorAddress(t)
 	fixture := vars["GOOGLE_APPLICATION_CREDENTIALS"]
 	adc, err := os.ReadFile(fixture)
 	if err != nil {
@@ -236,7 +248,12 @@ func mysqlClientSandbox(ctx context.Context, t *testing.T) mysqlClientRun {
 		a = append(a, script...)
 		c := exec.CommandContext(ctx, "docker", a...)
 		c.Stdin = io.NopCloser(strings.NewReader(stdin))
-		b, err := c.CombinedOutput()
-		return string(b), err
+		// Two buffers (#3013): the mysql client, with no terminal, buffers
+		// its stdout but not its stderr, so one buffer for both took an
+		// error's "ERROR" mid-line ahead of rows still to be flushed.
+		var stdout, stderr bytes.Buffer
+		c.Stdout, c.Stderr = &stdout, &stderr
+		err := c.Run()
+		return joinStreams(stdout.String(), stderr.String()), err
 	}
 }

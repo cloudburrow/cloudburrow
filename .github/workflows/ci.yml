@@ -3903,12 +3903,32 @@ jobs:
           # part's deadline (WALK_DEADLINE), less 60 s for the phase's
           # checks and cleanup: taken here, before prefetch and up, it ran
           # the test past the step's deadline (main run 49089741994).
+          # And the phase must start its test in time for its planned
+          # seconds (WALK_TEST_SECONDS, its compat-durations.tsv row): one
+          # whose stand-ins, prefetch, `up` or sample images ran past that
+          # starts no test and exits 3, and the part is refused as at
+          # setup, retried once on a new runner when no test of the job
+          # has started (#2902). Main run 49923569636's remotehosts 6/6
+          # (#3048): a slow runner's stand-ins took 258 s and its kind
+          # node's `docker run` over 3 minutes, and the phase ran into the
+          # step's deadline before its test began.
+          # shellcheck source=scripts/compat-shards.sh
+          . scripts/compat-shards.sh
           : > walk.log
           while read -r walk; do
+            wrc=0
             BROWSER_TEST=$BROWSER_TEST BYOCFAKES=$RUNNER_TEMP/test-binaries/byocfakes WALK_DEADLINE=${PART_DEADLINE:-$JOB_DEADLINE} \
+              WALK_TEST_SECONDS=$(compat_test_seconds "$SHARD" w "$walk") \
               WALK_CACHE=$RUNNER_TEMP/cb/cache SAMPLE_CACHE=$RUNNER_TEMP/sample-image \
-              scripts/remote-compute-shard.sh walkthrough "$RUNNER_TEMP/remotecompute" "$PWD/bin/cloudburrow" "walk-$walk.log" "$walk" || rc=1
+              scripts/remote-compute-shard.sh walkthrough "$RUNNER_TEMP/remotecompute" "$PWD/bin/cloudburrow" "walk-$walk.log" "$walk" || wrc=$?
             cat "walk-$walk.log" >> walk.log
+            if [ "$wrc" = 3 ]; then
+              cat walk.log >> browser.log
+              scripts/compat-refusal.sh refuse "setup took $(( $(date +%s) - JOB_START )) s with the walk-through phase's own: $(sed -n "s/^$walk not started: //p" "walk-$walk.log" | head -1) (the walk-through's step times above). The tests were not started." || exit 1
+              exit 0
+            elif [ "$wrc" != 0 ]; then
+              rc=1
+            fi
           done < "$PART_DIR/w"
           cat walk.log >> browser.log
           while read -r t; do
@@ -3982,6 +4002,19 @@ jobs:
               [ ! -f "$f" ] || cp "$f" "kindblock-logs/${d##*/}-${f##*/}"
             done
           done
+          # And the walk-through phase's own logs, which its failure path
+          # keeps in walkthrough-artifacts but a step the watchdog stopped
+          # never reached (main run 49923569636's remotehosts 6/6, #3048:
+          # up's `docker run` of the kind node hung, and nothing said why):
+          # prefetch's, up --detach's, the block's and byocfakes's, and each
+          # phase's instance's up.log, kind create's steps among it.
+          mkdir -p walk-logs
+          for f in walk-prefetch walk-up walk-block fakes; do
+            [ ! -f "$RUNNER_TEMP/remotecompute/$f.log" ] || cp "$RUNNER_TEMP/remotecompute/$f.log" walk-logs/
+          done
+          for f in "$RUNNER_TEMP"/remotecompute/walk-state-*/*/up.log; do
+            [ ! -f "$f" ] || { d=${f%/*/up.log}; cp "$f" "walk-logs/${d##*/walk-state-}-up.log"; }
+          done
 
       # The shard's test logs, for compat-coverage; a retry's are
       # compat-log-<shard>-<part>-retry (#2902), and a part refused at
@@ -4006,6 +4039,7 @@ jobs:
             prefetch.log
             kindblock-check.log
             kindblock-logs
+            walk-logs
           retention-days: 7
           if-no-files-found: ignore
 

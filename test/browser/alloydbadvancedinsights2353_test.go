@@ -53,8 +53,9 @@ func TestAlloyDBAdvancedInsightsThroughThePage2353(t *testing.T) {
 	ready := func() {
 		t.Helper()
 		deadline := time.Now().Add(8 * time.Minute)
-		for d := detail(cluster); !strings.Contains(d, `"Ready"`) || strings.Contains(d, `"Creating"`) ||
-			strings.Contains(d, `{"label":"Status","value":"Maintenance"}`); d = detail(cluster) {
+		// The primary's row too (alloyDBBusy): Edit's restart holds it in
+		// MAINTENANCE, and Studio refuses it until the restart ends (#3034).
+		for d := detail(cluster); alloyDBBusy(d); d = detail(cluster) {
 			if time.Now().After(deadline) {
 				t.Fatalf("the cluster is not ready: %s", d)
 			}

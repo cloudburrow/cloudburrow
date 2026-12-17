@@ -119,8 +119,11 @@ type kubeletSummary struct {
 			Name      string `json:"name"`
 			Namespace string `json:"namespace"`
 		} `json:"podRef"`
-		CPU    kubeletCPU    `json:"cpu"`
-		Memory kubeletMemory `json:"memory"`
+		// StartTime is when the kubelet started the pod (RFC 3339), from
+		// which its CPU time counts (#2999).
+		StartTime string        `json:"startTime"`
+		CPU       kubeletCPU    `json:"cpu"`
+		Memory    kubeletMemory `json:"memory"`
 		// The pod's ephemeral storage: its containers' writable layers,
 		// logs and emptyDir volumes (#2070, a workload's Disk chart).
 		EphemeralStorage struct {

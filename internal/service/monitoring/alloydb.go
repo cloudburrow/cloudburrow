@@ -129,6 +129,10 @@ type AlloyDBInstance struct {
 	HasPod                    bool
 	CPUSeconds                float64
 	MemoryUsed, MemoryMachine int64
+	// PodStarted is when the server's one pod started, the zero time when
+	// it is not known (or more than one pod was read): its CPU time
+	// counts from then (#2999).
+	PodStarted time.Time
 	// HasServer is whether the server's figures below were read.
 	HasServer              bool
 	MaxConnections         int64
@@ -513,10 +517,31 @@ func (b *AlloyDBBuiltin) sampleOneLocked(in AlloyDBInstance, key string, primari
 			}
 			b.add(AlloyDBMemAvailable, nil, clone(res), at, int64Value(avail))
 		}
-		if withPrev && prev.HasPod && in.CPUSeconds >= prev.CPUSeconds && in.VCPUs > 0 {
+		// The span the CPU time is used over: since the last sample, or,
+		// for a pod started since then (a new instance's server, or one
+		// restarted), since the pod started, whose CPU time counts from
+		// zero then. A new server's first reading is then the first
+		// sample after it starts serving, not the second (#2999): up to
+		// two minutes went by before System insights' CPU utilization
+		// had a reading, as the page says it has after one.
+		var used float64
+		var over time.Duration
+		from := start
+		if from.IsZero() {
+			from = b.started
+		}
+		samePod := in.PodStarted.IsZero() || prev.PodStarted.IsZero() || in.PodStarted.Equal(prev.PodStarted)
+		switch {
+		case withPrev && prev.HasPod && samePod && in.CPUSeconds >= prev.CPUSeconds:
+			used, over = in.CPUSeconds-prev.CPUSeconds, elapsed
+		case !in.PodStarted.IsZero() && in.PodStarted.After(from) && in.CPUSeconds > 0 &&
+			at.GetEndTime().AsTime().Sub(in.PodStarted) >= b.minGap:
+			used, over = in.CPUSeconds, at.GetEndTime().AsTime().Sub(in.PodStarted)
+		}
+		if over > 0 && in.VCPUs > 0 {
 			// One server: its mean and maximum are the same; a read
 			// pool's nodes' are combined (alloyDBCombine).
-			pct := (in.CPUSeconds - prev.CPUSeconds) / elapsed.Seconds() / float64(in.VCPUs) * 100
+			pct := used / over.Seconds() / float64(in.VCPUs) * 100
 			b.add(AlloyDBCPUAvg, nil, clone(res), at, doubleValue(pct))
 			b.add(AlloyDBCPUMax, nil, clone(res), at, doubleValue(pct))
 		}

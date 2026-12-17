@@ -95,8 +95,84 @@ jobs:
           fi
           echo "action=$action" | tee -a "$GITHUB_OUTPUT"
 
+  # Go's build cache for what `version: source` compiles (#3019). The action
+  # runs `make storage-binaries` (two cross builds) and `go build
+  # ./cmd/cloudburrow` from source, and only the module downloads are
+  # restored, so the jobs that run it compiled everything cold: about 8 of
+  # selftest's 10 to 14 minutes, and Landing 241's slower runner (run
+  # 49918106308: storage 5m07s, CLI 7m59s) ran it past its 15. As ci.yml's
+  # build-warm-macos does, these jobs compile the same things side by side
+  # from a cold cache and hand their build caches over as artifacts (no
+  # actions/cache: docs/ci.md, "The Actions cache budget"). The action still
+  # builds everything from this checkout; what it finds in the cache is only
+  # what an identical compile already produced, so it links and compiles
+  # this module's packages. Part `storage` is the action's own `make
+  # storage-binaries` and the self-test's test package; parts 1 to 3 are
+  # scripts/race-warm.sh's groups of the CLI's dependencies outside this
+  # module, built as the action builds the CLI (no -trimpath). A release tag
+  # installs a published CLI and compiles nothing, so these are skipped.
+  build-warm:
+    name: build cache (version source, ${{ matrix.part }})
+    if: (inputs.version || 'source') == 'source'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [storage, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      - name: Go's build cache directory
+        id: gopaths
+        run: echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+      - name: make storage-binaries, and the self-test's test package
+        if: matrix.part == 'storage'
+        run: |
+          make storage-binaries
+          go test -tags=actionselftest -c -o "$RUNNER_TEMP/actionselftest.test" ./test/actionselftest
+      - name: go build (scripts/race-warm.sh pkgs ${{ matrix.part }})
+        if: matrix.part != 'storage'
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          scripts/race-warm.sh pkgs "$PART" > "$RUNNER_TEMP/build-warm.txt"
+          wc -l < "$RUNNER_TEMP/build-warm.txt"
+          xargs go build < "$RUNNER_TEMP/build-warm.txt"
+      - name: Pack the build cache
+        env:
+          GOCACHE_DIR: ${{ steps.gopaths.outputs.build }}
+        run: |
+          tar -cf - -C "$GOCACHE_DIR" . | zstd -T0 -3 -q -o "$RUNNER_TEMP/build-warm.tar.zst"
+          ls -l "$RUNNER_TEMP/build-warm.tar.zst"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: action-selftest-build-warm-${{ matrix.part }}
+          path: ${{ runner.temp }}/build-warm.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
   selftest:
     name: action, then SDK calls from the exported env
+    # Runs when build-warm was skipped (a release tag) or failed (it then
+    # compiles cold), not only when it passed.
+    needs: build-warm
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -123,6 +199,26 @@ jobs:
           path: ~/go/pkg/mod/cache/download
           key: go-mod-${{ hashFiles('go.sum') }}
           restore-keys: go-mod-
+      # build-warm's caches, merged: Go's build cache is content-addressed,
+      # so the same file from two of them is the same file. A build-warm
+      # part that failed leaves this job to compile cold, as before #3019.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.build-warm.result == 'success'
+        with:
+          pattern: action-selftest-build-warm-*
+          path: ${{ runner.temp }}/build-warm
+      - name: Merge the build-warm build caches
+        if: needs.build-warm.result == 'success'
+        run: |
+          cache=$(go env GOCACHE)
+          mkdir -p "$cache"
+          n=0
+          for f in "$RUNNER_TEMP"/build-warm/*/build-warm.tar.zst; do
+            zstd -dc -q "$f" | tar -xf - -C "$cache"
+            n=$((n + 1))
+          done
+          [ "$n" = 4 ] || { echo "merged $n build-warm caches; want 4"; exit 1; }
+          du -sh "$cache"
       - name: Install kubectl
         run: |
           .github/scripts/fetch-url.sh -m 180 "kubectl v1.36.4" "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl" kubectl
@@ -148,8 +244,8 @@ jobs:
 
   failing-test:
     name: action, then a failing test step
-    needs: changes
-    if: needs.changes.outputs.action == 'true'
+    needs: [changes, build-warm]
+    if: ${{ !cancelled() && needs.changes.outputs.action == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -171,6 +267,26 @@ jobs:
           path: ~/go/pkg/mod/cache/download
           key: go-mod-${{ hashFiles('go.sum') }}
           restore-keys: go-mod-
+      # build-warm's caches, merged: Go's build cache is content-addressed,
+      # so the same file from two of them is the same file. A build-warm
+      # part that failed leaves this job to compile cold, as before #3019.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.build-warm.result == 'success'
+        with:
+          pattern: action-selftest-build-warm-*
+          path: ${{ runner.temp }}/build-warm
+      - name: Merge the build-warm build caches
+        if: needs.build-warm.result == 'success'
+        run: |
+          cache=$(go env GOCACHE)
+          mkdir -p "$cache"
+          n=0
+          for f in "$RUNNER_TEMP"/build-warm/*/build-warm.tar.zst; do
+            zstd -dc -q "$f" | tar -xf - -C "$cache"
+            n=$((n + 1))
+          done
+          [ "$n" = 4 ] || { echo "merged $n build-warm caches; want 4"; exit 1; }
+          du -sh "$cache"
       - name: Install kubectl
         run: |
           .github/scripts/fetch-url.sh -m 180 "kubectl v1.36.4" "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl" kubectl

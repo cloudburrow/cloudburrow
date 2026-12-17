@@ -239,11 +239,11 @@ func startCloudSQLProxy(t *testing.T, h *Harness, bin string, ports map[string]i
 	t.Helper()
 	s := containedTools(t)
 	path := cloudSQLProxyInContainer(t, s, bin)
-	if c := os.Getenv(EnvCloudSQLConnector); c != "" {
+	if c := cloudSQLConnectorRedirect(t); c != "" {
 		_, p, err := net.SplitHostPort(c)
 		to, perr := strconv.Atoi(p)
 		if err != nil || perr != nil {
-			t.Fatalf("%s=%s: want host:port", EnvCloudSQLConnector, c)
+			t.Fatalf("the Cloud SQL connector listener %s: want host:port", c)
 		}
 		if to != 3307 {
 			s.remapPort(t, 3307, to)

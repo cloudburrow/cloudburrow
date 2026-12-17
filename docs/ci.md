@@ -154,6 +154,16 @@ clusters` no longer lists the cluster. That proves the cluster is deleted even w
 The first job also runs the action's unit tests (`node --test action/lib.test.js`), which cover
 which flags each CLI version gets.
 
+The two `version: source` jobs still build the CLI and its storage binaries from the checkout, but
+from a warm Go build cache (#3019). Cold, that build took about 8 of their 10 to 14 minutes and ran
+one past 15 on a slow runner (Landing 241). Four `build cache` jobs side by side first compile the
+same things cold: `make storage-binaries` with the self-test's test package, and the three groups of
+`scripts/race-warm.sh pkgs` built the way the action builds the CLI. Their build caches reach the
+action jobs as artifacts, not through `actions/cache` (see "The Actions cache budget"). With a
+release tag nothing is compiled, and these jobs are skipped. On the pull request's first run (49922305458) the
+parts took 3 to 4.5 minutes; in selftest `make storage-binaries` then took 14 s, the CLI 2.6
+minutes, and the whole job 5.6 minutes (failing-test 4.6).
+
 The release workflow calls the same self-test once a tag is published, with `version` set to that
 tag, so each release is tested with the action at its own ref (#679).
 
@@ -594,6 +604,22 @@ sample images (2 to 3 minutes), as `WALK_TIMEOUT=$(left)` was, the test's own fa
 names the move's steps, came after the step's deadline, and the watchdog stopped the phase
 instead (main run 49089741994, remotehosts 2/6 to 4/6).
 
+A walk-through part plans its whole phase, not its test alone: `compat_part_seconds` counts each
+walk-through test's row plus `COMPAT_WALK_PHASE_SECONDS` (190 s), the stand-ins, `byocfakes`,
+prefetch, `up`, the sample images and the egress checks and cleanup, which took 144 to 187 s
+beside the test in 19 phases of main runs 49527542965 to 49923569636 (381 to 567 s in all). ci.yml
+also gives each phase its test's row (`WALK_TEST_SECONDS`, `compat_test_seconds`): the script
+starts the test only by the deadline less 60 s less those seconds (`walk_start_by`), `up` waits
+for readiness no longer than that (its `--detach-timeout`), and a phase past it starts no test,
+cleans up and exits 3, which ci.yml turns into the part's refusal (below). Each step's time is in
+the job's log (`== walk-through <test>: <step> in <n> s`), and the phase's `walk-prefetch.log`,
+`walk-up.log`, `walk-block.log`, `fakes.log` and its instance's `up.log` are kept in the part's
+`walk-logs` even when the watchdog stops the step. Main run 49923569636's remotehosts 6/6
+(#3048) ran on a runner that downloaded at 9 MB/s rather than 105: setup took 300 s, the
+stand-ins and prefetch 258 s (13 to 21 s on a typical runner) and its kind node's `docker run`
+over 3 minutes, and the part, planned at its test's 378 s with 480 s left, ran into the step's
+deadline before its test began. Planned at 568 s, it is refused at setup and retried.
+
 The walk-through instance's offline cache is the shard's `instance-images` copy less the console
 terminal's image (`walk_cache`, hard links to the rest). `up` imports that image, about 1 GB
 compressed and 4 GB in the node, in the background whenever its cache has it, and every move
@@ -838,7 +864,8 @@ each run failed only on those parts (#2902). So such a part is retried once, aut
 new runner, in the same workflow run:
 
 1. Both "setup ran long" gates (`Check the time setup left`, before the instance starts, and the
-   one in the suite step once `up` is ready) call `scripts/compat-refusal.sh refuse`. If no test
+   one in the suite step once `up` is ready), and a walk-through phase that could not start its
+   test in time (exit 3, above), call `scripts/compat-refusal.sh refuse`. If no test
    of the job has started (no `=== RUN` or `--- PASS/FAIL/SKIP` line in the workspace's `*.log`,
    so a `remotehosts` part whose stand-in tests ran is never retried) and the job is not already
    the retry, it writes `compat-refused.tsv` (shard, part, parts, setup seconds and the gate's

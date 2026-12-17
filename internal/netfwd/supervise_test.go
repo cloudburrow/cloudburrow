@@ -24,6 +24,8 @@ import (
 //   - refuse-<name> makes a port-forward to that pod report a failed stream
 //     on its first connection, as kubectl does for a pod that is not
 //     listening or is gone;
+//   - unreadable-<name> makes `get pod <name>` fail as an API server under
+//     load does, with an error that is not NotFound;
 //   - launches.log records each port-forward's resource, one per line.
 //
 // `port-forward` listens on the requested host port and holds every
@@ -70,6 +72,10 @@ func fakeKubectl(dir string, args []string) int {
 			os.Stdout.Write(b)
 			return 0
 		case rest[1] == "pod":
+			if _, err := os.Stat(filepath.Join(dir, "unreadable-"+rest[2])); err == nil {
+				fmt.Fprintln(os.Stderr, "Error from server (InternalError): an error on the server has prevented the request from succeeding")
+				return 1
+			}
 			b, err := os.ReadFile(filepath.Join(dir, "pod-"+rest[2]))
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "Error from server (NotFound): pods %q not found\n", rest[2])
@@ -149,6 +155,33 @@ func fakeWorld(t *testing.T) string {
 	return dir
 }
 
+// worldWrite changes one of the fake kubectl's files at once, as the API
+// server answers either the old object or the new one, never neither:
+// os.WriteFile truncates before it writes, and the fake reading between the
+// two saw an empty pod-<name>, a pod of one "main" container. The supervisor
+// then saw every container replaced and re-established the tunnel, so it
+// never saw the in-place restart (#2991, main run 49527542965).
+func worldWrite(name string, data []byte, perm os.FileMode) error {
+	tmp, err := os.CreateTemp(filepath.Dir(name), ".world-*")
+	if err != nil {
+		return err
+	}
+	_, err = tmp.Write(data)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(tmp.Name(), perm)
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), name)
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+	}
+	return err
+}
+
 type fakePod struct {
 	name  string
 	ready bool
@@ -167,12 +200,12 @@ func podsJSON(t *testing.T, dir string, pods ...fakePod) {
 			"spec":     map[string]any{"containers": []any{}},
 			"status":   map[string]any{"conditions": []map[string]any{{"type": "Ready", "status": status}}},
 		})
-		if err := os.WriteFile(filepath.Join(dir, "pod-"+p.name), []byte("ok"), 0o644); err != nil {
+		if err := worldWrite(filepath.Join(dir, "pod-"+p.name), []byte("ok"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	b, _ := json.Marshal(map[string]any{"items": items})
-	if err := os.WriteFile(filepath.Join(dir, "pods.json"), b, 0o644); err != nil {
+	if err := worldWrite(filepath.Join(dir, "pods.json"), b, 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -268,12 +301,12 @@ func TestRelaunchWaitsForAReadyPodInsteadOfTheService(t *testing.T) {
 
 	// The old pod is terminating and the new one is not Ready yet.
 	podsJSON(t, dir, fakePod{"spanner-a", true}, fakePod{"spanner-b", false})
-	if err := os.WriteFile(filepath.Join(dir, "pod-spanner-a"), []byte("deleting"), 0o644); err != nil {
+	if err := worldWrite(filepath.Join(dir, "pod-spanner-a"), []byte("deleting"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "pods.json"))
 	s := strings.Replace(string(b), `"name":"spanner-a"`, `"name":"spanner-a","deletionTimestamp":"2026-01-01T00:00:00Z"`, 1)
-	_ = os.WriteFile(filepath.Join(dir, "pods.json"), []byte(s), 0o644)
+	_ = worldWrite(filepath.Join(dir, "pods.json"), []byte(s), 0o644)
 
 	waitFor(t, 30*time.Second, "the supervisor noticed the terminating pod", func() bool { return !f.Running() })
 	time.Sleep(1200 * time.Millisecond) // several retry rounds with nothing Ready
@@ -302,7 +335,7 @@ func TestALaunchWhoseStreamFailsIsRetried(t *testing.T) {
 	}
 
 	// The pod restarts into one that is Ready but refuses its port.
-	if err := os.WriteFile(filepath.Join(dir, "refuse-spanner-b"), nil, 0o644); err != nil {
+	if err := worldWrite(filepath.Join(dir, "refuse-spanner-b"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	_ = os.Remove(filepath.Join(dir, "pod-spanner-a"))
@@ -374,7 +407,7 @@ func TestStartFallsBackToTheServiceAndSaysSo(t *testing.T) {
 func TestStartRetriesALaunchThatDoesNotCarry(t *testing.T) {
 	dir := fakeWorld(t)
 	podsJSON(t, dir, fakePod{"spanner-a", true})
-	if err := os.WriteFile(filepath.Join(dir, "refuse-spanner-a"), nil, 0o644); err != nil {
+	if err := worldWrite(filepath.Join(dir, "refuse-spanner-a"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	f, logged := newFakeForwarder(t, dir)
@@ -411,7 +444,7 @@ func TestStartRetriesALaunchThatDoesNotCarry(t *testing.T) {
 func TestStartGivesUpOnALaunchThatNeverCarries(t *testing.T) {
 	dir := fakeWorld(t)
 	podsJSON(t, dir, fakePod{"spanner-a", true})
-	if err := os.WriteFile(filepath.Join(dir, "refuse-spanner-a"), nil, 0o644); err != nil {
+	if err := worldWrite(filepath.Join(dir, "refuse-spanner-a"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	f, _ := newFakeForwarder(t, dir)
@@ -438,7 +471,7 @@ func TestATunnelWhosePodRestartedItsContainersIsReplaced(t *testing.T) {
 	if err := f.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "pod-spanner-a"), []byte("containers-2"), 0o644); err != nil {
+	if err := worldWrite(filepath.Join(dir, "pod-spanner-a"), []byte("containers-2"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	// Generous: under -race the fake kubectl is the instrumented test binary
@@ -464,7 +497,7 @@ func TestATunnelIsKeptWhenOneContainerRestartsInPlace(t *testing.T) {
 	dir := fakeWorld(t)
 	podsJSON(t, dir, fakePod{"spanner-a", true})
 	write := func(s string) {
-		if err := os.WriteFile(filepath.Join(dir, "pod-spanner-a"), []byte(s), 0o644); err != nil {
+		if err := worldWrite(filepath.Join(dir, "pod-spanner-a"), []byte(s), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -500,6 +533,53 @@ func TestATunnelIsKeptWhenOneContainerRestartsInPlace(t *testing.T) {
 	if !strings.Contains(logged(), "restarted its containers; re-establishing") {
 		t.Errorf("the log does not say why:\n%s", logged())
 	}
+}
+
+// A launch that could not read its pod's containers (#2991) takes the
+// supervisor's first read since as the baseline: before, a tunnel without
+// one never noticed a container restart for as long as it ran.
+func TestATunnelLaunchedWithoutItsContainersStillNoticesARestart(t *testing.T) {
+	dir := fakeWorld(t)
+	podsJSON(t, dir, fakePod{"spanner-a", true})
+	write := func(s string) {
+		if err := worldWrite(filepath.Join(dir, "pod-spanner-a"), []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("two:1,1")
+	unreadable := filepath.Join(dir, "unreadable-spanner-a")
+	if err := worldWrite(unreadable, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f, logged := newFakeForwarder(t, dir)
+	old := podWatch
+	podWatch = 200 * time.Millisecond
+	t.Cleanup(func() { podWatch = old })
+	if err := f.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	launched := f.containers
+	f.mu.Unlock()
+	if launched != "" {
+		t.Fatalf("the launch read containers %q through an unreadable pod", launched)
+	}
+	if err := os.Remove(unreadable); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 20*time.Second, "the supervisor read the pod's containers", func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.containers == "emulator=containerd://e-1,front=containerd://f-1"
+	})
+	write("two:2,1") // the front restarted alone
+	waitFor(t, 20*time.Second, "the in-place restart noticed", func() bool {
+		return strings.Contains(logged(), "in place; the tunnel is kept")
+	})
+	write("two:3,2") // every container new: a new sandbox
+	waitFor(t, 20*time.Second, "the tunnel re-established to the new sandbox", func() bool {
+		return f.Restarts() == 1 && f.Running() && len(launches(t, dir)) == 2
+	})
 }
 
 // Another process may take the kubectl port between New choosing it and the

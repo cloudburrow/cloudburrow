@@ -26,6 +26,22 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ## [Unreleased]
 
+### AlloyDB
+- System insights' CPU utilization has a reading at the first sample after an instance's server starts serving, a
+  minute at most, as the page says. Before, the first sample only set a baseline, so a new instance showed "No
+  readings yet" for up to two minutes (main run 49711450474, sql 12/35, TestAlloyDBInsightsThroughThePage2251). A
+  server's pod started since the last sample now has its CPU time over the time since the pod started. A restarted
+  pod (after a flag change, say) is read the same way. Before, its utilization was the difference between the old
+  pod's counter and the new one's, which was wrong.
+
+### Dataform
+- Pull from (and Push to) a remote branch over SSH no longer fails now and then with "No ED25519 host key is known
+  ... Host key verification failed" (main run 49749187297, crossservice 35/38,
+  TestDataformRemoteBranchesThroughThePage2299, #3007). Every call that reaches the remote wrote the repository's
+  SSH key and known_hosts again, truncating them first, while git's ssh in another call (the page's ahead/behind
+  read, say) read them, and found them empty. They are now rewritten only when they change, through a temporary
+  file renamed over the old one, so ssh always reads them whole.
+
 ### Cloud DNS
 - A VM no longer gets NXDOMAIN, or public DNS's answer, for a name of a private zone just after the zone is made,
   right after a first correct answer. The cluster's two CoreDNS pods each loaded the new zone's Corefile block on
@@ -46,6 +62,27 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   so the activator never became Ready and `up` failed after 5 minutes (main run 49527542965, run 1/31). Cloud DNS
   now answers a pod that the last list saw without VPC egress at once. Only a pod it hasn't seen yet waits for a new
   list.
+- On Docker Engine (Linux), Knative's activator becomes Ready after a warm restart again (#2990, main runs
+  49527542965 and 49563218583, run 1/31). The instance's CoreDNS forwards to Cloud DNS through a relay on the kind
+  network's gateway, and that relay started only with the cluster host, after `up` had waited for Knative. During
+  the restart nothing listened at the port the Corefile names, and since a failed exchange with Cloud DNS is never
+  sent on, each lookup of a name outside the cluster (the last step of a search walk under the runner's search
+  domain) spent CoreDNS's 5 seconds before SERVFAIL. The activator's dial of the autoscaler never got through. The
+  relay now starts as soon as Cloud DNS asks for it, before the cluster's pods start. Docker Desktop, where pods
+  reach this machine through host.docker.internal, was not affected.
+- `up` no longer fails to serve the metadata server to the instance's cluster because CoreDNS was restarted twice in
+  one second (#2998, main run 49711450474, memorystore 14/19 and computevms 7/12: "restart CoreDNS: ... if restart
+  has already been triggered within the past second"). Since the change above, Cloud DNS makes its first write to
+  CoreDNS while `up` sets the metadata server's. Both read the Corefile, wrote their own edit of it and ran
+  `kubectl rollout restart`, which marks a restart to the second and refuses a second one in the same second; the
+  later write could also drop the other's lines. Every change to a cluster's CoreDNS (its Corefile and its restarts)
+  now goes through one path, one change at a time per cluster: each edits the Corefile the one before it left, and
+  a restart waits for the one before it to roll out. A restart marks CoreDNS's pod template with the Corefile's
+  digest and the time to the nanosecond, so one right after another is a new rollout, never refused, and CoreDNS
+  ends up running the newest Corefile.
+- When a readiness wait of `up` runs out, `up.log` now holds why: the pods that are not Ready (their description
+  without the containers' environment, their last log lines, current and previous), the namespace's last events,
+  the cluster's CoreDNS Corefile and CoreDNS's last lines. `up --detach` prints that block when it fails.
 
 ### Managed Service for Apache Kafka
 - On a Compute Engine VM, a cluster's bootstrap and broker names again resolve to the cluster's endpoint addresses
@@ -74,6 +111,17 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   (main run 49301631734, memorystore 3/18, TestValkeyMaintenanceV1Beta2467).
 
 ### Testing
+- The compat tests that run the mysql client through the Cloud SQL Auth Proxy in a container
+  (TestCloudSQLMySQLVectorNearestTo2666, TestCloudSQLMySQLVectorPreviewProcedures2666 and
+  TestCloudSQLMySQLVectorMySQLClient2545) read the container's stdout and stderr apart, stdout first, then stderr.
+  With no terminal the client buffers its stdout but not its stderr, so one shared buffer took an error's `ERROR`
+  mid-line ahead of rows still to be flushed, and the error parser missed it (main run 49763715780, sql 13/35,
+  #3013). Every expected line, the warning, the fallback count and the three errors in order are checked as before.
+- The Bigtable request-log compat test (TestBigtableCallsReachMetricsAndTheRequestLog) waits up to 20 s for the
+  refused GetClientConfiguration call's INVALID_ARGUMENT entry in `/admin/events`, as it already did for the other
+  calls, and now requires the method and the code in the same entry. The CLI reads the Bigtable front's call log
+  every 2 s, so a read could land between ReadRows and the refused call and see only the earlier calls (main run
+  49733603548, emulators 10/14, #3001). The front records the call before it replies; the entry was late, not lost.
 - CI's `fetch-artifact.sh` gives each copy of a chunk its own `.part`, `.curl` and `.err` files. Two copies of one
   chunk shared them on main run 49468251769: one renamed the `.part` away under the other (`mv: cannot stat
   .../c8.p.part`), and one removed the pid file of the other's crawling curl, so the fetch could not stop the crawl
@@ -163,6 +211,12 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 - TestCustomerManagedKey (Memorystore) waits for the instance its restart restores to be READY, not only provisioned:
   Restore's background run then still rendered the instance, and raced with TestClusterMaintenanceInProcess2447's
   change to the package's release list, failing that test under -race on macOS (main run 49301631734).
+- The tunnel tests' fake kubectl world is now changed by writing a new file and renaming it over the old one.
+  `os.WriteFile` truncates before it writes, and a `get pod` read in between saw an empty file, a pod of one other
+  container: the supervisor took every container as replaced and re-established the tunnel, so it never saw the
+  in-place restart TestATunnelIsKeptWhenOneContainerRestartsInPlace makes (main run 49527542965, unit tests rest-1,
+  #2991). Rewriting the unchanged pod for two seconds before the restart failed 10 of 10 runs this way, and 0 of 10
+  with the rename.
 
 ### Kubernetes Engine
 - CI: the "fetch the local AI generation model" job checks out `.github/scripts/fetch-url.sh`, which `scripts/localai-models.sh` calls on a cache miss. The whisper pin changed the cache key, so main run 49145958734 missed the cache and the fetch stopped on the missing script.
@@ -664,6 +718,9 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   beside the `.dsc` (debianutils 5.23.2), instead of failing on it.
 
 ### Developer tools
+- A host tunnel (`up`'s port forwards) whose launch could not read its pod's containers, because the API server
+  did not answer in time, now takes the next answer as its baseline. Before, it never noticed its pod's containers
+  restarting for as long as it ran, so a tunnel to a restarted emulator hung instead of being re-established (#2991).
 - `cloudburrow diagnose`: the bundle now holds the previous run's log (its last 2000 lines) of every container that restarted, in any pod, init containers included, as `kubernetes/previous/<pod>.<container>.txt`. Before, only a VM's serial console kept its previous run, so an emulator's crash output (a CHECK failure, a heap corruption message) was lost when its container restarted: `logs.txt` has only the new run's lines (#2959).
 - CI: offline.yml's new nightly `functions` job proves Cloud Run functions offline on amd64 nodes. It prefetches the buildpacks group, starts `up --offline` behind the kind egress block, then builds, deploys and calls Go, Node.js and Python sources with `TestFunctionsSubmitBuildRuntimes2696`. The job fails on any GOOGLE, BLOCKED, LOCALNAME or UNPREFETCHED line or registry.k8s.io in the block's check, and on any Docker pull from off the machine after `up` starts (#2759).
 - Tests: `TestFunctionsSubmitBuildRuntimes2696`'s `nodejs` source has no start script, so Google's buildpack starts it with `node index.js`. A new `nodejs-npm-start` subtest keeps the `npm run start` path, which Google uses when `package.json` has a start script. offline.yml's job leaves that subtest out: npm's update check looks up registry.npmjs.org, which an offline instance cannot reach (#2759).
@@ -855,6 +912,24 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   each release check that it holds no GPL, LGPL, AGPL or SSPL text (`go run ./tools/spannerlicences -check`), as
   `tools/clilicences -check` does for the CLI. The emulator is rebuilt as 1.5.58-cb.60d531c55959; its behaviour is
   unchanged.
+- Cloud SQL for MySQL 8.4: an instance with `skip_character_set_client_handshake` on starts again (#3047). The flag
+  was passed to mysqld as `--skip-character-set-client-handshake`, an option MySQL removed in 8.3.0, so the 8.4
+  server failed to start; Google lists the flag for every MySQL version, 8.4 included. It is no longer passed to
+  mysqld 8.4: while it is on, the server's front gives each session the server's own `character_set_client`,
+  `collation_connection` and `character_set_results` once it is signed in and again after each `COM_CHANGE_USER`,
+  as mysqld 8.0 does with the option, so the character set a client asks for in its handshake is ignored and a later
+  `SET NAMES` still applies. MySQL 8.0 is unchanged: its mysqld still takes the option itself.
+- Console terminal: a newly opened drawer tab no longer sometimes says "Reattached" in place of "Connected"
+  (#3010). The shell starts sending output as soon as it opens, and when its first prompt arrived before the tab
+  attached, the console counted that waiting output as a resume. Only a later attach to the same shell, by its
+  session id, is reported as resumed now; the first prompt is still shown.
+- Filestore: an instance's NFS server no longer sometimes exits at start with "Cannot bind NLM tcp6 socket, error 98
+  (Address already in use)", which failed CreateInstance (#3004). Its lock manager was on 32803, inside Linux's
+  ephemeral port range, and the NSM status monitor, started before it, listened on a port the kernel picks from that
+  range, so now and then it took NLM's port in the server's own network namespace. The server now listens on
+  Filestore's documented ports, all fixed and outside that range: 111 (rpcbind), 2046 (the status monitor), 2049 (NFS),
+  2050 (mountd) and 4045 (NLM), as Google's firewall guide has clients reach them (mountd was on 20048).
+
 - Cloud Run: an instance that stops, for a deleted service or revision, scale-in, scale to zero or an old revision's
   retirement, gets Cloud Run's 10 seconds from SIGTERM to SIGKILL once its requests are drained (#2945, #2955).
   Knative gives a revision's pods its request timeout (300 s by default) as one grace for the drain and the SIGTERM

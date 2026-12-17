@@ -84,8 +84,17 @@
 #       go test -timeout is, with WALK_DEADLINE (epoch seconds, by when the
 #       phase, its checks and cleanup included, is to end), what is left of
 #       it once the instance is up, less WALK_AFTER (60 s) (walk_timeout);
-#       else WALK_TIMEOUT, 120m unless given. BYOCFAKES is a prebuilt
-#       byocfakes (built here unless given).
+#       else WALK_TIMEOUT, 120m unless given. With WALK_TEST_SECONDS too
+#       (the test's planned seconds, its compat-durations.tsv row), the
+#       phase must start its test by WALK_DEADLINE less WALK_AFTER less
+#       those seconds (walk_start_by): `up` waits for readiness no longer
+#       (its --detach-timeout), and a phase whose stand-ins, prefetch, `up`
+#       or sample images take it past that starts no test, says how long
+#       each took, cleans up, and exits 3 ("refused": no test started),
+#       which ci.yml turns into a "setup ran long" refusal and the part's
+#       one retry on a new runner (#2902, #3048). Each of those steps' time
+#       goes to stdout as it ends. BYOCFAKES is a prebuilt byocfakes (built
+#       here unless given).
 #   remote-compute-shard.sh cleanup <dir>
 #       Removes every stand-in this script started, by container ID (and
 #       an internal stand-in's network, by name), and ends byocfakes,
@@ -337,6 +346,29 @@ walk_timeout() {
   echo "${s}s"
 }
 
+# walk_start_by <deadline> <test seconds>: the epoch second by which the
+# walk-through test must start to have its planned <test seconds> and
+# still leave WALK_AFTER (60 s unless given) for the phase's checks and
+# cleanup before <deadline>. Main run 49923569636's remotehosts 6/6
+# (#3048): a runner that downloaded at 9 MB/s, not 105, took 300 s of
+# setup, then 258 s to start the stand-ins and prefetch (13 to 21 s in the
+# runs before) and over 3 minutes in `up`'s `docker run` of the kind node,
+# and the phase, with nothing to stop it short of the step's watchdog,
+# ran into the part's deadline before its test began.
+walk_start_by() {
+  echo $(( $1 - ${WALK_AFTER:-60} - $2 ))
+}
+
+# walk_late <start-by> <what>: fails, printing why, when it is past
+# <start-by> (walk_start_by; empty: never) after <what>.
+walk_late() {
+  local now
+  [ -n "$1" ] || return 1
+  now=$(date +%s)
+  [ "$now" -ge "$1" ] || return 1
+  echo "the walk-through test was to start by $(date -u -d "@$1" +%T 2>/dev/null || echo "$1") to have its planned ${WALK_TEST_SECONDS:-?} s; $2 took it $(( now - $1 )) s past that"
+}
+
 # pkg_test <binary or empty> <package> <timeout> <pattern> [<skip>]: the
 # package's tests that the pattern selects and the skip pattern does not,
 # -v, from its compiled test binary when one is given (in the package's
@@ -440,11 +472,20 @@ case "$cmd" in
     stop_sockets "$dir/walk-socket-pids"
     remove_standins
     if [ -s "$dir/fakes.pid" ]; then kill "$(cat "$dir/fakes.pid")" 2>/dev/null || true; rm -f "$dir/fakes.pid"; fi
+    # By when the test must start (walk_start_by), with WALK_DEADLINE and
+    # WALK_TEST_SECONDS; empty, never too late. refused says why a phase
+    # past it started no test (#3048).
+    start_by="" refused=""
+    if [ -n "${WALK_DEADLINE:-}" ] && [ -n "${WALK_TEST_SECONDS:-}" ]; then
+      start_by=$(walk_start_by "$WALK_DEADLINE" "$WALK_TEST_SECONDS")
+    fi
+    t0=$SECONDS
     # The VMs' stand-ins, on one internal network: a move from one to the
     # other copies directly, host to host (#2297), and nothing leaves the
     # machine (#2641).
     REMOTEHOST_INTERNAL=1 REMOTEHOST_NETWORK="cb-remotehost-$pa-walk-net" standin "$pa" "$dir/walk-key" >/dev/null
     REMOTEHOST_INTERNAL=1 REMOTEHOST_NETWORK="cb-remotehost-$pa-walk-net" standin "$pb" "$dir/walk-key" >/dev/null
+    echo "== walk-through $test: the two VMs' stand-ins in $((SECONDS - t0)) s"; t0=$SECONDS
     # byocfakes, prebuilt when BYOCFAKES names it (ci.yml's test-binaries
     # job: its build here took a minute of each walk-through part).
     fakesbin=${BYOCFAKES:-}
@@ -459,6 +500,7 @@ case "$cmd" in
     for _ in $(seq 1 60); do [ -s "$dir/fakes-$test/fakes.json" ] && break; sleep 1; done
     [ -s "$dir/fakes-$test/fakes.json" ] || { echo "byocfakes wrote no fakes file: $(cat "$dir/fakes.log")" >&2; exit 1; }
     fakes="$dir/fakes-$test/fakes.json"
+    echo "== walk-through $test: byocfakes in $((SECONDS - t0)) s"; t0=$SECONDS
     wstate="$dir/walk-state-$test" name=${WALK_NAME:-cbwalk}
     WALK=(--name "$name" --state-dir "$wstate" --port-base "$pbase")
     # The services the phase's instance serves (walk_up_flags), for its
@@ -478,6 +520,7 @@ case "$cmd" in
       { tail -n 20 "$dir/walk-prefetch.log" >&2; exit 1; }
     walk_cache "$walkcache" "$wstate/cache" >> "$dir/walk-prefetch.log"
     tail -n 1 "$dir/walk-prefetch.log"
+    echo "== walk-through $test: prefetch and the instance's cache in $((SECONDS - t0)) s"; t0=$SECONDS
     # The egress block round the instance's kind nodes, wherever a move
     # takes them: this machine's Docker and each VM's stand-in's, whose
     # socket an ssh of this script's forwards (docker_socket). Each watch
@@ -497,23 +540,47 @@ case "$cmd" in
       { tail -n 20 "$dir/walk-block.log" >&2; exit 1; }
     (cd "$root" && DOCKER_HOST=$sockb scripts/kind-egress-block.sh start "$kb-$pb" "cloudburrow-$name" "$sample") >> "$dir/walk-block.log" 2>&1 ||
       { tail -n 20 "$dir/walk-block.log" >&2; exit 1; }
-    CLOUDBURROW_BYOC_FAKES=$fakes "$cli" up --detach --detach-timeout 15m "${WALK[@]}" ${WALK_SERVICES[@]+"${WALK_SERVICES[@]}"} > "$dir/walk-up.log" 2>&1 ||
-      { tail -n 20 "$dir/walk-up.log" >&2; exit 1; }
-    # The sample images the walk-through deploys, into the instance's node
-    # here before the first move, which carries the node's images with it:
-    # from the cache, or on a miss pulled once in a throwaway kind cluster
-    # outside the block (#2339).
-    (cd "$root" && go run ./tools/sampleimage -pull-in-throwaway -cache "$sample" -cluster "cloudburrow-$name") >> "$dir/walk-block.log" 2>&1 ||
-      { tail -n 20 "$dir/walk-block.log" >&2; exit 1; }
+    echo "== walk-through $test: the egress block's watches in $((SECONDS - t0)) s"; t0=$SECONDS
+    refused=$(walk_late "$start_by" "the stand-ins, byocfakes, prefetch and the egress block") || refused=""
+    if [ -z "$refused" ]; then
+      # up waits for readiness until the test must start (walk_start_by),
+      # else 15m: past it, up ends the instance it started and exits 2.
+      wait_up=15m
+      [ -z "$start_by" ] || wait_up="$(( start_by - $(date +%s) > 1 ? start_by - $(date +%s) : 1 ))s"
+      urc=0
+      CLOUDBURROW_BYOC_FAKES=$fakes "$cli" up --detach --detach-timeout "$wait_up" "${WALK[@]}" ${WALK_SERVICES[@]+"${WALK_SERVICES[@]}"} > "$dir/walk-up.log" 2>&1 || urc=$?
+      echo "== walk-through $test: up in $((SECONDS - t0)) s (exit $urc; --detach-timeout $wait_up)"; t0=$SECONDS
+      if [ "$urc" = 2 ] && [ -n "$start_by" ]; then
+        tail -n 20 "$dir/walk-up.log" >&2
+        refused="the walk-through instance was not ready by $(date -u -d "@$start_by" +%T 2>/dev/null || echo "$start_by"), when its test was to start to have its planned $WALK_TEST_SECONDS s (up's --detach-timeout $wait_up; walk-up.log above)"
+      elif [ "$urc" != 0 ]; then
+        tail -n 20 "$dir/walk-up.log" >&2; exit 1
+      fi
+    fi
+    if [ -z "$refused" ]; then
+      # The sample images the walk-through deploys, into the instance's node
+      # here before the first move, which carries the node's images with it:
+      # from the cache, or on a miss pulled once in a throwaway kind cluster
+      # outside the block (#2339).
+      (cd "$root" && go run ./tools/sampleimage -pull-in-throwaway -cache "$sample" -cluster "cloudburrow-$name") >> "$dir/walk-block.log" 2>&1 ||
+        { tail -n 20 "$dir/walk-block.log" >&2; exit 1; }
+      echo "== walk-through $test: the sample images in $((SECONDS - t0)) s"; t0=$SECONDS
+      refused=$(walk_late "$start_by" "the instance's start and the sample images") || refused=""
+    fi
     # The test's -timeout: WALK_DEADLINE's time left (walk_timeout), else
     # WALK_TIMEOUT, else 120m.
     timeout=${WALK_TIMEOUT:-120m}
-    if [ -n "${WALK_DEADLINE:-}" ]; then
+    if [ -z "$refused" ] && [ -n "${WALK_DEADLINE:-}" ]; then
       timeout=$(walk_timeout "$WALK_DEADLINE") || timeout=
     fi
     rc=0
     artifacts="$(cd "$(dirname "$log")" && pwd)/walkthrough-artifacts"
-    if [ -z "$timeout" ]; then
+    if [ -n "$refused" ]; then
+      # No test line: the part's refusal (ci.yml, compat-refusal.sh)
+      # finds no test started in it.
+      echo "$test not started: $refused" | tee "$log"
+      rc=3
+    elif [ -z "$timeout" ]; then
       echo "--- FAIL: $test (0.00s): not started, no time left in the part once its instance was up" > "$log"
       rc=1
     else
@@ -531,7 +598,7 @@ case "$cmd" in
       fi
     ) 2>&1 | tee "$log" || rc=1
     fi
-    grep -q -- "^--- PASS: $test (" "$log" || rc=1
+    [ "$rc" = 3 ] || grep -q -- "^--- PASS: $test (" "$log" || rc=1
     # The block's verdict for every place the instance's nodes ran, and the
     # stand-ins' own, beside the test's log and in it: any failure fails
     # the phase.
@@ -587,6 +654,8 @@ case "$cmd" in
     stop_sockets "$dir/walk-socket-pids"
     remove_standins
     if [ -s "$dir/fakes.pid" ]; then kill "$(cat "$dir/fakes.pid")" 2>/dev/null || true; rm -f "$dir/fakes.pid"; fi
+    # Refused: no test started, its checks and cleanup passed (#3048).
+    [ "$rc" != 3 ] || { echo "$test was not started: $refused" >&2; exit 3; }
     [ "$rc" = 0 ] || { echo "$test did not pass: $(grep -- "^--- [A-Z]*: $test " "$log" || echo 'no result')" >&2; exit 1; }
     ;;
   cleanup)

@@ -428,6 +428,11 @@ type terminalSession struct {
 	conn    *websocket.Conn
 	idle    *time.Timer
 	ended   bool
+	// attached is set by the first attach. Only a later attach is a resume:
+	// the shell starts copying output into the backlog as soon as it opens,
+	// so its first prompt can be there before the tab that opened it
+	// attaches, and that tab must still be told it has a new shell (#3010).
+	attached bool
 }
 
 // pump copies the shell's output to whoever is attached, and keeps the
@@ -494,7 +499,8 @@ func (t *terminalSession) attach(ws *websocket.Conn) bool {
 		t.idle.Stop()
 		t.idle = nil
 	}
-	resumed := len(t.backlog) > 0 || t.conn != nil
+	resumed := t.attached
+	t.attached = true
 	if old := t.conn; old != nil {
 		_ = sendControl(old, terminalMessage{Type: "detached", Message: "this terminal was opened in another tab"})
 		_ = old.Close()

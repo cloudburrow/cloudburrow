@@ -194,7 +194,7 @@ func TestSetGoogleDNS(t *testing.T) {
 		t.Fatalf("SetGoogleDNS: %v, %v", changed, err)
 	}
 	joined := strings.Join(r.calls, "\n")
-	for _, want := range []string{"patch configmap coredns", "rollout restart deployment coredns", "--kubeconfig /kc -n kube-system"} {
+	for _, want := range []string{"patch configmap coredns", coreDNSRestartCall, "--kubeconfig /kc -n kube-system"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("no %q in\n%s", want, joined)
 		}
@@ -202,7 +202,7 @@ func TestSetGoogleDNS(t *testing.T) {
 	// It returns only once the restart has rolled out, the old pods (which
 	// forward metadata.google.internal upstream) gone from the Service
 	// (#2641): the last call is the wait, after the restart.
-	if n := len(r.calls); n < 2 || !strings.Contains(r.calls[n-2], "rollout restart deployment coredns") ||
+	if n := len(r.calls); n < 2 || !strings.Contains(r.calls[n-2], coreDNSRestartCall) ||
 		!strings.Contains(r.calls[n-1], "rollout status deployment coredns --timeout=") {
 		t.Errorf("SetGoogleDNS does not wait for CoreDNS's restart to roll out:\n%s", joined)
 	}
