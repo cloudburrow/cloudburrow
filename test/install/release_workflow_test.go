@@ -630,3 +630,165 @@ func TestEveryWorkflowJobHasATimeout(t *testing.T) {
 		}
 	}
 }
+
+// verifyParts are the jobs release.yml's verify gate needs besides
+// require-ci-green: make check (fmt-check, vet, every make test-race part),
+// go mod verify, govulncheck and the release notes, split so no job passes
+// 15 minutes (#3070). verify was one job of 75 to 80 minutes, and every
+// v0.16.0 retry died in it (#3062).
+var verifyParts = []string{"verify-vet", "verify-race-warm", "verify-race-binary", "verify-unit", "verify-unit-cli", "verify-modules", "release-notes"}
+
+// TestReleaseVerifyIsSplitWithin15Minutes: verify is a gate over its parts,
+// each within 15 minutes, and together they still run everything make
+// check, go mod verify and govulncheck ran, at the release's ref.
+func TestReleaseVerifyIsSplitWithin15Minutes(t *testing.T) {
+	jobs := releaseJobs(t)
+	gate := job(t, jobs, "verify")
+	want := append([]string{"require-ci-green"}, verifyParts...)
+	got := needs(t, gate)
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("verify needs %v, want %v", got, want)
+	}
+	// A new verify-* job cannot escape the gate.
+	for name := range jobs {
+		if strings.HasPrefix(name, "verify-") && !contains(got, name) {
+			t.Errorf("verify does not need %s", name)
+		}
+	}
+	// The gate runs only when every part passed: no always() or other
+	// status function, which would run it after a failure.
+	for _, name := range append([]string{"verify"}, verifyParts...) {
+		j := job(t, jobs, name)
+		if regexp.MustCompile(`(?m)^    if: `).MatchString(j) {
+			t.Errorf("release.yml's %s job has an if:; every verify part runs on every release and dry run, and the gate only after all passed", name)
+		}
+		m := regexp.MustCompile(`(?m)^    timeout-minutes: ([0-9]+)$`).FindStringSubmatch(j)
+		if m == nil {
+			t.Errorf("release.yml's %s job has no timeout-minutes", name)
+			continue
+		}
+		if n, _ := strconv.Atoi(m[1]); n < 1 || n > 15 {
+			t.Errorf("release.yml's %s job's timeout-minutes is %d, want 1 to 15", name, n)
+		}
+		if name != "verify" && !strings.Contains(j, "          ref: ${{ env.RELEASE_REF }}\n") {
+			t.Errorf("release.yml's %s job does not check out RELEASE_REF", name)
+		}
+	}
+	// Everything that builds or publishes waits on the gate.
+	for _, name := range []string{"runtime-image", "litert-lm-macos", "build"} {
+		if !contains(needs(t, job(t, jobs, name)), "verify") {
+			t.Errorf("%s needs %v, want verify", name, needs(t, job(t, jobs, name)))
+		}
+	}
+	// release.yml's verify_only dispatch runs the gate and the parts and
+	// skips the builds after them, so the parts can be tried on a branch
+	// without a macOS build or signing; a release (tag push or call) has no
+	// such input, so it skips nothing.
+	if !regexp.MustCompile(`(?m)^      verify_only:\n(?:        .*\n)*        type: boolean\n(?:        .*\n)*        default: false$`).MatchString(readRelease(t)) {
+		t.Error("release.yml's workflow_dispatch has no boolean verify_only input defaulting to false")
+	}
+	for _, name := range []string{"litert-lm-macos", "bigquery-emulator", "embedded-linux", "spanner-emulator"} {
+		if !strings.Contains(job(t, jobs, name), "    if: ${{ !inputs.verify_only }}\n") {
+			t.Errorf("release.yml's %s job runs in a verify_only dry run", name)
+		}
+	}
+	if !strings.Contains(job(t, jobs, "build"), "!cancelled() && !inputs.verify_only && needs.verify.result == 'success' &&") {
+		t.Error("release.yml's build job runs in a verify_only dry run")
+	}
+	for name, j := range jobs {
+		if strings.Contains(j, "make check") || regexp.MustCompile(`make test-race(\s|$)`).MatchString(j) {
+			t.Errorf("release.yml's %s job still runs make check or the whole make test-race in one job", name)
+		}
+	}
+
+	// make check is fmt-check, vet and test-race.
+	vet := job(t, jobs, "verify-vet")
+	for _, want := range []string{"      - run: make fmt-check\n", "      - run: make vet\n"} {
+		if !strings.Contains(vet, want) {
+			t.Errorf("release.yml's verify-vet job does not run %q", strings.TrimSpace(want))
+		}
+	}
+	// test-race: race-shards.sh's parts, the cli ones from one race test
+	// binary built on the race-warm caches, as ci.yml runs them.
+	var wantUnit, wantCLI []string
+	for _, p := range strings.Fields(runScript(t, "race-shards.sh", "list")) {
+		if strings.HasPrefix(p, "cli-") {
+			wantCLI = append(wantCLI, p)
+		} else {
+			wantUnit = append(wantUnit, p)
+		}
+	}
+	parts := func(name string) string {
+		m := regexp.MustCompile(`(?m)^        part: \[([^\]]*)\]$`).FindStringSubmatch(job(t, jobs, name))
+		if m == nil {
+			t.Fatalf("release.yml's %s job has no part matrix", name)
+		}
+		return m[1]
+	}
+	if got, want := parts("verify-unit"), strings.Join(wantUnit, ", "); got != want {
+		t.Errorf("verify-unit's parts are [%s]; race-shards.sh lists [%s]", got, want)
+	}
+	if got, want := parts("verify-unit-cli"), strings.Join(wantCLI, ", "); got != want {
+		t.Errorf("verify-unit-cli's parts are [%s]; race-shards.sh lists [%s]", got, want)
+	}
+	for _, name := range []string{"verify-unit", "verify-unit-cli"} {
+		if !strings.Contains(job(t, jobs, name), `make test-race-part RACE_PART="$PART" RACE_TEST_TIMEOUT=12m WASM_TEST_TIMEOUT=12m`) ||
+			!strings.Contains(job(t, jobs, name), "          PART: ${{ matrix.part }}\n") {
+			t.Errorf("release.yml's %s job does not run make test-race-part for its matrix part", name)
+		}
+	}
+	cli, bin, warm := job(t, jobs, "verify-unit-cli"), job(t, jobs, "verify-race-binary"), job(t, jobs, "verify-race-warm")
+	if !strings.Contains(cli, `CLI_RACE_TEST="$RUNNER_TEMP/race/cloudburrow.test"`) || !contains(needs(t, cli), "verify-race-binary") ||
+		!strings.Contains(cli, "          name: verify-race-cli\n") {
+		t.Error("release.yml's verify-unit-cli job does not run verify-race-binary's race test binary")
+	}
+	if !strings.Contains(bin, `go test -c -race -ldflags=-w -o "$RUNNER_TEMP/race/cloudburrow.test" ./cmd/cloudburrow/`) ||
+		!contains(needs(t, bin), "verify-race-warm") || !strings.Contains(bin, "          name: verify-race-cli\n") {
+		t.Error("release.yml's verify-race-binary job does not build cmd/cloudburrow's race test binary on verify-race-warm's caches")
+	}
+	n := strings.TrimSpace(runScript(t, "race-warm.sh", "parts"))
+	count, err := strconv.Atoi(n)
+	if err != nil || count < 1 {
+		t.Fatalf("race-warm.sh parts = %q", n)
+	}
+	var groups []string
+	for i := 1; i <= count; i++ {
+		groups = append(groups, strconv.Itoa(i))
+	}
+	if got := parts("verify-race-warm"); got != strings.Join(groups, ", ") {
+		t.Errorf("verify-race-warm's parts are [%s]; race-warm.sh has %s groups", got, n)
+	}
+	if !strings.Contains(warm, `scripts/race-warm.sh pkgs "$PART"`) || !strings.Contains(warm, "xargs go build -race") ||
+		!strings.Contains(bin, `[ "$n" = `+n+` ]`) {
+		t.Errorf("verify-race-warm does not build race-warm.sh's groups, or verify-race-binary does not merge all %s", n)
+	}
+
+	// go mod verify and govulncheck over the whole module.
+	mods := job(t, jobs, "verify-modules")
+	for _, want := range []string{"      - run: go mod verify\n", `"$vuln" ./...`, "golang.org/x/vuln/cmd/govulncheck@"} {
+		if !strings.Contains(mods, want) {
+			t.Errorf("release.yml's verify-modules job lacks %q", want)
+		}
+	}
+}
+
+// runScript runs scripts/<name> with sh and returns its output.
+func runScript(t *testing.T, name string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("sh", append([]string{filepath.Join("scripts", name)}, args...)...)
+	cmd.Dir = filepath.Join("..", "..")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("%s %s: %v", name, strings.Join(args, " "), err)
+	}
+	return string(out)
+}
+
+func readRelease(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "release.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
