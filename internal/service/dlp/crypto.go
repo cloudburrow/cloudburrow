@@ -14,7 +14,7 @@ import (
 )
 
 // The cryptographic transformations, as Google's DeidentifyTemplate
-// reference describes them (read 2026-12-16): CryptoHashConfig is SHA-256
+// reference describes them (re-read 2026-12-16): CryptoHashConfig is SHA-256
 // keyed with a 32- or 64-byte key, base64-encoded; CryptoDeterministicConfig
 // is AES-SIV (RFC 5297), base64-encoded, its key "internally expanded to 64
 // bytes"; CryptoReplaceFfxFpeConfig is format-preserving encryption in FFX

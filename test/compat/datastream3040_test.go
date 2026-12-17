@@ -110,8 +110,9 @@ func dsProject(t *testing.T, h *Harness) string {
 //
 // covers: google.cloud.datastream.v1.Datastream/CreateConnectionProfile, google.cloud.datastream.v1.Datastream/GetConnectionProfile, google.cloud.datastream.v1.Datastream/ListConnectionProfiles, google.cloud.datastream.v1.Datastream/UpdateConnectionProfile, google.cloud.datastream.v1.Datastream/DeleteConnectionProfile, google.cloud.datastream.v1.Datastream/CreatePrivateConnection, google.cloud.datastream.v1.Datastream/GetPrivateConnection, google.cloud.datastream.v1.Datastream/ListPrivateConnections, google.cloud.datastream.v1.Datastream/DeletePrivateConnection, google.cloud.datastream.v1.Datastream/CreateRoute, google.cloud.datastream.v1.Datastream/GetRoute, google.cloud.datastream.v1.Datastream/ListRoutes, google.cloud.datastream.v1.Datastream/DeleteRoute, google.cloud.datastream.v1.Datastream/FetchStaticIps, google.cloud.datastream.v1.Datastream/CreateStream, google.cloud.datastream.v1.Datastream/GetStream, google.cloud.datastream.v1.Datastream/ListStreams, google.cloud.datastream.v1.Datastream/UpdateStream, google.cloud.datastream.v1.Datastream/DeleteStream, google.cloud.datastream.v1.Datastream/ListStreamObjects
 // unverified: google.cloud.datastream.v1.Datastream/CreatePrivateConnection INVALID_ARGUMENT: the wording of a bad subnet's refusal
+// Docs re-read 2026-12-16, still unanswered: https://docs.cloud.google.com/datastream/docs/create-a-private-connectivity-configuration.
 // unverified: google.cloud.datastream.v1.Datastream/DeleteConnectionProfile FAILED_PRECONDITION: the wording of a used profile's refusal
-// Docs read 2026-12-16, still unanswered: https://docs.cloud.google.com/datastream/docs/create-a-private-connectivity-configuration.
+// Docs re-read 2026-12-16, still unanswered: https://docs.cloud.google.com/datastream/docs/delete-a-connection-profile.
 func TestDatastreamResources(t *testing.T) {
 	h := New(t)
 	c := dsClient(t, h)
@@ -578,7 +579,7 @@ func dsWaitBQ(t *testing.T, ctx context.Context, bq *bigquery.Client, table stri
 //
 // covers: google.cloud.datastream.v1.Datastream/DiscoverConnectionProfile, google.cloud.datastream.v1.Datastream/CreateStream, google.cloud.datastream.v1.Datastream/UpdateStream, google.cloud.datastream.v1.Datastream/RunStream, google.cloud.datastream.v1.Datastream/LookupStreamObject, google.cloud.datastream.v1.Datastream/GetStreamObject, google.cloud.datastream.v1.Datastream/ListStreamObjects, google.cloud.datastream.v1.Datastream/StartBackfillJob, google.cloud.datastream.v1.Datastream/StopBackfillJob
 // unverified: google.cloud.datastream.v1.Datastream/CreateStream OK: a Cloud Storage file's name after its folder (Google's pages give it only by example)
-// Docs read 2026-12-16, still unanswered: https://docs.cloud.google.com/datastream/docs/destinations/cloud-storage.
+// Docs re-read 2026-12-16, still unanswered: https://docs.cloud.google.com/datastream/docs/destinations/cloud-storage.
 func TestDatastreamCloudSQLPostgres(t *testing.T) {
 	h := New(t)
 	c := dsClient(t, h)

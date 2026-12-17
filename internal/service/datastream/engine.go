@@ -28,6 +28,7 @@ const (
 	// stream's file rotation when the config sets none (UNVERIFIED: the
 	// reference gives no defaults; the interval's allowed range is 15 to
 	// 60 seconds).
+	// Docs re-read 2026-12-16 (#3040), still unanswered.
 	defaultRotationMB       = 50
 	defaultRotationInterval = 60 * time.Second
 )
@@ -236,6 +237,7 @@ func (r *runner) runOnce(ctx context.Context, strategy *pb.CdcStrategy) error {
 		// A table created after the stream started is a new object, whose
 		// backfill is not started (Google: "Future tables get no automatic
 		// backfill"; UNVERIFIED for automatic backfill mode).
+		// Docs re-read 2026-12-16 (#3040), still unanswered.
 		r.ensureObjects(added, nil)
 	}
 
@@ -392,6 +394,7 @@ func (c *tableCache) invalidate(ctx context.Context) {
 
 // objectID is a stream object's ID: a hash of its source object
 // (UNVERIFIED: Google's IDs are opaque).
+// Docs re-read 2026-12-16 (#3040), still unanswered.
 func objectID(t *table) string {
 	h := sha1.Sum([]byte(t.key())) //nolint:gosec
 	return hex.EncodeToString(h[:])[:16]

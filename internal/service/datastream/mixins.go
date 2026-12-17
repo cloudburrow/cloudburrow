@@ -104,7 +104,7 @@ func (o *operations) DeleteOperation(_ context.Context, req *longrunningpb.Delet
 // Every Datastream operation CloudBurrow runs ends at once or runs to its
 // end, so a done operation is left as it is and a running one ends as it
 // would (UNVERIFIED: Google does not say which of its operations stop).
-// Docs read 2026-12-16: https://docs.cloud.google.com/datastream/docs/reference/rest/v1/projects.locations.operations/cancel
+// Docs re-read 2026-12-16: https://docs.cloud.google.com/datastream/docs/reference/rest/v1/projects.locations.operations/cancel
 func (o *operations) CancelOperation(_ context.Context, req *longrunningpb.CancelOperationRequest) (*emptypb.Empty, error) {
 	o.s.mu.Lock()
 	defer o.s.mu.Unlock()

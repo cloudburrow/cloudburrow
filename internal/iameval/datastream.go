@@ -4,7 +4,7 @@ import "fmt"
 
 // Datastream is Datastream's table (#3040): the permission each method's
 // REST reference names (https://docs.cloud.google.com/datastream/docs/reference/rest/v1,
-// read 2026-12-16; streams.run takes datastream.streams.update and
+// re-read 2026-12-16; streams.run takes datastream.streams.update and
 // objects.lookup datastream.objects.list), on the resource its request
 // names: the parent for create, list and discover, the location for
 // fetchStaticIps. The permissions are spelled as IAM's Datastream roles

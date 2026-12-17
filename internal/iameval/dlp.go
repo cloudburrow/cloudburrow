@@ -3,7 +3,7 @@ package iameval
 // DLP is Sensitive Data Protection's DLP API v2 table (#2571). Each
 // method's permission is the one its REST reference names
 // (https://docs.cloud.google.com/sensitive-data-protection/docs/reference/rest/v2,
-// read 2026-12-16): the content methods (inspect, deidentify, reidentify)
+// re-read 2026-12-16): the content methods (inspect, deidentify, reidentify)
 // serviceusage.services.use on the parent; the templates
 // dlp.inspectTemplates.VERB and dlp.deidentifyTemplates.VERB on the
 // parent (create, list) or the template. infoTypes.list names no

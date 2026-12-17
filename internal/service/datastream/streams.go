@@ -168,6 +168,7 @@ func failed(vr *pb.ValidationResult) bool {
 // the validations in its details' ErrorInfo metadata (UNVERIFIED: Google
 // returns the ValidationResult in the operation's metadata, which the
 // done operation here carries too).
+// Docs re-read 2026-12-16 (#3040), still unanswered.
 func validationError(vr *pb.ValidationResult) error {
 	var msgs []string
 	for _, v := range vr.GetValidations() {
@@ -220,6 +221,7 @@ func (s *Server) CreateStream(ctx context.Context, req *pb.CreateStreamRequest) 
 	if st.GetBackfillStrategy() == nil {
 		// The console's default backfill mode is automatic (UNVERIFIED for
 		// the API, whose oneof has no default).
+		// Docs re-read 2026-12-16 (#3040), still unanswered.
 		st.BackfillStrategy = &pb.Stream_BackfillAll{BackfillAll: &pb.Stream_BackfillAllStrategy{}}
 	}
 	start := st.GetState() == pb.Stream_RUNNING

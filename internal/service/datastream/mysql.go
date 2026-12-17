@@ -59,6 +59,7 @@ func mysqlTLS(c *pb.MysqlSslConfig) (*tls.Config, error) {
 		// Datastream verifies the server's certificate against the CA, not
 		// its name (UNVERIFIED: the reference says only "the certificate
 		// authority that signed the server's certificate").
+		// Docs re-read 2026-12-16 (#3040), still unanswered.
 		cfg.InsecureSkipVerify = true //nolint:gosec
 		cfg.VerifyPeerCertificate = func(raw [][]byte, _ [][]*x509.Certificate) error {
 			if len(raw) == 0 {

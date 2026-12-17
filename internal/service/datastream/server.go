@@ -194,7 +194,7 @@ var (
 	// idRE is a resource ID. Google's console asks for "lowercase letters,
 	// numbers and hyphens", starting with a letter; the length limit, 60,
 	// is UNVERIFIED (the reference names no rule).
-	// Docs read 2026-12-16: https://docs.cloud.google.com/datastream/docs/reference/rest/v1/projects.locations.streams/create
+	// Docs re-read 2026-12-16: https://docs.cloud.google.com/datastream/docs/reference/rest/v1/projects.locations.streams/create
 	idRE = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,58}[a-z0-9])?$`)
 	// requestRE is a request ID, "a valid UUID with the exception that
 	// zero UUID is not supported" (the reference's requestId); CloudBurrow

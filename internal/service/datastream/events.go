@@ -20,7 +20,7 @@ import (
 )
 
 // The event format (https://docs.cloud.google.com/datastream/docs/events-and-streams,
-// read 2026-12-16): stream_name, read_method, object, uuid,
+// re-read 2026-12-16): stream_name, read_method, object, uuid,
 // read_timestamp, source_timestamp, schema_key, sort_keys,
 // source_metadata (MySQL: database, table, change_type, is_deleted,
 // primary_keys, log_file and log_position, or binlog_file,
@@ -132,6 +132,7 @@ func schemaKey(t *table) string {
 // avroType is a column's Avro type (UNVERIFIED: Datastream's unified
 // types are not published): integers long, floating point double,
 // booleans boolean, binary bytes, the rest (NUMERIC, dates, times) string.
+// Docs re-read 2026-12-16 (#3040), still unanswered.
 func avroType(c column) string {
 	switch c.Type {
 	case "tinyint", "smallint", "mediumint", "int", "integer", "year", "bit", "int2", "int4", "int8", "bigint", "oid", "serial", "bigserial", "smallserial":
@@ -369,6 +370,7 @@ func (f fileFormat) ext() string {
 // the minute the source timestamp of its first event. The file name's
 // form (a hash, the read method and numbers) is UNVERIFIED: no page
 // publishes it.
+// Docs re-read 2026-12-16 (#3040), still unanswered.
 func filePath(prefix string, t *table, first time.Time, hash, readMethod string, seq, n int, f fileFormat) string {
 	first = first.UTC()
 	dir := path.Join(strings.Trim(prefix, "/"), objectFolder(t), first.Format("2006/01/02/15/04"))
@@ -379,8 +381,8 @@ func filePath(prefix string, t *table, first time.Time, hash, readMethod string,
 // ---- BigQuery ----
 
 // bqType is a source column's BigQuery type (Datastream's type mapping,
-// https://docs.cloud.google.com/datastream/docs/bq-map-data-types, read
-// 2026-12-16). TIME and INTERVAL map to BigQuery's INTERVAL there; this
+// https://docs.cloud.google.com/datastream/docs/bq-map-data-types,
+// re-read 2026-12-16). TIME and INTERVAL map to BigQuery's INTERVAL there; this
 // BigQuery writes them as STRING (UNVERIFIED in its emulator).
 func bqType(c column, mysql bool) string {
 	t := c.Type
