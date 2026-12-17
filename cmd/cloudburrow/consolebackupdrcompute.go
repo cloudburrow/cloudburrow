@@ -245,6 +245,12 @@ func (p bdrVaultedProvider) computeRestoreAction(ctx context.Context, project st
 			Help: "A restored disk uses its source disk's key unless you choose another."},
 		console.Field{Name: "kmsKeyName", Label: "Customer-managed encryption key", Type: "text", Section: "Encryption", ShowWhen: "encryption=cmek",
 			Help: "projects/PROJECT/locations/LOCATION/keyRings/RING/cryptoKeys/KEY, in the restored disks' region."})
+	if typ == backupdr.ComputeInstanceResourceType {
+		// computeInstanceRestoreProperties.instanceEncryptionKey (#2568).
+		fields = append(fields, console.Field{Name: "instanceKmsKey", Label: "Customer-managed encryption key for suspended data",
+			Type: "text", Section: "Encryption", ShowWhen: "scope=instance",
+			Help: "Optional: the restored instance's instanceEncryptionKey, which encrypts its suspended data; the backup keeps none."})
+	}
 	return console.Action{ID: "restore", Label: "Restore", Submit: "Restore", Steps: "continue", Fields: fields,
 		Confirm: "A new " + strings.ToLower(bdrTypeLabel(typ)) + " is made from the backup; the source is not changed."}
 }
@@ -319,6 +325,9 @@ func (p bdrVaultedProvider) restoreCompute(ctx context.Context, s bdrSource, v m
 		props := map[string]any{"name": v["name"]}
 		if v["machineType"] != "" {
 			props["machineType"] = "zones/" + v["zone"] + "/machineTypes/" + v["machineType"]
+		}
+		if k := strings.TrimSpace(v["instanceKmsKey"]); k != "" {
+			props["instanceEncryptionKey"] = map[string]any{"kmsKeyName": k}
 		}
 		body = map[string]any{"computeInstanceTargetEnvironment": map[string]any{"project": v["project"], "zone": v["zone"]},
 			"computeInstanceRestoreProperties": props}

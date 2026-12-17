@@ -3535,3 +3535,6 @@ emulators	c	TestSpannerDeletedSessionReleasesLocks2959	5
 # #2838 (2026-12-16, an estimate until a CI run measures it): five VMs, one with two interfaces, two collectors' load balancers and
 # policies; 133 s on a Mac, about half again on CI's runners.
 vpcvms	c	TestMultiNICPacketMirroring2838	200
+# #2568 (2026-12-16, an estimate until a CI run measures it): twice the slowest of three Mac runs (97, 121, 140 s): a VM with an
+# instanceEncryptionKey suspended and resumed, its backup restored three times (Go client twice, gcloud once).
+sql	c	TestBackupDRRestoreInstanceEncryptionKey2568	280

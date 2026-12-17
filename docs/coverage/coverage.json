@@ -21288,6 +21288,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/backupdrcompute_test.go:57 TestBackupDRComputeVMAndDiskRoundTrip",
+          "test/compat/backupdrinstancekey2568_test.go:40 TestBackupDRRestoreInstanceEncryptionKey2568",
           "test/compat/backupdrupserthyperdisk2413_test.go:331 TestBackupDRVMRestoreHyperdiskPerf2491",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
           "test/compat/computeconcurrentboot2250_test.go:34 TestComputeConcurrentVMBootsAnswerSSH2250",
@@ -21360,6 +21361,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/backupdrcompute_test.go:57 TestBackupDRComputeVMAndDiskRoundTrip",
+          "test/compat/backupdrinstancekey2568_test.go:40 TestBackupDRRestoreInstanceEncryptionKey2568",
           "test/compat/backupdrrestorekeys1524_test.go:53 TestBackupDRRestoreEncryptionKeys1524",
           "test/compat/backupdrupserthyperdisk2413_test.go:331 TestBackupDRVMRestoreHyperdiskPerf2491",
           "test/compat/backupdrvaultcmek2321_test.go:280 TestBackupDRComputeCMEKVaultRoundTrip",
@@ -21423,6 +21425,7 @@
         "method": "compute.instances.resume",
         "status": "Verified",
         "tests": [
+          "test/compat/backupdrinstancekey2568_test.go:40 TestBackupDRRestoreInstanceEncryptionKey2568",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
         ]
       },
@@ -21546,6 +21549,7 @@
         "method": "compute.instances.suspend",
         "status": "Verified",
         "tests": [
+          "test/compat/backupdrinstancekey2568_test.go:40 TestBackupDRRestoreInstanceEncryptionKey2568",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
         ]
       },
@@ -26186,6 +26190,7 @@
           "test/compat/backupdrcompute_test.go:305 TestGcloudBackupDRRestoreDisk",
           "test/compat/backupdrcompute_test.go:372 TestGcloudBackupDRRestoreCompute",
           "test/compat/backupdrcompute_test.go:57 TestBackupDRComputeVMAndDiskRoundTrip",
+          "test/compat/backupdrinstancekey2568_test.go:40 TestBackupDRRestoreInstanceEncryptionKey2568",
           "test/compat/backupdrregiondisk_test.go:32 TestBackupDRRegionalDiskRoundTrip",
           "test/compat/backupdrrestorekeys1524_test.go:53 TestBackupDRRestoreEncryptionKeys1524",
           "test/compat/backupdrupserthyperdisk2413_test.go:115 TestBackupDRRestoreHyperdiskPerf2424",
