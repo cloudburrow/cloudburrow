@@ -367,7 +367,11 @@ not fit is split:
     at most 33 s together in the failed compat jobs of main's last 40 runs. Main run 47796761772's
     `memorystore 5/16` hung until the job's own timeout and uploaded nothing.
     `TestTestStepsEndBeforeTheJobTimeout2620` checks every such job's deadlines against its
-    `timeout-minutes`, and that each such step starts the watchdog.
+    `timeout-minutes`, and that each such step starts the watchdog. The `unit` and `unit-cli` race
+    steps run on the same deadlines (#3125): main run 50141835589's macOS `rest-6`, 3 to 5 minutes
+    in the eight main runs before, sat in its step until the job's 15 minutes cancelled it, its
+    `go test -timeout 12m` not yet due, and no log was uploaded. With no `-v` log to name the
+    running tests, the watchdog's `::error` points at the test binaries' goroutine stacks.
   - The free-disk step removes the runner's unused toolchains only when under 60 GiB are free. The
     removal took 50 to 110 seconds, and runners have come with 81 GiB free.
   - Every test runs in exactly one part of its shard (`TestCompatPartsSplitEachShardOnce`).
