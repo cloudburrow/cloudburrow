@@ -229,6 +229,16 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Compute and networking
 
+- Compute Engine instances take an `instanceEncryptionKey` (#2568): a Cloud KMS key, or a
+  customer-supplied `rawKey` or `rsaEncryptedKey`, which "encrypts suspended data". The instance
+  answers the key version that wrapped its data key (or only the `sha256` of a customer-supplied
+  key); a disabled or destroyed version refuses suspend and resume, and resuming an instance with a
+  customer-supplied key needs it in the request. A suspended VM here is a frozen container whose
+  memory stays in RAM, so the key is checked rather than used to write suspended data out. Backup
+  and DR restores apply `computeInstanceRestoreProperties.instanceEncryptionKey` (gcloud
+  `--instance-kms-key`; it answered 501). The console's Create an instance (Security) and Backup
+  and DR's Restore take the key, and an instance's details show it. Reservations, storage pools,
+  Confidential VMs and GPUs, the other restore settings that still answer 501, are #3053 to #3056.
 - Firewall policy rules' FQDN objects (`srcFqdns` in ingress, `destFqdns` in egress rules of
   hierarchical, global and regional network policies) are served (#2561); they answered 501. Names
   are checked as Google's FQDN objects page states (two or more labels, no wildcard, 255 bytes, IDNs

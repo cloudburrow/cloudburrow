@@ -555,6 +555,11 @@ func (p computeInstancesProvider) createFields(schedules, networks []string) []c
 			Options: []string{"Compute Engine default service account", "No service account"}},
 		{Name: "scopes", Label: "Access scopes", Type: "radio", Section: sec, Default: "Allow default access",
 			Options: []string{"Allow default access", "Allow full access to all Cloud APIs"}},
+		// instanceEncryptionKey (#2568): "Encrypts suspended data for an
+		// instance with a customer-managed encryption key".
+		{Name: "instanceKmsKey", Label: "Customer-managed encryption key for suspended data", Type: "text", Section: sec,
+			Pattern: `^(projects/[^\/]+/locations/[^\/]+/keyRings/[^\/]+/cryptoKeys/[^\/]+)?$`,
+			Help:    "Optional: projects/PROJECT/locations/LOCATION/keyRings/RING/cryptoKeys/KEY, in the instance's region, a multi-region containing it, or global. Suspend and resume need the key enabled."},
 		{Name: "deletionProtection", Label: "Enable deletion protection", Type: "checkbox", Section: adv},
 		{Name: "startupScript", Label: "Startup script", Type: "textarea", Section: adv,
 			Help: "Runs as root at every boot (the startup-script metadata key); its output is on the serial port."},
@@ -724,6 +729,9 @@ func (p computeInstancesProvider) createBody(project string, values map[string]s
 		}
 		body["serviceAccounts"] = []any{map[string]any{"email": "default", "scopes": scopes}}
 	}
+	if k := strings.TrimSpace(values["instanceKmsKey"]); k != "" {
+		body["instanceEncryptionKey"] = map[string]any{"kmsKeyName": k}
+	}
 	if sh := shieldedCreateBody(values); sh != nil {
 		body["shieldedInstanceConfig"] = sh
 	}
@@ -819,6 +827,7 @@ func (p computeInstancesProvider) Detail(ctx context.Context, project string, pa
 		availabilityGroup(o),
 		{Heading: "Metadata", Properties: mdProps},
 		shieldedGroup(o),
+		{Heading: "Encryption", Properties: []console.Property{{Label: "Suspended data encryption", Value: vmInstanceKeyText(o)}}},
 		{Heading: "API and identity management", Properties: []console.Property{
 			{Label: "Service account", Value: sa}, {Label: "Cloud API access scopes", Value: scopes}}},
 		{Heading: "Connect", Properties: []console.Property{
@@ -2111,4 +2120,17 @@ func vmTopology(o map[string]any) string {
 		}
 	}
 	return strings.Join(parts, " / ")
+}
+
+// vmInstanceKeyText is an instance's instanceEncryptionKey as its details
+// show it (#2568).
+func vmInstanceKeyText(o map[string]any) string {
+	ek := vmMap(o, "instanceEncryptionKey")
+	switch {
+	case vpcStr(ek, "kmsKeyName") != "":
+		return "Customer-managed: " + vpcStr(ek, "kmsKeyName")
+	case vpcStr(ek, "sha256") != "":
+		return "Customer-supplied (SHA-256 " + vpcStr(ek, "sha256") + ")"
+	}
+	return "Google-managed"
 }

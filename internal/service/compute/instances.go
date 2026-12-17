@@ -410,12 +410,26 @@ func (s *Server) instances(c call, zone string) (obj, error) {
 		if why := suspendRefusal(o); why != "" {
 			return nil, invalid("Invalid resource usage: '%s'.", why)
 		}
+		if b, _ := o[instanceCSEK].(bool); !b {
+			// A Cloud KMS instanceEncryptionKey encrypts the suspended
+			// data (#2568): a revoked key version refuses the suspend.
+			if err := s.checkInstanceKeyLocked(o, nil, "instanceEncryptionKey"); err != nil {
+				return nil, err
+			}
+		}
 		return s.transition(c.project, scope, "suspend", rel, o, stSuspending, stSuspended, stRunning, func(ctx context.Context, vm VMSpec) error {
 			return s.opts.VMs.Suspend(ctx, vm)
 		})
 	case post && verb == "resume":
 		if status != stSuspended {
 			return nil, notReady(rel, status)
+		}
+		// instances.resume's instanceEncryptionKey "Decrypts data
+		// associated with an instance that is protected with a
+		// customer-supplied encryption key" (#2568).
+		ck, _ := c.body["instanceEncryptionKey"].(map[string]any)
+		if err := s.checkInstanceKeyLocked(o, ck, "instanceEncryptionKey"); err != nil {
+			return nil, err
 		}
 		return s.transition(c.project, scope, "resume", rel, o, "RESUMING", stRunning, stSuspended, func(ctx context.Context, vm VMSpec) error {
 			return s.opts.VMs.Resume(ctx, vm)
@@ -676,6 +690,9 @@ func (s *Server) insertInstance(c call, zone string) (obj, error) {
 		"tags":        obj{"fingerprint": newFingerprint()},
 		"scheduling":  obj{"onHostMaintenance": "MIGRATE", "automaticRestart": true, "preemptible": false, "provisioningModel": "STANDARD"},
 		"_guestToken": randHex(16)}
+	if err := s.applyInstanceKeyLocked(o, b, regionOfZone(zone)); err != nil {
+		return nil, err
+	}
 	for _, k := range []string{"description", "hostname"} {
 		if v := str(b, k); v != "" {
 			o[k] = v
