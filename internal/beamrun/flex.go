@@ -38,6 +38,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
 
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/procpipe"
 )
 
 // Flex is one Flex Template launch.
@@ -695,17 +696,17 @@ func (d *Docker) load(ctx context.Context, tag name.Tag, img v1.Image) error {
 			return err
 		}
 	}
+	// procpipe.Feed: a docker load that ends before the image does (the
+	// job cancelled, or the load failing) fails the image's write
+	// instead of leaving it blocked on a pipe nothing reads (#3092).
 	cmd := exec.CommandContext(ctx, "docker", "load")
-	pr, pw := io.Pipe()
-	cmd.Stdin = pr
 	var out strings.Builder
 	cmd.Stdout, cmd.Stderr = &out, &out
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	werr := tarball.Write(tag, img, pw)
-	_ = pw.CloseWithError(werr)
-	if err := cmd.Wait(); err != nil {
+	werr, err := procpipe.Feed(cmd, func(w io.Writer) error { return tarball.Write(tag, img, w) })
+	if err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("docker load: %w", ctx.Err())
+		}
 		return fmt.Errorf("%v: %s", err, strings.TrimSpace(out.String()))
 	}
 	return werr
