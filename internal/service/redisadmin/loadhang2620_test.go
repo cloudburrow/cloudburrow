@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// hangShell is a Shell whose copies (sh -c "cat > ...") hang until their
+// hangShell is a Shell whose copies (sh -c "head -c N > ...") hang until their
 // context ends, the first hangs of them, and whose other commands answer
 // what answer gives.
 type hangShell struct {
@@ -22,7 +22,7 @@ type hangShell struct {
 }
 
 func (s *hangShell) Exec(ctx context.Context, server string, stdin []byte, argv ...string) ([]byte, error) {
-	if len(argv) == 3 && argv[0] == "sh" && strings.HasPrefix(argv[2], "cat > ") {
+	if len(argv) == 3 && argv[0] == "sh" && strings.HasPrefix(argv[2], "head -c ") {
 		s.mu.Lock()
 		s.copies++
 		hang := s.hangs > 0
