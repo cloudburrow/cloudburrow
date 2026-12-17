@@ -373,13 +373,18 @@ Each answers 501 UNIMPLEMENTED with the reason:
   workload types served. (A Compute Engine, AlloyDB or Filestore plan or association without its
   service is FAILED_PRECONDITION, naming `--services`.)
 - **Restore settings Compute Engine here does not serve yet**: restore properties such as
-  reservations (#3053), storage pools (#3054), confidential VMs (#3055) and GPUs (#3056), and
+  storage pools (#3054), confidential VMs (#3055) and GPUs (#3056), and
   provisioned IOPS or throughput for a disk type other than Hyperdisk Balanced High Availability.
   Disk keys and `clearOverridesFieldMask` are served since #1524, Hyperdisk Balanced High
   Availability's provisioned performance since #2424 (below), and `instanceEncryptionKey`
   (gcloud's `--instance-kms-key`) since #2568: the restored VM gets the restore's key, checked by
   Compute Engine as any instance's (a backup keeps none, so without one the VM has none;
-  `TestBackupDRRestoreInstanceEncryptionKey2568`).
+  `TestBackupDRRestoreInstanceEncryptionKey2568`). `reservationAffinity` (gcloud
+  `--reservation-affinity any|none|specific` and `--reservation`) is served since #3053: the
+  restored VM consumes a reservation as any new VM does ([compute.md](compute.md#reservations-3053));
+  a backup keeps no affinity, so without one the VM consumes any matching reservation, Google's
+  default. A specific reservation the VM can't consume fails the restore with Compute Engine's
+  "No available resources in specified reservations" (`TestComputeReservationsAndBackupDRRestore3053`).
 - **The appliance protocol** (`dataSources.initiateBackup`, `finalizeBackup`, `abandonBackup`,
   `fetchAccessToken`, `setInternalStatus`, `remove`): what a backup/recovery appliance calls. It
   cannot be built locally, for these reasons (re-read 2026-12-01):

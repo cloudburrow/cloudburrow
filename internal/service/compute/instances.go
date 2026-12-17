@@ -368,6 +368,10 @@ func (s *Server) instances(c call, zone string) (obj, error) {
 		if err := s.rotateMDSRootLocked(o); err != nil {
 			return nil, err
 		}
+		// A started VM consumes a reservation again (#3053).
+		if err := s.consumeReservationLocked(c.project, zone, o, objOf(o["reservationAffinity"])); err != nil {
+			return nil, err
+		}
 		return s.transition(c.project, scope, verb, rel, o, stProvisioning, stRunning, stTerminated, func(ctx context.Context, vm VMSpec) error {
 			if err := s.unsealDisks(ctx, vm.Encrypted()); err != nil {
 				return err
@@ -429,6 +433,10 @@ func (s *Server) instances(c call, zone string) (obj, error) {
 		// customer-supplied encryption key" (#2568).
 		ck, _ := c.body["instanceEncryptionKey"].(map[string]any)
 		if err := s.checkInstanceKeyLocked(o, ck, "instanceEncryptionKey"); err != nil {
+			return nil, err
+		}
+		// A resumed VM consumes a reservation again (#3053).
+		if err := s.consumeReservationLocked(c.project, zone, o, objOf(o["reservationAffinity"])); err != nil {
 			return nil, err
 		}
 		return s.transition(c.project, scope, "resume", rel, o, "RESUMING", stRunning, stSuspended, func(ctx context.Context, vm VMSpec) error {
@@ -572,9 +580,17 @@ func (s *Server) transition(project, scope, opType, rel string, o obj, during, a
 		}
 		if err != nil {
 			cur["status"] = failed
+			if !consumingStatus(failed) {
+				s.releaseReservationLocked(cur)
+			}
 			return
 		}
 		cur["status"] = after
+		if !consumingStatus(after) {
+			// Stopped or suspended: its reservation's slot is released
+			// (#3053).
+			s.releaseReservationLocked(cur)
+		}
 		switch after {
 		case stRunning:
 			if opType != "resume" {
@@ -721,6 +737,18 @@ func (s *Server) insertInstance(c call, zone string) (obj, error) {
 			return nil, err
 		}
 		o["scheduling"] = next
+	}
+	if mcp := str(b, "minCpuPlatform"); mcp != "" && mcp != "Automatic" {
+		o["minCpuPlatform"] = mcp
+	}
+	// The reservation the VM consumes (#3053, reservations.go).
+	aff, err := checkReservationAffinity(b["reservationAffinity"], "resource.reservationAffinity")
+	if err != nil {
+		return nil, err
+	}
+	o["reservationAffinity"] = aff
+	if err := s.consumeReservationLocked(c.project, zone, o, aff); err != nil {
+		return nil, err
 	}
 	s.placeLocked(o)
 	if sas, ok := b["serviceAccounts"].([]any); ok {

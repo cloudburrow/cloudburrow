@@ -32,6 +32,7 @@ func TestEveryUnservedMethodIsNotImplemented(t *testing.T) {
 		{"compute.images.setIamPolicy", "POST", "projects/p/global/images/x/setIamPolicy"},
 		{"compute.images.testIamPermissions", "POST", "projects/p/global/images/x/testIamPermissions"},
 		{"compute.machineTypes.aggregatedList", "GET", "projects/p/aggregated/machineTypes"},
+		{"compute.reservations.performMaintenance", "POST", "projects/p/zones/us-central1-a/reservations/x/performMaintenance"},
 		{"compute.resourcePolicies.getIamPolicy", "GET", "projects/p/regions/us-central1/resourcePolicies/x/getIamPolicy"},
 		{"compute.resourcePolicies.setIamPolicy", "POST", "projects/p/regions/us-central1/resourcePolicies/x/setIamPolicy"},
 		{"compute.resourcePolicies.testIamPermissions", "POST", "projects/p/regions/us-central1/resourcePolicies/x/testIamPermissions"},

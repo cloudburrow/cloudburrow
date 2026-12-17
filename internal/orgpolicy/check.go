@@ -246,3 +246,27 @@ func ProjectOf(name string) string {
 	}
 	return ""
 }
+
+// ListAllowsOn is a list constraint's verdict on value for resource,
+// match deciding whether a policy value covers it. With no policy (or a
+// reset one) it is def, the constraint's default: true for ALLOW, false
+// for a constraint whose allowlist is empty by default
+// (compute.sharedReservationsOwnerProjects). With no source it is true:
+// enforcement is off.
+func ListAllowsOn(ctx context.Context, resource, constraint, value string, match func(policyValue, value string) bool, def bool) bool {
+	s := current()
+	if s == nil {
+		return true
+	}
+	e := effective(ctx, s, resource, constraint)
+	verdict := func(spec *orgpolicypb.PolicySpec) bool {
+		if spec == nil || spec.GetReset_() || len(spec.GetRules()) == 0 {
+			return def
+		}
+		return ListAllows(spec, e.Tags, value, match)
+	}
+	if e.DryRun != nil {
+		dryRun(resource, constraint, verdict(e.DryRun))
+	}
+	return verdict(e.Spec)
+}

@@ -78,6 +78,8 @@ var consoleCoverages = map[config.Service]consoleCoverage{
 		"vpc-subnets", "vpc-peering", "hybrid-routers", "hybrid-router-bgp-sessions", "hybrid-vpn-tunnels", "hybrid-vpn-gateways", "hybrid-vpn-peer-gateways", "onprem-sites", "hybrid-interconnects", "hybrid-interconnect-attachments", "netservices-nat", "vpc-sharedvpc", "netservices-psc-endpoints", "netservices-psc-published", "netservices-psc-attachments", "psc-policies", "ncc-hubs", "ncc-spokes", "vpc-internal-ranges", "vpc-routes-pbr", "vpc-connectors", "netservices-dns-zones", "netservices-sd-services", "netservices-sd-namespaces", "netservices-dns-policies", "netservices-dns-response-policies", "netservices-dns-outbound", "vpc-addresses-internal", "vpc-routes-effective",
 		"compute-instance-schedules", "compute-snapshot-schedules", "compute-asyncreplication", "compute-consistencygroups", "compute-instance-templates", "compute-instance-groups",
 		"compute-machine-images", "compute-ssh-keys",
+		// Reservations (#3053).
+		"compute-reservations",
 		// Cloud Load Balancing (#2153).
 		"netservices-lb", "netservices-lb-backends", "netservices-lb-frontends", "compute-healthchecks", "compute-negs", "netservices-lb-certs",
 		// Cloud Armor, Cloud CDN, IAP and Certificate Manager (#2160).

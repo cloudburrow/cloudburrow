@@ -71,6 +71,7 @@ var unimplementedRoutes = map[string]route{
 	"compute.regionInstanceGroups.testIamPermissions":           {"POST", "projects/{project}/regions/{region}/instanceGroups/{resource}/testIamPermissions"},
 	"compute.regionSslPolicies.getIamPolicy":                    {"GET", "projects/{project}/regions/{region}/sslPolicies/{resource}/getIamPolicy"},
 	"compute.regionSslPolicies.setIamPolicy":                    {"POST", "projects/{project}/regions/{region}/sslPolicies/{resource}/setIamPolicy"},
+	"compute.reservations.performMaintenance":                   {"POST", "projects/{project}/zones/{zone}/reservations/{reservation}/performMaintenance"},
 	"compute.resourcePolicies.getIamPolicy":                     {"GET", "projects/{project}/regions/{region}/resourcePolicies/{resource}/getIamPolicy"},
 	"compute.resourcePolicies.setIamPolicy":                     {"POST", "projects/{project}/regions/{region}/resourcePolicies/{resource}/setIamPolicy"},
 	"compute.resourcePolicies.testIamPermissions":               {"POST", "projects/{project}/regions/{region}/resourcePolicies/{resource}/testIamPermissions"},

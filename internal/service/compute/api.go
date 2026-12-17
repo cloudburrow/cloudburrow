@@ -594,6 +594,15 @@ func (s *Server) aggregated(c call, coll string) (obj, error) {
 		m, kind = s.res, "compute#routerAggregatedList"
 	case "resourcePolicies":
 		m, kind = s.res, "compute#resourcePolicyAggregatedList"
+	case "reservations":
+		// Reservations (#3053): with their inUseCount.
+		m, kind = s.res, "compute#reservationAggregatedList"
+		s.expireReservationsLocked()
+		for k, o := range s.res {
+			if strings.Contains(k, "/reservations/") {
+				s.refreshReservationLocked(o)
+			}
+		}
 	case "instanceTemplates":
 		m, kind = s.res, "compute#instanceTemplateAggregatedList"
 	case "instanceGroups":
