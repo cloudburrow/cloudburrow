@@ -426,7 +426,11 @@ func TestConsoleCloudSQLVersionsAndUpgrade(t *testing.T) {
 	}
 	want := []string{"POSTGRES_9_6", "POSTGRES_10", "POSTGRES_11", "POSTGRES_12", "POSTGRES_13", "POSTGRES_14", "POSTGRES_15", "POSTGRES_16", "POSTGRES_17", "POSTGRES_18"}
 	if os.Getenv(EnvMySQL) != "" {
-		want = append(want, "MYSQL_5_6", "MYSQL_5_7", "MYSQL_8_0", "MYSQL_8_4")
+		// MySQL 9.7 (#2829, #3087) is generally available (release note
+		// 2026-08-13) and offered for create like 8.4, after it, with no
+		// Preview badge; db-versions lists it with 8.4 the default
+		// (both re-read 2026-12-17).
+		want = append(want, "MYSQL_5_6", "MYSQL_5_7", "MYSQL_8_0", "MYSQL_8_4", "MYSQL_9_7")
 	}
 	if strings.Join(picker, ",") != strings.Join(want, ",") {
 		t.Errorf("the version picker lists %v, want %v", picker, want)
