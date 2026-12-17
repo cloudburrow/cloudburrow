@@ -236,6 +236,24 @@ func TestBigQueryStudioExplorerEditorAndHistory(t *testing.T) {
 	if len(tableTabs) < 6 || strings.Join(tableTabs[:6], "|") != "Schema|Details|Preview|Lineage|Data profile|Data quality" {
 		t.Errorf("the table's tabs are %q", tableTabs)
 	}
+	// Lineage's Graph and List are views inside the Lineage tab, as
+	// Google's are (#3095): no List tab in the table's strip, and Graph
+	// and List on the strip the Lineage tab opens.
+	for _, tab := range tableTabs {
+		if tab == "List" || tab == "Graph" {
+			t.Errorf("the table's strip has a %q tab of its own: %q", tab, tableTabs)
+		}
+	}
+	p.clickText("#view .tab-strip .tab", "Lineage")
+	p.waitFor(`document.querySelectorAll("#view .sub-tabs .tab").length > 0`)
+	var lineageViews string
+	p.eval(`[...document.querySelectorAll("#view .sub-tabs .tab")].map((b) => b.textContent).join("|")`, &lineageViews)
+	if lineageViews != "Graph|List" {
+		t.Errorf("the Lineage tab's views are %q; want Graph|List", lineageViews)
+	}
+	p.clickText("#view .sub-tabs .tab", "List")
+	p.waitFor(`new URLSearchParams(location.search).get("tab") === "lineagelist" &&
+		document.querySelector("#tab-lineage.is-selected") !== null && document.querySelector("#tab-lineagelist") === null`)
 }
 
 // clickExpr clicks the element a JavaScript expression names, as a person

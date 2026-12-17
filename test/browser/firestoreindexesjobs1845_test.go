@@ -52,12 +52,14 @@ func TestFirestoreIndexesAndImportExportMatchGooglesThroughTheBrowser(t *testing
 	p.waitFor(`document.querySelector("#subtab-indexes") !== null && document.querySelector("#section-actions-indexes") !== null`)
 	var tabs struct {
 		Top, Sub, Title string
-		Hidden          bool
+		Absent          bool
 	}
-	p.eval(`({ Top: document.querySelector("#tab-indexes").textContent, Hidden: document.querySelector("#tab-fields").hidden,
+	// Automatic has no tab of its own in the page's strip, not even a
+	// hidden one (#3095).
+	p.eval(`({ Top: document.querySelector("#tab-indexes").textContent, Absent: document.querySelector("#tab-fields") === null,
 		Sub: [...document.querySelectorAll(".sub-tabs .tab")].map((b) => b.textContent).join(","),
 		Title: document.querySelector(".page-header-actions").textContent })`, &tabs)
-	if tabs.Top != "Indexes" || !tabs.Hidden || tabs.Sub != "Manual,Automatic" {
+	if tabs.Top != "Indexes" || !tabs.Absent || tabs.Sub != "Manual,Automatic" {
 		t.Errorf("the Indexes tab = %+v; want one Indexes tab holding Manual and Automatic", tabs)
 	}
 	if strings.Contains(tabs.Title, "Create Index") || strings.Contains(tabs.Title, "Add Exemption") {
