@@ -108,6 +108,12 @@ type Registry struct {
 	// r.mu was taken, whose hooks unlock runs (purge.go).
 	onPurge []func(projectID string) error
 	purged  []string
+	// purging counts, per project ID, the purges whose OnPurge hooks are
+	// running, under its own lock (hooks run without r.mu). EnsureExists
+	// will not register an ID in it, so a hook that looks the project up
+	// cannot bring a purged project back (#3086).
+	purgingMu sync.Mutex
+	purging   map[string]int
 	// onNumbers are the OnNumbersChanged hooks, and numbersChanged whether
 	// a project was created or purged since r.mu was taken (numbers.go).
 	onNumbers      []func()
@@ -300,9 +306,18 @@ func (r *Registry) load(id string) (Project, error) {
 // when a project is created, not when one is referred to, and refusing to
 // register a name already in use left the registry empty and the picker with
 // nothing to show. Creating a new project from the console still validates.
+//
+// An ID whose purge is still running its OnPurge hooks is NOT_FOUND
+// rather than registered (#3086): a service's per-project reset that
+// resolves the ID through here would otherwise re-create the project it is
+// purging, and a purged project must be gone, its ID free for
+// CreateProject.
 func (r *Registry) EnsureExists(id string) (Project, error) {
 	if p, err := r.Get(id); err == nil {
 		return p, nil
+	}
+	if r.isPurging(id) {
+		return Project{}, apierror.NotFound("project %q not found", id)
 	}
 	return r.register(Project{ProjectID: id})
 }

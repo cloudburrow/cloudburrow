@@ -18320,7 +18320,7 @@
           "test/compat/cloudsqlphysicalrestore2445_test.go:92 TestCloudSQLPhysicalRestoreHighAvailability2445",
           "test/compat/cloudsqlregionalreplica1524_test.go:27 TestCloudSQLRegionalReadReplicaFailover1524",
           "test/compat/cloudsqlregionalreplica1524_test.go:270 TestGcloudSQLRegionalReplica1524",
-          "test/compat/consolecloudsqlinstances_test.go:503 TestConsoleCloudSQLHighAvailabilityPostgres11"
+          "test/compat/consolecloudsqlinstances_test.go:507 TestConsoleCloudSQLHighAvailabilityPostgres11"
         ]
       },
       {
@@ -18605,7 +18605,7 @@
           "test/compat/cloudsqlversions_test.go:415 TestGcloudSQLDatabaseVersions",
           "test/compat/cloudsqlversions_test.go:452 TestTerraformSQLDatabaseVersion",
           "test/compat/consolecloudsqlinstances_test.go:237 TestConsoleCloudSQLReadReplicaPostgres96",
-          "test/compat/consolecloudsqlinstances_test.go:503 TestConsoleCloudSQLHighAvailabilityPostgres11",
+          "test/compat/consolecloudsqlinstances_test.go:507 TestConsoleCloudSQLHighAvailabilityPostgres11",
           "test/compat/managedkafka2358d_test.go:226 TestManagedKafkaDebeziumCloudSQL",
           "test/compat/managedkafka2358f_test.go:222 TestManagedKafkaDebeziumPrivateIP",
           "test/compat/orgpolicycustom1895_sql_test.go:27 TestOrgPolicyCustomConstraintsCloudSQL",

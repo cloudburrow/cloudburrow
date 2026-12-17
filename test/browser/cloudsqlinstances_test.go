@@ -180,7 +180,7 @@ func TestCloudSQLInstanceActionsThroughThePage(t *testing.T) {
 	p.eval(`(() => { const r = [...document.querySelectorAll("input[type=radio]")].find((r) => r.value === "MySQL");
 		r.click(); return [...document.querySelector("#f-mysqlVersion").options].map((o) => o.value + "=" + o.textContent); })()`, &mysql)
 	versions = append(versions, mysql...)
-	for _, want := range []string{"POSTGRES_9_6", "POSTGRES_16", "POSTGRES_18", "MYSQL_8_0=MySQL 8.0", "MYSQL_8_4=MySQL 8.4"} {
+	for _, want := range []string{"POSTGRES_9_6", "POSTGRES_16", "POSTGRES_18", "MYSQL_8_0=MySQL 8.0", "MYSQL_8_4=MySQL 8.4", "MYSQL_9_7=MySQL 9.7"} {
 		if !contains(versions, want) {
 			t.Errorf("Create instance offers versions %q; want %s among them", versions, want)
 		}

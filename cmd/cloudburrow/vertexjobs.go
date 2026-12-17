@@ -43,6 +43,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/beamrun"
 	"github.com/cloudburrow/cloudburrow/internal/egress"
+	"github.com/cloudburrow/cloudburrow/internal/procpipe"
 	"github.com/cloudburrow/cloudburrow/internal/service/vertexai"
 )
 
@@ -124,17 +125,27 @@ func (p colabPipelines) loadFromRegistry(ctx context.Context, ref, local, locati
 	if err != nil {
 		return fmt.Errorf("the image %s: %v", ref, err)
 	}
-	cmd := exec.CommandContext(ctx, p.bin(), "load")
-	pr, pw := io.Pipe()
-	cmd.Stdin = pr
+	return dockerLoad(ctx, p.bin(), ref, func(w io.Writer) error { return tarball.Write(tag, img, w) })
+}
+
+// dockerLoad streams the image tarball write produces into `docker load`.
+//
+// When docker load ends before the stream does (killed because ctx was
+// cancelled, as cancelling a CustomJob or training pipeline whose image
+// is still loading does, or failed on its own), nothing reads the pipe
+// any more: procpipe.Feed closes its read side then, so write fails
+// instead of blocking for good. A write that blocked kept the job's run
+// from ending, and a cancelled training pipeline stayed CANCELLING
+// (#3088).
+func dockerLoad(ctx context.Context, bin, ref string, write func(io.Writer) error) error {
+	cmd := exec.CommandContext(ctx, bin, "load")
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	werr := tarball.Write(tag, img, pw)
-	_ = pw.CloseWithError(werr)
-	if err := cmd.Wait(); err != nil {
+	werr, err := procpipe.Feed(cmd, write)
+	if err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("load %s into Docker: %w", ref, ctx.Err())
+		}
 		return fmt.Errorf("load %s into Docker: %v: %s", ref, err, strings.TrimSpace(out.String()))
 	}
 	return werr

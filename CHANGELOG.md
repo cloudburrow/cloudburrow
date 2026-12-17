@@ -1034,6 +1034,15 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Resource Manager: purging a project removes it again (#3086). Dataplex's per-project reset, added in #3041,
+  looked the purged project up in a way that registered it again, so `GetProject` still found it and creating the
+  ID again failed with `ALREADY_EXISTS`. While a purge runs, no service can bring the project back, and a repo
+  check makes every service's reset part of a purge.
+- Agent Platform: cancelling a training pipeline while its image was still loading reaches `CANCELLED` (#3088).
+  The cancelled `docker load` left the image writer blocked forever. Every place that feeds a started process's
+  input (Dataflow Flex templates, Dataproc custom images, remote compute copies) now ends the write when the
+  process ends (#3092).
+- Console: the Cloud SQL version picker test expects MySQL 9.7, offered after 8.4 as Google's console does (#3087).
 - Releases: `LICENSES-spanner-emulator.txt` now holds the licences of the code the embedded Spanner emulator links,
   54 files instead of about 300 (#2719). It was collected as Google's emulator build collects it, every `LICENSE`
   and `COPYING` file of every repository Bazel fetched, so it also held the GPL texts of tools that only build it
