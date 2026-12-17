@@ -22,7 +22,7 @@ fails when these pages or README.md's support matrix are stale, when a method is
 [`tools/surface/baseline.tsv`](../../tools/surface/baseline.tsv) does not list, and when the baseline
 lists a method that is no longer missing or gained one: the baseline only shrinks.
 
-**4099 methods: 3750 tested, 347 501, 2 licence-gated, 0 missing.**
+**4275 methods: 3823 tested, 450 501, 2 licence-gated, 0 missing.**
 
 | Service | Methods | Tested | 501 | Licence-gated | Missing |
 |---|---|---|---|---|---|
@@ -75,6 +75,7 @@ lists a method that is no longer missing or gained one: the baseline only shrink
 | [Cloud Identity API (v1)](cloudidentity.md) | 70 | 70 | 0 | 0 | 0 |
 | [Cloud Asset Inventory API (v1)](cloudasset.md) | 23 | 23 | 0 | 0 | 0 |
 | [Cloud Quotas API (v1)](cloudquotas.md) | 8 | 8 | 0 | 0 | 0 |
+| [Dataplex Universal Catalog API (v1)](dataplex.md) | 130 | 27 | 103 | 0 | 0 |
 | [Cloud Billing API and Budget API (v1)](billing.md) | 18 | 18 | 0 | 0 | 0 |
 | [Sensitive Data Protection (DLP API v2)](dlp.md) | 60 | 14 | 46 | 0 | 0 |
 | [Site Verification API (v1)](siteverification.md) | 7 | 7 | 0 | 0 | 0 |
@@ -89,6 +90,7 @@ lists a method that is no longer missing or gained one: the baseline only shrink
 | [Dataproc (v1): clusters, jobs, workflow templates, autoscaling policies and Serverless for Apache Spark](dataproc.md) | 44 | 44 | 0 | 0 | 0 |
 | [Dataflow (v1b3): jobs, messages, metrics, snapshots and templates](dataflow.md) | 18 | 18 | 0 | 0 | 0 |
 | [Database Migration Service (v1)](datamigration.md) | 41 | 38 | 1 | 2 | 0 |
+| [Datastream (v1)](datastream.md) | 26 | 26 | 0 | 0 | 0 |
 | [Managed Service for Apache Kafka (v1)](managedkafka.md) | 62 | 61 | 1 | 0 | 0 |
 | [App Hub (v1)](apphub.md) | 31 | 31 | 0 | 0 | 0 |
 | [AlloyDB for PostgreSQL (v1)](alloydb.md) | 37 | 37 | 0 | 0 | 0 |
@@ -105,6 +107,7 @@ lists a method that is no longer missing or gained one: the baseline only shrink
 | [Workflows and Workflow Executions (v1)](workflows.md) | 10 | 10 | 0 | 0 | 0 |
 | [Kubernetes Engine API (v1)](gke.md) | 37 | 37 | 0 | 0 | 0 |
 | [BigQuery sharing (Analytics Hub) API (v1)](analyticshub.md) | 29 | 29 | 0 | 0 | 0 |
+| [Data Lineage API (v1)](datalineage.md) | 20 | 20 | 0 | 0 | 0 |
 | [Cloud Monitoring API (v3) and Dashboards API (v1)](monitoring.md) | 56 | 55 | 1 | 0 | 0 |
 | [BigQuery Data Transfer Service (v1)](datatransfer.md) | 16 | 16 | 0 | 0 | 0 |
 
