@@ -1779,11 +1779,38 @@ From 48 hours on, the newest fully green commit is released whatever `main`'s he
 old and has no GitHub release (its run failed or was cancelled after the tag was pushed), the next
 run releases that tag again, with its own commit and notes, before anything newer: the plan
 outputs `retry=true`, the tag job is skipped, and the release job runs `release.yml` for the
-existing tag (#2625). v0.16.0 was tagged on 2026-12-09, its darwin/amd64 build ran past 15
-minutes, and nothing published it. Its retry is the first scheduled run after this landing. An API
-error other than "not found" while reading the release stops the run instead. The build jobs no
-longer build the embedded Linux storage server and logging agent: one `embedded-linux` job builds
-them for all four, as the `bigquery-emulator` job builds the BigQuery emulator.
+existing tag (#2625). An API error other than "not found" while reading the release stops the run
+instead. The build jobs no longer build the embedded Linux storage server and logging agent: one
+`embedded-linux` job builds them for all four, as the `bigquery-emulator` job builds the BigQuery
+emulator.
+
+**A stale unreleased tag is skipped, not deleted** (#3062). v0.16.0 was tagged on 2026-12-09 and
+never published: every retry built the tag's own tree, whose old `golang.org/x/net`, `etree` and
+Go 1.27.4 made `release.yml`'s govulncheck run out of time or memory, so nothing newer went out for
+a week. For a last tag with no release, `scripts/scheduled-release.sh` now decides, in order:
+
+1. while a release run has not finished (any `release.yml` run not completed, or another
+   `scheduled-release.yml` run in progress; this run and one queued behind it do not count),
+   nothing: the run may yet publish it, and the reason names the run;
+2. under 24 hours old (`STALE_AFTER`), it is released again, as above. The schedule runs every 6
+   hours, so that is three retries, and 24 hours is the least time between releases anyway;
+3. from 24 hours on, when a commit on `main` newer than the tag has passed `main`'s full CI run, the
+   tag is skipped: it stays where it is, the plan outputs `skipped=<tag>` and logs a notice saying
+   which tag and why (the run's summary too), and that commit is released as the next version
+   after the tag on the usual rules (v0.17.0 after v0.16.0 when a feature landed). Its notes link the
+   changes since the last tag with a published release (v0.15.0), and carry the skipped tag's
+   entries, its `CHANGELOG.md` section at the commit (else its tag's generated notes), under "From
+   vX.Y.Z (tagged, never released)";
+4. with no such commit, the tag is released again, as before.
+
+A dry run shows the decision without tagging: `gh workflow run scheduled-release.yml -R
+cloudburrow/cloudburrow -f dry_run=true`, then read the plan job's log and summary.
+
+**Notes that do not fit.** A GitHub release body holds at most 125,000 characters, and the tag job
+passes the notes in one environment variable, which Linux caps at 128 KiB. Notes over 115,000 bytes
+(`NOTES_MAX`) keep as many of the new entries, in order, as fit, and then say how many more there
+are and link `CHANGELOG.md` at the release's commit; a skipped tag's entries are always kept. The
+entries added after v0.16.0 came to 152 KB.
 
 **Which version.** While CloudBurrow is before 1.0, a minor bump (`v0.3.0` to `v0.4.0`) when a
 feature branch landed since the last tag, else a patch bump (`v0.3.0` to `v0.3.1`). A feature

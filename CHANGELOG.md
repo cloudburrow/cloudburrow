@@ -24,6 +24,10 @@ the next scheduled release's notes, which are only the entries its tag's commit 
 released only on the maintainer's go, by scheduled-release.yml with `version: v1.0.0`; its
 `## [1.0.0]` section is written and landed first, so its notes are that section.
 
+0.16.0 was tagged but never released: its release kept failing, and the scheduled release skipped
+it (#3062, [docs/ci.md](docs/ci.md#releasing)). Its section stays here as history; the next
+release's notes carry its entries, under "From v0.16.0 (tagged, never released)".
+
 ## [Unreleased]
 
 ### AlloyDB

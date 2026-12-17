@@ -129,9 +129,10 @@ func TestScheduledReleaseWorkflow(t *testing.T) {
 // fakeGHMain answers the API calls of --main-push and scheduled-release.sh
 // from files in its directory: main.json for main's successful push runs,
 // push-<sha>.json for one commit's push runs, jobs-<id>.json for a run's
-// jobs, and empty.json for anything it has no file for. A tag's release is
-// published unless unreleased-<tag> exists (gh's 404) or release-error-<tag>
-// does (another failure).
+// jobs, release-runs.json and scheduled-runs.json for release.yml's and
+// scheduled-release.yml's runs, and empty.json for anything it has no file
+// for. A tag's release is published unless unreleased-<tag> exists (gh's
+// 404) or release-error-<tag> does (another failure).
 const fakeGHMain = `#!/bin/sh
 dir="$(dirname "$0")"
 echo "$*" >> "$dir/calls"
@@ -146,6 +147,8 @@ done
 case "$path" in
 */actions/workflows/ci.yml/runs\?head_sha=*) sha="${path#*head_sha=}"; f="$dir/push-${sha%%&*}.json" ;;
 */actions/workflows/ci.yml/runs\?*) f="$dir/main.json" ;;
+*/actions/workflows/release.yml/runs\?*) f="$dir/release-runs.json" ;;
+*/actions/workflows/scheduled-release.yml/runs\?*) f="$dir/scheduled-runs.json" ;;
 */actions/runs/*/jobs\?*) id="${path#*/actions/runs/}"; f="$dir/jobs-${id%%/*}.json" ;;
 */releases/tags/*)
 	tag="${path##*/}"
@@ -748,6 +751,159 @@ func TestScheduledReleaseRetriesAnUnpublishedTag(t *testing.T) {
 	got, _ = r.plan(t, 30, green(r.head))
 	if got["retry"] == "true" || got["tag"] != "v0.4.0" {
 		t.Errorf("a published v0.3.0: want v0.4.0 and no retry, got %v", got)
+	}
+}
+
+// skipRepo is newSchedRepo with v0.2.0, published, tagged before v0.3.0 at
+// the same commit, and v0.3.0 never released: v0.16.0's case (#3062).
+func skipRepo(t *testing.T) schedRepo {
+	t.Helper()
+	r := newSchedRepo(t)
+	gitIn(t, r.dir, []string{"GIT_COMMITTER_DATE=@" + strconv.FormatInt(r.t0-86400, 10) + " +0000"}, "tag", "-a", "v0.2.0", "-m", "v0.2.0", r.base)
+	return r
+}
+
+// TestScheduledReleaseSkipsAStaleUnreleasedTag: a tag with no release, a
+// day old or more, with no release run going and a newer commit that passed
+// main's full CI run, is skipped and left in place; that commit is released
+// as the next version, and its notes carry the skipped tag's entries and
+// count the changes from the last published release.
+func TestScheduledReleaseSkipsAStaleUnreleasedTag(t *testing.T) {
+	r := skipRepo(t)
+	files := green(r.head)
+	files["unreleased-v0.3.0"] = ""
+	got, notes := r.plan(t, 50, files)
+	if got["release"] != "true" || got["retry"] == "true" || got["skipped"] != "v0.3.0" ||
+		got["tag"] != "v0.4.0" || got["sha"] != r.head || got["bump"] != "minor" {
+		t.Fatalf("want v0.4.0 at main's head with v0.3.0 skipped, got %v", got)
+	}
+	if !strings.Contains(got["reason"], "v0.3.0") || !strings.Contains(got["reason"], "never released") {
+		t.Errorf("the reason does not say which tag was skipped and why: %q", got["reason"])
+	}
+	if out := gitIn(t, r.dir, nil, "tag", "-l", "v0.3.0"); out != "v0.3.0" {
+		t.Errorf("the skipped tag is gone: %q", out)
+	}
+	for _, want := range []string{
+		"Changes since [v0.2.0](https://github.com/o/r/releases/tag/v0.2.0): [full diff](https://github.com/o/r/compare/v0.2.0...v0.4.0).",
+		"\n\nv0.3.0 was tagged at [`" + gitIn(t, r.dir, nil, "rev-parse", "--short", r.base) + "`](https://github.com/o/r/commit/" + r.base + ") but never released",
+		"### Added\n\n- The thing, for users, across two wrapped lines and a third (#11).\n",
+		"### Fixed\n\n- The other bug, wrapped too (#21).\n",
+		"\n### From v0.3.0 (tagged, never released)\n\n- old\n",
+	} {
+		if !strings.Contains(notes, want) {
+			t.Errorf("the notes lack %q:\n%s", want, notes)
+		}
+	}
+
+	// Between 24 and 48 hours the usual rule holds: main's head, green.
+	if got, _ := r.plan(t, 30, files); got["release"] != "true" || got["skipped"] != "v0.3.0" || got["tag"] != "v0.4.0" {
+		t.Errorf("30 hours, head green: want v0.4.0 with v0.3.0 skipped, got %v", got)
+	}
+
+	// A skipped tag's ### headings go one level down under its own.
+	cl := strings.Replace(schedChangelog, "## [0.3.0] - 2026-11-18\n\n- old\n", "## [0.3.0] - 2026-11-18\n\n### Fixed\n\n- old\n", 1)
+	if err := os.WriteFile(filepath.Join(r.dir, "CHANGELOG.md"), []byte(cl), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, r.dir, nil, "commit", "-q", "-am", "headings")
+	head := gitIn(t, r.dir, nil, "rev-parse", "HEAD")
+	files = green(head)
+	files["unreleased-v0.3.0"] = ""
+	if _, notes := r.plan(t, 50, files); !strings.Contains(notes, "### From v0.3.0 (tagged, never released)\n\n#### Fixed\n\n- old\n") {
+		t.Errorf("the skipped tag's headings are not under its own:\n%s", notes)
+	}
+}
+
+// TestScheduledReleaseNotesFitARelease: notes over NOTES_MAX keep the
+// entries that fit, say how many more there are and link CHANGELOG.md at the
+// commit; a skipped tag's entries are always kept (#3062: a week of entries
+// came to 152 KB, over a GitHub release's 125,000 characters).
+func TestScheduledReleaseNotesFitARelease(t *testing.T) {
+	r := skipRepo(t)
+	files := green(r.head)
+	files["unreleased-v0.3.0"] = ""
+	_, full := r.plan(t, 50, files)
+	if strings.Contains(full, "more entries") {
+		t.Fatalf("notes under NOTES_MAX were cut:\n%s", full)
+	}
+	got, notes := r.plan(t, 50, files, "NOTES_MAX=1")
+	if got["release"] != "true" || got["tag"] != "v0.4.0" {
+		t.Fatalf("want v0.4.0, got %v", got)
+	}
+	for _, want := range []string{
+		"This release has 2 more entries than fit in a GitHub release's notes; [CHANGELOG.md](https://github.com/o/r/blob/" + r.head + "/CHANGELOG.md) at this release's commit has them all.",
+		"### From v0.3.0 (tagged, never released)\n\n- old\n",
+	} {
+		if !strings.Contains(notes, want) {
+			t.Errorf("the cut notes lack %q:\n%s", want, notes)
+		}
+	}
+	for _, banned := range []string{"### Added", "### Fixed", "(#11)"} {
+		if strings.Contains(notes, banned) {
+			t.Errorf("the cut notes still hold %q:\n%s", banned, notes)
+		}
+	}
+}
+
+// TestScheduledReleaseWaitsForAReleaseInProgress: a stale tag with no
+// release is neither skipped nor released again while a release run has not
+// finished; this run itself and a queued scheduled run do not count.
+func TestScheduledReleaseWaitsForAReleaseInProgress(t *testing.T) {
+	r := skipRepo(t)
+	run := func(id int, status string) map[string]any {
+		return map[string]any{"id": id, "status": status, "head_branch": "v0.3.0", "html_url": fmt.Sprintf("https://github.com/o/r/actions/runs/%d", id)}
+	}
+	for _, c := range []struct {
+		name  string
+		files map[string]string
+	}{
+		{"release.yml in progress", map[string]string{"release-runs.json": runsJSON(run(7, "in_progress"))}},
+		{"release.yml queued", map[string]string{"release-runs.json": runsJSON(run(7, "queued"))}},
+		{"another scheduled run in progress", map[string]string{"scheduled-runs.json": runsJSON(run(8, "in_progress"))}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			files := green(r.head)
+			files["unreleased-v0.3.0"] = ""
+			for k, v := range c.files {
+				files[k] = v
+			}
+			for _, hours := range []int{5, 50} {
+				got, _ := r.plan(t, hours, files, "GITHUB_RUN_ID=9")
+				if got["release"] != "false" || got["retry"] == "true" || got["skipped"] != "" ||
+					!strings.Contains(got["reason"], "waiting") || !strings.Contains(got["reason"], "actions/runs/") {
+					t.Errorf("%d hours: want a wait naming the run, got %v", hours, got)
+				}
+			}
+		})
+	}
+
+	// This run (GITHUB_RUN_ID), a scheduled run queued behind it and a
+	// finished release run do not count.
+	files := green(r.head)
+	files["unreleased-v0.3.0"] = ""
+	files["scheduled-runs.json"] = runsJSON(run(9, "in_progress"), run(10, "pending"))
+	files["release-runs.json"] = runsJSON(run(7, "completed"))
+	if got, _ := r.plan(t, 50, files, "GITHUB_RUN_ID=9"); got["skipped"] != "v0.3.0" || got["tag"] != "v0.4.0" {
+		t.Errorf("only this run going: want v0.4.0 with v0.3.0 skipped, got %v", got)
+	}
+}
+
+// TestScheduledReleaseRetriesAStaleTagWithNothingNewer: with no newer
+// commit through main's full CI run, a stale unreleased tag is released
+// again, as before.
+func TestScheduledReleaseRetriesAStaleTagWithNothingNewer(t *testing.T) {
+	r := skipRepo(t)
+	for name, files := range map[string]map[string]string{
+		"nothing green":               {"main.json": runsJSON()},
+		"only the tag's commit green": green(r.base),
+	} {
+		t.Run(name, func(t *testing.T) {
+			files["unreleased-v0.3.0"] = ""
+			got, _ := r.plan(t, 50, files)
+			if got["release"] != "true" || got["retry"] != "true" || got["tag"] != "v0.3.0" || got["sha"] != r.base || got["skipped"] != "" {
+				t.Errorf("want a retry of v0.3.0 at %s, got %v", r.base, got)
+			}
+		})
 	}
 }
 
