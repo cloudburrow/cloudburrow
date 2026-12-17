@@ -604,6 +604,22 @@ sample images (2 to 3 minutes), as `WALK_TIMEOUT=$(left)` was, the test's own fa
 names the move's steps, came after the step's deadline, and the watchdog stopped the phase
 instead (main run 49089741994, remotehosts 2/6 to 4/6).
 
+A walk-through part plans its whole phase, not its test alone: `compat_part_seconds` counts each
+walk-through test's row plus `COMPAT_WALK_PHASE_SECONDS` (190 s), the stand-ins, `byocfakes`,
+prefetch, `up`, the sample images and the egress checks and cleanup, which took 144 to 187 s
+beside the test in 19 phases of main runs 49527542965 to 49923569636 (381 to 567 s in all). ci.yml
+also gives each phase its test's row (`WALK_TEST_SECONDS`, `compat_test_seconds`): the script
+starts the test only by the deadline less 60 s less those seconds (`walk_start_by`), `up` waits
+for readiness no longer than that (its `--detach-timeout`), and a phase past it starts no test,
+cleans up and exits 3, which ci.yml turns into the part's refusal (below). Each step's time is in
+the job's log (`== walk-through <test>: <step> in <n> s`), and the phase's `walk-prefetch.log`,
+`walk-up.log`, `walk-block.log`, `fakes.log` and its instance's `up.log` are kept in the part's
+`walk-logs` even when the watchdog stops the step. Main run 49923569636's remotehosts 6/6
+(#3048) ran on a runner that downloaded at 9 MB/s rather than 105: setup took 300 s, the
+stand-ins and prefetch 258 s (13 to 21 s on a typical runner) and its kind node's `docker run`
+over 3 minutes, and the part, planned at its test's 378 s with 480 s left, ran into the step's
+deadline before its test began. Planned at 568 s, it is refused at setup and retried.
+
 The walk-through instance's offline cache is the shard's `instance-images` copy less the console
 terminal's image (`walk_cache`, hard links to the rest). `up` imports that image, about 1 GB
 compressed and 4 GB in the node, in the background whenever its cache has it, and every move
@@ -848,7 +864,8 @@ each run failed only on those parts (#2902). So such a part is retried once, aut
 new runner, in the same workflow run:
 
 1. Both "setup ran long" gates (`Check the time setup left`, before the instance starts, and the
-   one in the suite step once `up` is ready) call `scripts/compat-refusal.sh refuse`. If no test
+   one in the suite step once `up` is ready), and a walk-through phase that could not start its
+   test in time (exit 3, above), call `scripts/compat-refusal.sh refuse`. If no test
    of the job has started (no `=== RUN` or `--- PASS/FAIL/SKIP` line in the workspace's `*.log`,
    so a `remotehosts` part whose stand-in tests ran is never retried) and the job is not already
    the retry, it writes `compat-refused.tsv` (shard, part, parts, setup seconds and the gate's

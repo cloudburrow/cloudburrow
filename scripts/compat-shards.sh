@@ -1059,6 +1059,19 @@ COMPAT_SHARD_PARTS="storage:13 served:30 gke:39 gkeupgrade:8 computevms:12 vpcvm
 # every ci.yml shard's parts to it, which the landings had checked by hand.
 COMPAT_PART_SECONDS=480
 COMPAT_SHARD_PART_SECONDS="run:360 crossservice:360"
+# COMPAT_WALK_PHASE_SECONDS: what a walk-through phase (an own-instance
+# browser test, w; scripts/remote-compute-shard.sh walkthrough) takes
+# beside its test, which compat_part_seconds plans with the test's row:
+# the two VMs' stand-ins, byocfakes, prefetch and the egress block's
+# watches (13 to 21 s), `up` and the sample images (123 to 160 s), and the
+# egress checks and cleanup after (about 25 s). Over the 19 phases of
+# remotehosts 2/6 to 6/6 in main runs 49527542965, 49749187297,
+# 49763715780, 49787124439 and 49923569636 a phase took 144 to 187 s more
+# than its test's --- PASS time, and 381 to 567 s in all. Without it a walk-through part planned its test
+# alone: main run 49923569636's remotehosts 6/6 passed "Check the time
+# setup left" with 480 s left for 378 s planned, and its phase, about 430
+# to 490 s on a typical runner, ran into the part's deadline (#3048).
+COMPAT_WALK_PHASE_SECONDS=190
 # #2623 part 4 (2026-12-06): TestComputeVMResourcesSurface2623 (140 s)
 # and TestComputeManagedGroupsSurface2623 (60 s; 70 s and 25 s on a Mac,
 # doubled for CI's runners) boot VMs: computevms, whose fullest part goes
@@ -2579,12 +2592,14 @@ compat_part_items() {
 
 # compat_part_seconds <shard> <items>: the seconds compat-durations.tsv
 # plans for a part's items (compat_part_items' output, "<kind>\t<name>"
-# lines), a test it has no row for counted as nothing. ci.yml's "Check the
-# time setup left" holds the part's remaining time to it.
+# lines), a test it has no row for counted as nothing, and each walk-through
+# phase's own setup and checks (w, COMPAT_WALK_PHASE_SECONDS) besides its
+# test's row (#3048). ci.yml's "Check the time setup left" holds the part's
+# remaining time to it.
 compat_part_seconds() {
   local shard=$1 items=$2
   [ -r "$COMPAT_DURATIONS" ] || { echo "compat_part_seconds: no $COMPAT_DURATIONS" >&2; return 1; }
-  LC_ALL=C awk -F '\t' -v shard="$shard" -v durfile="$COMPAT_DURATIONS" '
+  LC_ALL=C awk -F '\t' -v shard="$shard" -v durfile="$COMPAT_DURATIONS" -v phase="$COMPAT_WALK_PHASE_SECONDS" '
     BEGIN {
       while ((getline line < durfile) > 0) {
         if (line ~ /^#/ || line == "") continue
@@ -2592,8 +2607,19 @@ compat_part_seconds() {
         if (f[1] == shard) w[f[2] "\t" f[3]] = f[4] + 0
       }
     }
-    NF >= 2 { s += w[$1 "\t" $2] }
+    NF >= 2 { s += w[$1 "\t" $2] + ($1 == "w" ? phase : 0) }
     END { printf "%d\n", s + 0.5 }' "$items"
+}
+
+# compat_test_seconds <shard> <kind> <name>: one test's row in
+# compat-durations.tsv (0 without one), alone: ci.yml gives a walk-through
+# phase its test's as WALK_TEST_SECONDS, by when remote-compute-shard.sh
+# must start the test (walk_start_by, #3048).
+compat_test_seconds() {
+  [ -r "$COMPAT_DURATIONS" ] || { echo "compat_test_seconds: no $COMPAT_DURATIONS" >&2; return 1; }
+  LC_ALL=C awk -F '\t' -v k="$1\t$2\t$3" '
+    !/^#/ && NF == 4 && ($1 "\t" $2 "\t" $3) == k { s = $4 + 0 }
+    END { printf "%d\n", s + 0.5 }' "$COMPAT_DURATIONS"
 }
 
 # compat_part_tests <items>: the part's test lines among its items
