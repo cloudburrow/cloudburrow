@@ -241,6 +241,20 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Compute and networking
 
+- Compute Engine VMs take more than one network interface (#2838); `instances.insert` answered 501
+  for a second one. Each additional vNIC (nic1 and on) is on its own VPC network's data path: the
+  guest gets `vpc1` (and so on), a VXLAN device on that network's segment with the interface's
+  address, its subnet's route (the default route stays nic0's, as Google's DHCP gives it), that
+  network's peers, and a firewall table of that network's rules and policies on that device only;
+  the network's other VMs reach the interface, and internal DNS names stay nic0's. Packet Mirroring
+  mirrors each interface by its own network's policies, on its own device, so a policy on nic1's
+  network sends its collector nic1's traffic only. Insert enforces Google's limits: at most the
+  machine type's vNICs (2 up to 2 vCPUs, one per vCPU to 10, then 10), a unique subnet per
+  interface whose ranges overlap no other's, and further vNICs on one network only when it holds
+  nic0. The console's Create an instance adds them (Networking > Add a network interface). Still 501:
+  a second interface on nic0's network and IPv6 on additional interfaces (#3020), Dynamic NICs and
+  Private Service Connect interfaces (#3021); external IPs, load balancers and dynamic routes on an
+  additional interface are nic0's only (#3022).
 - Firewall policy rules' FQDN objects (`srcFqdns` in ingress, `destFqdns` in egress rules of
   hierarchical, global and regional network policies) are served (#2561); they answered 501. Names
   are checked as Google's FQDN objects page states (two or more labels, no wildcard, 255 bytes, IDNs

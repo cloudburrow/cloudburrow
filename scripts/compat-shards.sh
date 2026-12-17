@@ -316,7 +316,7 @@ COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetw
   NCCTrafficAcrossSpokes2400 NCCHybridSpokeOverHAVPN2400 NCCPolicyBasedRouteThroughBackends2400
   NCCPolicyBasedRouteFromAVLANAttachment2425 NCCPolicyBasedRoutesHashPerRoute2425
   ServiceNetworkingProducerDNSZoneFromVM2502 ExternalIPv6SubnetHalves2557 PacketMirroringToACollectorVM2562
-  PacketMirroringGKENodes2562"
+  PacketMirroringGKENodes2562 MultiNICPacketMirroring2838"
 COMPAT_VPC_VM_TESTS="^Test($(echo "$COMPAT_VPC_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 
 # The nightly spark shard's tests (COMPAT_SPARK_TESTS): BigQuery's Spark
@@ -1049,7 +1049,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # takes gke's fullest part to 485 s at 37 parts: gke to 38
 # (compat_part_items and compat_part_seconds, each part checked), at
 # most 480 s (gke 6/38).
-COMPAT_SHARD_PARTS="storage:13 served:30 gke:39 gkeupgrade:8 computevms:12 vpcvms:20 run:31 crossservice:38 scale:9 emulators:14 memorystore:19 sql:35 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
+# #2838 (2026-12-16): TestMultiNICPacketMirroring2838 (200 s, an estimate)
+# takes vpcvms's fullest part to 481 s at 20 parts: vpcvms to 21
+# (compat_part_items and compat_part_seconds, each part checked).
+COMPAT_SHARD_PARTS="storage:13 served:30 gke:39 gkeupgrade:8 computevms:12 vpcvms:21 run:31 crossservice:38 scale:9 emulators:14 memorystore:19 sql:35 sqlreplicas:21 alloydb:22 alloydbmetrics:8 acceptance:1 iam:3 localai:10 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
 # COMPAT_PART_SECONDS: the most seconds of tests (compat_part_seconds) a
 # part may plan, unless one test alone plans more (it cannot be split):
 # 480 s, which with a median setup (about 110 s) and `up` (about 60 s)

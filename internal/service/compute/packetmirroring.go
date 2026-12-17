@@ -426,9 +426,13 @@ func pmSelects(p obj, self vmNet, inst obj) bool {
 			return true
 		}
 	}
-	var subnet string
-	if nics := listOf(inst["networkInterfaces"]); len(nics) > 0 {
-		subnet = str(objOf(nics[0]), "subnetwork")
+	// The subnet of the interface on the policy's network (#2838): "In
+	// cases where an instance has multiple network interfaces, the other
+	// interfaces aren't mirrored unless another policy has been
+	// configured to do so".
+	subnet := self.subnet
+	if nics := listOf(inst["networkInterfaces"]); subnet == "" && len(nics) > self.nic {
+		subnet = str(objOf(nics[self.nic]), "subnetwork")
 	}
 	for _, e := range listOf(mr["subnetworks"]) {
 		if subnet != "" && str(objOf(e), "url") == subnet {
@@ -460,24 +464,60 @@ type pmRule struct {
 // IPv6 copies go to the collector backends' own IPv6 addresses, so a
 // collector VM on an IPv4-only interface receives none (UNVERIFIED: Google
 // does not say how it delivers IPv6 copies to a collector).
-func (s *Server) mirrorNFTLocked(self vmNet, inst obj) string {
-	out := s.mirrorFamilyNFTLocked(self, inst, false)
-	if self.ip6 != "" {
-		out += s.mirrorFamilyNFTLocked(self, inst, true)
-	}
+//
+// A VM with additional interfaces on the data path (extra, #2838) is
+// mirrored on each interface by the policies of that interface's network
+// only ("A policy mirrors resources from a single network"), each
+// interface's packets duplicated on its own device to its policy's
+// collector.
+func (s *Server) mirrorNFTLocked(self vmNet, inst obj, extra ...vmNet) string {
+	all := append([]vmNet{self}, extra...)
+	out := s.mirrorFamilyNFTLocked(all, inst, false)
+	out += s.mirrorFamilyNFTLocked(all, inst, true)
 	return out
 }
 
 // mirrorFamilyNFTLocked is one family's table of mirrorNFTLocked.
-func (s *Server) mirrorFamilyNFTLocked(self vmNet, inst obj, v6 bool) string {
-	if self.ip == "" {
+func (s *Server) mirrorFamilyNFTLocked(nets []vmNet, inst obj, v6 bool) string {
+	var in, out []pmRule
+	for _, self := range nets {
+		if self.ip == "" || (v6 && self.ip6 == "") {
+			continue
+		}
+		i, o := s.mirrorRulesLocked(self, inst, v6)
+		in, out = append(in, i...), append(out, o...)
+	}
+	if len(in) == 0 && len(out) == 0 {
 		return ""
 	}
-	fam, addr := "ip", "ip"
+	fam := "ip"
 	if v6 {
-		fam, addr = "ip6", "ip6"
+		fam = "ip6"
 	}
-	var in, out []pmRule
+	var b strings.Builder
+	b.WriteString("table " + fam + " cloudburrow-mirror {\n")
+	b.WriteString("  chain ingress {\n    type filter hook prerouting priority -300; policy accept;\n")
+	for _, r := range in {
+		b.WriteString(r.nft)
+	}
+	b.WriteString("  }\n  chain egress {\n    type filter hook postrouting priority 300; policy accept;\n")
+	for _, r := range out {
+		b.WriteString(r.nft)
+	}
+	b.WriteString("  }\n}\n")
+	return b.String()
+}
+
+// mirrorRulesLocked are one interface's ingress and egress mirroring
+// rules of one family, each list in Google's order. Each interface's
+// rules match its own device only, so interfaces' lists follow each
+// other in one chain.
+func (s *Server) mirrorRulesLocked(self vmNet, inst obj, v6 bool) (in, out []pmRule) {
+	addr := "ip"
+	if v6 {
+		addr = "ip6"
+	}
+	dev := strconv.Quote(self.dev())
 	for k, p := range s.res {
 		if !strings.Contains(k, "/packetMirrorings/") || !pmSelects(p, self, inst) {
 			continue
@@ -508,13 +548,13 @@ func (s *Server) mirrorFamilyNFTLocked(self vmNet, inst obj, v6 bool) string {
 		if len(dests) == 0 {
 			continue
 		}
-		to := "dup to " + dests[0] + " device \"vpc0\""
+		to := "dup to " + dests[0] + " device " + dev
 		if len(dests) > 1 {
 			var m []string
 			for i, c := range dests {
 				m = append(m, strconv.Itoa(i)+" : "+c)
 			}
-			to = "dup to symhash mod " + strconv.Itoa(len(dests)) + " map { " + strings.Join(m, ", ") + " } device \"vpc0\""
+			to = "dup to symhash mod " + strconv.Itoa(len(dests)) + " map { " + strings.Join(m, ", ") + " } device " + dev
 		}
 		f := objOf(p["filter"])
 		dir := str(f, "direction")
@@ -557,7 +597,7 @@ func (s *Server) mirrorFamilyNFTLocked(self vmNet, inst obj, v6 bool) string {
 				match = " " + addr + " " + side + " " + nftSet(l)
 			}
 			// counter: what each rule mirrored, for nft list (#2893).
-			r.nft = "    " + ifk + " \"vpc0\"" + match + protoMatch + " counter " + to + " accept comment \"" + lastSeg(k) + "\"\n"
+			r.nft = "    " + ifk + " " + dev + match + protoMatch + " counter " + to + " accept comment \"" + lastSeg(k) + "\"\n"
 			return r
 		}
 		if dir != "EGRESS" {
@@ -566,9 +606,6 @@ func (s *Server) mirrorFamilyNFTLocked(self vmNet, inst obj, v6 bool) string {
 		if dir != "INGRESS" {
 			out = append(out, emit("daddr", "oifname"))
 		}
-	}
-	if len(in) == 0 && len(out) == 0 {
-		return ""
 	}
 	order := func(l []pmRule) {
 		// The most specific CIDR range, then the most specific protocol,
@@ -590,16 +627,5 @@ func (s *Server) mirrorFamilyNFTLocked(self vmNet, inst obj, v6 bool) string {
 	}
 	order(in)
 	order(out)
-	var b strings.Builder
-	b.WriteString("table " + fam + " cloudburrow-mirror {\n")
-	b.WriteString("  chain ingress {\n    type filter hook prerouting priority -300; policy accept;\n")
-	for _, r := range in {
-		b.WriteString(r.nft)
-	}
-	b.WriteString("  }\n  chain egress {\n    type filter hook postrouting priority 300; policy accept;\n")
-	for _, r := range out {
-		b.WriteString(r.nft)
-	}
-	b.WriteString("  }\n}\n")
-	return b.String()
+	return in, out
 }
