@@ -93,7 +93,7 @@ func (f *fakeIO) Exec(_ context.Context, _ string, stdin []byte, argv ...string)
 			f.short--
 			stdin = stdin[:len(stdin)/2]
 		}
-		f.files[strings.TrimPrefix(argv[2], "cat > ")] = stdin
+		f.files[copyTarget(argv[2])] = stdin
 	case strings.HasSuffix(argv[0], "-check-rdb") && f.badRDB:
 		return []byte("--- RDB ERROR DETECTED ---\n[offset 0] Wrong signature trying to load DB from file"), errors.New("exit status 1")
 	case strings.HasSuffix(argv[0], "-cli") && argv[len(argv)-1] == "ping":

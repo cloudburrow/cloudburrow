@@ -699,10 +699,16 @@ func (i *Installer) KubectlStream(ctx context.Context, args ...string) (io.ReadC
 	return k8s.NewWith(inv, i.Kubeconfig, "", "").Stream(ctx, args...)
 }
 
-// KubectlIn runs kubectl with stdin, which may be binary: a file copied
-// into a pod with exec (#1384).
-func (i *Installer) KubectlIn(ctx context.Context, stdin string, args ...string) (string, error) {
-	return i.kubectl(ctx, stdin, args...)
+// KubectlHeld runs kubectl with stdin written to it and held open until
+// kubectl exits (k8s.Runner.DoHeld): a file copied into a pod with exec,
+// whose command reads exactly len(stdin) bytes, so the end of stdin cannot
+// race the data (#3124).
+func (i *Installer) KubectlHeld(ctx context.Context, stdin []byte, args ...string) (string, error) {
+	inv := i.Kube
+	if inv == nil {
+		inv = k8s.Subprocess{}
+	}
+	return k8s.NewWith(inv, i.Kubeconfig, "", "").DoHeld(ctx, stdin, args...)
 }
 
 // InvokeAuthzPath is the path prefix Kourier's external authorization asks
