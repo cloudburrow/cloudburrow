@@ -465,10 +465,16 @@ type telemetryState struct {
 	perT    map[latKey]*Histogram
 	// exA, exQ and exT are the executions' figures (#2261).
 	exA, exQ, exT map[latKey]*ExecStat
-	tags          map[string]Tags
-	queries       map[int64]string
-	locks         map[lockKey]int64
-	waits         map[[2]string]*WaitEventStat
+	// reading counts the log reads in progress (readLogNamed), and
+	// shown is the executions' figures as they were when the first
+	// began: what the readings give until the read has its queries'
+	// texts (#3080).
+	reading int
+	shown   [3][]ExecStat
+	tags    map[string]Tags
+	queries map[int64]string
+	locks   map[lockKey]int64
+	waits   map[[2]string]*WaitEventStat
 	// lastWait is each process's wait event at the last sample.
 	lastWait  map[int32][2]string
 	lastAt    time.Time
@@ -806,12 +812,7 @@ func (s *Server) collect(st *telemetryState) {
 	// until it has caught up, not every logReadEvery: the server is read
 	// in order, its lines never passed over to catch up.
 	if tick%logReadEvery == 1 || logReadEvery == 1 || behind {
-		fail(s.readLog(ctx, conn, st))
-		// The texts of the queries just seen, so their per-query series
-		// carry their querystring from the start (#2261).
-		if ids := st.unnamedQueries(); len(ids) > 0 {
-			s.readQueryTexts(ctx, conn, st, ids...)
-		}
+		fail(s.readLogNamed(ctx, conn, st))
 		// A primary's read pool nodes, for query forwarding (#2354).
 		fail(s.syncForwarding(ctx, conn, mi))
 	} else {
@@ -869,13 +870,60 @@ func (s *Server) CatchUpLog(ctx context.Context, name string) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	if err := s.readLog(ctx, conn, st); err != nil && (conn.IsClosed() || ctx.Err() != nil) {
+	if err := s.readLogNamed(ctx, conn, st); err != nil && (conn.IsClosed() || ctx.Err() != nil) {
 		st.close()
-		return
 	}
+}
+
+// readLogNamed reads the server's log (readLog) and then the texts of the
+// queries just seen, so their per-query series carry their querystring
+// from the start (#2261). Until the texts are read, the readings give
+// the executions as they were before the read (#3080): a sample taken
+// between the two had a new query's executions in its per-tag and
+// aggregate figures while its per-query ones, not named yet, waited for
+// a later sample, and a reader saw the tagged SELECT's rows but no
+// per-query rows at all (perquery/row_count: SELECT 0, INSERT 0).
+func (s *Server) readLogNamed(ctx context.Context, c *pgx.Conn, st *telemetryState) error {
+	st.beginNamedRead()
+	defer st.endNamedRead()
+	err := s.readLog(ctx, c, st)
 	if ids := st.unnamedQueries(); len(ids) > 0 {
-		s.readQueryTexts(ctx, conn, st, ids...)
+		s.readQueryTexts(ctx, c, st, ids...)
 	}
+	return err
+}
+
+// beginNamedRead has the readings give the executions' figures as they
+// are now until endNamedRead (readLogNamed).
+func (st *telemetryState) beginNamedRead() {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.reading == 0 {
+		st.shown = [3][]ExecStat{execStats(st.exA), execStats(st.exQ), execStats(st.exT)}
+	}
+	st.reading++
+}
+
+func (st *telemetryState) endNamedRead() {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	st.reading--
+	if st.reading == 0 {
+		st.shown = [3][]ExecStat{}
+	}
+}
+
+// execStats are m's figures, copies, in a stable order.
+func execStats(m map[latKey]*ExecStat) []ExecStat {
+	o := make([]ExecStat, 0, len(m))
+	for _, e := range m {
+		o = append(o, *e)
+	}
+	sort.Slice(o, func(i, j int) bool {
+		a, b := o[i], o[j]
+		return fmt.Sprint(a.Database, a.User, a.Client, a.QueryID, a.TagHash) < fmt.Sprint(b.Database, b.User, b.Client, b.QueryID, b.TagHash)
+	})
+	return o
 }
 
 // unnamedQueries are the query_ids executed whose text is not kept yet.
@@ -2579,18 +2627,12 @@ func (s *Server) NodeTelemetry(name string, node int) Telemetry {
 	}
 	out.Aggregate, out.PerQuery, out.PerTag = conv(st.agg), conv(st.perQ), conv(st.perT)
 	out.Executions = st.logsRead
-	exec := func(m map[latKey]*ExecStat) []ExecStat {
-		o := make([]ExecStat, 0, len(m))
-		for _, e := range m {
-			o = append(o, *e)
-		}
-		sort.Slice(o, func(i, j int) bool {
-			a, b := o[i], o[j]
-			return fmt.Sprint(a.Database, a.User, a.Client, a.QueryID, a.TagHash) < fmt.Sprint(b.Database, b.User, b.Client, b.QueryID, b.TagHash)
-		})
-		return o
+	if st.reading > 0 {
+		// A log read in progress: the figures before it (readLogNamed).
+		out.AggregateExec, out.PerQueryExec, out.PerTagExec = st.shown[0], st.shown[1], st.shown[2]
+	} else {
+		out.AggregateExec, out.PerQueryExec, out.PerTagExec = execStats(st.exA), execStats(st.exQ), execStats(st.exT)
 	}
-	out.AggregateExec, out.PerQueryExec, out.PerTagExec = exec(st.exA), exec(st.exQ), exec(st.exT)
 	for k, us := range st.locks {
 		out.Locks = append(out.Locks, LockStat{Database: k.db, User: k.user, Client: k.client, LockType: k.lock, QueryID: k.query, TagHash: k.tag, Us: us})
 	}

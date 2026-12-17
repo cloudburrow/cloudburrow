@@ -115,3 +115,63 @@ func TestBackgroundWorkersLeftOut3080(t *testing.T) {
 		t.Fatalf("the worker's statement was recorded: %v %v %v, plans %d", st.exA, st.exQ, st.agg, len(st.plans))
 	}
 }
+
+// TestReadingsWaitForTheQueriesTexts3080 (#3080): while a log read is in
+// progress (its lines taken, its queries' texts not read yet), the
+// readings give the executions as they were before it, so a sample never
+// has a new query's per-tag and aggregate rows without its per-query
+// ones; once the texts are read, it has all of them, named. A local run
+// read "perquery/row_count: SELECT 0, INSERT 0" beside the tagged
+// SELECT's per-tag rows.
+func TestReadingsWaitForTheQueriesTexts3080(t *testing.T) {
+	st := testState(defaultInsights())
+	st.explain = insightsExplain
+	s := &Server{tel: map[string]*telemetryState{st.instance.Name: st}}
+	tagged := "/*application='e2e-shop',route='%2Fitems'*/ SELECT name FROM e2e_items WHERE id <= $1"
+	run := func(queryID int64) {
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		st.observeRecord(logRecord("10.0.0.7", "s1", `duration: 0.100 ms  insights plan:
+{"Query Text": "`+tagged+`", "Plan": {"Node Type": "Index Scan", "Actual Rows": 5, "Actual Loops": 1}}`, queryID), "alloydbadmin")
+		st.observeRecord(logRecord("10.0.0.7", "s1", "duration: 0.200 ms  execute <unnamed>: "+tagged, queryID), "alloydbadmin")
+	}
+	rows := func(tel Telemetry) (tag, query int64) {
+		for _, e := range tel.PerTagExec {
+			tag += e.Rows
+		}
+		for _, e := range tel.PerQueryExec {
+			if tel.Queries[e.QueryID] == "" {
+				t.Errorf("per-query figures of query %d with no text: %+v", e.QueryID, e)
+			}
+			query += e.Rows
+		}
+		return tag, query
+	}
+	// A first execution, read and named.
+	st.beginNamedRead()
+	run(41)
+	if tag, query := rows(s.TelemetryOf(st.instance.Name)); tag != 0 || query != 0 {
+		t.Fatalf("during the first read: per tag %d, per query %d, want neither", tag, query)
+	}
+	st.mu.Lock()
+	st.queries[41] = "SELECT name FROM e2e_items WHERE id <= $1"
+	st.mu.Unlock()
+	st.endNamedRead()
+	if tag, query := rows(s.TelemetryOf(st.instance.Name)); tag != 5 || query != 5 {
+		t.Fatalf("after the first read: per tag %d, per query %d, want 5 and 5", tag, query)
+	}
+	// A second read: its lines in, the texts not read yet.
+	st.beginNamedRead()
+	run(41)
+	run(42)
+	if tag, query := rows(s.TelemetryOf(st.instance.Name)); tag != 5 || query != 5 {
+		t.Fatalf("during the second read: per tag %d, per query %d, want the first read's 5 and 5", tag, query)
+	}
+	st.mu.Lock()
+	st.queries[42] = "/*application='e2e-shop'*/ SELECT name FROM e2e_items WHERE id <= $1"
+	st.mu.Unlock()
+	st.endNamedRead()
+	if tag, query := rows(s.TelemetryOf(st.instance.Name)); tag != 15 || query != 15 {
+		t.Fatalf("after the second read: per tag %d, per query %d, want 15 and 15", tag, query)
+	}
+}
