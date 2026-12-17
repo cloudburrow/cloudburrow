@@ -47,8 +47,11 @@ const Upstream = "1.5.58"
 
 // PatchHash is the first 12 hex digits of the SHA-256 of the patches'
 // bytes, concatenated in sources.json's order (emulator's, then
-// GoogleSQL's), as the build script computes it.
-const PatchHash = "eb24b3d40b97"
+// GoogleSQL's), followed by Dockerfile.tail's and those of the files under
+// third_party/spanner-emulator/licences/ in path order (#2719), as the
+// build script computes it. It is set by hand, with prebuilt.json, after
+// spanner-emulator-publish.yml publishes the build.
+const PatchHash = "60d531c55959"
 
 // Version names a build: the upstream release and the patches.
 const Version = Upstream + "-cb." + PatchHash

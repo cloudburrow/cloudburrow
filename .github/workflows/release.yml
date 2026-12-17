@@ -1022,6 +1022,9 @@ jobs:
           # The embedded Spanner emulator's licences (#2029): the same bundle
           # is in both architectures' archives.
           tar -xzOf internal/spannerimage/bin/spanner-emulator-*-linux-amd64.tar.gz licenses.txt.gz | gzip -dc > "dist/${NAME}/LICENSES-spanner-emulator.txt"
+          # Only the licences of what its binaries link, none of the GPL
+          # family (#2719). Run for the runner, as clilicences below.
+          GOOS='' GOARCH='' go run ./tools/spannerlicences -check "dist/${NAME}/LICENSES-spanner-emulator.txt"
           # The licences and notices of every module this CLI, its embedded
           # storage server and logging agent, and its third_party/ code
           # link (#2625); it fails on a module with no licence file or a

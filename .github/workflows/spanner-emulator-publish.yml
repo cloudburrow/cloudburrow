@@ -7,7 +7,8 @@ name: Spanner emulator publish
 # against the SHA-256 sums third_party/spanner-emulator/prebuilt.json pins.
 #
 # <version> is scripts/spanner-emulator-binaries.sh -version: the upstream
-# tag and a hash of the patches, the name every archive and the CLI's
+# tag and a hash of the patches, Dockerfile.tail and licences/ (#2719), the
+# name every archive and the CLI's
 # internal/spannerimage.Version carry. Run it by hand after the patches
 # change (gh workflow run spanner-emulator-publish.yml [--ref <branch>]),
 # then copy the release's prebuilt.json over
@@ -107,6 +108,12 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift
           df -h /
+      # The script checks the licence bundle with go run
+      # ./tools/spannerlicences -check before it writes the archive (#2719).
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
       # The patch tests run in the test jobs, beside this one (#2994).
       - name: Build the emulator
         env:
@@ -173,6 +180,10 @@ jobs:
           pattern: spanner-emulator-linux-*
           path: ${{ runner.temp }}/spanner-emulator
           merge-multiple: true
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
       - name: Check the archives and stage the release
         env:
           VERSION: ${{ needs.plan.outputs.version }}
@@ -191,6 +202,9 @@ jobs:
             # The licence bundle beside the archive, readable without it.
             tar -xzOf "$a" licenses.txt.gz | gzip -dc > "LICENSES-spanner-emulator-linux-$arch.txt"
             [ -s "LICENSES-spanner-emulator-linux-$arch.txt" ]
+            # Only the licences of what the binaries link, none of the GPL
+            # family (#2719); the build job's script checked it too.
+            (cd "$GITHUB_WORKSPACE" && go run ./tools/spannerlicences -check "$RUNNER_TEMP/spanner-emulator/LICENSES-spanner-emulator-linux-$arch.txt")
           done
           sha256sum "spanner-emulator-$VERSION-linux-amd64.tar.gz" "spanner-emulator-$VERSION-linux-arm64.tar.gz" \
             LICENSES-spanner-emulator-linux-amd64.txt LICENSES-spanner-emulator-linux-arm64.txt > SHA256SUMS
