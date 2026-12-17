@@ -917,6 +917,12 @@ func (f front) refreshObjectTableLocked(r *http.Request, key string) (int, strin
 	}
 	sort.Slice(objs, func(i, j int) bool { return objs[i].Bucket+"/"+objs[i].Name < objs[j].Bucket+"/"+objs[j].Name })
 	legacy := false
+	// No other request reaches the engine from the DELETE FROM until the
+	// last INSERT is answered: a query of the object table reads the old
+	// rows or the new ones, never none or some (replacegate.go, #3136).
+	// The caller holds f.objects.refresh, taken before the gate.
+	r, release := gateOf(r).hold(r)
+	defer release()
 	del, _ := json.Marshal(queryOptions{Query: "DELETE FROM " + quotePath([]string{ot.Dataset, ot.Table}) + " WHERE TRUE", UseLegacySQL: &legacy})
 	if status, got := f.send(r, http.MethodPost, "/queries", del); status != http.StatusOK {
 		return 500, "cloudburrow: could not clear the object table's cache: " + errorMessage(got, status)

@@ -46,7 +46,12 @@ import (
 // CREATE OR REPLACE EXTERNAL TABLE of an object table (objecttables.go),
 // and a load with autodetect whose new table is made again with FLOAT64
 // columns, its properties or mapped column names (floattype.go
-// remakeTable, charmap.go renameLoadedColumns).
+// remakeTable, charmap.go renameLoadedColumns). Two refreshes that
+// rewrite a table's rows in place, DELETE FROM and then INSERT, hold it
+// from the one to the other (#3136): a materialized view's (mvRewrite,
+// materializedviews.go) and an object table's cache
+// (refreshObjectTableLocked, objecttables.go, which takes the gate after
+// the object tables' refresh lock).
 
 // replaceReaderWait bounds how long a request waits for a replacement's
 // window, after which it is sent anyway.

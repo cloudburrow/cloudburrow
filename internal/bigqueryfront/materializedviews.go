@@ -625,11 +625,7 @@ func (f front) refreshMV(r *http.Request, dataset, table string) (int, string) {
 	if json.Unmarshal(meta["materializedView"], &def) != nil || def.Query == "" {
 		return http.StatusBadRequest, "Not a materialized view: " + dataset + "." + table
 	}
-	backing := quotePath([]string{resultsDataset, mvBacking(dataset, table)})
-	if code, msg := f.mvQuery(r, dataset, "DELETE FROM "+backing+" WHERE TRUE"); code != 0 {
-		return code, msg
-	}
-	if code, msg := f.mvQuery(r, dataset, "INSERT INTO "+backing+" "+def.Query); code != 0 {
+	if code, msg := f.mvRewrite(r, dataset, table, def.Query); code != 0 {
 		return code, msg
 	}
 	m := mvOptions{lastRefresh: f.buffers.clock().UnixMilli()}
@@ -642,6 +638,22 @@ func (f front) refreshMV(r *http.Request, dataset, table string) (int, string) {
 	_ = json.Unmarshal(meta["creationTime"], &created)
 	f.tables.setMVChanged(streamKey(projectOf(f.base), dataset, table), created, false)
 	return 0, ""
+}
+
+// mvRewrite writes query's results into the backing table of the
+// materialized view dataset.table in place of its rows: DELETE FROM, then
+// INSERT. It holds the replace gate from the one to the other
+// (replacegate.go, #3136), so a query that reads the view meanwhile gets
+// the old rows or the new ones, never none, as in BigQuery, where a
+// refresh is one step.
+func (f front) mvRewrite(r *http.Request, dataset, table, query string) (int, string) {
+	held, release := gateOf(r).hold(r)
+	defer release()
+	backing := quotePath([]string{resultsDataset, mvBacking(dataset, table)})
+	if code, msg := f.mvQuery(held, dataset, "DELETE FROM "+backing+" WHERE TRUE"); code != 0 {
+		return code, msg
+	}
+	return f.mvQuery(held, dataset, "INSERT INTO "+backing+" "+query)
 }
 
 // syncMV brings dataset.table, a materialized view whose resource is
@@ -682,11 +694,7 @@ func (f front) syncMV(r *http.Request, dataset, table string, meta map[string]an
 		return // within max_staleness: the last refresh's results
 	}
 	if !same {
-		backing := quotePath([]string{resultsDataset, mvBacking(dataset, table)})
-		if code, _ := f.mvQuery(r, dataset, "DELETE FROM "+backing+" WHERE TRUE"); code != 0 {
-			return
-		}
-		if code, _ := f.mvQuery(r, dataset, "INSERT INTO "+backing+" "+str(def, "query")); code != 0 {
+		if code, _ := f.mvRewrite(r, dataset, table, str(def, "query")); code != 0 {
 			return
 		}
 	}
