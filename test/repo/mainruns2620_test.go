@@ -144,11 +144,11 @@ fi
 		return string(out) + "\nLOADS:\n" + string(loads) + "\nWIDTHS:\n" + string(widths), err
 	}
 
-	out, err := run(t, "12 13 14 15 16 17 18 mysql-8.0 mysql-8.4 11", "")
+	out, err := run(t, "12 13 14 15 16 17 18 mysql-8.0 mysql-8.4 mysql-9.7 11", "")
 	if err != nil {
 		t.Fatalf("the step failed: %v\n%s", err, out)
 	}
-	for _, v := range []string{"12", "14", "15", "16", "17", "18", "mysql-8.0", "mysql-8.4"} {
+	for _, v := range []string{"12", "14", "15", "16", "17", "18", "mysql-8.0", "mysql-8.4", "mysql-9.7"} {
 		if !strings.Contains(out, "loaded tar of "+v+"\n") {
 			t.Errorf("%s was not loaded:\n%s", v, out)
 		}

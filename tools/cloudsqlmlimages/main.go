@@ -36,7 +36,7 @@ import (
 )
 
 func main() {
-	versions := flag.String("versions", "POSTGRES_12,POSTGRES_13,POSTGRES_14,POSTGRES_15,POSTGRES_16,POSTGRES_17,POSTGRES_18,MYSQL_8_0,MYSQL_8_4", "comma-separated database versions")
+	versions := flag.String("versions", "POSTGRES_12,POSTGRES_13,POSTGRES_14,POSTGRES_15,POSTGRES_16,POSTGRES_17,POSTGRES_18,MYSQL_8_0,MYSQL_8_4,MYSQL_9_7", "comma-separated database versions")
 	save := flag.String("save", "", "write the built images to this file with docker save")
 	flag.Parse()
 	ctx := context.Background()

@@ -15,8 +15,9 @@ import (
 // TestMySQL97Version2829: through the official Go client a MYSQL_9_7
 // instance is created on its own maintenance version, Enterprise Plus by
 // default, with no newer version to upgrade to; its flags are 8.4's less
-// those MySQL 9.7 removed, with those it added; and its vector search and
-// Vertex AI integration are 501 (#3027).
+// those MySQL 9.7 removed, with those it added; and its vector search,
+// Vertex AI integration and skip_character_set_client_handshake are taken
+// (#3027).
 func TestMySQL97Version2829(t *testing.T) {
 	prov := newFakeProv()
 	srv := NewServer("", newFake(), namedFake{fake: newFake(), name: "my", version: "MYSQL_8_4"})
@@ -51,11 +52,6 @@ func TestMySQL97Version2829(t *testing.T) {
 			Settings: &sqladmin.Settings{Tier: "db-perf-optimized-N-2", DatabaseFlags: f}}).Do()
 		return err
 	}
-	ml := func() error {
-		_, err := svc.Instances.Insert("proj", &sqladmin.DatabaseInstance{Name: "bad", DatabaseVersion: "MYSQL_9_7",
-			Settings: &sqladmin.Settings{Tier: "db-perf-optimized-N-2", EnableGoogleMlIntegration: true}}).Do()
-		return err
-	}
 	for _, c := range []struct {
 		what string
 		err  error
@@ -64,12 +60,26 @@ func TestMySQL97Version2829(t *testing.T) {
 		{"innodb_log_file_size on 9.7, which removed it", insert("MYSQL_9_7", &sqladmin.DatabaseFlags{Name: "innodb_log_file_size", Value: "4194304"}), "404"},
 		{"replica_parallel_workers on 9.7", insert("MYSQL_9_7", &sqladmin.DatabaseFlags{Name: "replica_parallel_workers", Value: "4"}), "404"},
 		{"activate_mandatory_roles on 8.4, which lacks it", insert("MYSQL_8_4", &sqladmin.DatabaseFlags{Name: "activate_mandatory_roles", Value: "on"}), "404"},
-		{"skip_character_set_client_handshake on 9.7", insert("MYSQL_9_7", &sqladmin.DatabaseFlags{Name: "skip_character_set_client_handshake", Value: "on"}), "501"},
-		{"cloudsql_vector on 9.7", insert("MYSQL_9_7", &sqladmin.DatabaseFlags{Name: "cloudsql_vector", Value: "on"}), "501"},
-		{"enableGoogleMlIntegration on 9.7", ml(), "501"},
 	} {
 		if c.err == nil || !strings.Contains(c.err.Error(), c.want) {
 			t.Errorf("%s: %v, want %s", c.what, c.err, c.want)
+		}
+	}
+	// #3027: taken on 9.7, as on 8.4.
+	for name, in := range map[string]*sqladmin.DatabaseInstance{
+		"hs": {Settings: &sqladmin.Settings{DatabaseFlags: []*sqladmin.DatabaseFlags{{Name: "skip_character_set_client_handshake", Value: "on"}}}},
+		"vec": {Settings: &sqladmin.Settings{DatabaseFlags: []*sqladmin.DatabaseFlags{{Name: "cloudsql_vector", Value: "on"},
+			{Name: "cloudsql_vector_iterative_filtering", Value: "on"}}}},
+		"ml": {Settings: &sqladmin.Settings{EnableGoogleMlIntegration: true}},
+	} {
+		in.Name, in.DatabaseVersion, in.Settings.Tier = name, "MYSQL_9_7", "db-perf-optimized-N-2"
+		op, err := svc.Instances.Insert("proj", in).Do()
+		if err != nil {
+			t.Errorf("%s on 9.7: %v", name, err)
+			continue
+		}
+		if got := wait(t, svc, "proj", op); got.Error != nil {
+			t.Errorf("%s on 9.7: %+v", name, got.Error.Errors[0])
 		}
 	}
 
@@ -129,7 +139,7 @@ func TestMySQL97Upgrade2829(t *testing.T) {
 	}
 	// The precheck of a server it cannot read the accounts of finds
 	// nothing about them on another engine.
-	if got := mysql97PrecheckFindings(context.Background(), namedFake{fake: newFake(), name: "x", version: "MYSQL_8_4"}, "MYSQL_9_7"); got != nil {
+	if got := mysql97PrecheckFindings(context.Background(), namedFake{fake: newFake(), name: "x", version: "MYSQL_8_4"}, "MYSQL_9_7", true); got != nil {
 		t.Errorf("findings on a fake engine: %v", got)
 	}
 }

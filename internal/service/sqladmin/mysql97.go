@@ -11,6 +11,7 @@ package sqladmin
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -53,10 +54,6 @@ func mysqlFlagVersionRefusal(spec Spec) error {
 		if !slices.Contains(vs, v) {
 			return Errorf(http.StatusNotFound, "The requested flag is either misspelled or unsupported by Cloud SQL: %s is not a flag of %s "+
 				"(it applies to %s).", f.Name, v, strings.Join(vs, ", "))
-		}
-		if v == "MYSQL_9_7" && f.Name == "skip_character_set_client_handshake" {
-			return unimplemented("flag skip_character_set_client_handshake on MYSQL_9_7", "Cloud SQL lists it for MySQL 9.7, "+
-				"but MySQL 9.7's own server (mysqld 9.7.4) has no such option, and it is not emulated yet (#3027)")
 		}
 	}
 	return nil
@@ -125,22 +122,137 @@ func (m *MySQL) NativePasswordAccounts(ctx context.Context) ([]string, error) {
 // MySQL 9.7"). The upgrade itself goes ahead, and those accounts cannot
 // sign in after it, as the page says. UNVERIFIED (re-read 2026-12-16): the
 // finding's wording.
-func mysql97PrecheckFindings(ctx context.Context, e Engine, target string) []any {
+func mysql97PrecheckFindings(ctx context.Context, e Engine, target string, vectorOn bool) []any {
 	m, ok := e.(*MySQL)
 	if !ok || target != "MYSQL_9_7" {
 		return nil
 	}
+	var out []any
+	if blocker, err := m.Vector97UpgradeBlocker(ctx, vectorOn); err != nil {
+		out = append(out, map[string]any{"messageType": "WARNING", "message": "The vector embedding columns could not be read: " + err.Error(),
+			"actionsRequired": []any{"Run the precheck again."}})
+	} else if blocker != nil {
+		out = append(out, map[string]any{"messageType": "ERROR", "message": blocker.message, "actionsRequired": []any{blocker.action}})
+	}
 	accts, err := m.NativePasswordAccounts(ctx)
 	if err != nil {
-		return []any{map[string]any{"messageType": "WARNING", "message": "The accounts' authentication plugins could not be read: " + err.Error(),
-			"actionsRequired": []any{"Run the precheck again."}}}
+		return append(out, map[string]any{"messageType": "WARNING", "message": "The accounts' authentication plugins could not be read: " + err.Error(),
+			"actionsRequired": []any{"Run the precheck again."}})
 	}
 	if len(accts) == 0 {
-		return nil
+		return out
 	}
-	return []any{map[string]any{"messageType": "ERROR",
+	return append(out, map[string]any{"messageType": "ERROR",
 		"message": "The accounts " + strings.Join(accts, ", ") + " use the mysql_native_password authentication plugin, which is removed in " +
 			"MySQL 9.7: they aren't able to connect after the upgrade.",
 		"actionsRequired": []any{"Change the accounts to the caching_sha2_password plugin (ALTER USER ... IDENTIFIED WITH caching_sha2_password BY " +
-			"'password') before you upgrade to MySQL 9.7."}}}
+			"'password') before you upgrade to MySQL 9.7."}})
+}
+
+// vector97Blocker is what stops an upgrade to MySQL 9.7 for the server's
+// vector embeddings (#3027): the error, and what resolves it.
+type vector97Blocker struct{ message, action string }
+
+// Vector97UpgradeBlocker is the vector embeddings' reason an upgrade of
+// the server (MySQL 8.0 or 8.4) to MySQL 9.7 fails, or nil, as
+// upgrade-major-db-version-inplace's "Common issues found in upgrades from
+// MySQL 8.4 to MySQL 9.7" give them (re-read 2026-12-16): with
+// cloudsql_vector on (vectorOn), "you can't have a secondary non-vector
+// index on a column that has any Cloud SQL vector embeddings" ("Non-vector
+// secondary indexes are disallowed on vector columns when cloudsql_vector
+// is enabled."; "drop the secondary index before you upgrade"); with it
+// off, embeddings stored ("update the cloudsql_vector flag to on ...
+// Alternatively ... delete the vector data manually"). A vector embedding
+// column is one the vector front made (its COMMENT, vectorrewrite.go).
+// UNVERIFIED (re-read 2026-12-16): the second error's wording, which the
+// page does not give.
+func (m *MySQL) Vector97UpgradeBlocker(ctx context.Context, vectorOn bool) (*vector97Blocker, error) {
+	ctx, cancel := context.WithTimeout(ctx, engineTimeout)
+	defer cancel()
+	db, err := m.db()
+	if err != nil {
+		return nil, err
+	}
+	defer db.Close()
+	type col struct{ db, tbl, col string }
+	var cols []col
+	rows, err := db.QueryContext(ctx, `SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS WHERE DATA_TYPE = 'varbinary' `+
+		`AND COLUMN_COMMENT LIKE 'cloudsql\_vector VECTOR(%' AND TABLE_SCHEMA NOT IN ('mysql', 'sys', 'information_schema', 'performance_schema') `+
+		`ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION`)
+	if err != nil {
+		return nil, myError(err)
+	}
+	for rows.Next() {
+		var c col
+		if err := rows.Scan(&c.db, &c.tbl, &c.col); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		cols = append(cols, c)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	quote := func(s string) string { return "`" + strings.ReplaceAll(s, "`", "``") + "`" }
+	var bad []string
+	for _, c := range cols {
+		name := c.db + "." + c.tbl + "." + c.col
+		if vectorOn {
+			var idx []string
+			r, err := db.QueryContext(ctx, `SELECT DISTINCT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? `+
+				`AND COLUMN_NAME = ? AND INDEX_NAME <> 'PRIMARY' AND INDEX_COMMENT NOT LIKE 'cloudsql\_vector SCANN %' ORDER BY INDEX_NAME`, c.db, c.tbl, c.col)
+			if err != nil {
+				return nil, myError(err)
+			}
+			for r.Next() {
+				var n string
+				if err := r.Scan(&n); err != nil {
+					r.Close()
+					return nil, err
+				}
+				idx = append(idx, n)
+			}
+			r.Close()
+			if len(idx) > 0 {
+				bad = append(bad, name+" ("+strings.Join(idx, ", ")+")")
+			}
+			continue
+		}
+		var has int
+		if err := db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM "+quote(c.db)+"."+quote(c.tbl)+" WHERE "+quote(c.col)+" IS NOT NULL)").Scan(&has); err != nil {
+			return nil, myError(err)
+		}
+		if has == 1 {
+			bad = append(bad, name)
+		}
+	}
+	if len(bad) == 0 {
+		return nil, nil
+	}
+	if vectorOn {
+		return &vector97Blocker{message: "Non-vector secondary indexes are disallowed on vector columns when cloudsql_vector is enabled: " + strings.Join(bad, ", ") + ".",
+			action: "Drop the secondary index before you upgrade to MySQL 9.7."}, nil
+	}
+	return &vector97Blocker{message: "The vector embedding columns " + strings.Join(bad, ", ") + " have vector embeddings, and cloudsql_vector is off: " +
+		"they can't be migrated to MySQL 9.7's community vector format.",
+		action: "Set the cloudsql_vector flag to on and upgrade, or delete the vector data before you upgrade to MySQL 9.7."}, nil
+}
+
+// vector97UpgradeCheck is Vector97UpgradeBlocker's refusal of an upgrade
+// of from to to (#3027): the upgrade's operation fails, with the
+// blocker's error, and the instance is not changed.
+func vector97UpgradeCheck(ctx context.Context, e Engine, from, to Spec) error {
+	m, ok := e.(*MySQL)
+	if !ok || !to.MySQL97() || from.MySQL97() {
+		return nil
+	}
+	b, err := m.Vector97UpgradeBlocker(ctx, from.VectorOn())
+	if err != nil {
+		return fmt.Errorf("reading the vector embedding columns: %w", err)
+	}
+	if b != nil {
+		return Errorf(http.StatusBadRequest, "%s %s", b.message, b.action)
+	}
+	return nil
 }

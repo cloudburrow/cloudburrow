@@ -1277,7 +1277,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        major: ["12", "13", "14", "15", "16", "17", "18", "mysql-8.0", "mysql-8.4"]
+        major: ["12", "13", "14", "15", "16", "17", "18", "mysql-8.0", "mysql-8.4", "mysql-9.7"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/cloudsql-ml-images

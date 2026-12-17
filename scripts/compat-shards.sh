@@ -2745,7 +2745,8 @@ export SPANNER_DISABLE_BUILTIN_METRICS=true
 # shard's SERVICES, comma-separated) has cloudsql-mysql, MySQL's (#2732:
 # every MySQL 8.0.36+ server runs its version's Agent Platform integration
 # image): mysql-8.4, the version the suites' MySQL helpers start, and
-# mysql-8.0 when those functions name MYSQL_8_0 or MYSQL_8_0_36 and later.
+# mysql-8.0 when those functions name MYSQL_8_0 or MYSQL_8_0_36 and later,
+# and mysql-9.7 when they name MYSQL_9_7 (#3027).
 # Ascending, space-separated. A version a test reaches through a helper
 # alone is built by the instance on its first server, about a minute on a
 # runner, not missed.
@@ -2766,6 +2767,7 @@ compat_part_cloudsql_majors() {
         if (v == "MYSQL_8_0" || substr(v, 11) + 0 >= 36) my80 = 1
         s = substr(s, RSTART + RLENGTH)
       }
+      if ($0 ~ /MYSQL_9_7/) my97 = 1
     }
     END {
       m["17"] = 1
@@ -2774,6 +2776,7 @@ compat_part_cloudsql_majors() {
       if (mysql) {
         if (my80) out = out " mysql-8.0"
         out = out " mysql-8.4"
+        if (my97) out = out " mysql-9.7"
       }
       print out
     }' "$items" "$root"/test/compat/*_test.go "$root"/test/browser/*_test.go
