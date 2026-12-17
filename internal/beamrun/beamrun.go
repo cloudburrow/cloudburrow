@@ -1368,6 +1368,10 @@ var googleHosts = map[string]string{
 	// passwords from Secret Manager (SecretManagerUtils.getSecret, a
 	// SecretManagerServiceClient at its default endpoint, gRPC; #2266).
 	"secretmanager.googleapis.com": "secretmanager",
+	// Google's DLP templates (#2571) build a DlpServiceClient at its
+	// default endpoint (gRPC); the instance serves the DLP API on the
+	// Resource Manager port.
+	"dlp.googleapis.com": "resourcemanager",
 }
 
 // mongoHostKey prefixes, in a job's live addresses, each Firestore with

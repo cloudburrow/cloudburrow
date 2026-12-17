@@ -260,6 +260,8 @@ cloud.google.com/go/developerconnect v1.4.0 h1:pkxwCA1s+NM2bagmAg4jbhHIa0tPddPL5
 cloud.google.com/go/developerconnect v1.4.0/go.mod h1:Dk485KL+B9wk4+GAbKbhbkOpRIFRxXkNiPywr23CF4k=
 cloud.google.com/go/dialogflow v1.84.0/go.mod h1:OU8Lj1aw5Vr2hl9ifW+vsKnc2b4iJH+41U7nZ4whg3U=
 cloud.google.com/go/dlp v1.34.0/go.mod h1:+haQd/n0QTv5BK7wZnCk2qctd5sfKL50jjh9E6N0d/Q=
+cloud.google.com/go/dlp v1.39.1 h1:Ezscw63HHuAO5hCOAnYL6zdFwTHqn97UGgczzgeXhaQ=
+cloud.google.com/go/dlp v1.39.1/go.mod h1:iwNc7fuby+xeIY224PyxkvjGyitCMJBlvFL3r7dl0rA=
 cloud.google.com/go/documentai v1.49.0/go.mod h1:VyQA+SxPnCPlVLSJ5UcFx+LQm8JCzK7uUXdkOaAHvG8=
 cloud.google.com/go/documentai v1.52.0 h1:xqxFDxcAl05szrFYBodTNGJOwvMUXsCOkJvvbPEpcHk=
 cloud.google.com/go/documentai v1.52.0/go.mod h1:vhiUVVuRCDLs1tqL9P25AKgKKhRfZh/St1nw+gqJDfw=

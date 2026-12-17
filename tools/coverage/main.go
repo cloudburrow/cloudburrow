@@ -100,6 +100,7 @@ import (
 	_ "cloud.google.com/go/datastore/admin/apiv1/adminpb"
 	_ "cloud.google.com/go/datastore/apiv1/datastorepb"
 	_ "cloud.google.com/go/developerconnect/apiv1/developerconnectpb"
+	_ "cloud.google.com/go/dlp/apiv2/dlppb"
 	_ "cloud.google.com/go/documentai/apiv1/documentaipb"
 	_ "cloud.google.com/go/documentai/apiv1beta3/documentaipb"
 	_ "cloud.google.com/go/eventarc/apiv1/eventarcpb"
@@ -412,6 +413,9 @@ var areas = []area{
 	// JSON on Resource Manager's port.
 	{Key: "billing", Title: "Cloud Billing API and Budget API (v1)", Own: true, Services: []string{"google.cloud.billing.v1.CloudBilling",
 		"google.cloud.billing.v1.CloudCatalog", "google.cloud.billing.budgets.v1.BudgetService"}},
+	// Sensitive Data Protection's DLP API (#2571): CloudBurrow's own, gRPC
+	// and JSON on Resource Manager's port.
+	{Key: "dlp", Title: "Sensitive Data Protection (DLP API v2)", Own: true, Services: []string{"google.privacy.dlp.v2.DlpService"}},
 	// The Site Verification API (#2030): CloudBurrow's own, JSON only, on
 	// Resource Manager's port. Its methods are the official generated
 	// client's (google.golang.org/api/siteverification/v1).

@@ -31,6 +31,7 @@ require (
 	cloud.google.com/go/dataproc/v2 v2.29.0
 	cloud.google.com/go/datastore v1.28.1
 	cloud.google.com/go/developerconnect v1.4.0
+	cloud.google.com/go/dlp v1.39.1
 	cloud.google.com/go/documentai v1.52.0
 	cloud.google.com/go/eventarc v1.27.1
 	cloud.google.com/go/filestore v1.18.1

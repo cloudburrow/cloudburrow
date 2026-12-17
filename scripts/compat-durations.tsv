@@ -1073,6 +1073,8 @@ dataflow	c	TestDataflowProvidedStreamTextToBigQueryClassic	70
 dataflow	c	TestDataflowProvidedStreamTextToPubSub	70
 dataflow	c	TestTerraformDataflowProvidedPubSubToPubSub	140
 dataflow	c	TestDataflowProvidedPubSubToAvroClassic	120
+dataflow	c	TestDataflowProvidedDLPTextToBigQuery	50
+dataflow	c	TestDataflowProvidedDLPTextToBigQueryClassic	48
 dataflow	c	TestDataflowProvidedDatastoreTemplates	300
 dataflow	c	TestDataflowProvidedBigtableAvroParquet	150
 dataflow	c	TestDataflowProvidedBigtableJSONAndSequenceFile	200

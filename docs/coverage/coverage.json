@@ -27463,6 +27463,346 @@
     ]
   },
   {
+    "Key": "dlp",
+    "Title": "Sensitive Data Protection (DLP API v2)",
+    "counts": {
+      "Unimplemented": 46,
+      "Verified": 14
+    },
+    "rows": [
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ActivateJobTrigger",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/CancelDlpJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/CreateConnection",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/CreateContentPolicy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/CreateDeidentifyTemplate",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:49 TestDLPTemplates"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/CreateDiscoveryConfig",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/CreateDlpJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/CreateInspectTemplate",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:49 TestDLPTemplates"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/CreateJobTrigger",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/CreateStoredInfoType",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/DeidentifyContent",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dataflowdlp2571_test.go:120 TestDataflowProvidedDLPTextToBigQueryClassic",
+          "test/compat/dataflowdlp2571_test.go:94 TestDataflowProvidedDLPTextToBigQuery",
+          "test/compat/dlp2571_test.go:164 TestDLPContent"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/DeleteConnection",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/DeleteContentPolicy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/DeleteDeidentifyTemplate",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:49 TestDLPTemplates"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/DeleteDiscoveryConfig",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/DeleteDlpJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/DeleteFileStoreDataProfile",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/DeleteInspectTemplate",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:49 TestDLPTemplates"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/DeleteJobTrigger",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/DeleteStoredInfoType",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/DeleteTableDataProfile",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/FinishDlpJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/GetColumnDataProfile",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/GetConnection",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/GetContentPolicy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/GetDeidentifyTemplate",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:49 TestDLPTemplates"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/GetDiscoveryConfig",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/GetDlpJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/GetFileStoreDataProfile",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/GetInspectTemplate",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:49 TestDLPTemplates"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/GetJobTrigger",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/GetProjectDataProfile",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/GetStoredInfoType",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/GetTableDataProfile",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/HybridInspectDlpJob",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/HybridInspectJobTrigger",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/InspectContent",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:164 TestDLPContent"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListColumnDataProfiles",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListConnections",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListContentPolicies",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListDeidentifyTemplates",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:49 TestDLPTemplates"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListDiscoveryConfigs",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListDlpJobs",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListFileStoreDataProfiles",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListInfoTypes",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:164 TestDLPContent"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListInspectTemplates",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:49 TestDLPTemplates"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListJobTriggers",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListProjectDataProfiles",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListStoredInfoTypes",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ListTableDataProfiles",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/RedactImage",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/ReidentifyContent",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:164 TestDLPContent"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/SearchConnections",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/UpdateConnection",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/UpdateContentPolicy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/UpdateDeidentifyTemplate",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:49 TestDLPTemplates"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/UpdateDiscoveryConfig",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/UpdateInspectTemplate",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dlp2571_test.go:49 TestDLPTemplates"
+        ]
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/UpdateJobTrigger",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "google.privacy.dlp.v2.DlpService/UpdateStoredInfoType",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      }
+    ]
+  },
+  {
     "Key": "siteverification",
     "Title": "Site Verification API (v1)",
     "counts": {
@@ -31462,6 +31802,7 @@
           "test/compat/dataflowcdcgen2256_test.go:69 TestDataflowProvidedCdcDataGeneratorSpanner",
           "test/compat/dataflowclickhouse2266_test.go:109 TestGcloudDataflowProvidedBigQueryToClickHouse",
           "test/compat/dataflowclickhouse2266_test.go:154 TestDataflowProvidedPubSubToClickHouse",
+          "test/compat/dataflowdlp2571_test.go:94 TestDataflowProvidedDLPTextToBigQuery",
           "test/compat/dataflowelasticsearch2256_test.go:118 TestDataflowProvidedGCSToElasticsearch",
           "test/compat/dataflowelasticsearch2256_test.go:157 TestGcloudDataflowProvidedBigQueryToElasticsearch",
           "test/compat/dataflowelasticsearch2256_test.go:214 TestDataflowProvidedPubSubToElasticsearch",
@@ -31683,6 +32024,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataflowcassandra2266_test.go:78 TestDataflowProvidedCassandraToBigtable",
+          "test/compat/dataflowdlp2571_test.go:120 TestDataflowProvidedDLPTextToBigQueryClassic",
           "test/compat/dataflowjdbc2215_test.go:142 TestDataflowProvidedJdbcToBigQuery",
           "test/compat/dataflowprovided2215_test.go:176 TestDataflowProvidedWordCount",
           "test/compat/dataflowprovided2215_test.go:208 TestDataflowProvidedGCSTextToBigQuery",

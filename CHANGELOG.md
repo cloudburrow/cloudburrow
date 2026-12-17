@@ -104,6 +104,25 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
   subscriptions, schemas and snapshots again, and get NOT_FOUND for a subscription that came back a moment later
   (#2981, main run 49468251769, TestRestoredDefinitionsOutliveTheFront).
 
+### Sensitive Data Protection
+- New (#2571): Sensitive Data Protection's DLP API v2 (`dlp.googleapis.com`), gRPC and JSON on the
+  Resource Manager port, always served. Inspection and de-identification templates, `inspectContent`,
+  `deidentifyContent`, `reidentifyContent` and `listInfoTypes` on text, tables and CSV/TSV, with eleven
+  built-in detectors (email, phone, credit card, US SSN and ITIN, IP and MAC addresses, URL, IBAN, JSON
+  web token, Google Cloud API key), custom regex, word list and surrogate infoTypes, hotword and
+  exclusion rules, and every primitive transformation: replace, redact, infoType name, character mask,
+  crypto hash, deterministic encryption (AES-SIV), format-preserving encryption (FF1), bucketing, time
+  part, date shift and dictionary replacement, with transient, unwrapped or Cloud KMS-wrapped keys.
+  IAM enforcement checks the `dlp.*` permissions. The console has Sensitive Data Protection's
+  Configuration > Templates page (Inspect and De-identify tabs) with Create, Edit, Delete and Test.
+  Image redaction, DLP jobs and triggers, stored infoTypes and Google's other built-in infoTypes
+  return 501 (#3042).
+- Dataflow: Google's `Stream_DLP_GCS_Text_to_BigQuery_Flex` Flex Template and its hidden classic
+  version `Stream_DLP_GCS_Text_to_BigQuery` run (#2571). They de-identify each new CSV file's rows
+  with the instance's de-identification and inspection templates and write them to BigQuery. A job's
+  workers reach `dlp.googleapis.com` through the job's relay. Datastream's and Dataplex's templates
+  need those services first (#3040, #3041).
+
 ### Memorystore
 - A maintenance event (or a maintenance version update) on a Memorystore for Valkey instance no longer reports the
   ACTIVE instance with no endpoints while its primary is replaced: the new node becomes the instance's primary, and

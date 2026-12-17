@@ -78,7 +78,11 @@ var ProvidedNames = []string{"Bulk_Compress_GCS_Files", "Bulk_Decompress_GCS_Fil
 	"Cloud_Bigtable_to_GCS_Avro", "Cloud_Bigtable_to_GCS_Json", "Cloud_Bigtable_to_GCS_Parquet",
 	"GCS_Avro_to_Cloud_Bigtable",
 	"Cloud_Bigtable_to_GCS_SequenceFile", "GCS_SequenceFile_to_Cloud_Bigtable",
-	"Cloud_Spanner_vectors_to_Cloud_Storage", "Cloud_Bigtable_to_Vector_Embeddings"}
+	"Cloud_Spanner_vectors_to_Cloud_Storage", "Cloud_Bigtable_to_Vector_Embeddings",
+	// #2571: Data Masking/Tokenization (hidden, as on Google), whose
+	// workers call the instance's DLP API at dlp.googleapis.com through
+	// the job's relay.
+	"Stream_DLP_GCS_Text_to_BigQuery"}
 
 // ProvidedFlexNames are the Google-provided Flex Templates CloudBurrow
 // builds (their @Template name), each with the DataflowTemplates module
@@ -140,6 +144,11 @@ var ProvidedFlexNames = map[string]string{
 	// database's collection groups with a Datastore `__kind__` query
 	// (internal/queryfront's kinds.go).
 	"Cloud_Firestore_to_Firestore": "v2/googlecloud-to-googlecloud",
+	// #2571: Data Masking/Tokenization from Cloud Storage to BigQuery,
+	// whose workers' DlpServiceClient dials dlp.googleapis.com:443 (gRPC),
+	// which the job's relay sends to the instance's DLP API (served on the
+	// Resource Manager port).
+	"Stream_DLP_GCS_Text_to_BigQuery_Flex": "v2/googlecloud-to-googlecloud",
 	// Templates Google marks hidden ("hidden from the UI", their
 	// @Template's hidden), which Google's plugin still stages at their
 	// paths: launched by path, their metadata keeps "hidden": true, and
@@ -266,6 +275,8 @@ var ProvidedHidden = map[string]bool{
 	"Pubsub_to_Jms":               true,
 	// And the v1 module's hidden classic template (#2256 round 5).
 	"Cloud_BigQuery_to_Cloud_Datastore": true,
+	// And Data Masking/Tokenization's classic version (#2571).
+	"Stream_DLP_GCS_Text_to_BigQuery": true,
 }
 
 // providedModule is the DataflowTemplates module name is built in: v1 for

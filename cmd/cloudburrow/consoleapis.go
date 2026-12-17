@@ -37,6 +37,7 @@ var apiLibrary = map[string]apiLibraryInfo{
 	"siteverification.googleapis.com":     {"Developer tools", "Verifies that you own a website or a domain, and lists what you have verified.", ""},
 	"cloudbilling.googleapis.com":         {"Management tools", "Manages billing accounts, links projects to them and lists the services and SKUs of the pricing catalog.", ""},
 	"billingbudgets.googleapis.com":       {"Management tools", "Creates and manages budgets and their alert thresholds for a billing account.", ""},
+	"dlp.googleapis.com":                  {"Security", "Inspects, de-identifies and re-identifies sensitive data in text and tables, with reusable inspection and de-identification templates.", ""},
 	"storage.googleapis.com":              {"Storage", "Stores and retrieves objects in buckets.", "storage"},
 	"pubsub.googleapis.com":               {"Big data", "Sends and receives messages between independent applications.", "pubsub"},
 	"cloudtasks.googleapis.com":           {"Developer tools", "Manages the execution of large numbers of distributed requests.", "tasks"},

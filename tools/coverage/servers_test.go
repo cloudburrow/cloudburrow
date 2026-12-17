@@ -62,6 +62,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/datamigration"
 	"github.com/cloudburrow/cloudburrow/internal/service/dataproc"
 	"github.com/cloudburrow/cloudburrow/internal/service/datatransfer"
+	"github.com/cloudburrow/cloudburrow/internal/service/dlp"
 	"github.com/cloudburrow/cloudburrow/internal/service/filestore"
 	"github.com/cloudburrow/cloudburrow/internal/service/filestore/filestorev1beta1pb"
 	"github.com/cloudburrow/cloudburrow/internal/service/gke"
@@ -284,6 +285,7 @@ func TestTheRegistryMatchesTheServers(t *testing.T) {
 	billingpb.RegisterCloudBillingServer(srv, bill)
 	billingpb.RegisterCloudCatalogServer(srv, &billing.Catalog{})
 	budgetspb.RegisterBudgetServiceServer(srv, bill.Budgets())
+	dlp.NewServer(store.NewMemory()).Register(srv)
 	quotas := cloudquotas.NewServer(store.NewMemory(), nil, nil)
 	cloudquotaspb.RegisterCloudQuotasServer(srv, quotas)
 	cloudquotaspb.RegisterQuotaAdjusterSettingsManagerServer(srv, quotas.Adjuster())

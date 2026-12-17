@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/cloudburrow/cloudburrow/internal/service/backupdr"
 	"github.com/cloudburrow/cloudburrow/internal/service/billing"
+	"github.com/cloudburrow/cloudburrow/internal/service/dlp"
 
 	"os"
 	"slices"
@@ -99,6 +100,9 @@ var clusterScreens = []string{
 	"projects", "hierarchy", "tags", "iam", "iam-roles", "iam-groups", "iam-sso-profiles", "iam-sso-assignments", "iam-users", "iam-devices", "iam-user-invitations", "iam-identity-policies", "iam-allowlisted-domains", "iam-service-accounts", "iam-workload-identity", "iam-workforce-identity", "iam-principal-access-boundary", "iam-audit", "iam-orgpolicies", "iam-labels", "iam-settings", "serviceusage", "serviceusage-operations", "ai",
 	// Billing (#2109), always served on the Resource Manager port.
 	"billing", "billing-projects", "billing-budgets", "billing-pricing",
+	// Sensitive Data Protection's templates (#2571), always served on the
+	// Resource Manager port.
+	"dlp-inspect-templates", "dlp-deidentify-templates",
 	"documentai-overview", "documentai-gallery", "documentai", "speech-transcriptions", "speech-recognizers",
 	"speech-custom-classes", "speech-phrase-sets",
 	"workloads", "pods", "k8sservices", "jobs", "nodes", "k8sstorage", "events",
@@ -216,6 +220,7 @@ func coverageDeps(t *testing.T) consoleDeps {
 		serviceUsage: newServiceUsageServer(cfg, projects, store.NewMemory()),
 		// The Billing pages (#2109) read the Cloud Billing server.
 		billing: billing.NewServer(store.NewMemory(), nil, "organizations/1"),
+		dlp:     dlp.NewServer(store.NewMemory()),
 		// The Backup and DR page (#1433) reads the Backup and DR server.
 		backupdr: backupdr.NewServer("127.0.0.1:0", nil, ""),
 		// Document AI and Speech-to-Text (#1930) read the local AI
