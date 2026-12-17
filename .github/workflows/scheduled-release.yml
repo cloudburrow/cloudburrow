@@ -98,12 +98,19 @@ jobs:
           SHA: ${{ steps.plan.outputs.sha }}
           REASON: ${{ steps.plan.outputs.reason }}
           RETRY: ${{ steps.plan.outputs.retry }}
+          SKIPPED: ${{ steps.plan.outputs.skipped }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
         run: |
           set -eu
           {
             echo "## Scheduled release"
             echo
+            # A stale tag that was never released (#3062): left in place,
+            # and the next version carries its entries.
+            if [ -n "${SKIPPED}" ]; then
+              echo "**Skipped ${SKIPPED}**: tagged but never released, and left in place; the next version released carries its entries."
+              echo
+            fi
             if [ "${BLOCKED}" = true ]; then
               echo "**Blocked**: ${TAG} at \`${SHA}\` cannot be released. ${REASON}."
             elif [ "${RELEASE}" != true ]; then
