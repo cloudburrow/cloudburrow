@@ -1041,6 +1041,9 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Memorystore for Redis: a self-service maintenance no longer leaves an empty snapshot file in the new server
+  pod. The copy reads exactly the file's size and keeps kubectl's stdin open until the exec ends, so the
+  close of stdin can no longer overtake the data (#3124).
 - BigQuery: `CREATE OR REPLACE TABLE` on an existing table is never seen half done. A query that arrives while
   the old table is being replaced reads the old table or the new one, never "Not found" (#3122).
 - Console: Export model on a BigQuery model page starts the extract job and closes the dialog while the job
