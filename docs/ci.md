@@ -696,6 +696,21 @@ of the standard library's (250 CPU seconds); no package outside the module is co
 `make vet` on macOS only; Linux vets in `check`, inside 10 minutes. Both jobs run on pushes only,
 as `check`'s macOS row does. `TestVetWarmGroupsCoverEveryDependencyOnce` checks the groups and
 the jobs.
+
+**One Go patch release for a warm cache and its consumer** (#3098). Go's build cache is keyed on
+the exact compiler, so a cache built by go1.27.4 is a total miss for go1.27.5. With `go-version:
+"1.27"` and `check-latest: false` setup-go took whatever 1.27 the runner image held, and a new
+image reaches a runner fleet over days. In main run 50020775565 the three `build-warm-macos` jobs
+got go1.27.4 and `build-macos` go1.27.5: its `make build` compiled everything cold and ran out its
+15 minutes (13 minutes of `go build`, cancelled). It took 4m47s in run 49971900372, all four on
+go1.27.4, and 7m07s in 49995044167, where one of the three caches matched its Go. `vet-warm`,
+`race-warm` and the Linux runners mixed patches the same way (go1.26.11 and go1.26.12 in one
+run). The `go-versions` job now picks the newest patch of 1.26 and 1.27 once a run (setup-go with
+`check-latest: true`), and `vet-warm`, `vet`, `race-warm`, `race-binaries`, `build-warm-macos`
+and `build-macos` set up exactly that one, downloading it when their image holds another. Each
+warm job uploads the `go env GOVERSION` it built with beside its cache, and its consumer fails at
+the merge, naming both, if they differ, rather than compiling cold until the job's timeout.
+`TestWarmCacheJobsShareOneGoPatch` checks the wiring.
 **The Cloud SQL ephemeral nightly, in parts too** (#2276). `nightly-sql-ephemeral.yml` follows the
 same rule: its five shard jobs took 44 to 167 minutes (nightly run 46162008268), and the dataflow
 one reached go test's 120-minute deadline. It builds the CLI and the test binaries once (`build`,
