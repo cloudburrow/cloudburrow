@@ -465,11 +465,11 @@ type telemetryState struct {
 	perT    map[latKey]*Histogram
 	// exA, exQ and exT are the executions' figures (#2261).
 	exA, exQ, exT map[latKey]*ExecStat
-	// reading counts the log reads in progress (readLogNamed), and
-	// shown is the executions' figures as they were when the first
-	// began: what the readings give until the read has its queries'
-	// texts (#3080).
-	reading int
+	// shown is the executions' figures as they were when a log read
+	// began (shownAt, zero when the readings are the live figures): what
+	// the readings give until the queries it saw have their texts
+	// (readLogNamed, #3080).
+	shownAt time.Time
 	shown   [3][]ExecStat
 	tags    map[string]Tags
 	queries map[int64]string
@@ -819,6 +819,10 @@ func (s *Server) collect(st *telemetryState) {
 		// The log's disk bound every second, between reads: a burst
 		// writes hundreds of MB a second (#2659).
 		fail(s.boundLog(ctx, pgLogSource{c: conn}, st))
+		// The texts a log read did not get yet (readLogNamed).
+		if st.holding() {
+			s.nameQueries(ctx, conn, st)
+		}
 	}
 	if tick%planTuneEvery == 2 {
 		s.tunePlans(ctx, conn, st)
@@ -875,42 +879,65 @@ func (s *Server) CatchUpLog(ctx context.Context, name string) {
 	}
 }
 
+// namedWait bounds how long the readings keep a log read's executions
+// back for their queries' texts (readLogNamed): a query whose text
+// pg_stat_statements no longer has is then given without it.
+const namedWait = 10 * time.Second
+
 // readLogNamed reads the server's log (readLog) and then the texts of the
 // queries just seen, so their per-query series carry their querystring
-// from the start (#2261). Until the texts are read, the readings give
-// the executions as they were before the read (#3080): a sample taken
-// between the two had a new query's executions in its per-tag and
-// aggregate figures while its per-query ones, not named yet, waited for
-// a later sample, and a reader saw the tagged SELECT's rows but no
+// from the start (#2261). Until those texts are read (the collector's
+// next ticks read them again, nameQueries) the readings give the
+// executions as they were before the read (#3080), for up to namedWait:
+// a sample taken while a new query had no text yet had its executions in
+// its per-tag and aggregate figures while its per-query ones waited for a
+// later sample, and a reader saw the tagged SELECT's rows but no
 // per-query rows at all (perquery/row_count: SELECT 0, INSERT 0).
 func (s *Server) readLogNamed(ctx context.Context, c *pgx.Conn, st *telemetryState) error {
-	st.beginNamedRead()
-	defer st.endNamedRead()
+	st.beginNamedRead(time.Now())
 	err := s.readLog(ctx, c, st)
-	if ids := st.unnamedQueries(); len(ids) > 0 {
-		s.readQueryTexts(ctx, c, st, ids...)
-	}
+	s.nameQueries(ctx, c, st)
 	return err
 }
 
-// beginNamedRead has the readings give the executions' figures as they
-// are now until endNamedRead (readLogNamed).
-func (st *telemetryState) beginNamedRead() {
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	if st.reading == 0 {
-		st.shown = [3][]ExecStat{execStats(st.exA), execStats(st.exQ), execStats(st.exT)}
+// nameQueries reads the texts of the queries executed with none yet, and
+// gives the readings the live figures once all have theirs (or namedWait
+// is over).
+func (s *Server) nameQueries(ctx context.Context, c *pgx.Conn, st *telemetryState) {
+	if ids := st.unnamedQueries(); len(ids) > 0 {
+		s.readQueryTexts(ctx, c, st, ids...)
 	}
-	st.reading++
+	st.endNamedRead(time.Now())
 }
 
-func (st *telemetryState) endNamedRead() {
+// beginNamedRead has the readings give the executions' figures as they
+// are at now, unless they already give earlier ones, until endNamedRead
+// lets them go (readLogNamed).
+func (st *telemetryState) beginNamedRead(now time.Time) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	st.reading--
-	if st.reading == 0 {
-		st.shown = [3][]ExecStat{}
+	if st.shownAt.IsZero() {
+		st.shown = [3][]ExecStat{execStats(st.exA), execStats(st.exQ), execStats(st.exT)}
+		st.shownAt = now
 	}
+}
+
+// endNamedRead has the readings give the live figures again once every
+// query executed has its text, or the figures were held namedWait by now.
+func (st *telemetryState) endNamedRead(now time.Time) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.shownAt.IsZero() || len(st.unnamedLocked()) > 0 && now.Sub(st.shownAt) < namedWait {
+		return
+	}
+	st.shown, st.shownAt = [3][]ExecStat{}, time.Time{}
+}
+
+// holding is whether the readings give held figures (readLogNamed).
+func (st *telemetryState) holding() bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return !st.shownAt.IsZero()
 }
 
 // execStats are m's figures, copies, in a stable order.
@@ -930,6 +957,11 @@ func execStats(m map[latKey]*ExecStat) []ExecStat {
 func (st *telemetryState) unnamedQueries() []int64 {
 	st.mu.Lock()
 	defer st.mu.Unlock()
+	return st.unnamedLocked()
+}
+
+// unnamedLocked is unnamedQueries; the caller holds st.mu.
+func (st *telemetryState) unnamedLocked() []int64 {
 	seen := map[int64]bool{}
 	var out []int64
 	for k := range st.exQ {
@@ -2627,7 +2659,7 @@ func (s *Server) NodeTelemetry(name string, node int) Telemetry {
 	}
 	out.Aggregate, out.PerQuery, out.PerTag = conv(st.agg), conv(st.perQ), conv(st.perT)
 	out.Executions = st.logsRead
-	if st.reading > 0 {
+	if !st.shownAt.IsZero() {
 		// A log read in progress: the figures before it (readLogNamed).
 		out.AggregateExec, out.PerQueryExec, out.PerTagExec = st.shown[0], st.shown[1], st.shown[2]
 	} else {

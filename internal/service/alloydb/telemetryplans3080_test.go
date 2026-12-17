@@ -3,6 +3,7 @@ package alloydb
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/components"
 )
@@ -116,13 +117,15 @@ func TestBackgroundWorkersLeftOut3080(t *testing.T) {
 	}
 }
 
-// TestReadingsWaitForTheQueriesTexts3080 (#3080): while a log read is in
-// progress (its lines taken, its queries' texts not read yet), the
-// readings give the executions as they were before it, so a sample never
-// has a new query's per-tag and aggregate rows without its per-query
-// ones; once the texts are read, it has all of them, named. A local run
-// read "perquery/row_count: SELECT 0, INSERT 0" beside the tagged
-// SELECT's per-tag rows.
+// TestReadingsWaitForTheQueriesTexts3080 (#3080): from a log read's
+// start until the queries it saw have their texts, the readings give the
+// executions as they were before it, so a sample never has a new query's
+// per-tag and aggregate rows without its per-query ones; once the texts
+// are read (the read itself, or a later tick's), it has all of them,
+// named; and a text that never comes holds them no longer than
+// namedWait. A local run read "perquery/row_count: SELECT 0, INSERT 0"
+// beside the tagged SELECT's per-tag rows, the per-query rows there ten
+// seconds later.
 func TestReadingsWaitForTheQueriesTexts3080(t *testing.T) {
 	st := testState(defaultInsights())
 	st.explain = insightsExplain
@@ -134,6 +137,11 @@ func TestReadingsWaitForTheQueriesTexts3080(t *testing.T) {
 		st.observeRecord(logRecord("10.0.0.7", "s1", `duration: 0.100 ms  insights plan:
 {"Query Text": "`+tagged+`", "Plan": {"Node Type": "Index Scan", "Actual Rows": 5, "Actual Loops": 1}}`, queryID), "alloydbadmin")
 		st.observeRecord(logRecord("10.0.0.7", "s1", "duration: 0.200 ms  execute <unnamed>: "+tagged, queryID), "alloydbadmin")
+	}
+	name := func(id int64) {
+		st.mu.Lock()
+		defer st.mu.Unlock()
+		st.queries[id] = "SELECT name FROM e2e_items WHERE id <= $1"
 	}
 	rows := func(tel Telemetry) (tag, query int64) {
 		for _, e := range tel.PerTagExec {
@@ -147,31 +155,44 @@ func TestReadingsWaitForTheQueriesTexts3080(t *testing.T) {
 		}
 		return tag, query
 	}
-	// A first execution, read and named.
-	st.beginNamedRead()
+	check := func(when string, tag, query int64) {
+		t.Helper()
+		if gt, gq := rows(s.TelemetryOf(st.instance.Name)); gt != tag || gq != query {
+			t.Fatalf("%s: per tag %d, per query %d, want %d and %d", when, gt, gq, tag, query)
+		}
+	}
+	t0 := time.Date(2026, 12, 17, 7, 2, 45, 0, time.UTC)
+	// A first read, its query named by the read itself.
+	st.beginNamedRead(t0)
 	run(41)
-	if tag, query := rows(s.TelemetryOf(st.instance.Name)); tag != 0 || query != 0 {
-		t.Fatalf("during the first read: per tag %d, per query %d, want neither", tag, query)
-	}
-	st.mu.Lock()
-	st.queries[41] = "SELECT name FROM e2e_items WHERE id <= $1"
-	st.mu.Unlock()
-	st.endNamedRead()
-	if tag, query := rows(s.TelemetryOf(st.instance.Name)); tag != 5 || query != 5 {
-		t.Fatalf("after the first read: per tag %d, per query %d, want 5 and 5", tag, query)
-	}
-	// A second read: its lines in, the texts not read yet.
-	st.beginNamedRead()
+	check("during the first read", 0, 0)
+	name(41)
+	st.endNamedRead(t0.Add(time.Second))
+	check("after the first read", 5, 5)
+	// A second read whose new query's text is not there yet: held, and
+	// still held after a later tick that does not find it either.
+	st.beginNamedRead(t0.Add(5 * time.Second))
 	run(41)
 	run(42)
-	if tag, query := rows(s.TelemetryOf(st.instance.Name)); tag != 5 || query != 5 {
-		t.Fatalf("during the second read: per tag %d, per query %d, want the first read's 5 and 5", tag, query)
-	}
-	st.mu.Lock()
-	st.queries[42] = "/*application='e2e-shop'*/ SELECT name FROM e2e_items WHERE id <= $1"
-	st.mu.Unlock()
-	st.endNamedRead()
-	if tag, query := rows(s.TelemetryOf(st.instance.Name)); tag != 15 || query != 15 {
-		t.Fatalf("after the second read: per tag %d, per query %d, want 15 and 15", tag, query)
+	st.endNamedRead(t0.Add(6 * time.Second))
+	check("after the second read, query 42 not named", 5, 5)
+	st.endNamedRead(t0.Add(7 * time.Second))
+	check("a tick later, query 42 not named", 5, 5)
+	// A third read meanwhile keeps the figures of before the second.
+	st.beginNamedRead(t0.Add(8 * time.Second))
+	run(41)
+	st.endNamedRead(t0.Add(8 * time.Second))
+	check("after the third read", 5, 5)
+	name(42)
+	st.endNamedRead(t0.Add(9 * time.Second))
+	check("once query 42 is named", 20, 20)
+	// A text that never comes: held namedWait at most.
+	st.beginNamedRead(t0.Add(20 * time.Second))
+	run(43)
+	st.endNamedRead(t0.Add(20*time.Second + namedWait - time.Millisecond))
+	check("query 43 not named, within namedWait", 20, 20)
+	st.endNamedRead(t0.Add(20*time.Second + namedWait))
+	if tag, _ := rows(Telemetry{PerTagExec: s.TelemetryOf(st.instance.Name).PerTagExec}); tag != 25 {
+		t.Fatalf("after namedWait: per tag %d, want 25", tag)
 	}
 }
