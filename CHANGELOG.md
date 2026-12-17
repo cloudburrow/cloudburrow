@@ -913,6 +913,13 @@ released only on the maintainer's go, by scheduled-release.yml with `version: v1
 
 ### Fixed
 
+- Cloud SQL for MySQL 8.4: an instance with `skip_character_set_client_handshake` on starts again (#3047). The flag
+  was passed to mysqld as `--skip-character-set-client-handshake`, an option MySQL removed in 8.3.0, so the 8.4
+  server failed to start; Google lists the flag for every MySQL version, 8.4 included. It is no longer passed to
+  mysqld 8.4: while it is on, the server's front gives each session the server's own `character_set_client`,
+  `collation_connection` and `character_set_results` once it is signed in and again after each `COM_CHANGE_USER`,
+  as mysqld 8.0 does with the option, so the character set a client asks for in its handshake is ignored and a later
+  `SET NAMES` still applies. MySQL 8.0 is unchanged: its mysqld still takes the option itself.
 - Console terminal: a newly opened drawer tab no longer sometimes says "Reattached" in place of "Connected"
   (#3010). The shell starts sending output as soon as it opens, and when its first prompt arrived before the tab
   attached, the console counted that waiting output as a resume. Only a later attach to the same shell, by its
