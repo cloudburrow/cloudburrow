@@ -360,7 +360,13 @@ not fit is split:
     `timeout-minutes` (13.5 minutes in a 15-minute job), it prints an `::error` naming the step's
     running tests (or, with none, that the hang is outside them), the step's process tree, sends
     `SIGQUIT` to its Go test binaries (each prints every goroutine's stack) and then stops the
-    step, so the log, the egress block's logs and the diagnostics always upload. `JOB_DEADLINE` is
+    step, so the log, the egress block's logs and the diagnostics always upload. It stops all of
+    the step (#3140): its processes are those under the step's shell and those carrying the
+    step's tag (`WATCHDOG_TAG_<id>=1`, exported by `watchdog_start`, found in `/proc` or by
+    `ps -E`), so one reparented to PID 1 is still found; they are frozen with `SIGSTOP` sweep after
+    sweep, then killed together, so none forks on its way out, and the watchdog ends only when
+    none is left holding the step's output. Main run 50162727119's `repo-2` waited until the job's
+    watchdog on a descendant of `TestWatchdogStopsAHungStep2620`'s step that held its output pipe. `JOB_DEADLINE` is
     30 seconds earlier, so `go test`'s own `-timeout` names the hung test first; `left`, the
     timeout every step gives `go test`, never runs past `STEP_DEADLINE` less 20 seconds. The 90
     seconds cover the watchdog's own stop (at most 20 s) and the failure path's steps, which took
