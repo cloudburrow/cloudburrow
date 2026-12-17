@@ -699,13 +699,14 @@ settings' `dataCacheConfig` (MySQL Enterprise Plus only) and Hyperdisk Balanced'
 
 Built (#3041, part): Dataplex Universal Catalog's API v1 (`google.cloud.dataplex.v1`) over gRPC and
 JSON on the Resource Manager port: lakes, zones and assets (`DataplexService`) through long-running
-operations, their actions, and the metadata API's entities and partitions (`MetadataService`); IAM
-enforcement; the console's Manage lakes page; the Dataflow templates `Dataplex_File_Format_Conversion`
+operations, their actions, the metadata API's entities and partitions (`MetadataService`), and data
+quality and data profile scans of BigQuery tables (`DataScanService`, #3064); IAM enforcement; the
+console's Manage lakes and data scan pages; the Dataflow templates `Dataplex_File_Format_Conversion`
 and `Dataplex_JDBC_Ingestion`.
 
 | Gap | Why open | Size |
 |---|---|---|
-| `DataScanService` (data quality and data profiling scans) answers 501 (#3064) | not built yet | L |
+| Data discovery and data documentation scans, rule templates and catalog-based rules, and publishing scan results to the catalog answer 501: they need the catalog (#3064, #3065) | not built yet | M |
 | The Universal Catalog (`CatalogService`: entry groups, entries, aspect and entry types, metadata jobs, search), `DataTaxonomyService`, `BusinessGlossaryService`, `DataProductService` and `CmekService` answer 501 (#3065) | not built yet | L |
 | Discovery (a zone or asset whose discovery spec is enabled is refused), tasks and jobs, content, the lake metastore, and Dataplex's Locations answer 501 (#3066) | not built yet | L |
 | `Dataplex_BigQuery_to_GCS` is not offered: its launcher reads BigQuery's `DATASET.__TABLES__` meta-table, which the instance's BigQuery does not answer (#3067) | no emulator support | M |

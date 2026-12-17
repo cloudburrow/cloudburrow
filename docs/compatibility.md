@@ -4265,14 +4265,14 @@ the model is in [backupdr.md](backupdr.md).
 
 ## Dataplex Universal Catalog — `google.cloud.dataplex.v1`
 
-**Built** (#3041, part). Dataplex Universal Catalog's API v1 (`dataplex.googleapis.com`), served in the
+**Built** (#3041, part; data scans #3064). Dataplex Universal Catalog's API v1 (`dataplex.googleapis.com`), served in the
 CLI process on the Resource Manager port (`--port-resourcemanager`, default `9007`), gRPC and JSON,
 always, as Resource Manager is; its long-running operations go through that port's one Operations
 service. Pass the Resource Manager endpoint to `option.WithEndpoint` (`cloud.google.com/go/dataplex/apiv1`,
 gRPC or REST). A Dataflow job's launcher and workers reach it at `dataplex.googleapis.com:443` through
 the job's relay, which takes the gzip-encoded bodies Google's Java API client sends. Per-method status
-is generated in [coverage/dataplex.md](coverage/dataplex.md); the open work is #3064, #3065, #3066 and
-#3067. Google's pages, re-read 2026-12-16: the v1 protos' comments (the REST reference's text,
+is generated in [coverage/dataplex.md](coverage/dataplex.md); the open work is #3065, #3066 and #3067
+(and #3064's catalog-bound scans). Google's pages, re-read 2026-12-16: the v1 protos' comments (the REST reference's text,
 <https://docs.cloud.google.com/dataplex/docs/reference/rest>),
 <https://docs.cloud.google.com/dataplex/docs/create-lake>,
 <https://docs.cloud.google.com/dataplex/docs/iam-permissions>.
@@ -4282,7 +4282,8 @@ is generated in [coverage/dataplex.md](coverage/dataplex.md); the open work is #
 | Lakes, zones and assets: `DataplexService.CreateLake`, `GetLake`, `ListLakes`, `UpdateLake`, `DeleteLake`, `ListLakeActions`, `CreateZone`, `GetZone`, `ListZones`, `UpdateZone`, `DeleteZone`, `ListZoneActions`, `CreateAsset`, `GetAsset`, `ListAssets`, `UpdateAsset`, `DeleteAsset`, `ListAssetActions` | **Verified** | `TestDataplexLakesZonesAssets` (official Go client, gRPC and REST), `TestDataplexLakesThroughTheConsole`. A lake, a raw and a curated zone, and a Cloud Storage bucket and a BigQuery dataset asset are made through operations the client waits on, read with their asset counts, listed, updated by mask and deleted children first. Google's documented refusals: a taken ID, a reserved (`default`, `global-temp`) or taken zone ID, a zone without a type, a bucket or dataset already in an asset, an update without a mask, a lake that still has zones and a zone that still has assets. |
 | Entities and partitions: `MetadataService.CreateEntity`, `GetEntity`, `ListEntities`, `UpdateEntity`, `DeleteEntity`, `CreatePartition`, `GetPartition`, `ListPartitions`, `DeletePartition` | **Verified** | `TestDataplexEntitiesPartitions`, `TestDataflowProvidedDataplex`. A table entity on a bucket asset, read in its FULL view with its schema and listed without, filtered by asset and data path; updated and deleted with its etag (a stale etag ABORTED, a change in the number of partition fields INVALID_ARGUMENT with the message Google's templates quote); partitions created (taken values refused with an HTTP 400 that says "already exists", which the templates rely on), listed by a filter, read and deleted. |
 | Discovery (a zone or asset whose discovery spec is enabled), tasks and jobs, content, environments and sessions | **Unimplemented** (501) | #3066. |
-| `DataScanService` | **Unimplemented** (501) | #3064. |
+| Data quality and data profile scans: `DataScanService.CreateDataScan`, `GetDataScan`, `ListDataScans`, `UpdateDataScan`, `DeleteDataScan`, `RunDataScan`, `GetDataScanJob`, `ListDataScanJobs`, `CancelDataScanJob`, `GenerateDataQualityRules` | **Verified** | `TestDataplexDataQualityScans`, `TestDataplexDataProfileScans`, `TestDataplexDataScansThroughTheConsole` (#3064; official Go client, gRPC and JSON, and `cloud.google.com/go/bigquery`). Scans of BigQuery tables run on the instance's BigQuery: every rule kind (null, range, set, regex, uniqueness, statistic, SQL row, SQL aggregate, SQL assertion with a debug query) with its counts, verdict and failing rows query; row filters, sampling and incremental scans; results and profiles exported to a BigQuery table; a notification report mailed when the score is under its threshold; on-demand, one-time (deleted its TTL after completing) and cron-scheduled scans; data profiles (null and distinct ratios, top values, string lengths, numeric statistics and quartiles) and the rules `GenerateDataQualityRules` recommends from them. |
+| Data discovery and data documentation scans, rule templates and catalog-based rules, publishing scan results to the catalog | **Unimplemented** (501) | #3064 (they need the catalog, #3065). |
 | `CatalogService`, `DataTaxonomyService`, `BusinessGlossaryService`, `DataProductService`, `CmekService` | **Unimplemented** (501) | #3065. |
 
 ## Datastream — `google.cloud.datastream.v1`

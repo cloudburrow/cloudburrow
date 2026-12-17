@@ -91,7 +91,7 @@ merged test drives it through an official Google Cloud client library or tool, a
 implemented-but-undriven operations are listed as such. [docs/status.md](docs/status.md) is the
 one-page version, [docs/gaps.md](docs/gaps.md) lists every remaining gap, and
 [docs/coverage](docs/coverage/README.md) lists every RPC of every served API with its status,
-generated from the proto surface: 3,835 of 4,286 methods Verified across 84 API surfaces.
+generated from the proto surface: 3,845 of 4,286 methods Verified across 84 API surfaces.
 
 ## Using gcloud with no Google login
 
@@ -182,7 +182,7 @@ Every RPC and REST method of Google's surface for each API CloudBurrow serves, f
 opt-in whose licence only you may accept, so its tests never run on CI). Each service's page lists its
 501 methods and why.
 
-**4286 methods: 3833 tested, 451 501, 2 licence-gated, 0 missing.**
+**4286 methods: 3843 tested, 441 501, 2 licence-gated, 0 missing.**
 
 | API | Methods | Tested | 501 | Licence-gated | Missing |
 |---|---|---|---|---|---|
@@ -235,7 +235,7 @@ opt-in whose licence only you may accept, so its tests never run on CI). Each se
 | [Cloud Identity API (v1)](docs/surface/cloudidentity.md) | 70 | 70 | 0 | 0 | 0 |
 | [Cloud Asset Inventory API (v1)](docs/surface/cloudasset.md) | 23 | 23 | 0 | 0 | 0 |
 | [Cloud Quotas API (v1)](docs/surface/cloudquotas.md) | 8 | 8 | 0 | 0 | 0 |
-| [Dataplex Universal Catalog API (v1)](docs/surface/dataplex.md) | 130 | 27 | 103 | 0 | 0 |
+| [Dataplex Universal Catalog API (v1)](docs/surface/dataplex.md) | 130 | 37 | 93 | 0 | 0 |
 | [Cloud Billing API and Budget API (v1)](docs/surface/billing.md) | 18 | 18 | 0 | 0 | 0 |
 | [Sensitive Data Protection (DLP API v2)](docs/surface/dlp.md) | 60 | 14 | 46 | 0 | 0 |
 | [Site Verification API (v1)](docs/surface/siteverification.md) | 7 | 7 | 0 | 0 | 0 |

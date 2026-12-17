@@ -22,7 +22,7 @@ fails when these pages or README.md's support matrix are stale, when a method is
 [`tools/surface/baseline.tsv`](../../tools/surface/baseline.tsv) does not list, and when the baseline
 lists a method that is no longer missing or gained one: the baseline only shrinks.
 
-**4286 methods: 3833 tested, 451 501, 2 licence-gated, 0 missing.**
+**4286 methods: 3843 tested, 441 501, 2 licence-gated, 0 missing.**
 
 | Service | Methods | Tested | 501 | Licence-gated | Missing |
 |---|---|---|---|---|---|
@@ -75,7 +75,7 @@ lists a method that is no longer missing or gained one: the baseline only shrink
 | [Cloud Identity API (v1)](cloudidentity.md) | 70 | 70 | 0 | 0 | 0 |
 | [Cloud Asset Inventory API (v1)](cloudasset.md) | 23 | 23 | 0 | 0 | 0 |
 | [Cloud Quotas API (v1)](cloudquotas.md) | 8 | 8 | 0 | 0 | 0 |
-| [Dataplex Universal Catalog API (v1)](dataplex.md) | 130 | 27 | 103 | 0 | 0 |
+| [Dataplex Universal Catalog API (v1)](dataplex.md) | 130 | 37 | 93 | 0 | 0 |
 | [Cloud Billing API and Budget API (v1)](billing.md) | 18 | 18 | 0 | 0 | 0 |
 | [Sensitive Data Protection (DLP API v2)](dlp.md) | 60 | 14 | 46 | 0 | 0 |
 | [Site Verification API (v1)](siteverification.md) | 7 | 7 | 0 | 0 | 0 |
