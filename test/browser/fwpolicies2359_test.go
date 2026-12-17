@@ -68,9 +68,18 @@ func TestFirewallPoliciesThroughTheBrowser2359(t *testing.T) {
 	p.waitFor(`document.querySelector("#view").textContent.includes("Network context: Intra-VPC")`)
 	p.clickText("#view button", "Associate")
 	p.submitForm(map[string]string{"network": "default"}, "network")
-	// The Associations tab.
-	p.waitFor(`[...document.querySelectorAll("#view [role=tab], #view .tabs a, #view .tabs button")].some((e) => e.textContent.trim() === "Associations")`)
-	p.eval(`(() => { [...document.querySelectorAll("#view [role=tab], #view .tabs a, #view .tabs button")].find((e) => e.textContent.trim() === "Associations").click(); return true; })()`, nil)
+	// The Associations tab. The policy's page had it before Associate was
+	// sent, so its presence says nothing of the association: once the
+	// action answers, the dialog closes and the page is drawn again, its
+	// tabs replaced by the loading skeleton until the policy has been read
+	// again. A tab looked up and clicked in one step while that redraw was
+	// under way was not there (main run 49971900372: "Cannot read
+	// properties of undefined (reading 'click')", #3081). So the test waits
+	// for the dialog to close and the page to settle, and clicks the tab
+	// with clickText, which waits for it and looks it up again after a
+	// redraw.
+	p.waitFor(`document.querySelector(".modal.is-open") === null && ` + settled)
+	p.clickText("#view [role=tab], #view .tabs a, #view .tabs button", "Associations")
 	p.waitFor(`document.querySelector("#view").textContent.includes("network-default")`)
 
 	p.navigate("/networking/networks/list/default" + q)
