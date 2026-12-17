@@ -126,7 +126,8 @@ func startDirect(cfg *rest.Config, namespace, pod, listenAddr string, local, rem
 	ln, err := portrange.Listen("tcp", addr) // a port chosen from the range (freePort)
 	if err != nil {
 		writeLine(stderr, "Unable to listen on port %d: unable to listen on %s: %v", local, addr, err)
-		p := &directProcess{done: make(chan struct{}), err: err}
+		// Ended already: a Kill after the Wait closes nothing twice.
+		p := &directProcess{done: make(chan struct{}), err: err, ended: true}
 		close(p.done)
 		return p, nil
 	}
@@ -141,11 +142,12 @@ func startDirect(cfg *rest.Config, namespace, pod, listenAddr string, local, rem
 			Subprotocols:     []string{portForwardProtocol},
 			WriteBufferSize:  directChunk + 1,
 		},
-		remote: remote,
-		stderr: stderr,
-		ln:     ln,
-		local:  map[net.Conn]struct{}{},
-		done:   make(chan struct{}),
+		remote:        remote,
+		halfCloseIdle: directHalfCloseIdle,
+		stderr:        stderr,
+		ln:            ln,
+		local:         map[net.Conn]struct{}{},
+		done:          make(chan struct{}),
 	}
 	if cfg.Proxy != nil {
 		p.dialer.Proxy = cfg.Proxy
@@ -168,9 +170,12 @@ type directProcess struct {
 	header http.Header
 	dialer *websocket.Dialer
 	remote int
-	stderr io.Writer
-	ln     net.Listener
-	done   chan struct{}
+	// halfCloseIdle is directHalfCloseIdle when the tunnel started: its
+	// sessions read it while a test may set the variable for the next.
+	halfCloseIdle time.Duration
+	stderr        io.Writer
+	ln            net.Listener
+	done          chan struct{}
 
 	mu    sync.Mutex
 	ended bool
@@ -392,11 +397,6 @@ func (p *directProcess) carry(c net.Conn) {
 			_ = tc.CloseWrite()
 		}
 	case <-localDone:
-		if !localEOF {
-			// The client reset its connection, or the session would not
-			// take its bytes: nothing more to carry.
-			break
-		}
 		// The client half-closed: it is done sending, and reads on (#2537).
 		// What the pod sends still reaches it, for as long as the pod
 		// sends, until the pod's side ends, as through a TCP connection.
@@ -407,17 +407,33 @@ func (p *directProcess) carry(c net.Conn) {
 		// containerd ends with the whole connection a second later. A pod
 		// silent for directHalfCloseIdle ends the session, as containerd's
 		// grace (socat's -t) would.
-		idle := time.NewTimer(directHalfCloseIdle)
-	halfClosed:
+		//
+		// Or the client reset its connection (or the session would not
+		// take its bytes): nothing more reaches it, but the pod's verdict
+		// on the session may still be on its way. A stream the pod refused
+		// (nothing listening, the pod or its sandbox gone) is reported on
+		// the error channel only after the session opened, and kubectl
+		// waits for that channel's end whatever its client did. Closing
+		// the session at once lost the refusal, and the tunnel stayed up
+		// on a pod that refuses every connection, where it has to end for
+		// the supervisor to bind again (#3107). So the session waits for
+		// the pod's side to end here too, as long as for a half-close;
+		// anything the pod sends says its backend took the connection, and
+		// there is no refusal to wait for.
+		idle := time.NewTimer(p.halfCloseIdle)
+	clientDone:
 		for {
 			select {
 			case <-remoteDone:
-				break halfClosed
+				break clientDone
 			case <-podSent:
+				if !localEOF {
+					break clientDone
+				}
 				// Go 1.23 timers: Reset leaves no stale tick to drain.
-				idle.Reset(directHalfCloseIdle)
+				idle.Reset(p.halfCloseIdle)
 			case <-idle.C:
-				break halfClosed
+				break clientDone
 			}
 		}
 		idle.Stop()
