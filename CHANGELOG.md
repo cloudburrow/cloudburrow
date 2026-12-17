@@ -1041,6 +1041,9 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Memorystore cluster mode with in-transit encryption: while a replaced node drains, the node its address
+  leads to presents a certificate that also names the old node's cluster IP and Service names, so a client
+  that verifies the server's name connects; the names are dropped when the drain ends (#3138).
 - CI: the watchdog stops every process of a hung step, including ones that left its process tree, and exits
   only when none is left, so a leaked output pipe can no longer hang the step past its deadline (#3140).
 - Memorystore cluster mode: a replaced node's in-cluster Service address also drains to a node of its shard for
