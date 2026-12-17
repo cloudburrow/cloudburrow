@@ -339,7 +339,11 @@ func (s *Server) del(k string) error {
 func (s *Server) ResetProject(project string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if project != "" {
+	// Resources are keyed by project ID. A number is resolved to its ID; an
+	// ID is used as given, without asking Resource Manager, which would
+	// register it: a purge resets a project after its record is gone
+	// (#3086).
+	if _, err := strconv.ParseInt(project, 10, 64); err == nil && project != "" {
 		if p, err := s.project(project); err == nil {
 			project = p
 		}
