@@ -84,6 +84,8 @@ var compatSections = map[string]string{
 	"billing": "## Cloud Billing — `google.cloud.billing.v1` and `google.cloud.billing.budgets.v1`",
 	// #2571, on the Resource Manager port.
 	"dlp": "## Sensitive Data Protection — `google.privacy.dlp.v2`",
+	// #3041, on the Resource Manager port.
+	"dataplex": "## Dataplex Universal Catalog — `google.cloud.dataplex.v1`",
 	// The Observability API (#2117), named by discovery ID.
 	"observability": "## Observability API — `observability` v1",
 	// Cloud DNS (#2350), named by whole discovery ID.

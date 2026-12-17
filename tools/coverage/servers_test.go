@@ -64,6 +64,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/dataform"
 	"github.com/cloudburrow/cloudburrow/internal/service/datalineage"
 	"github.com/cloudburrow/cloudburrow/internal/service/datamigration"
+	"github.com/cloudburrow/cloudburrow/internal/service/dataplex"
 	"github.com/cloudburrow/cloudburrow/internal/service/dataproc"
 	"github.com/cloudburrow/cloudburrow/internal/service/datastream"
 	"github.com/cloudburrow/cloudburrow/internal/service/datatransfer"
@@ -306,6 +307,11 @@ func TestTheRegistryMatchesTheServers(t *testing.T) {
 	billingpb.RegisterCloudCatalogServer(srv, &billing.Catalog{})
 	budgetspb.RegisterBudgetServiceServer(srv, bill.Budgets())
 	dlp.NewServer(store.NewMemory()).Register(srv)
+	// Dataplex (#3041): every service its server registers, the ones not
+	// served yet answering UNIMPLEMENTED by method.
+	for _, i := range dataplex.NewServer(store.NewMemory(), nil).Services() {
+		srv.RegisterService(i.Desc, i.Impl)
+	}
 	quotas := cloudquotas.NewServer(store.NewMemory(), nil, nil)
 	cloudquotaspb.RegisterCloudQuotasServer(srv, quotas)
 	cloudquotaspb.RegisterQuotaAdjusterSettingsManagerServer(srv, quotas.Adjuster())
