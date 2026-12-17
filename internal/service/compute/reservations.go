@@ -771,7 +771,9 @@ func (s *Server) consumeReservationLocked(project, zone string, o obj, aff obj) 
 		// available resources in specified reservations [NAME]."
 		// (troubleshooting-vm-creation). Its text for a reservation that
 		// does not exist or is not shared with the project is UNVERIFIED
-		// (not published, 2026-12-16): the same, with the reason.
+		// (re-read 2026-12-16: docs.cloud.google.com/compute/docs/
+		// troubleshooting/troubleshooting-vm-creation does not publish it):
+		// the same, with the reason.
 		v := strs(aff, "values")[0]
 		rel := specificReservationRel(project, zone, v)
 		refuse := func(why string) error {

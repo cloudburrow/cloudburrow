@@ -21,8 +21,10 @@ import (
 // reservation's page with Resize, Edit (the shared projects), Edit service
 // sharing settings, Edit auto-delete time, the consumption type and
 // Delete. Future reservations, commitments and group placement policies
-// are not served (UNVERIFIED: the list's columns besides Name; these
-// follow gcloud's NAME, IN_USE_COUNT, COUNT, ZONE, SHARE_TYPE).
+// are not served (UNVERIFIED, re-read 2026-12-16: the list's columns
+// besides Name, Assured count and Linked commitment are not published in
+// docs.cloud.google.com/compute/docs/instances/reservations-view; these
+// follow its gcloud list's NAME, IN_USE_COUNT, COUNT, ZONE, SHARE_TYPE).
 type computeReservationsProvider struct{ computeScreen }
 
 func (computeReservationsProvider) ID() string    { return "compute-reservations" }
