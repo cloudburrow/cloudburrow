@@ -283,6 +283,10 @@ type clusters struct {
 	// discFailed are the clusters whose discovery endpoint did not open,
 	// logged once.
 	discFailed map[string]bool
+	// unserving are, by cluster name, the servers of its nodes the last
+	// health check found not serving: no answer, or a new identity not yet
+	// rejoined. The discovery endpoint tries them last (#3193).
+	unserving map[string]map[string]bool
 	// autoSynced is what each Valkey instance last asked service
 	// connectivity automation for (pscauto.go, #2543), by name.
 	autoSynced map[string]string
@@ -803,7 +807,9 @@ func (r *clusterRecord) spec(server string) Spec {
 	// configurations), so the service's own setting applies. With "yes"
 	// every node refused every key (CLUSTERDOWN) while one shard was down.
 	// Valkey still refuses on a node that reaches fewer than a majority of
-	// the slot-serving primaries (a minority partition).
+	// the slot-serving primaries (a minority partition), which the health
+	// check keeps the shards still serving out of (clusterminority.go,
+	// #3194).
 	cfg["cluster-require-full-coverage"] = "no"
 	return tls(Spec{Server: server, MaxMemory: r.maxMemory(), Configs: cfg, Version: r.engineVersion(), Release: r.nodeRelease(), Dir: dataDir(r.DataGen)})
 }

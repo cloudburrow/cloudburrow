@@ -433,7 +433,18 @@ counts" ([Redis Cluster](https://docs.cloud.google.com/memorystore/docs/cluster/
 ([networking](https://docs.cloud.google.com/memorystore/docs/cluster/networking)). Here it is a
 listener on the host (and `[::1]` on `127.0.0.1`) that passes each new connection to a node that
 serves at that moment: the first shard's primary, or when it does not answer the next primary,
-then a replica.
+then a replica. A node whose pod is gone still has its host tunnel listening, which accepts a
+connection and closes it, so "does not answer" is the health check's word, not a failed dial: the
+nodes the last check (every second) found not answering, or answering with a new identity not yet
+rejoined, are tried last (#3193). So while a shard's nodes are down, a new client given only the
+discovery endpoint still bootstraps from a node that serves, as on Google ("each shard is designed
+to fail independently"); before #3193 every new connection ended with `EOF` while the first
+shard's primary was down. Tests: unit `TestClusterDiscoveryPassesOverDownNode3193`,
+`TestClusterCheckNotesUnserving3193`, `TestClusterUnservingForgotten3193`; compat
+`TestMemorystoreValkeyClusterDiscoveryShardDown3193` (two shards without replicas, shard 0's node
+stopped: 20 new connections through the discovery endpoint answer `PING` and `CLUSTER SLOTS`, and
+three cluster clients seeded with it alone read and write every key of shard 1; then shard 0's
+node started again and reached through it).
 Any node answers `CLUSTER SLOTS`, `CLUSTER SHARDS` and `CLUSTER NODES` with the nodes as they are,
 so a client started before a node type change, a maintenance event or a failover finds the new nodes
 through the same seed. The PSC connection (and a CLUSTER mode Valkey instance's
@@ -657,22 +668,47 @@ keeps Valkey's default, `no`). While every node of one shard is down, the other 
 write their keys as before, and their nodes answer a key of the down shard with `MOVED` to that
 shard's own primary (the slot map is unchanged; no node serves the slot), so a cluster client's
 command for it fails with that node's connection error, never `CLUSTERDOWN`. When the shard's
-nodes start again they rejoin (#3184). One limit is Valkey's own: a node that reaches fewer than a
-majority of the primaries serving slots (a minority partition) refuses every key, so in an
-instance of two shards one shard down still takes the other down, and in general half or more of
-the shards down does (#3194). While the first shard's primary is down, the discovery endpoint still
-carries a new connection to it (its tunnel accepts and closes it), so a new client seeded only with
-the discovery endpoint cannot bootstrap until it serves again (#3193); clients that already know the
-cluster, or are seeded with another node, are unaffected. CloudBurrow's waits for a formed cluster (a create, a scaling, a failover, a
+nodes start again they rejoin (#3184). With half or more of the shards down, the others keep
+serving too (#3194, below). A new client seeded only with the discovery endpoint bootstraps while
+a shard is down: the endpoint passes over nodes that do not answer (#3193, above). CloudBurrow's waits for a formed cluster (a create, a scaling, a failover, a
 rejoin) take a node as settled only when `CLUSTER INFO` says `cluster_state:ok` with all 16384
 slots assigned and none failed, which `cluster_state:ok` alone said under
 `cluster-require-full-coverage yes`. Tests: compat `TestMemorystoreValkeyClusterShardFailsAlone3188`
 (three shards with a replica each; shard 0's Deployments scaled to 0, the other shards' keys read
-and written by a client made before and one made after (seeded with the other shards'
-primaries), shard 0's keys `MOVED` and failing; then
+and written by a client made before and one made after (seeded with the discovery endpoint
+alone), shard 0's keys `MOVED` and failing; then
 scaled back and the instance whole again); unit `TestClusterNodesNotFullCoverage3188`,
 `TestClusterCoverageNotUserSettable3188`, `TestInfoCovered3188`,
 `TestSettleWaitsForEverySlot3188`, `TestClusterRejoinUncoveredFormedAgain3188`.
+
+**Half or more of the shards down** (#3194). Valkey marks the cluster down on a node that reaches
+fewer than a majority of the primaries holding slots (a minority partition), whatever
+`cluster-require-full-coverage` says, so with #3188 alone one shard down of two, or half or more
+of the shards down, still took the others down. Google documents no such condition: besides
+"each shard is designed to fail independently", of a zone outage in an instance without replicas
+only "the portion of the keyspace that is provisioned in the affected zone" is "unavailable for
+writes or reads for the duration of the outage", whatever share of the primaries that zone held
+([Valkey](https://docs.cloud.google.com/memorystore/docs/valkey/ha-and-replicas) and
+[Redis Cluster](https://docs.cloud.google.com/memorystore/docs/cluster/ha-and-replicas) HA and
+replicas, "Keyspace impact of a single zone outage"). So when every node of a shard has failed
+CloudBurrow's health check (or started again and not yet rejoined) and the shards still serving
+are fewer than a majority of the primaries holding slots, the check has the nodes still serving
+release the down shards' slots (`CLUSTER DELSLOTSRANGE`): a primary with no slots does not count
+toward Valkey's majority, so the nodes still serving say `cluster_state:ok` and serve their keys.
+This happens about 3 seconds after the shard goes down, before the nodes find it failed
+themselves (`cluster-node-timeout`, 5 seconds), so the shards still serving do not refuse keys in
+between. A key of a down shard then answers `CLUSTERDOWN Hash slot not served` (no node serves its
+slot; with a majority still serving nothing is released and it answers `MOVED`, as above). When
+the shard's nodes start again they rejoin (#3184), its primary taking its recorded slots again;
+a node that was only unreachable from CloudBurrow claims its slots back in its next heartbeat.
+`cluster-allow-reads-when-down` is not used (it would allow reads only, and Memorystore does not
+let users set it). Tests: compat `TestMemorystoreValkeyClusterMinorityShards3194` (two shards with
+a replica each; shard 0's Deployments scaled to 0, shard 1's primary and replica `cluster_state:ok`
+and every key of shard 1 read and written for 20 seconds by a client made before and one made
+after (seeded with the discovery endpoint alone), shard 0's keys `CLUSTERDOWN Hash slot not served`; then scaled back and the instance whole
+again); unit `TestClusterMinorityTwoShards3194`, `TestClusterMajorityKept3194`,
+`TestClusterHalfOrMoreDown3194`, `TestClusterPrimaryDownReplicaPromoted3194`,
+`TestMinorityDarkSlots3194`, `TestClusterNodesKeepValkeyMinorityRule3194`.
 
 **IAM auth** (#1614): with `AUTH_MODE_IAM_AUTH` a client sends an access token as its AUTH
 password, with no username, `default` or the principal's email, as Google documents. The token is

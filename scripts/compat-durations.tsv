@@ -3582,6 +3582,12 @@ memorystore	c	TestMemorystoreValkeyClusterOneShardRestart3184	130
 # #3188 (2026-12-18, an estimate until a CI run measures it): TestMemorystoreValkeyClusterShardFailsAlone3188 ran 112-119 s on a Mac
 # (a three-shard CLUSTER mode instance, both nodes of shard 0 stopped for about 70 s, started again and rejoined); given twice its time, 240.
 memorystore	c	TestMemorystoreValkeyClusterShardFailsAlone3188	240
+# #3194 (2026-12-18, an estimate until a CI run measures it): TestMemorystoreValkeyClusterMinorityShards3194 ran 59-63 s on a Mac
+# (a two-shard CLUSTER mode instance, both nodes of shard 0 stopped for about 25 s, started again and rejoined); given twice its time, 130.
+memorystore	c	TestMemorystoreValkeyClusterMinorityShards3194	130
+# #3193 (2026-12-18, an estimate until a CI run measures it): TestMemorystoreValkeyClusterDiscoveryShardDown3193 ran 30-58 s on a Mac
+# (a two-shard CLUSTER mode instance without replicas, shard 0's node stopped for about 10 s, started again and rejoined); given twice its time, 120.
+memorystore	c	TestMemorystoreValkeyClusterDiscoveryShardDown3193	120
 localai	c	TestStreamingPredictOnTheEmbeddingModel	3
 sql	c	TestCloudSQLMySQL84SkipCharsetHandshake3047	160
 sql	c	TestCloudSQLMySQL97Vector3027	109

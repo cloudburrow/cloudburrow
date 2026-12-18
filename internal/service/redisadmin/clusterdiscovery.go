@@ -92,7 +92,19 @@ func (c *clusters) discoveryAddr(r *clusterRecord) string {
 // discoveryUps are the nodes of the cluster name that a connection to its
 // discovery endpoint may go to: the primaries, by shard, then the
 // replicas, each that has an address (none while the cluster is suspended,
-// clustercmek.go).
+// clustercmek.go); those the last health check found serving first, then
+// the others in the same order (#3193).
+//
+// A node's address is its host tunnel, which keeps listening while the
+// node's pod is gone and closes each connection it accepts then (netfwd's
+// ResetWhileDown): the dial that carry makes succeeds, so it cannot pass
+// over such a node by itself, and a new client given only the discovery
+// endpoint got EOF while the first shard's primary was down, although the
+// other shards served. GCP's discovery endpoint keeps giving the cluster's
+// topology while a shard is down: "each shard is designed to fail
+// independently" (ha-and-replicas). The health check (watchClusters) asks
+// every node each healthEvery, so a node that stops answering is tried
+// last from the next check on, and first again once it answers as itself.
 func (c *clusters) discoveryUps(name string) []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -100,8 +112,12 @@ func (c *clusters) discoveryUps(name string) []string {
 	if r == nil {
 		return nil
 	}
+	down := c.unserving[name]
 	nodes := append([]*clusterNode(nil), r.Nodes...)
 	sort.SliceStable(nodes, func(i, j int) bool {
+		if di, dj := down[nodes[i].Server], down[nodes[j].Server]; di != dj {
+			return dj
+		}
 		if nodes[i].Primary != nodes[j].Primary {
 			return nodes[i].Primary
 		}
@@ -116,10 +132,25 @@ func (c *clusters) discoveryUps(name string) []string {
 	return ups
 }
 
+// noteServing keeps what a health check of the cluster name found of its
+// nodes: servers that do not serve (#3193).
+func (c *clusters) noteServing(name string, unserving map[string]bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.byName[name]; !ok {
+		return
+	}
+	if c.unserving == nil {
+		c.unserving = map[string]map[string]bool{}
+	}
+	c.unserving[name] = unserving
+}
+
 // closeDiscovery closes the discovery endpoint of the cluster name, which
 // is gone. Call with mu held.
 func (c *clusters) closeDiscovery(name string) {
 	delete(c.discFailed, name)
+	delete(c.unserving, name)
 	if e := c.disc[name]; e != nil {
 		e.close()
 		delete(c.disc, name)
