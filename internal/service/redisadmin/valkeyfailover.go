@@ -180,6 +180,21 @@ func (c *clusters) openEndpoints(r *clusterRecord) {
 		}
 		c.eps[r.Name] = e
 	}
+	if r.rejoinPending() {
+		// A former primary still to rejoin (switchoverdown.go, #3167): a
+		// node of it that started again serves as a primary, and a write
+		// to it would be lost when it rejoins.
+		if e.primaryUp != "" {
+			e.primary.set(nil, true)
+			e.primaryUp = ""
+		}
+		if e.readerUps != "" {
+			e.reader.set(nil, true)
+			e.readerUps = ""
+		}
+		r.primaryAddr, r.readerAddr = e.primary.Addr(), e.reader.Addr()
+		return
+	}
 	switch {
 	case e.fenced && e.primaryUp != "":
 		e.primary.set(nil, true)
@@ -301,6 +316,9 @@ func (c *clusters) watchStandalone(ctx context.Context, every, tend time.Duratio
 			return
 		case <-t.C:
 		}
+		// Former primaries a switchover found unavailable rejoin once
+		// they serve (switchoverdown.go, #3167).
+		c.rejoinHeld(ctx)
 		for _, name := range c.checkStandalone(ctx, hs, every, tend) {
 			h := hs[name]
 			down := h.failingSince

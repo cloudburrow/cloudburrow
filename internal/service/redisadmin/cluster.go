@@ -263,6 +263,10 @@ type clusters struct {
 	// eps are the CLUSTER_DISABLED instances' endpoints, by name
 	// (valkeyfailover.go).
 	eps map[string]*roleEndpoints
+	// rejoining are the former primaries of a switchover that found them
+	// unavailable which a rejoin is probing or relinking now
+	// (switchoverdown.go, #3167).
+	rejoining map[string]bool
 	// disc are the cluster-mode clusters' discovery endpoints, by name
 	// (clusterdiscovery.go).
 	disc map[string]*endpoint
