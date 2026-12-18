@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"hash/crc32"
+	"log"
 	"net"
 	"regexp"
 	"strconv"
@@ -93,8 +94,9 @@ func (b *dmsBackend) reach(ctx context.Context, src datamigration.Source) (datam
 	}
 	// A ready pod is not yet a Service that answers: its EndpointSlice and
 	// the nodes' forwarding rules follow it (a first connection right after
-	// the rollout was refused), so wait for a ready endpoint; the callers
-	// retry a refused connection for the rest (tunnelRetry).
+	// the rollout was refused), so wait for a ready endpoint, then for each
+	// node to forward the Service (waitForwarded, #3155); the callers retry
+	// a refused connection for the rest (tunnelRetry).
 	for deadline := time.Now().Add(time.Minute); ; {
 		out, err := kube.Do(ctx, "", "get", "endpointslices", "-l", "kubernetes.io/service-name="+name,
 			"-o", `jsonpath={.items[*].endpoints[?(@.conditions.ready==true)].addresses[0]}`)
@@ -109,6 +111,20 @@ func (b *dmsBackend) reach(ctx context.Context, src datamigration.Source) (datam
 			return src, ctx.Err()
 		case <-time.After(time.Second):
 		}
+	}
+	ip, err := kube.Get(ctx, "service", name, "jsonpath={.spec.clusterIP}")
+	if err != nil {
+		return src, fmt.Errorf("the SSH tunnel to %s: its Service's address: %w", src.SSH.Host, kubectlCause(err))
+	}
+	if strings.TrimSpace(ip) == "" {
+		return src, fmt.Errorf("the SSH tunnel to %s: its Service has no address", src.SSH.Host)
+	}
+	nodes, err := dmsTunnelNodes(ctx, dmsNodeRun, b.cfg.ClusterName())
+	if err != nil {
+		return src, err
+	}
+	if err := waitForwarded(ctx, nodes, strings.TrimSpace(ip), dmsTunnelPort, dmsNodeDialer(dmsNodeRun), dmsForwardBound, log.Printf); err != nil {
+		return src, fmt.Errorf("the SSH tunnel to %s: %w", src.SSH.Host, err)
 	}
 	out := src
 	out.Host, out.Port, out.SSH = name+"."+b.cfg.Cluster.Namespace+".svc.cluster.local", dmsTunnelPort, nil
