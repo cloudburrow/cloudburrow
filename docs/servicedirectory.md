@@ -106,8 +106,8 @@ preference sets the value enforced.
 | `NAMESPACES-per-project-region` | Namespaces per project per region | a project's namespaces in the region, at `CreateNamespace` |
 | `SERVICES-per-namespace` | Services per namespace | the namespace's services, at `CreateService` |
 | `ENDPOINTS-per-service` | Endpoints per service | the service's endpoints, at `CreateEndpoint` |
-| `REGISTRATION-REQUESTS-per-minute-per-project-region` | Registration requests per minute per region | every `RegistrationService` call (v1 and v1beta1, IAM methods included) naming the region, per calendar minute |
-| `LOOKUP-REQUESTS-per-minute-per-project-region` | Lookup requests per minute per region | every `ResolveService` call naming the region, per calendar minute |
+| `REGISTRATION-REQUESTS-per-minute-per-project-region` | Registration requests per minute per region | every `RegistrationService` call (v1 and v1beta1, IAM methods included) naming the region, per minute (Google's rolling minute, from the first request, #3220) |
+| `LOOKUP-REQUESTS-per-minute-per-project-region` | Lookup requests per minute per region | every `ResolveService` call naming the region, per minute (Google's rolling minute, from the first request, #3220) |
 
 - Each has a `region` dimension: a preference may be for one region or for every region (a
   region's wins). A project's ID and number count as one project.

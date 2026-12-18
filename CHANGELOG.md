@@ -1048,6 +1048,7 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Request quotas: per-minute request quotas (Parameter Manager's read, write and render requests; Service Directory's registration and lookup requests) count Google's rolling minute, which resets one minute after the first request (<https://docs.cloud.google.com/docs/quotas/overview>), not the calendar minute, which refilled every quota at the clock's whole minute and let a burst that ran across it past the limit (#3220).
 - Tests: Secret Manager's and Cloud KMS's expiry loops arm their timers at an absolute deadline (sched.At), so a test's fake clock moving while a timer is armed can no longer push the deadline past the one it waits for (#3205).
 - Tests: the Database Migration Service compat tests' MySQL and PostgreSQL source images are prebuilt, digest-pinned test images run with --pull=never, so no test pulls from Docker Hub inside the egress cage (#3203).
 - CI: the compat parts no longer download kind, kubectl, test media or registry clients from external hosts each; the test-binaries job fetches them once a run, checks each against a pinned SHA-256, and hands them on as an artifact (a GitHub releases 403 had failed a part) (#3204).

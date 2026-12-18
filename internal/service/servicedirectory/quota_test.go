@@ -7,11 +7,13 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	sdpb "cloud.google.com/go/servicedirectory/apiv1/servicedirectorypb"
 	"google.golang.org/grpc/codes"
 
 	"github.com/cloudburrow/cloudburrow/internal/quotalimit"
+	"github.com/cloudburrow/cloudburrow/internal/sched"
 )
 
 // fakeQuotas grants project-wide or per-region values, as Cloud Quotas'
@@ -139,5 +141,32 @@ func TestRateQuotas(t *testing.T) {
 	s.ResetRates()
 	if c, b := do("GET", "/v1/"+parent+"/namespaces", ""); c != 200 {
 		t.Fatalf("after reset: %d %s", c, b)
+	}
+}
+
+// TestRateQuotaMinuteIsRolling (#3220): a rate quota's minute is Google's
+// rolling window from the first request
+// (https://docs.cloud.google.com/docs/quotas/overview), so a lookup just
+// before the clock's whole minute and one just after are one minute.
+func TestRateQuotaMinuteIsRolling(t *testing.T) {
+	quotalimit.Use(fakeQuotas{QuotaLookup: 1})
+	t.Cleanup(func() { quotalimit.Use(nil) })
+	clock := sched.NewFakeClock(time.Date(2026, 12, 1, 10, 0, 59, 900_000_000, time.UTC))
+	s, err := New(Options{Now: clock.Now, ProjectNumber: func(string) string { return "111" }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resolve := func() error { return s.chargeRate(QuotaLookup, "p1", "us-east1") }
+	first := clock.Now()
+	if err := resolve(); err != nil {
+		t.Fatalf("first lookup: %v", err)
+	}
+	clock.Advance(200 * time.Millisecond) // 10:01:00.1
+	if err := resolve(); code(err) != codes.ResourceExhausted {
+		t.Fatalf("a lookup past the clock's whole minute = %v; want RESOURCE_EXHAUSTED", err)
+	}
+	clock.Advance(first.Add(time.Minute).Sub(clock.Now()))
+	if err := resolve(); err != nil {
+		t.Fatalf("a minute after the first lookup: %v", err)
 	}
 }

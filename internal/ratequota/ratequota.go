@@ -12,7 +12,12 @@
 // with (UNVERIFIED (docs re-read 2026-11-20:
 // https://docs.cloud.google.com/secret-manager/quotas): the page gives none).
 //
-// The minute is the calendar minute, as Google's per-minute quotas refill.
+// The minute is a rolling window, as Google documents per-minute quotas
+// (https://docs.cloud.google.com/docs/quotas/overview, "When you run out of
+// quota", read 2026-12-18): "For per-minute quotas, the time period resets
+// one minute after your first request in a rolling window." A project's
+// minute starts at its first call and ends a minute later, not at the
+// clock's next whole minute (#3220).
 //
 // Limits are each metric's documented default unless configured: the
 // configuration file's requestQuotas sets one for every project, and the
@@ -40,6 +45,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/quotalimit"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
+	"github.com/cloudburrow/cloudburrow/internal/sched"
 )
 
 // Metric is one quota: a service's metric and its per-minute,
@@ -76,25 +82,45 @@ type Quota struct {
 
 type key struct{ metric, project string }
 
-type window struct {
-	minute time.Time
-	used   int64
+// Window is one consumer's minute of a per-minute quota: it starts at the
+// first request and resets a minute later, Google's rolling window
+// ("For per-minute quotas, the time period resets one minute after your
+// first request in a rolling window.",
+// https://docs.cloud.google.com/docs/quotas/overview). The zero Window has
+// not started.
+type Window struct {
+	start time.Time
+	used  int64
+}
+
+// Take counts one request at now against limit: true when it is within
+// the window's limit, false (and not counted) past it. A request a minute
+// or more after the window's first starts a new window.
+func (w *Window) Take(now time.Time, limit int64) bool {
+	if w.start.IsZero() || !now.Before(w.start.Add(time.Minute)) {
+		w.start, w.used = now, 0
+	}
+	if w.used >= limit {
+		return false
+	}
+	w.used++
+	return true
 }
 
 // Limiter charges calls to their projects' quotas.
 type Limiter struct {
-	// Now is the clock; nil is time.Now.
-	Now func() time.Time
+	// Clock is the clock the minutes are read from; nil is the real one.
+	Clock sched.Clock
 
 	mu        sync.Mutex
 	metrics   map[string]Metric
 	overrides map[key]int64
-	windows   map[key]*window
+	windows   map[key]*Window
 }
 
 // New is a Limiter for no metrics yet.
 func New() *Limiter {
-	return &Limiter{metrics: map[string]Metric{}, overrides: map[key]int64{}, windows: map[key]*window{}}
+	return &Limiter{metrics: map[string]Metric{}, overrides: map[key]int64{}, windows: map[key]*Window{}}
 }
 
 // Register adds metrics, at their defaults.
@@ -212,11 +238,11 @@ func (l *Limiter) Charge(metric, project string) error {
 	if l == nil || project == "" {
 		return nil
 	}
-	now := time.Now()
-	if l.Now != nil {
-		now = l.Now()
+	var clock sched.Clock = sched.RealClock{}
+	if l.Clock != nil {
+		clock = l.Clock
 	}
-	minute := now.Truncate(time.Minute)
+	now := clock.Now()
 	consumer := consumerOf(project)
 	l.mu.Lock()
 	m, ok := l.metrics[metric]
@@ -234,14 +260,13 @@ func (l *Limiter) Charge(metric, project string) error {
 	// quota, as on Google.
 	k := key{metric, consumer}
 	w := l.windows[k]
-	if w == nil || !w.minute.Equal(minute) {
-		w = &window{minute: minute}
+	if w == nil {
+		w = &Window{}
 		l.windows[k] = w
 	}
-	if w.used >= limit {
+	if !w.Take(now, limit) {
 		return Exceeded(m, consumer, limit)
 	}
-	w.used++
 	return nil
 }
 
@@ -249,7 +274,7 @@ func (l *Limiter) Charge(metric, project string) error {
 func (l *Limiter) Reset() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.windows = map[key]*window{}
+	l.windows = map[key]*Window{}
 }
 
 const (
