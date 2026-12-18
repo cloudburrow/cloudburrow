@@ -1048,6 +1048,7 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Memorystore for Valkey: a cross-instance switchover or detach waits (up to 3 minutes, logged) for a node that does not answer, such as the failed primary of an automatic failover whose pod is starting again, before it writes to it; a TLS switchover a second after a failover failed with `CONFIG SET tls-ca-cert-file ... EOF` (#3165).
 - Database Migration Service: after an SSH tunnel's Service has a ready endpoint, the source is used only once every node of the instance's cluster forwards it (a fresh probe connection each 500 ms, up to a minute). A destination's first connection could beat kube-proxy's rules and stay un-NATed in conntrack until psql's "timeout expired" (#3155).
 - Browser tests: the BigQuery Studio pipeline and scheduled-notebook tests open a 15-minute tab, so their 10-minute execution wait applies while a fresh instance builds the notebook runtime image; under the default 3-minute tab the pipeline test ran out 5 s after the image was built (#3156).
 - Memorystore for Valkey: the node-replacement drain tests read back through a cluster client the way GCP documents (a refused dial to a removed node triggers a topology refresh through the discovery endpoint), and now also check that the discovery endpoint's CLUSTER SLOTS and the client's CLUSTER NODES name only the new nodes (#3151).
