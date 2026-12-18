@@ -1056,10 +1056,11 @@ func (c *Carry) imageCompressor(ctx context.Context) string {
 // in well under a second. A node without crictl, or any failure, leaves the
 // stop to docker stop as before.
 func (c *Carry) quiesce(ctx context.Context, id string) {
-	var node bool
+	var node, own bool
 	for _, ct := range c.containers {
 		if ct.ID == id {
 			node = ct.kindNode()
+			own = node && len(c.o.Clusters) > 0 && ct.Config.Labels["io.x-k8s.kind.cluster"] == c.o.Clusters[0]
 		}
 	}
 	if !node {
@@ -1068,7 +1069,59 @@ func (c *Carry) quiesce(ctx context.Context, id string) {
 	qctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	_, _ = c.run(qctx, c.o.From, "exec", id, "sh", "-c", quiesceScript)
+	if own {
+		dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		c.discardLayers(dctx, id)
+	}
 }
+
+// discardLayers drops, from a node of the instance's own cluster (the
+// first of CarryOptions.Clusters) whose pods quiesce has stopped, the
+// compressed copy of each image layer that containerd has unpacked
+// already, so the move does not carry it in the node's /var (#3222). The
+// node runs its images from their unpacked snapshots and never reads
+// those copies again: kind's containerd drops them after every pull
+// itself (discard_unpacked_layers), and the copies left were those of
+// the images up imports from the offline cache (ctr import keeps them)
+// and the kind node image's own. A default instance's node held 978 MiB
+// of them beside 2.5 GiB of snapshots, 48% of the volume's compressed
+// stream (1.71 GB, 0.89 GB without them), and each move carried them
+// incompressible at 13 MB/s on a loaded CI runner (main run 50360006132).
+// containerd's own `ctr content prune references` drops the manifests'
+// references to the layers, and its garbage collection the layers, so its
+// metadata stays whole; nothing is dropped when an image is not unpacked,
+// as its layers are all it has. A Kubernetes Engine node pool's cluster
+// is left as it is: an upgrade exports the images loaded into its nodes
+// (internal/cluster's gkeupgrade.go), which needs their layers.
+func (c *Carry) discardLayers(ctx context.Context, id string) {
+	out, err := c.run(ctx, c.o.From, "exec", id, "sh", "-c", discardLayersScript)
+	if err != nil {
+		return
+	}
+	f := strings.Fields(out)
+	if len(f) == 3 && f[0] == "discarded" {
+		before, _ := strconv.ParseInt(f[1], 10, 64)
+		after, _ := strconv.ParseInt(f[2], 10, 64)
+		if before > after {
+			c.progress("stop", "Left out %s of image layers the node has unpacked already; it runs its images from the unpacked copies", humanBytes((before-after)<<10))
+		}
+	}
+}
+
+// discardLayersScript is discardLayers', run in the node: it prints
+// "discarded <KiB before> <KiB after>" of the content store, or why it
+// discarded nothing. ctr's images check ends each image's line with
+// whether it is unpacked.
+const discardLayersScript = `command -v ctr >/dev/null 2>&1 || { echo kept: no ctr; exit 0; }
+d=/var/lib/containerd/io.containerd.content.v1.content
+images=$(ctr -n k8s.io images check 2>/dev/null) || { echo kept: images check failed; exit 0; }
+if printf '%s\n' "$images" | awk 'NR > 1 && NF > 0 && $NF != "true" { packed = 1 } END { exit !packed }'; then
+  echo kept: an image is not unpacked; exit 0
+fi
+before=$(du -sk "$d" | cut -f1)
+ctr -n k8s.io content prune references >/dev/null 2>&1 || { echo kept: prune failed; exit 0; }
+echo discarded "$before" "$(du -sk "$d" | cut -f1)"`
 
 // quiesceScript is quiesce's, run in the node.
 const quiesceScript = `command -v crictl >/dev/null 2>&1 || exit 0
