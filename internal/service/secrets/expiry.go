@@ -18,6 +18,7 @@ import (
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
+	"github.com/cloudburrow/cloudburrow/internal/sched"
 )
 
 // minExpiry and maxExpiry bound how far away an expiry may be: "A
@@ -159,7 +160,9 @@ func (s *Store) Run(ctx context.Context) {
 			}
 		case !next.IsZero():
 			retry = time.Second
-			wait = s.clock.After(next.Sub(s.now()))
+			// next is on the store's clock, offset from the base clock;
+			// arm it as an absolute time on the base clock (#3205).
+			wait = sched.At(s.clock, next.Add(-time.Duration(s.offset.Load())))
 		default:
 			retry = time.Second
 		}

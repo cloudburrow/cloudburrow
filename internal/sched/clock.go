@@ -65,6 +65,39 @@ func (c *FakeClock) After(d time.Duration) <-chan time.Time {
 	return ch
 }
 
+// AfterAt returns a channel that receives once the clock reaches deadline,
+// at once if it already has. The deadline is absolute, so an Advance that
+// lands between a caller's Now and its arming cannot move it (#3205).
+func (c *FakeClock) AfterAt(deadline time.Time) <-chan time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ch := make(chan time.Time, 1)
+	if !deadline.After(c.now) {
+		ch <- c.now
+		return ch
+	}
+	c.waiters = append(c.waiters, &waiter{deadline: deadline, ch: ch})
+	return ch
+}
+
+// At returns a channel that receives once c reaches deadline.
+//
+// A loop that sleeps until an absolute time must arm through At rather
+// than c.After(deadline.Sub(c.Now())): on a FakeClock an Advance between
+// the Now and the After pushes the timer past the deadline by the size of
+// the Advance, and the loop sleeps through the time it was waiting for
+// (#3205). A clock with an AfterAt arms the absolute deadline atomically;
+// on any other the gap is real time already passing, so the timer is late
+// only by that gap.
+func At(c Clock, deadline time.Time) <-chan time.Time {
+	if a, ok := c.(interface {
+		AfterAt(time.Time) <-chan time.Time
+	}); ok {
+		return a.AfterAt(deadline)
+	}
+	return c.After(deadline.Sub(c.Now()))
+}
+
 // Advance moves time forward and fires every waiter whose deadline has passed.
 func (c *FakeClock) Advance(d time.Duration) {
 	c.mu.Lock()
