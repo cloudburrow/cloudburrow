@@ -371,6 +371,9 @@ var testImageLocks = map[string]struct{ pip, npm, maven bool }{
 	"alloydbconnectors": {pip: true, maven: true},
 	"egress":            {pip: true, npm: true},
 	"envdns":            {pip: true, npm: true, maven: true},
+	// Docker Hub images pinned by digest, unchanged (#3203).
+	"dmsmysql":    {},
+	"dmspostgres": {},
 }
 
 // testImageMavenConfig is each Maven image's maven.config: the resolver's

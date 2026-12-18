@@ -278,14 +278,15 @@ func alloyDBPsql(ctx context.Context, t *testing.T, addr, user, password, db str
 		t.Skip("docker is not available for psql")
 	}
 	host, port, _ := net.SplitHostPort(addr)
-	args := []string{"run", "--rm", "-e", "PGPASSWORD=" + password, "-e", "PGCONNECT_TIMEOUT=20"}
+	image := dmsPostgresImage(ctx, t)
+	args := []string{"run", "--rm", dmsNoPull, "-e", "PGPASSWORD=" + password, "-e", "PGCONNECT_TIMEOUT=20"}
 	if host == "127.0.0.1" {
-		args = append(args, "--network", loopbackNetwork(t, ctx, dmsPostgresImage, addr))
+		args = append(args, "--network", loopbackNetwork(t, ctx, image, addr))
 		host = "host.docker.internal"
 	} else {
 		args = append(args, "--network", "host")
 	}
-	args = append(args, "--entrypoint", "psql", dmsPostgresImage,
+	args = append(args, "--entrypoint", "psql", image,
 		fmt.Sprintf("host=%s port=%s user=%s dbname=%s sslmode=require", host, port, user, db), "-At")
 	for _, c := range cmds {
 		args = append(args, "-c", c)

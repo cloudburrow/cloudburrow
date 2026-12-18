@@ -26,13 +26,38 @@ import (
 // EnvDataMigration is Database Migration Service's endpoint (#2252).
 const EnvDataMigration = "CLOUDBURROW_TEST_DATAMIGRATION"
 
-// The sources' images: the instance's own Cloud SQL images, so nothing
-// else is pulled (components/optional.go).
-const (
-	dmsPostgresImage = "postgres:15-alpine@sha256:f7d23353e1b15400d22ebe31189f4d314b87a4c129cc400c8c2d8d4ca127bf81"
-	dmsMySQLImage    = "mysql:8.0@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b"
-	dmsSourcePass    = "Src-pass1"
-)
+const dmsSourcePass = "Src-pass1"
+
+// dmsPostgresImage and dmsMySQLImage are the sources' images: the
+// instance's own Cloud SQL images (components.CloudSQLPostgres15Image and
+// CloudSQLMySQL80Image), as the prebuilt test images testdata/dmspostgres
+// and testdata/dmsmysql, each a FROM of the pin and nothing else (#3203).
+// They were the Docker Hub references themselves, which no CI step loads
+// into the runner's Docker: each docker run or create of one pulled it from
+// Docker Hub (registry-1.docker.io) inside the test, behind gocage's block
+// (main run 50300018791's alloydb 21/24). Now the test-images job builds
+// them once a run and the parts that run their tests load them
+// (compat_part_test_images); under CLOUDBURROW_REQUIRE_PREBUILT_TEST_IMAGES
+// a missing one fails the test at once, naming it (prebuiltTestImage), and
+// each docker run or create of one passes dmsNoPull, so Docker never pulls
+// it either.
+func dmsPostgresImage(ctx context.Context, t *testing.T) string {
+	t.Helper()
+	image, _ := prebuiltTestImage(ctx, t, "dmspostgres")
+	return image
+}
+
+func dmsMySQLImage(ctx context.Context, t *testing.T) string {
+	t.Helper()
+	image, _ := prebuiltTestImage(ctx, t, "dmsmysql")
+	return image
+}
+
+// dmsNoPull is the flag every docker run or create of a dmsPostgresImage
+// or dmsMySQLImage passes: the image is local (prebuiltTestImage loaded or
+// built it), and an image gone since fails there, naming it, rather than
+// Docker resolving Docker Hub for it.
+const dmsNoPull = "--pull=never"
 
 func dmsClient(t *testing.T, h *Harness) *clouddms.DataMigrationClient {
 	t.Helper()
@@ -64,13 +89,14 @@ func startDMSSource(t *testing.T, mysql bool) *dmsSource {
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("needs docker")
 	}
+	ctx := context.Background()
 	name := fmt.Sprintf("cb-dms-src-%d", time.Now().UnixNano()%1e9)
-	args := []string{"run", "-d", "--name", name, "--network", "kind"}
+	args := []string{"run", "-d", dmsNoPull, "--name", name, "--network", "kind"}
 	if mysql {
-		args = append(args, "-e", "MYSQL_ROOT_PASSWORD="+dmsSourcePass, dmsMySQLImage,
+		args = append(args, "-e", "MYSQL_ROOT_PASSWORD="+dmsSourcePass, dmsMySQLImage(ctx, t),
 			"--server-id=77", "--log-bin=mysql-bin", "--binlog-format=ROW", "--gtid-mode=ON", "--enforce-gtid-consistency=ON")
 	} else {
-		args = append(args, "-e", "POSTGRES_PASSWORD="+dmsSourcePass, dmsPostgresImage,
+		args = append(args, "-e", "POSTGRES_PASSWORD="+dmsSourcePass, dmsPostgresImage(ctx, t),
 			"-c", "wal_level=logical", "-c", "max_replication_slots=10", "-c", "max_wal_senders=10", "-c", "max_worker_processes=16")
 	}
 	if out, err := exec.Command("docker", args...).CombinedOutput(); err != nil {
