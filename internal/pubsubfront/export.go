@@ -195,20 +195,40 @@ func configHash(s *pubsubpb.Subscription) string {
 
 // syncExports starts a delivery for each new or changed export
 // subscription and stops those of the ones gone.
+//
+// It waits for a stopped delivery without holding e.mu (#3171): a
+// delivery takes e.mu on its way out (setState, the attempt and cache
+// maps), so waiting under it deadlocked the front's exports, and with
+// them every call that reads a subscription's state, whenever a delivery
+// was cancelled between its last context check and its next setState.
+// Only RunExports calls syncExports, so no other goroutine starts or
+// stops deliveries while the lock is released.
 func (f *Front) syncExports(ctx context.Context) {
 	subs := f.exportSubs()
 	e := &f.exp
 	e.mu.Lock()
-	defer e.mu.Unlock()
+	var stopped []exportWorker
+	var gone []string
 	for name, w := range e.workers {
 		if s, ok := subs[name]; !ok || configHash(s) != w.hash {
 			w.cancel()
-			<-w.done
+			stopped = append(stopped, w)
 			delete(e.workers, name)
 			if !ok {
-				delete(e.states, name)
+				gone = append(gone, name)
 			}
 		}
+	}
+	e.mu.Unlock()
+	for _, w := range stopped {
+		<-w.done
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	// Forget a removed subscription's state only once its delivery has
+	// returned, so a state it recorded on the way out is not left behind.
+	for _, name := range gone {
+		delete(e.states, name)
 	}
 	names := make([]string, 0, len(subs))
 	for n := range subs {
