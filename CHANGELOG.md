@@ -1048,6 +1048,7 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Browser tests: the BigQuery Studio pipeline and scheduled-notebook tests open a 15-minute tab, so their 10-minute execution wait applies while a fresh instance builds the notebook runtime image; under the default 3-minute tab the pipeline test ran out 5 s after the image was built (#3156).
 - Memorystore for Valkey: the node-replacement drain tests read back through a cluster client the way GCP documents (a refused dial to a removed node triggers a topology refresh through the discovery endpoint), and now also check that the discovery endpoint's CLUSTER SLOTS and the client's CLUSTER NODES name only the new nodes (#3151).
 - `cloudburrow up`: when `kind create cluster` fails on a transient control-plane error (for example `etcdserver: request timed out` while installing the CNI on a busy machine), the partial cluster is deleted and created again, up to 3 runs in all; other failures still fail at once (#3149).
 - Spanner emulator: an instance no longer vanishes from a long-running query-statistics wait; the action registry is read-only once built (patch 0013, emulator 1.5.58-cb.0687dfa9b699) (#3100).
