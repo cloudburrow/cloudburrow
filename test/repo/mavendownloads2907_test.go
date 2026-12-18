@@ -534,7 +534,7 @@ func checkMavenFixtures(t *testing.T, root string, images []string, pin []string
 		fixtures []string
 		jobs     []string
 	}{
-		{"ci.yml", ciFixtures, []string{"compat", "compat-b", "compat-retry"}},
+		{"ci.yml", ciFixtures, []string{"compat", "compat-b", "compat-c", "compat-retry"}},
 		{"nightly-sql-ephemeral.yml", dataflowFixtures, []string{"dataflow"}},
 	} {
 		checkMavenFixtureJobs(t, wfc.file, wfc.fixtures, wfc.jobs)

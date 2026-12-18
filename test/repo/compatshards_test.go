@@ -52,7 +52,7 @@ func compatShard(t *testing.T, shard string) map[string]string {
 
 // The shards the script knows are the compat jobs' matrices, in their
 // order: the changes job writes them with compat_matrix, one entry a part
-// of each shard (COMPAT_SHARD_PARTS), and the compat and compat-b jobs read
+// of each shard (COMPAT_SHARD_PARTS), and the compat, compat-b and compat-c jobs read
 // them, each shard whole in one of them.
 func TestCompatShardsMatchTheCIMatrix(t *testing.T) {
 	_, ci := workflowJobs(t, "ci.yml")
@@ -88,7 +88,7 @@ func TestCompatShardsMatchTheCIMatrix(t *testing.T) {
 		t.Errorf("COMPAT_SHARDS = %q, compat_matrix's shards = %q", got, want)
 	}
 	// Every part's job is the shard's, named with its part.
-	for _, job := range []string{"compat", "compat-b"} {
+	for _, job := range compatJobs {
 		if !strings.Contains(ci[job], "name: official SDK compatibility (${{ matrix.shard }} ${{ matrix.part }}/${{ matrix.parts }})") {
 			t.Errorf("ci.yml's %s job is not named for its shard and part", job)
 		}
@@ -155,11 +155,12 @@ func ciCompatMatrices(t *testing.T, bash string, ci map[string]string) []ciCompa
 
 // No compat matrix reaches GitHub's cap of 256 jobs, nor the headroom
 // under it; a matrix past the headroom names its last shard, to move to
-// the next matrix (or a new compat-c job), with its parts. Every matrix's
+// the next matrix (or a new compat-d job), with its parts. Every matrix's
 // own check in the changes job fails on the cap, too, so a run says why
-// rather than run no part. And the compat-b job is the compat job with only
-// its matrix its own: its condition, permissions, environment and steps
-// are the compat job's by YAML alias, and its needs the same list.
+// rather than run no part. And the compat-b and compat-c jobs are the
+// compat job with only their matrices their own: their condition,
+// permissions, environment and steps are the compat job's by YAML alias,
+// and their needs the same list.
 func TestCompatMatricesFitGitHubsCap(t *testing.T) {
 	_, ci := workflowJobs(t, "ci.yml")
 	bash, err := exec.LookPath("bash")
@@ -168,7 +169,7 @@ func TestCompatMatricesFitGitHubsCap(t *testing.T) {
 	}
 	matrices := ciCompatMatrices(t, bash, ci)
 	if len(matrices) < 2 {
-		t.Errorf("ci.yml has %d compat matrix, want the parts split over compat and compat-b", len(matrices))
+		t.Errorf("ci.yml has %d compat matrix, want the parts split over compat, compat-b and compat-c", len(matrices))
 	}
 	total := 0
 	for i, m := range matrices {
@@ -210,38 +211,53 @@ func TestCompatMatricesFitGitHubsCap(t *testing.T) {
 	if err := yaml.Unmarshal(raw, &wf); err != nil {
 		t.Fatal(err)
 	}
-	a, b := wf.Jobs["compat"], wf.Jobs["compat-b"]
-	if a == nil || b == nil {
-		t.Fatal("ci.yml has no compat or compat-b job")
+	a := wf.Jobs["compat"]
+	if a == nil {
+		t.Fatal("ci.yml has no compat job")
 	}
-	for k := range mergeKeys(a, b) {
-		if k == "strategy" {
-			continue
+	for _, id := range compatJobs[1:] {
+		b := wf.Jobs[id]
+		if b == nil {
+			t.Fatalf("ci.yml has no %s job", id)
 		}
-		if !reflect.DeepEqual(a[k], b[k]) {
-			t.Errorf("ci.yml's compat-b job's %s is not the compat job's", k)
+		for k := range mergeKeys(a, b) {
+			if k == "strategy" {
+				continue
+			}
+			if !reflect.DeepEqual(a[k], b[k]) {
+				t.Errorf("ci.yml's %s job's %s is not the compat job's", id, k)
+			}
+		}
+		for _, alias := range []string{"if: *compat-if", "permissions: *compat-permissions", "env: *compat-env", "steps: *compat-steps"} {
+			if !strings.Contains(ci[id], "    "+alias+"\n") {
+				t.Errorf("ci.yml's %s job does not take %q", id, alias)
+			}
 		}
 	}
-	for _, alias := range []string{"if: *compat-if", "permissions: *compat-permissions", "env: *compat-env", "steps: *compat-steps"} {
-		if !strings.Contains(ci["compat-b"], "    "+alias+"\n") {
-			t.Errorf("ci.yml's compat-b job does not take %q", alias)
-		}
-	}
-	// Whatever needs the compat parts needs both jobs.
+	// Whatever needs the compat parts needs every compat job.
 	for id, body := range ci {
 		needs := regexp.MustCompile(`(?m)^    needs: \[([^\]]*)\]`).FindStringSubmatch(body)
 		if needs == nil {
 			continue
 		}
 		list := strings.Split(strings.ReplaceAll(needs[1], " ", ""), ",")
-		if slices.Contains(list, "compat") != slices.Contains(list, "compat-b") {
-			t.Errorf("ci.yml's %s job needs one of compat and compat-b, not both", id)
+		for _, j := range compatJobs[1:] {
+			if slices.Contains(list, "compat") != slices.Contains(list, j) {
+				t.Errorf("ci.yml's %s job needs one of compat and %s, not both", id, j)
+			}
 		}
 	}
-	if !strings.Contains(ci["compat-coverage"], "(needs.compat.result != 'skipped' || needs.compat-b.result != 'skipped')") {
-		t.Error("ci.yml's compat-coverage does not run when either compat job ran")
+	if !strings.Contains(ci["compat-coverage"], "("+compatJobsRan+")") {
+		t.Error("ci.yml's compat-coverage does not run when any compat job ran")
 	}
 }
+
+// compatJobs: ci.yml's jobs of compat parts, compat first and the others
+// it by alias with matrices of their own (GitHub's 256-job cap; compat-c
+// since #3147). compatJobsRan: the condition that one of them ran.
+var compatJobs = []string{"compat", "compat-b", "compat-c"}
+
+const compatJobsRan = "needs.compat.result != 'skipped' || needs.compat-b.result != 'skipped' || needs.compat-c.result != 'skipped'"
 
 func mergeKeys(a, b map[string]any) map[string]bool {
 	keys := map[string]bool{}
