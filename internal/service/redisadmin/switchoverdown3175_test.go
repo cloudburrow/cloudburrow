@@ -27,6 +27,9 @@ type ccNode struct {
 	// ranges are the slots it holds (#3180), keys how many keys.
 	ranges [][2]int
 	keys   int
+	// released are the slots this node was told no node holds (CLUSTER
+	// DELSLOTSRANGE, #3194), by the ID of the node that held them.
+	released map[string][][2]int
 }
 
 // ccNodes are fake cluster-mode nodes by address, a ClusterRuntime too,
@@ -76,7 +79,7 @@ func (f *ccNodes) restart(servers ...string) {
 	defer f.mu.Unlock()
 	for _, s := range servers {
 		n := f.bySrv[s]
-		n.down, n.id, n.slots, n.replicates, n.ranges, n.keys = false, f.newID(), false, "", nil, 0
+		n.down, n.id, n.slots, n.replicates, n.ranges, n.keys, n.released = false, f.newID(), false, "", nil, 0, nil
 		n.knows = map[string]bool{n.id: true}
 		n.acl = map[string][]any{"default": {"on", "+@all"}}
 	}
@@ -170,6 +173,28 @@ func (c ccConn) Do(_ context.Context, args ...any) (any, error) {
 		if f.uncovered[n.server] {
 			state, assigned = "ok", totalSlots/2
 		}
+		// Valkey's minority partition (#3194): fewer than a majority of
+		// the primaries holding slots, as n sees them, answer.
+		if state == "ok" {
+			size, reachable := 0, 0
+			for _, o := range f.byAdr {
+				if !n.knows[o.id] || o.replicates != "" || len(n.seen(o)) == 0 {
+					continue
+				}
+				size++
+				if !o.down {
+					reachable++
+				}
+			}
+			if size > 0 && reachable < size/2+1 {
+				state = "fail"
+			}
+			for _, rs := range n.released {
+				for _, rg := range rs {
+					assigned -= rg[1] - rg[0] + 1
+				}
+			}
+		}
 		return fmt.Sprintf("cluster_state:%s\r\ncluster_slots_assigned:%d\r\ncluster_slots_ok:%d\r\ncluster_slots_pfail:0\r\ncluster_slots_fail:0\r\ncluster_known_nodes:%d\r\n",
 			state, assigned, assigned, len(n.knows)), nil
 	case cmd == "ROLE":
@@ -181,8 +206,38 @@ func (c ccConn) Do(_ context.Context, args ...any) (any, error) {
 		if n.keys > 0 && n.replicates == "" {
 			return nil, errors.New("ERR CLUSTER RESET can't be called with master nodes containing keys")
 		}
-		n.id, n.slots, n.replicates, n.ranges = f.newID(), false, "", nil
+		n.id, n.slots, n.replicates, n.ranges, n.released = f.newID(), false, "", nil, nil
 		n.knows = map[string]bool{n.id: true}
+	case cmd == "CLUSTER DELSLOTSRANGE":
+		// Valkey's: every slot of the range is released, whichever node
+		// holds it; a range with a slot no node holds is refused (#3194).
+		lo, _ := toInt(words[2])
+		hi, _ := toInt(words[3])
+		got := map[string][][2]int{}
+		covered := 0
+		for _, o := range f.byAdr {
+			if !n.knows[o.id] {
+				continue
+			}
+			for _, rg := range n.seen(o) {
+				if a, b := max(lo, rg[0]), min(hi, rg[1]); a <= b {
+					if o == n {
+						return nil, errors.New("ERR the fake releases only another node's slots")
+					}
+					got[o.id] = append(got[o.id], [2]int{a, b})
+					covered += b - a + 1
+				}
+			}
+		}
+		if covered != hi-lo+1 {
+			return nil, fmt.Errorf("ERR Slot in %d-%d is already unassigned", lo, hi)
+		}
+		if n.released == nil {
+			n.released = map[string][][2]int{}
+		}
+		for id, rs := range got {
+			n.released[id] = append(n.released[id], rs...)
+		}
 	case cmd == "CLUSTER ADDSLOTSRANGE":
 		if f.failAdd > 0 {
 			f.failAdd--
@@ -202,16 +257,26 @@ func (c ccConn) Do(_ context.Context, args ...any) (any, error) {
 			}
 		}
 		n.slots, n.ranges = true, append(n.ranges, [2]int{lo, hi})
+	case cmd == "CLUSTER FAILOVER":
+		// TAKEOVER (#3194's tests): the replica takes its primary's slots.
+		for _, o := range f.byAdr {
+			if o.id == n.replicates {
+				n.ranges, n.slots, o.ranges, o.slots = o.ranges, true, nil, false
+				o.replicates = n.id
+			}
+		}
+		n.replicates = ""
 	case cmd == "CLUSTER FORGET":
 		delete(n.knows, words[2])
+		delete(n.released, words[2])
 	case cmd == "CLUSTER SHARDS":
 		var out []any
 		for _, o := range f.byAdr {
-			if !n.knows[o.id] || o.replicates != "" || len(o.ranges) == 0 {
+			if !n.knows[o.id] || o.replicates != "" || len(n.seen(o)) == 0 {
 				continue
 			}
 			var slots []any
-			for _, rg := range o.ranges {
+			for _, rg := range n.seen(o) {
 				slots = append(slots, int64(rg[0]), int64(rg[1]))
 			}
 			out = append(out, []any{"slots", slots, "nodes", []any{[]any{"id", o.id, "role", "master"}}})
@@ -288,6 +353,28 @@ func (c ccConn) Do(_ context.Context, args ...any) (any, error) {
 		n.keys = 0
 	}
 	return "OK", nil
+}
+
+// seen is the slots n sees o hold: o's own, less those n released.
+func (n *ccNode) seen(o *ccNode) [][2]int {
+	out := append([][2]int(nil), o.ranges...)
+	for _, rel := range n.released[o.id] {
+		var next [][2]int
+		for _, rg := range out {
+			if rel[1] < rg[0] || rg[1] < rel[0] {
+				next = append(next, rg)
+				continue
+			}
+			if rg[0] < rel[0] {
+				next = append(next, [2]int{rg[0], rel[0] - 1})
+			}
+			if rel[1] < rg[1] {
+				next = append(next, [2]int{rel[1] + 1, rg[1]})
+			}
+		}
+		out = next
+	}
+	return out
 }
 
 // formed is whether n's cluster is formed: every node it knows knows the

@@ -43,6 +43,10 @@ import (
 //     none of whose nodes kept its identity, the shard's primary again,
 //     with the slots its old identity had and what it loaded from its
 //     persistence (#3184).
+//   - a shard none of whose nodes serves, while the shards still serving
+//     are a minority of the primaries holding slots, has its slots
+//     released on the nodes still serving, which then keep serving
+//     (releaseDark, clusterminority.go, #3194).
 //
 // A node's own ID is the one it gave when CloudBurrow started it
 // (startNodes asks CLUSTER MYID, and the checks begin only once every node
@@ -333,6 +337,12 @@ func (c *clusters) repairCluster(ctx context.Context, name string, hs map[string
 			log.Printf("memorystore: %s: node %s started again and rejoined the cluster", name, n.Server)
 		}
 		c.keepRoles(name, &snap)
+	} else if err := c.releaseDark(ctx, &snap, hs); err != nil {
+		// A shard with no node serving, while the others are a minority
+		// of the primaries holding slots: its slots are released so the
+		// others keep serving (clusterminority.go, #3194).
+		log.Printf("memorystore: %s: release the slots of the shards with no node serving: %v; trying again", name, err)
+		return
 	}
 	if c.api != nil && c.api.events != nil {
 		c.api.events("memorystore", "repair", name, nil)
