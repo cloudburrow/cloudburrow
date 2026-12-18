@@ -1058,6 +1058,7 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Tests: the DNS resolver's port-retry test allows the several retries a busy machine can need, still requiring one fresh port for both UDP and TCP (#3231).
 - CI: sparse checkouts no longer fail a job on a brief github.com outage. With `sparse-checkout`, actions/checkout made a partial clone, and `git checkout` then fetched the files lazily, with no retry; main run 50381621888 failed when that fetch timed out. Every sparse checkout now sets `filter: blob:limit=1g`, so all files arrive in the fetch that actions/checkout retries (about 60 MB and 6 s more a job), and a repo test refuses a checkout that could fetch lazily. The release's Homebrew tap clone is also retried (#3228).
 - Request quotas: per-minute request quotas (Parameter Manager's read, write and render requests; Service Directory's registration and lookup requests) count Google's rolling minute, which resets one minute after the first request (<https://docs.cloud.google.com/docs/quotas/overview>), not the calendar minute, which refilled every quota at the clock's whole minute and let a burst that ran across it past the limit (#3220).
 - Inventory: dependencies.json now records every Cloud SQL, Memorystore, GKE and XtraBackup image the product runs (29 were missing), each verified by digest, and a unit test fails if an image constant in internal/components is not recorded (#3216).
