@@ -155,7 +155,7 @@ func TestSDKBoxBlocksGoogleAtTheNetworkLayer(t *testing.T) {
 		if err := checkInternal(ctx, network); err != nil {
 			t.Fatal(err)
 		}
-		out, _ := exec.CommandContext(ctx, "docker", "run", "--rm", "--network", network, "--entrypoint", "python", pythonImage, "-I", "-c", `
+		out, _ := exec.CommandContext(ctx, "docker", "run", "--pull=never", "--rm", "--network", network, "--entrypoint", "python", pythonImage, "-I", "-c", `
 import socket
 try:
     socket.getaddrinfo("example.com", 443)

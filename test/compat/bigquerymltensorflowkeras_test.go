@@ -92,7 +92,7 @@ func TestBigQueryMLTensorFlowKeras(t *testing.T) {
 	}
 	// As this process's user, as TestBigQueryMLTensorFlowImportGenerated
 	// does, so t.TempDir's cleanup can remove what TensorFlow writes.
-	cmd := exec.CommandContext(bctx, "docker", "run", "--rm", "--network", tfconvert.Network, "--read-only",
+	cmd := exec.CommandContext(bctx, "docker", "run", "--pull=never", "--rm", "--network", tfconvert.Network, "--read-only",
 		"--tmpfs", "/tmp", "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
 		"-e", "HOME=/tmp", "-e", "TF_CPP_MIN_LOG_LEVEL=3", "-v", gen+":/w:ro", "-v", out+":/out",
 		"--entrypoint", "python3", d.Image, "-I", "/w/gen_keras.py", "/out")

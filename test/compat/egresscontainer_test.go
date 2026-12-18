@@ -102,7 +102,7 @@ func TestServedClientsSendNothingOffTheMachine(t *testing.T) {
 		t.Fatalf("create the internal network: %v\n%s", err, b)
 	}
 	t.Cleanup(func() { _ = exec.Command("docker", "network", "rm", network).Run() })
-	args := []string{"run", "-d", "--name", relay, "-v", dir + ":/egress:ro", "--entrypoint", "/egress/sink"}
+	args := []string{"run", "--pull=never", "-d", "--name", relay, "-v", dir + ":/egress:ro", "--entrypoint", "/egress/sink"}
 	hostIP := "127.0.0.1"
 	if runtime.GOOS == "linux" {
 		hostIP = bridgeGateway(ctx, t)
@@ -123,7 +123,7 @@ func TestServedClientsSendNothingOffTheMachine(t *testing.T) {
 	// value of a variable winning) and returns its results.
 	run := func(t *testing.T, client string, env ...string) (ok, failed, attempts []string) {
 		t.Helper()
-		a := []string{"run", "--rm", "--network", network, "--cap-add", "NET_ADMIN",
+		a := []string{"run", "--pull=never", "--rm", "--network", network, "--cap-add", "NET_ADMIN",
 			"-v", dir + ":/egress:ro",
 			"-e", "EGRESS_KMS=127.0.0.1:" + kmsPort,
 			"-e", "EGRESS_PARENT=projects/" + adc.ProjectID + "/locations/global",

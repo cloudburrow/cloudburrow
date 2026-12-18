@@ -24,10 +24,6 @@ import (
 // it with chroot, listening and broadcasting at the VM's internal IP;
 // the test runs the image's cqlsh on the VM.
 
-// cassandraImage is the node's image, pinned by its index digest
-// (dependencies.json realTools.cassandra).
-const cassandraImage = "docker.io/library/cassandra:4.1.12@sha256:bd831e795776ac75bf993529c4edd83424c29fb7ba578e44c4ffd65c57d0e2e0"
-
 // cassandraNode is a running node on a VM.
 type cassandraNode struct {
 	IP string
@@ -38,7 +34,7 @@ type cassandraNode struct {
 func newCassandra(t *testing.T, ctx context.Context, h *Harness, project, vm string) *cassandraNode {
 	t.Helper()
 	v := newVMServer(t, ctx, h, project, vm)
-	root := imageRootfs(t, cassandraImage)
+	root := imageRootfs(t, cassandraImage(ctx, t))
 	env := "/usr/bin/env -i HOME=/root PATH=/opt/cassandra/bin:/opt/java/openjdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" +
 		" JAVA_HOME=/opt/java/openjdk CASSANDRA_HOME=/opt/cassandra CASSANDRA_CONF=/etc/cassandra LANG=C.UTF-8" +
 		" MAX_HEAP_SIZE=768M HEAP_NEWSIZE=128M CASSANDRA_LISTEN_ADDRESS=" + v.IP + " CASSANDRA_BROADCAST_ADDRESS=" + v.IP +

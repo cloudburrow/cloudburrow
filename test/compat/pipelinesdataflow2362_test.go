@@ -74,7 +74,7 @@ func gcpcDataflowSetup(t *testing.T, ctx context.Context, h *Harness, sc *storag
 func runGCPCDataflow(t *testing.T, ctx context.Context, h *Harness, port, creds string, env ...string) map[string]json.RawMessage {
 	t.Helper()
 	network := internalNetwork(t, ctx, gcpcPyImage, port)
-	args := []string{"run", "--rm", "--network", network,
+	args := []string{"run", "--pull=never", "--rm", "--network", network,
 		"-v", filepath.Join(moduleRoot(t), "testdata", "gcpcpy", "dataflow.py") + ":/flow/dataflow.py:ro",
 		"-v", creds + ":/creds/adc.json:ro",
 		"-e", "CB_ENDPOINT=http://host.docker.internal:" + port,

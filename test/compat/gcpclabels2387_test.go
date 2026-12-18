@@ -104,7 +104,7 @@ func TestPythonGCPCBatchPredictionLabels(t *testing.T) {
 		t.Fatal(err)
 	}
 	network := internalNetwork(t, ctx, gcpcPyImage, port)
-	run := exec.CommandContext(ctx, "docker", "run", "--rm", "--network", network,
+	run := exec.CommandContext(ctx, "docker", "run", "--pull=never", "--rm", "--network", network,
 		"-v", filepath.Join(moduleRoot(t), "testdata", "gcpcpy", "batchlabels.py")+":/flow/batchlabels.py:ro",
 		"-v", creds+":/creds/adc.json:ro",
 		"-e", "CB_ENDPOINT=http://host.docker.internal:"+port,

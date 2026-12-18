@@ -11,9 +11,6 @@ import (
 	"testing"
 )
 
-// curlImage is pinned by digest, with linux/amd64 and linux/arm64.
-const curlImage = "curlimages/curl@sha256:463eaf6072688fe96ac64fa623fe73e1dbe25d8ad6c34404a669ad3ce1f104b6"
-
 // TestAContainerListsBucketsFromPlainEnvFile.
 //
 // `cloudburrow env --format plain` is documented as the `docker run
@@ -64,8 +61,8 @@ func TestAContainerListsBucketsFromPlainEnvFile(t *testing.T) {
 	if err := os.WriteFile(envFile, plain, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("docker", "run", "--rm", "--network", "host", "--env-file", envFile,
-		"--entrypoint", "sh", curlImage, "-c",
+	out, err := exec.Command("docker", "run", "--rm", "--pull=never", "--network", "host", "--env-file", envFile,
+		"--entrypoint", "sh", curlImage(h.Context(), t), "-c",
 		`curl -fsS "$STORAGE_EMULATOR_HOST/storage/v1/b?project=$GOOGLE_CLOUD_PROJECT"`).CombinedOutput()
 	if err != nil {
 		t.Fatalf("the container could not list buckets: %v\n%s", err, out)

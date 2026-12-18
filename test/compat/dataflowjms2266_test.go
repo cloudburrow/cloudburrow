@@ -30,10 +30,6 @@ import (
 // broker's REST API (/api/message, on its web console's 127.0.0.1:8161)
 // over an SSH tunnel.
 
-// activeMQImage is the broker's image, pinned by its index digest
-// (dependencies.json realTools.activeMQClassic).
-const activeMQImage = "docker.io/apache/activemq-classic:6.1.8@sha256:015faf259d726f296be16ab9d6e0a97bc195dc321f1d68c931dfdff03e600d72"
-
 // activeMQ is a running broker on a VM.
 type activeMQ struct {
 	// IP is the VM's internal IP, which the job's workers dial.
@@ -47,8 +43,8 @@ type activeMQ struct {
 func newActiveMQ(t *testing.T, ctx context.Context, h *Harness, project, vm string) *activeMQ {
 	t.Helper()
 	v := newVMServer(t, ctx, h, project, vm)
-	java := imageArchive(t, activeMQImage, "/opt/java/openjdk")
-	amq := imageArchive(t, activeMQImage, "/opt/apache-activemq")
+	java := imageArchive(t, activeMQImage(ctx, t), "/opt/java/openjdk")
+	amq := imageArchive(t, activeMQImage(ctx, t), "/opt/apache-activemq")
 	v.script(t, "set -e; "+untarTo(java, "/opt/java")+"; "+untarTo(amq, "/opt")+
 		"; sudo systemd-run --unit activemq --setenv=JAVA_HOME=/opt/java/openjdk --property=Restart=on-failure"+
 		" /opt/apache-activemq/bin/activemq console"+

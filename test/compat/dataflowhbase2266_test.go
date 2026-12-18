@@ -67,7 +67,7 @@ type hbaseServer struct {
 func newHBase(t *testing.T, ctx context.Context, h *Harness, project, vm string) *hbaseServer {
 	t.Helper()
 	v := newVMServer(t, ctx, h, project, vm)
-	java := imageArchive(t, activeMQImage, "/opt/java/openjdk")
+	java := imageArchive(t, activeMQImage(ctx, t), "/opt/java/openjdk")
 	hb := hbaseArchive(t)
 	prop := func(k, val string) string {
 		return "<property><name>" + k + "</name><value>" + val + "</value></property>"

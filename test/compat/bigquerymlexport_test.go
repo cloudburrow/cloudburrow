@@ -223,7 +223,7 @@ func TestBigQueryMLExportModelTransform(t *testing.T) {
 	serve := func(dir string, in map[string][]any) map[string][]any {
 		t.Helper()
 		body, _ := json.Marshal(in)
-		cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "-i", "--network", "none", "-e", "TF_CPP_MIN_LOG_LEVEL=2",
+		cmd := exec.CommandContext(ctx, "docker", "run", "--pull=never", "--rm", "-i", "--network", "none", "-e", "TF_CPP_MIN_LOG_LEVEL=2",
 			"-v", dir+":/model:ro", tfconvertimage.Tag(), "predict")
 		cmd.Stdin = bytes.NewReader(body)
 		var stderr bytes.Buffer

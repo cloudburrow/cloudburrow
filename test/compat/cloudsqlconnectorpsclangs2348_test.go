@@ -45,7 +45,7 @@ func sqlPSCConnectorsRootFS(ctx context.Context, t *testing.T) string {
 	image, _ := prebuiltTestImage(ctx, t, "sqlpscconnectors")
 	id, _ := exec.CommandContext(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", image).Output()
 	t.Logf("the connectors' image: %s %s", image, strings.TrimSpace(string(id)))
-	cid, err := exec.CommandContext(ctx, "docker", "create", image, "true").Output()
+	cid, err := exec.CommandContext(ctx, "docker", "create", "--pull=never", image, "true").Output()
 	if err != nil {
 		t.Fatalf("docker create %s: %v", image, err)
 	}

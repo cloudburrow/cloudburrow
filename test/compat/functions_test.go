@@ -31,11 +31,6 @@ import (
 // docs/compatibility.md "What CI does not run, and why".
 const EnvFunctions = "CLOUDBURROW_TEST_FUNCTIONS"
 
-// functionsRegistryImage is the local registry the build publishes to,
-// pinned by digest (registry 2.8.3). A registry is required: see
-// buildpacks.Request.Registry and docs/functions-and-builds.md.
-const functionsRegistryImage = "registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373"
-
 // TestFunctionsFrameworkBuiltWithBuildpacks (#678) builds the unmodified
 // testdata/function fixture with the pinned Google builder, through
 // internal/buildpacks, into a local registry; loads each image into the owned
@@ -168,8 +163,11 @@ func functionsRegistry(ctx context.Context, t *testing.T) localRegistry {
 	}
 	reg.port = ln.Addr().(*net.TCPAddr).Port
 	_ = ln.Close()
-	if b, err := exec.CommandContext(ctx, "docker", "run", "-d", "--name", reg.name, "--network", reg.network,
-		"-p", fmt.Sprintf("127.0.0.1:%d:5000", reg.port), functionsRegistryImage).CombinedOutput(); err != nil {
+	// The local registry the build publishes to (registryImage, registry
+	// 2.8.3). A registry is required: see buildpacks.Request.Registry and
+	// docs/functions-and-builds.md.
+	if b, err := exec.CommandContext(ctx, "docker", "run", "-d", "--pull=never", "--name", reg.name, "--network", reg.network,
+		"-p", fmt.Sprintf("127.0.0.1:%d:5000", reg.port), registryImage(ctx, t)).CombinedOutput(); err != nil {
 		t.Fatalf("start the local registry: %v\n%s", err, b)
 	}
 	// Registered after the network's cleanup, so it runs first: a network

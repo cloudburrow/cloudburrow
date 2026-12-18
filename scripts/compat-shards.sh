@@ -1194,7 +1194,7 @@ COMPAT_VM_IMAGE_TESTS='^Test(AlloyDBPrivateIPReachableFromAVM|BackupDRComputeCME
 # main run 49089741994's sqlreplicas 2/21 stalled in one for 6 minutes.
 # test/repo's TestTestImagesArePrebuiltAndLoaded holds each list to the tests
 # that call the image's helper (prebuiltTestImage's callers), transitively.
-COMPAT_TEST_IMAGES="sqlpscconnectors alloydbconnectors egress envdns dmsmysql dmspostgres"
+COMPAT_TEST_IMAGES="sqlpscconnectors alloydbconnectors egress envdns dmsmysql dmspostgres xtrabackup80 solr curl"
 COMPAT_TEST_IMAGE_TESTS_sqlpscconnectors='^TestCloudSQLConnectorsPSCJavaPythonNode(MySQL|Postgres)2348$'
 COMPAT_TEST_IMAGE_TESTS_alloydbconnectors='^TestAlloyDBConnectorsSendRealSQL$'
 COMPAT_TEST_IMAGE_TESTS_egress='^(TestEnvResolvesNoGoogleName|TestServedClientsSendNothingOffTheMachine)$'
@@ -1204,8 +1204,15 @@ COMPAT_TEST_IMAGE_TESTS_envdns='^TestEnvResolvesNoGoogleName$'
 # pulled them inside the test (#3203): each test that starts a source of
 # either engine (startDMSSource and startDMSSourceWith take both) loads
 # both.
-COMPAT_TEST_IMAGE_TESTS_dmsmysql='^Test(DataMigration(CloudSQLDestinationCMEK|GenerateSshScriptRuns|MySQLClientCertReverseSSH|MySQLDumpPath|MySQLExistingInstanceNoGTID|MySQLPhysical|MySQLToCloudSQL|PostgresAlloyDBSelectedDatabasesCMEK|PostgresCloudSQLSelectedDatabases|PostgresExistingAlloyDBObjects|PostgresToAlloyDB|PostgresToCloudSQL|PostgresVerifiedSSLForwardSSH|RegionalCloudSQLDestination)|GcloudDatabaseMigration)$'
-COMPAT_TEST_IMAGE_TESTS_dmspostgres='^Test(AlloyDBPoolerStatsConsole2386|DataMigration(CloudSQLDestinationCMEK|GenerateSshScriptRuns|MySQLClientCertReverseSSH|MySQLDumpPath|MySQLExistingInstanceNoGTID|MySQLPhysical|MySQLToCloudSQL|PostgresAlloyDBSelectedDatabasesCMEK|PostgresCloudSQLSelectedDatabases|PostgresExistingAlloyDBObjects|PostgresToAlloyDB|PostgresToCloudSQL|PostgresVerifiedSSLForwardSSH|RegionalCloudSQLDestination)|GcloudDatabaseMigration)$'
+COMPAT_TEST_IMAGE_TESTS_dmsmysql='^Test(DataMigration(CloudSQLDestinationCMEK|GenerateSshScriptRuns|MySQLClientCertReverseSSH|MySQLDumpPath|MySQLExistingInstanceNoGTID|MySQLPhysical|MySQLToCloudSQL|PostgresAlloyDBSelectedDatabasesCMEK|PostgresCloudSQLSelectedDatabases|PostgresExistingAlloyDBObjects|PostgresToAlloyDB|PostgresToCloudSQL|PostgresVerifiedSSLForwardSSH|RegionalCloudSQLDestination)|GcloudDatabaseMigration|DataMigrationPhysicalThroughThePage)$'
+COMPAT_TEST_IMAGE_TESTS_dmspostgres='^Test(AlloyDBPoolerStatsConsole2386|DataMigration(CloudSQLDestinationCMEK|GenerateSshScriptRuns|MySQLClientCertReverseSSH|MySQLDumpPath|MySQLExistingInstanceNoGTID|MySQLPhysical|MySQLToCloudSQL|PostgresAlloyDBSelectedDatabasesCMEK|PostgresCloudSQLSelectedDatabases|PostgresExistingAlloyDBObjects|PostgresToAlloyDB|PostgresToCloudSQL|PostgresVerifiedSSLForwardSSH|RegionalCloudSQLDestination)|GcloudDatabaseMigration|DataMigration(CloudSQLSelectedDatabases|ExistingDestination|RegionalPSCAndScript|SelectedDatabases)?ThroughThePage)$'
+# #3207: the browser tests' Database Migration Service sources and the
+# physical migrations' XtraBackup (compat and browser), the AlloyDB external
+# search check's Solr and the plain env file test's curl, each run by its
+# registry reference before and so pulled inside the test.
+COMPAT_TEST_IMAGE_TESTS_xtrabackup80='^TestDataMigration(MySQLPhysical|PhysicalThroughThePage)$'
+COMPAT_TEST_IMAGE_TESTS_solr='^TestAlloyDBExtensionsPostgres1[4-8]$'
+COMPAT_TEST_IMAGE_TESTS_curl='^TestAContainerListsBucketsFromPlainEnvFile$'
 # The fixture images compat tests build themselves whose builds fetch from
 # Maven Central (#2916), and the tests that build each: a part with one of
 # those tests fetches the fixture's Maven downloads first

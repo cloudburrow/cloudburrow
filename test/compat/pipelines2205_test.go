@@ -99,7 +99,7 @@ func TestPythonKFPControlFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	network := internalNetwork(t, ctx, kfpPyImage, port)
-	run := exec.CommandContext(ctx, "docker", "run", "--rm", "--network", network,
+	run := exec.CommandContext(ctx, "docker", "run", "--pull=never", "--rm", "--network", network,
 		"-v", filepath.Join(moduleRoot(t), "testdata", "kfppy", "flow.py")+":/flow/flow.py:ro",
 		"-v", creds+":/creds/adc.json:ro",
 		"-e", "CB_ENDPOINT=http://host.docker.internal:"+port,

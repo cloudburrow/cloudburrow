@@ -11,6 +11,7 @@ import (
 	"time"
 
 	runpb "cloud.google.com/go/run/apiv2/runpb"
+	"github.com/cloudburrow/cloudburrow/internal/components"
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1"
 	"google.golang.org/grpc/codes"
@@ -19,7 +20,7 @@ import (
 
 // postgresImage is the instance's own PostgreSQL image, which the kind node
 // already holds: it has psql and a shell, which is all the fixtures need.
-const postgresImage = "docker.io/library/postgres:17-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24"
+const postgresImage = "docker.io/library/" + components.CloudSQLImage
 
 // runCloudSQLConn is the connection name of the instance's PostgreSQL, or a
 // skip when Cloud SQL is not on this instance.
