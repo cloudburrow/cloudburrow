@@ -1052,6 +1052,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # #2838 (2026-12-16): TestMultiNICPacketMirroring2838 (200 s, an estimate)
 # takes vpcvms's fullest part to 481 s at 20 parts: vpcvms to 21
 # (compat_part_items and compat_part_seconds, each part checked).
+# Landing 271 (2026-12-18): #3180's TestMemorystoreValkeyClusterAllNodesRestart3180
+# (165 s, twice its 68-82 s on a Mac) takes memorystore parts 2, 5, 7 and 8
+# of 20 to 484-486 s: memorystore to 21 (compat_part_items and
+# compat_part_seconds, each part checked).
 # Landing 258 (2026-12-17): #3112's TestValkeyReplacedNodeClusterIPDrains3112
 # and #3138's TestValkeyDrainedNodeTLSVerifies3138 (250 s each, estimates)
 # take nine of memorystore's 19 parts to 484-491 s: memorystore to 20
@@ -1094,7 +1098,7 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # worst). The six parts took compat-b to 206, past its 200 with compat at
 # 192: ci.yml's compat-c takes acceptance to remotehosts.
 # compat_part_items and compat_part_seconds, each part checked.
-COMPAT_SHARD_PARTS="storage:13 served:30 gke:39 gkeupgrade:8 computevms:12 vpcvms:21 run:31 crossservice:38 scale:9 emulators:14 memorystore:20 sql:48 sqlreplicas:27 alloydb:24 alloydbmetrics:8 acceptance:1 iam:3 localai:13 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
+COMPAT_SHARD_PARTS="storage:13 served:30 gke:39 gkeupgrade:8 computevms:12 vpcvms:21 run:31 crossservice:38 scale:9 emulators:14 memorystore:21 sql:48 sqlreplicas:27 alloydb:24 alloydbmetrics:8 acceptance:1 iam:3 localai:13 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
 # COMPAT_PART_SECONDS: the most seconds of tests (compat_part_seconds) a
 # part may plan, unless one test alone plans more (it cannot be split):
 # 480 s, which with a median setup (about 110 s) and `up` (about 60 s)
