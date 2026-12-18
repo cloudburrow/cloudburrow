@@ -3,6 +3,7 @@ package pubsubfront
 import (
 	"context"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"google.golang.org/grpc/codes"
@@ -65,6 +66,44 @@ func TestUpdateSubscriptionSwitchesToBigQueryAndBack(t *testing.T) {
 		t.Errorf("%d rows, want the first only", len(d.rows))
 	}
 	d.mu.Unlock()
+}
+
+// #3171: syncExports stops a delivery whose subscription is gone and waits
+// for it to return; a delivery records its state under the exporter's lock
+// on its way out (exportbq.go's setState after a write check that finished
+// just as it was cancelled), so the wait must not hold that lock. Before
+// the fix this deadlocked the front's exports (CI run 50252123894).
+func TestSyncExportsStopsADeliveryThatRecordsItsStateOnTheWayOut(t *testing.T) {
+	fx := newFixture(t)
+	f := fx.front
+	f.exp.init()
+	name := subName("gone")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	f.exp.mu.Lock()
+	f.exp.workers[name] = exportWorker{hash: "old", cancel: cancel, done: done}
+	f.exp.mu.Unlock()
+	go func() {
+		defer close(done)
+		<-ctx.Done()
+		f.exp.setState(name, int32(pubsubpb.BigQueryConfig_ACTIVE))
+	}()
+
+	synced := make(chan struct{})
+	go func() { defer close(synced); f.syncExports(context.Background()) }()
+	select {
+	case <-synced:
+	case <-time.After(10 * time.Second):
+		t.Fatal("syncExports is still waiting for the stopped delivery: it holds the lock the delivery needs")
+	}
+	f.exp.mu.Lock()
+	defer f.exp.mu.Unlock()
+	if _, running := f.exp.workers[name]; running {
+		t.Error("the gone subscription's delivery is still listed")
+	}
+	if st, ok := f.exp.states[name]; ok {
+		t.Errorf("the gone subscription's state %d is left behind", st)
+	}
 }
 
 // The kept configuration survives a restart of the front, by its state file.
