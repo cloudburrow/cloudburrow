@@ -20,8 +20,9 @@ import (
 // which "triggers a node topology refresh on the connecting client".
 //
 // A cluster client holds the nodes' addresses from its last CLUSTER
-// SLOTS, and refreshes them on a MOVED (or periodically: go-redis every
-// 10 s), not on a refused connection. With the old node removed at once,
+// SLOTS, and refreshes them on a MOVED (or periodically: go-redis v9.23
+// on the first command once its map is 60 s old), not on a refused
+// connection. With the old node removed at once,
 // a client that had not been redirected since the failover found every
 // address it knew refusing: main run 50075765438's
 // TestValkeyNodeTypeReplacesNodes2750 read CLUSTER NODES through the old
