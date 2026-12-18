@@ -3,6 +3,7 @@
 package browser
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -21,7 +22,8 @@ import (
 )
 
 // dmsBrowserBastion runs test/compat/testdata/dmsssh's SSH server on the
-// kind network, from the source's image, and answers its address there.
+// kind network, from the source's image (dmsPostgresImage), and answers its
+// address there.
 func dmsBrowserBastion(t *testing.T) string {
 	t.Helper()
 	arch := runtime.GOARCH
@@ -34,9 +36,9 @@ func dmsBrowserBastion(t *testing.T) string {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build dmsssh: %v\n%s", err, out)
 	}
-	const image = "postgres:15-alpine@sha256:f7d23353e1b15400d22ebe31189f4d314b87a4c129cc400c8c2d8d4ca127bf81"
+	image := dmsPostgresImage(context.Background(), t)
 	name := fmt.Sprintf("cb-dms-bastion-%d", time.Now().UnixNano()%1e9)
-	if out, err := exec.Command("docker", "create", "--name", name, "--network", "kind", "--entrypoint", "/dmsssh", image,
+	if out, err := exec.Command("docker", "create", "--pull=never", "--name", name, "--network", "kind", "--entrypoint", "/dmsssh", image,
 		"server", "-listen", ":22", "-user", "tunnel", "-password", "Ssh-pass1").CombinedOutput(); err != nil {
 		t.Fatalf("docker create the bastion: %v: %s", err, out)
 	}

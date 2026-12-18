@@ -33,11 +33,6 @@ import (
 // EnvDataflow is Dataflow (#2215), gRPC and JSON on one port.
 const EnvDataflow = "CLOUDBURROW_TEST_DATAFLOW"
 
-// beamPythonImage is the Apache Beam 2.78.0 Python 3.12 SDK container,
-// pinned as internal/beamrun pins it: the SDK the tests submit with is the
-// harness the instance runs their pipelines on.
-const beamPythonImage = "apache/beam_python3.12_sdk@sha256:bf536d721f825259329a396a20947b81ce8d0bbe08472b26f3f149c9957c1e56"
-
 type dataflowClients struct {
 	jobs     *dataflow.JobsV1Beta3Client
 	messages *dataflow.MessagesV1Beta3Client
@@ -91,7 +86,7 @@ func beamNetwork(t *testing.T, ctx context.Context, addrs map[int]string) string
 	}
 	t.Cleanup(func() { _ = exec.Command("docker", "network", "rm", network).Run() })
 	assets := filepath.Join(moduleRoot(t), "internal", "beamrun", "assets")
-	args := []string{"run", "-d", "--name", relay, "-v", assets + ":/cb:ro", "--entrypoint", "python3", beamPythonImage, "/cb/relay.py"}
+	args := []string{"run", "-d", "--pull=never", "--name", relay, "-v", assets + ":/cb:ro", "--entrypoint", "python3", beamPythonImage(ctx, t), "/cb/relay.py"}
 	for listen, a := range addrs {
 		args = append(args, fmt.Sprintf("%d=%s", listen, beamHostTarget(t, ctx, stripScheme(a))))
 	}
@@ -165,13 +160,13 @@ func runBeamPython(t *testing.T, ctx context.Context, network, project string, a
 func runBeamPythonWith(t *testing.T, ctx context.Context, docker []string, network, project string, args ...string) string {
 	t.Helper()
 	root := moduleRoot(t)
-	run := append(append([]string{"run", "--rm"}, docker...), "--network", network,
+	run := append(append([]string{"run", "--rm", "--pull=never"}, docker...), "--network", network,
 		"-v", filepath.Join(root, "internal", "beamrun", "assets", "py")+":/cb/py:ro",
 		"-v", filepath.Join(root, "testdata", "dataflowpy")+":/flow:ro",
 		"-e", "CB_DATAFLOW=1", "-e", "CB_PROJECT="+project, "-e", "PYTHONPATH=/cb/py",
 		"-e", "STORAGE_EMULATOR_HOST=http://relay.cloudburrow.localhost:9000", "-e", "PUBSUB_EMULATOR_HOST=relay.cloudburrow.localhost:9001",
 		"-e", "BIGQUERY_EMULATOR_HOST=http://relay.cloudburrow.localhost:9002", "-e", "CB_BIGQUERY_URL=http://relay.cloudburrow.localhost:9002/bigquery/v2/",
-		"--entrypoint", "python", beamPythonImage)
+		"--entrypoint", "python", beamPythonImage(ctx, t))
 	run = append(run, args...)
 	out, err := exec.CommandContext(ctx, "docker", run...).CombinedOutput()
 	if err != nil {

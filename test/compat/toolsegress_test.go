@@ -69,7 +69,7 @@ func TestToolsContainerBlocksGoogleAtTheNetworkLayer(t *testing.T) {
 	}
 
 	t.Run("the network itself has no route out", func(t *testing.T) {
-		out, _ := exec.CommandContext(ctx, "docker", "run", "--rm", "--platform", "linux/amd64", "--network", s.network,
+		out, _ := exec.CommandContext(ctx, "docker", "run", "--pull=never", "--rm", "--platform", "linux/amd64", "--network", s.network,
 			"--dns", "127.0.0.1", "--entrypoint", "bash", s.image, "-c", `
 for a in 192.0.2.1/443 169.254.169.254/80; do
   if timeout 10 bash -c "exec 3<>/dev/tcp/$a" 2>/dev/null; then echo "REACHED $a"; else echo "BLOCKED $a"; fi

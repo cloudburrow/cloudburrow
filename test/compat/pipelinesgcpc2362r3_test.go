@@ -36,7 +36,7 @@ import (
 func gcpcOps(t *testing.T, ctx context.Context, h *Harness, port, creds, bucket, mode string, env ...string) *aiplatformpb.PipelineJob {
 	t.Helper()
 	network := internalNetwork(t, ctx, gcpcPyImage, port)
-	args := []string{"run", "--rm", "--network", network,
+	args := []string{"run", "--pull=never", "--rm", "--network", network,
 		"-v", filepath.Join(moduleRoot(t), "testdata", "gcpcpy", "gcpcops.py") + ":/flow/gcpcops.py:ro",
 		"-v", creds + ":/creds/adc.json:ro",
 		"-e", "CB_ENDPOINT=http://host.docker.internal:" + port,

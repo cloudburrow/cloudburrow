@@ -219,7 +219,7 @@ func mysqlClientSandbox(ctx context.Context, t *testing.T) mysqlClientRun {
 		t.Fatalf("create the internal network: %v\n%s", err, b)
 	}
 	t.Cleanup(func() { _ = exec.Command("docker", "network", "rm", network).Run() })
-	args := []string{"run", "-d", "--name", relay, "-v", dir + ":/egress:ro", "--entrypoint", "/egress/sink"}
+	args := []string{"run", "--pull=never", "-d", "--name", relay, "-v", dir + ":/egress:ro", "--entrypoint", "/egress/sink"}
 	hostIP := "127.0.0.1"
 	if runtime.GOOS == "linux" {
 		hostIP = bridgeGateway(ctx, t)
@@ -240,7 +240,7 @@ func mysqlClientSandbox(ctx context.Context, t *testing.T) mysqlClientRun {
 	}
 	return func(t *testing.T, stdin string, extra []string, script ...string) (string, error) {
 		t.Helper()
-		a := []string{"run", "--rm", "-i", "--network", network, "-v", dir + ":/egress:ro", "-v", fixture + ":" + fixture + ":ro",
+		a := []string{"run", "--pull=never", "--rm", "-i", "--network", network, "-v", dir + ":/egress:ro", "-v", fixture + ":" + fixture + ":ro",
 			"--env-file", filepath.Join(dir, "env"), "-e", "SQLCONNECT_PORTS=" + strings.Join(ports, " "),
 			"-e", "SQLCONNECT_CONNECTOR_PORT=" + connectorRelayPort}
 		a = append(a, extra...)

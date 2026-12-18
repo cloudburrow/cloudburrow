@@ -31,10 +31,6 @@ import (
 // advertised at the local end of a `gcloud compute ssh -L` tunnel, for
 // the test's own client.
 
-// kafkaImage is the broker's image, pinned by its index digest
-// (dependencies.json realTools.kafka).
-const kafkaImage = "docker.io/apache/kafka:4.1.1@sha256:0bc1bb2478f45b6cea78864df86acdc11e8df2c5172477819a4d12942cbe5d40"
-
 // kafkaBroker is a running broker on a VM.
 type kafkaBroker struct {
 	// IP is the VM's internal IP; Bootstrap the broker's address there
@@ -84,7 +80,7 @@ type kafkaOpts struct {
 func newKafkaBrokerWith(t *testing.T, ctx context.Context, h *Harness, project, vm string, o kafkaOpts) *kafkaBroker {
 	t.Helper()
 	v := newVMServerOn(t, ctx, h, project, vm, o.Subnet)
-	root := imageRootfs(t, kafkaImage)
+	root := imageRootfs(t, kafkaImage(ctx, t))
 	local := freePort(t)
 	host := v.IP
 	if o.Host != nil {

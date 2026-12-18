@@ -22,10 +22,6 @@ import (
 // into the debian-12 VM and run there, with a user dataflow of its own.
 // The test queries it through its HTTP interface over an SSH tunnel.
 
-// clickhouseImage is the server's image, pinned by its index digest
-// (dependencies.json realTools.clickhouseServer).
-const clickhouseImage = "docker.io/clickhouse/clickhouse-server:25.8.33.6@sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77"
-
 // clickhouseUser is the server's user for the jobs and the test, and
 // clickhousePassword its password.
 const (
@@ -46,8 +42,8 @@ type clickhouse struct {
 func newClickHouse(t *testing.T, ctx context.Context, h *Harness, project, vm string) *clickhouse {
 	t.Helper()
 	v := newVMServer(t, ctx, h, project, vm)
-	bin := imageArchive(t, clickhouseImage, "/usr/bin/clickhouse")
-	conf := imageArchive(t, clickhouseImage, "/etc/clickhouse-server")
+	bin := imageArchive(t, clickhouseImage(ctx, t), "/usr/bin/clickhouse")
+	conf := imageArchive(t, clickhouseImage(ctx, t), "/etc/clickhouse-server")
 	users := "<clickhouse><users><" + clickhouseUser + "><password>" + clickhousePassword + "</password><networks><ip>::/0</ip></networks>" +
 		"<profile>default</profile><quota>default</quota><access_management>1</access_management></" + clickhouseUser + "></users></clickhouse>"
 	v.script(t, "set -e; "+untarTo(bin, "/opt/clickhouse")+"; "+untarTo(conf, "/etc")+

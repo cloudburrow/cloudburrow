@@ -205,7 +205,9 @@ var (
 // imageArchive is a .tar.gz of src (a file or directory) in image, as
 // `docker cp CONTAINER:SRC -` writes it (its top entry src's base name),
 // made once and kept under the temporary directory, which gcloud's tools
-// container mounts. image is pinned by digest.
+// container mounts. image is a prebuilt test image (testdata/<name>, a FROM
+// of the server's pin, #3207), already in this machine's Docker: it is
+// never pulled here.
 func imageArchive(t *testing.T, image, src string) string {
 	t.Helper()
 	imageArchiveMu.Lock()
@@ -233,8 +235,7 @@ func imageArchive(t *testing.T, image, src string) string {
 		}
 		return strings.TrimSpace(string(b))
 	}
-	docker("pull", "-q", image)
-	id := docker("create", image)
+	id := docker("create", "--pull=never", image)
 	defer func() { _, _ = exec.Command("docker", "rm", "-f", id).CombinedOutput() }()
 	tmp := p + ".tmp"
 	out, err := os.Create(tmp)
@@ -301,8 +302,7 @@ func imageRootfs(t *testing.T, image string) string {
 		}
 		return strings.TrimSpace(string(b))
 	}
-	docker("pull", "-q", image)
-	id := docker("create", image)
+	id := docker("create", "--pull=never", image)
 	defer func() { _, _ = exec.Command("docker", "rm", "-f", id).CombinedOutput() }()
 	tmp := p + ".tmp"
 	out, err := os.Create(tmp)

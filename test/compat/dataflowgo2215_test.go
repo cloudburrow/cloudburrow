@@ -54,10 +54,10 @@ func buildBeamGo(t *testing.T, ctx context.Context) string {
 // (GCE_METADATA_HOST, relayed on port 9006), as no other is reachable.
 func runBeamGo(t *testing.T, ctx context.Context, network, work, project, bucket, name string, args ...string) string {
 	t.Helper()
-	run := []string{"run", "--rm", "--network", network, "-v", work + ":/w:ro",
+	run := []string{"run", "--rm", "--pull=never", "--network", network, "-v", work + ":/w:ro",
 		"-e", "STORAGE_EMULATOR_HOST=http://relay.cloudburrow.localhost:9000",
 		"-e", "GCE_METADATA_HOST=relay.cloudburrow.localhost:9006",
-		"--entrypoint", "/w/prog", beamPythonImage,
+		"--entrypoint", "/w/prog", beamPythonImage(ctx, t),
 		"--runner=dataflow", "--project=" + project, "--region=us-central1",
 		"--staging_location=gs://" + bucket + "/staging", "--temp_location=gs://" + bucket + "/tmp",
 		"--dataflow_endpoint=http://relay.cloudburrow.localhost/", "--worker_binary=/w/prog",

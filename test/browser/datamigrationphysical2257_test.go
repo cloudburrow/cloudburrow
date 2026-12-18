@@ -14,12 +14,11 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/cloudburrow/cloudburrow/internal/components"
 )
 
 // dmsBrowserMySQLBackup starts a MySQL 8.0 source (the instance's own
-// Cloud SQL for MySQL 8.0 image) on the kind network with GTIDs on and a
+// Cloud SQL for MySQL 8.0 image, the prebuilt test image dmsMySQLImage) on
+// the kind network with GTIDs on and a
 // database of three rows, takes a full Percona XtraBackup backup of it and
 // prepares it, as Google's guide does, and uploads the backup's files to a
 // new bucket's folder xb; it answers the source's address and the folder.
@@ -29,9 +28,10 @@ func dmsBrowserMySQLBackup(t *testing.T, project string) (ip, folder string) {
 		t.Skip("needs docker")
 	}
 	c, _ := storageSDK(t)
+	ctx := context.Background()
 	name := fmt.Sprintf("cb-dms-browser-my-%d", time.Now().UnixNano()%1e9)
-	if out, err := exec.Command("docker", "run", "-d", "--name", name, "--network", "kind", "-e", "MYSQL_ROOT_PASSWORD=Src-pass1",
-		components.CloudSQLMySQL80Image, "--server-id=79", "--log-bin=mysql-bin", "--binlog-format=ROW", "--gtid-mode=ON",
+	if out, err := exec.Command("docker", "run", "--pull=never", "-d", "--name", name, "--network", "kind", "-e", "MYSQL_ROOT_PASSWORD=Src-pass1",
+		dmsMySQLImage(ctx, t), "--server-id=79", "--log-bin=mysql-bin", "--binlog-format=ROW", "--gtid-mode=ON",
 		"--enforce-gtid-consistency=ON").CombinedOutput(); err != nil {
 		t.Fatalf("docker run the source: %v: %s", err, out)
 	}
@@ -60,8 +60,8 @@ func dmsBrowserMySQLBackup(t *testing.T, project string) (ip, folder string) {
 	xb := name + "-xb"
 	script := "set -e; xtrabackup --backup --no-server-version-check --datadir=/var/lib/mysql --target-dir=/backup " +
 		"--host=127.0.0.1 --port=3306 --user=root --password=Src-pass1; xtrabackup --prepare --target-dir=/backup"
-	if out, err := exec.Command("docker", "create", "--name", xb, "--user", "0", "--volumes-from", name, "--network", "container:"+name,
-		"--entrypoint", "bash", components.XtraBackup80Image, "-c", script).CombinedOutput(); err != nil {
+	if out, err := exec.Command("docker", "create", "--pull=never", "--name", xb, "--user", "0", "--volumes-from", name, "--network", "container:"+name,
+		"--entrypoint", "bash", xtraBackup80Image(ctx, t), "-c", script).CombinedOutput(); err != nil {
 		t.Fatalf("docker create XtraBackup: %v: %s", err, out)
 	}
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", xb).Run() })
@@ -77,7 +77,6 @@ func dmsBrowserMySQLBackup(t *testing.T, project string) (ip, folder string) {
 		t.Fatalf("docker cp the backup: %v: %s", err, out)
 	}
 	bucket := fmt.Sprintf("%s-xb-%d", project, time.Now().UnixNano()%1e6)
-	ctx := context.Background()
 	if err := c.Bucket(bucket).Create(ctx, project, nil); err != nil {
 		t.Fatal(err)
 	}

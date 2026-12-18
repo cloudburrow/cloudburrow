@@ -93,6 +93,16 @@ func TestTestImagesArePrebuiltAndLoaded(t *testing.T) {
 	if len(names) == 0 {
 		t.Fatal("test-image.sh names lists no image")
 	}
+	// The relayed images: only the nightly Dataflow and Spark jobs and
+	// functions.yml run their tests, which do not require prebuilt images,
+	// so prebuiltTestImage builds them there through gocage's build relay
+	// (#3207); no test-images job builds them.
+	relayed := strings.Fields(run("relayed"))
+	for _, n := range relayed {
+		if slices.Contains(names, n) {
+			t.Errorf("test-image.sh lists %s in both names and relayed", n)
+		}
+	}
 	if got := strings.Fields(compatShardsVar(t, "COMPAT_TEST_IMAGES")); !slices.Equal(got, names) {
 		t.Errorf("COMPAT_TEST_IMAGES (scripts/compat-shards.sh) = %v; test-image.sh names %v", got, names)
 	}
@@ -100,25 +110,31 @@ func TestTestImagesArePrebuiltAndLoaded(t *testing.T) {
 	// Every image a compat test builds goes through prebuiltTestImage, the
 	// only caller of buildTestImage, which fails under
 	// CLOUDBURROW_REQUIRE_PREBUILT_TEST_IMAGES before it builds; and each
-	// image it is asked for is one test-image.sh builds.
+	// image it is asked for is one test-image.sh builds. The browser tests
+	// that run a test image have a prebuiltTestImage of their own, which
+	// tags it alike and fails alike (#3207).
 	compatDir := filepath.Join(root, "test", "compat")
+	browserDir := filepath.Join(root, "test", "browser")
 	files, err := filepath.Glob(filepath.Join(compatDir, "*.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	browserFiles, err := filepath.Glob(filepath.Join(browserDir, "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files = append(files, browserFiles...)
 	asked := map[string]bool{}
 	askRe := regexp.MustCompile(`\bprebuiltTestImage\(ctx, t, "([a-z0-9]+)"\)`)
+	definers := 0
 	for _, f := range files {
 		b, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
 		}
 		src := string(b)
-		if filepath.Base(f) == "imagebuild_test.go" {
-			_, fn, ok := strings.Cut(src, "\nfunc prebuiltTestImage(")
-			if !ok {
-				t.Fatal("imagebuild_test.go has no prebuiltTestImage")
-			}
+		if _, fn, ok := strings.Cut(src, "\nfunc prebuiltTestImage("); ok {
+			definers++
 			fn, _, _ = strings.Cut(fn, "\n}\n")
 			for _, w := range []string{
 				`if e.Type().IsRegular() {`,
@@ -126,14 +142,22 @@ func TestTestImagesArePrebuiltAndLoaded(t *testing.T) {
 				`image := fmt.Sprintf("cloudburrow-compat-%s:%x", name, sum.Sum(nil)[:6])`,
 			} {
 				if !strings.Contains(fn, w) {
-					t.Errorf("prebuiltTestImage no longer tags an image as test-image.sh does: %q is gone", w)
+					t.Errorf("%s's prebuiltTestImage no longer tags an image as test-image.sh does: %q is gone", filepath.Base(f), w)
 				}
 			}
 			guard := strings.Index(fn, `if os.Getenv("CLOUDBURROW_REQUIRE_PREBUILT_TEST_IMAGES") != "" {`)
 			fatal := strings.Index(fn, "t.Fatalf(")
-			buildAt := strings.Index(fn, "buildTestImage(ctx, t, image, src)")
-			if guard < 0 || buildAt < 0 || !(guard < fatal && fatal < buildAt) {
-				t.Error("prebuiltTestImage does not fail under CLOUDBURROW_REQUIRE_PREBUILT_TEST_IMAGES before it builds the image")
+			build := strings.Index(fn, `"build"`)
+			if filepath.Base(f) == "imagebuild_test.go" {
+				build = strings.Index(fn, "buildTestImage(ctx, t, image, src)")
+			}
+			if guard < 0 || build < 0 || !(guard < fatal && fatal < build) {
+				t.Errorf("%s's prebuiltTestImage does not fail under CLOUDBURROW_REQUIRE_PREBUILT_TEST_IMAGES before it builds the image", filepath.Base(f))
+			}
+		}
+		if filepath.Base(f) == "imagebuild_test.go" {
+			if !strings.Contains(src, "\nfunc prebuiltTestImage(") {
+				t.Fatal("imagebuild_test.go has no prebuiltTestImage")
 			}
 			src = strings.Replace(src, "buildTestImage(ctx, t, image, src)", "", 1)
 			src = strings.Replace(src, "func buildTestImage(", "", 1)
@@ -145,9 +169,12 @@ func TestTestImagesArePrebuiltAndLoaded(t *testing.T) {
 			asked[m[1]] = true
 		}
 	}
-	for _, n := range names {
+	if definers != 2 {
+		t.Errorf("%d files define prebuiltTestImage; want test/compat's imagebuild_test.go and test/browser's", definers)
+	}
+	for _, n := range append(slices.Clone(names), relayed...) {
 		if !asked[n] {
-			t.Errorf("test-image.sh builds %s, which no compat test asks prebuiltTestImage for", n)
+			t.Errorf("test-image.sh builds %s, which no compat or browser test asks prebuiltTestImage for", n)
 		}
 		delete(asked, n)
 	}
@@ -174,9 +201,40 @@ func TestTestImagesArePrebuiltAndLoaded(t *testing.T) {
 	// compat_part_test_images: the images whose tests a part runs, each
 	// list exactly the tests that ask for the image (through a helper too).
 	testNames := compatTestNames(t)
+	for n := range browserTestNames(t) {
+		testNames[n] = true
+	}
+	using := func(n string) map[string]bool {
+		re := regexp.MustCompile(`\bprebuiltTestImage\(ctx, t, "` + regexp.QuoteMeta(n) + `"\)`)
+		u := testsUsing(t, compatDir, re)
+		for name := range testsUsing(t, browserDir, re) {
+			u[name] = true
+		}
+		return u
+	}
+	// A relayed image's tests run only where no part requires prebuilt
+	// images: the nightly Dataflow and Spark jobs (COMPAT_NIGHTLY_TESTS)
+	// and functions.yml (ci.yml's never-run list, the Functions builds).
+	nightly := regexp.MustCompile(compatShardsVar(t, "COMPAT_NIGHTLY_TESTS"))
+	neverRe := regexp.MustCompile(`(?m)^\s+never='([^']*)'`).FindStringSubmatch(readWorkflow(t, "ci.yml"))
+	if neverRe == nil {
+		t.Fatal("ci.yml has no never-run list (never='...')")
+	}
+	never := regexp.MustCompile(neverRe[1])
+	for _, n := range relayed {
+		u := using(n)
+		if len(u) == 0 {
+			t.Errorf("no compat test runs the relayed %s image", n)
+		}
+		for name := range u {
+			if !nightly.MatchString(name) && !never.MatchString(name) {
+				t.Errorf("%s runs the relayed %s image, but a compat part (which requires prebuilt images) runs it: move %s to test-image.sh's names", name, n, n)
+			}
+		}
+	}
 	users := map[string]map[string]bool{}
 	for _, n := range names {
-		users[n] = testsUsing(t, compatDir, regexp.MustCompile(`\bprebuiltTestImage\(ctx, t, "`+regexp.QuoteMeta(n)+`"\)`))
+		users[n] = using(n)
 		if len(users[n]) == 0 {
 			t.Errorf("no compat test runs the %s image", n)
 		}
@@ -374,6 +432,10 @@ var testImageLocks = map[string]struct{ pip, npm, maven bool }{
 	// Docker Hub images pinned by digest, unchanged (#3203).
 	"dmsmysql":    {},
 	"dmspostgres": {},
+	// Likewise (#3207; TestTestImagesAreNeverPulled3207).
+	"xtrabackup80": {},
+	"solr":         {},
+	"curl":         {},
 }
 
 // testImageMavenConfig is each Maven image's maven.config: the resolver's

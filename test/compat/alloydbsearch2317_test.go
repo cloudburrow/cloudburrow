@@ -25,10 +25,6 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// alloyDBSolrImage is the Solr the check searches: the official image,
-// Apache-2.0.
-const alloyDBSolrImage = "solr:9.8.1-slim"
-
 // alloyDBSolrSecurity is Solr's BasicAuthPlugin with its documented user
 // solr, password SolrRocks (Solr's "Basic Authentication Plugin" page).
 const alloyDBSolrSecurity = `{"authentication":{"blockUnknown":true,"class":"solr.BasicAuthPlugin",` +
@@ -51,11 +47,12 @@ func alloyDBSolr(t *testing.T) string {
 		t.Fatal("no free port in 29830-29899 for Solr")
 	}
 	name := fmt.Sprintf("cb-compat-solr-%d", time.Now().UnixNano()%1e9)
-	out, err := exec.Command("docker", "run", "-d", "--name", name, "-p", fmt.Sprintf("127.0.0.1:%d:8983", port),
-		"-e", "SEC="+alloyDBSolrSecurity, "-e", "SOLR_JAVA_MEM=-Xms256m -Xmx256m", alloyDBSolrImage,
+	image := solrImage(context.Background(), t)
+	out, err := exec.Command("docker", "run", "-d", "--pull=never", "--name", name, "-p", fmt.Sprintf("127.0.0.1:%d:8983", port),
+		"-e", "SEC="+alloyDBSolrSecurity, "-e", "SOLR_JAVA_MEM=-Xms256m -Xmx256m", image,
 		"bash", "-c", `init-var-solr && printf %s "$SEC" > /var/solr/data/security.json && exec solr-precreate docs`).CombinedOutput()
 	if err != nil {
-		t.Fatalf("docker run %s: %v: %s", alloyDBSolrImage, err, out)
+		t.Fatalf("docker run %s: %v: %s", image, err, out)
 	}
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", "-v", name).Run() })
 	base := fmt.Sprintf("http://127.0.0.1:%d", port)
