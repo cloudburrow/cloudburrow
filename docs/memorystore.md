@@ -958,6 +958,23 @@ that a switchover can be made even while the primary instance is unavailable. Be
 switchover's `CONFIG SET tls-ca-cert-file` reached such a node a second after the failover and
 the operation failed `EOF` (`TestSwitchoverWaitsForARestartingNode3165`,
 `TestMemorystoreValkeyCrossInstanceFollowsFailover`).
+A switchover goes ahead when the primary instance is unavailable, none of its nodes answering
+(#3167), as Google's [About cross-region replication](https://docs.cloud.google.com/memorystore/docs/valkey/about-cross-region-replication)
+page has it: "You can perform a switchover to promote a secondary instance, even if the primary
+instance isn't available because of an outage. When the outage is resolved, the unavailable
+primary instance becomes a secondary instance." The secondary is promoted at once and takes writes;
+the former primary's nodes are not written to (the log says so), and the API reports it as a
+`SECONDARY` of the promoted instance from the switchover on, as after any switchover (the page
+documents no other state for it). Its primary and reader endpoints carry no connections while it
+is down and until it rejoins: a node whose pod starts again serves as a primary, and a write to
+it would be lost. Once its primary node answers, the health check's loop gives its nodes the
+members' CAs, makes its replicas replicate its primary node and that node replicate the new
+primary, and opens its endpoints: it serves the new primary's keys and refuses writes. A former
+primary of which any node answers is only restarting and is waited for as above. Detaching such a
+former primary while it is still down skips its nodes, which were never linked
+(`TestSwitchoverPrimaryInstanceDown3167`, `TestDetachUnavailableFormerPrimary3167`,
+`TestMemorystoreValkeySwitchoverPrimaryDown3167`). In `CLUSTER` mode a switchover still needs the
+primary instance's nodes (#3175).
 In `CLUSTER` mode (#1577) a secondary takes its primary's shard count and engine version, as
 Google's guide says they are copied. A cluster-mode Valkey node refuses `REPLICAOF` ("REPLICAOF
 not allowed in cluster mode", measured in `TestMemorystoreValkeyClusterUpgradeKeepsWrites`) and its
