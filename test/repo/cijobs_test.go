@@ -316,6 +316,42 @@ func TestRaceShardsRunEveryPackageOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Every package RACE_WEIGHTS weighs is a rest part's, and no rest part
+	// plans more than 400 s of them (#3174: the weights are estimated
+	// seconds of a package's race build and tests on macos-latest: seven
+	// parts would plan up to 427 s, eight plan 374 at most, and seven held
+	// rest-5 at 13.6 and 13.0 minutes). A part past that needs another
+	// (RACE_REST_PARTS, and ci.yml's unit matrix), not a longer job.
+	wm = regexp.MustCompile(`(?s)\nRACE_WEIGHTS='([^']*)'`).FindSubmatch(raw)
+	if wm == nil {
+		t.Fatal("race-shards.sh has no RACE_WEIGHTS")
+	}
+	weight := map[string]int{}
+	for _, line := range strings.Split(string(wm[1]), "\n") {
+		f := strings.Fields(line)
+		if len(f) != 2 {
+			t.Fatalf("RACE_WEIGHTS line %q is not <package> <seconds>", line)
+		}
+		n, err := strconv.Atoi(f[1])
+		if err != nil || n < 1 {
+			t.Errorf("RACE_WEIGHTS gives %s %q seconds", f[0], f[1])
+		}
+		if part := seen[f[0]]; !strings.HasPrefix(part, "rest-") {
+			t.Errorf("RACE_WEIGHTS weighs %s, which is in no rest part", f[0])
+		}
+		weight[f[0]] = n
+	}
+	load := map[string]int{}
+	for p, part := range seen {
+		if strings.HasPrefix(part, "rest-") {
+			load[part] += weight[p]
+		}
+	}
+	for part, l := range load {
+		if l > 400 {
+			t.Errorf("%s plans %d s of RACE_WEIGHTS, over 400: add a rest part", part, l)
+		}
+	}
 	for _, want := range []string{`-run "^($VERTEXAI_WASM_1)\$"`, `-run "^($VERTEXAI_WASM_2)\$"`, `-skip "$VERTEXAI_WASM_TESTS"`,
 		`VERTEXAI_WASM_TESTS="^($VERTEXAI_WASM_1|$VERTEXAI_WASM_2)\$"`} {
 		if !strings.Contains(string(raw), want) {
