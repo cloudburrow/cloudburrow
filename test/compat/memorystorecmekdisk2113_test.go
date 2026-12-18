@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -20,6 +21,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
+	"github.com/cloudburrow/cloudburrow/internal/rediscmek"
 	cbredis "github.com/cloudburrow/cloudburrow/internal/service/redisadmin"
 )
 
@@ -350,10 +352,52 @@ func TestMemorystoreValkeyCMEKFilesOnDisk(t *testing.T) {
 			time.Sleep(500 * time.Millisecond)
 		}
 	}
-	sealedNow := func() []byte { return inPod("find /sealed -type f -name '*.sealed' | sort | xargs cat") }
+	// sealedNow is the volume's sealed files, each named and then its
+	// bytes, so a file removed or renamed changes it too. A file listed
+	// and then gone before it is read (#3186: once the key can be used
+	// again, the AOF rewrite that re-enables persistence replaces the
+	// node's files and the keeper drops the old ones' sealed copies) has
+	// the listing taken again when moving is allowed; with the key's
+	// version disabled it is a change of the volume, and fails.
+	sealedNow := func(moving bool) []byte {
+		t.Helper()
+		const list = `for f in $(find /sealed -type f -name '*.sealed' | sort); do printf '== %s\n' "$f"; ` +
+			`cat "$f" 2>/dev/null || { [ -e "$f" ] && exit 1; exit 3; }; done`
+		for i := 0; ; i++ {
+			out, err := exec.CommandContext(ctx, "kubectl", "--kubeconfig", kubeconfig, "-n", ns, "exec", pod, "-c", container,
+				"--", "sh", "-c", list).Output()
+			var ee *exec.ExitError
+			if errors.As(err, &ee) && ee.ExitCode() == 3 {
+				if !moving {
+					t.Fatal("a sealed file was removed from the node's volume, with the key's version disabled")
+				}
+				if i < 20 {
+					continue
+				}
+			}
+			if err != nil {
+				t.Fatalf("the sealed files in the node's pod: %v", err)
+			}
+			return out
+		}
+	}
+	port, _ := exec.CommandContext(ctx, "kubectl", "--kubeconfig", kubeconfig, "-n", ns, "get", pod, "-o",
+		"jsonpath={.spec.template.spec.containers[0].ports[0].containerPort}").Output()
+	appendonly := func() string {
+		t.Helper()
+		out, err := exec.CommandContext(ctx, "kubectl", "--kubeconfig", kubeconfig, "-n", ns, "exec", pod, "-c", container,
+			"--", "sh", "-c", "valkey-cli -h $(hostname -i) -p "+strings.TrimSpace(string(port))+" CONFIG GET appendonly").CombinedOutput()
+		if err != nil {
+			t.Fatalf("CONFIG GET appendonly: %v: %s", err, out)
+		}
+		return strings.Join(strings.Fields(string(out)), " ")
+	}
 
 	// The key's version disabled: the instance serves on, its persistence
-	// deactivated, so a write reaches no file on the volume.
+	// deactivated, so a write reaches no file on the volume. The state is
+	// reported once the node's persistence is off (#3186); the keeper,
+	// which seals what the node wrote before, stops at its own Cloud KMS
+	// check and says so in the server's log.
 	versionState(kmspb.CryptoKeyVersion_DISABLED)
 	got := until("the key's state reported", func(i *memorystorepb.Instance) bool {
 		return i.GetEncryptionInfo().GetKmsKeyPrimaryState() == memorystorepb.EncryptionInfo_DISABLED
@@ -361,8 +405,14 @@ func TestMemorystoreValkeyCMEKFilesOnDisk(t *testing.T) {
 	if got.GetState() != memorystorepb.Instance_ACTIVE {
 		t.Errorf("with the key disabled: state %v, want ACTIVE", got.GetState())
 	}
-	time.Sleep(8 * time.Second) // the nodes' persistence off, and the keeper's own check
-	before := sealedNow()
+	if a := appendonly(); a != "appendonly no" {
+		t.Errorf("appendonly once the key's state is reported: %q, want no", a)
+	}
+	eventuallyTrue(t, "the keeper seals nothing more", func() bool {
+		out, err := exec.CommandContext(ctx, "kubectl", "--kubeconfig", kubeconfig, "-n", ns, "logs", pod, "-c", container).CombinedOutput()
+		return err == nil && strings.Contains(string(out), rediscmek.Stopped)
+	})
+	before := sealedNow(false)
 	rc := valkeyPrimary(t, got)
 	if err := rc.Set(ctx, "while-disabled", value, 0).Err(); err != nil {
 		t.Fatalf("SET with the key disabled: %v", err)
@@ -370,15 +420,12 @@ func TestMemorystoreValkeyCMEKFilesOnDisk(t *testing.T) {
 	if v, err := rc.Get(ctx, "cmek-probe").Result(); err != nil || v != value {
 		t.Errorf("GET with the key disabled = %q, %v", v, err)
 	}
-	time.Sleep(4 * time.Second)
-	if !bytes.Equal(before, sealedNow()) {
+	time.Sleep(4 * time.Second) // four of the keeper's seals, were it sealing
+	if !bytes.Equal(before, sealedNow(false)) {
 		t.Error("the node's volume was written while the key's version was disabled")
 	}
-	port, _ := exec.CommandContext(ctx, "kubectl", "--kubeconfig", kubeconfig, "-n", ns, "get", pod, "-o",
-		"jsonpath={.spec.template.spec.containers[0].ports[0].containerPort}").Output()
-	if out, err := exec.CommandContext(ctx, "kubectl", "--kubeconfig", kubeconfig, "-n", ns, "exec", pod, "-c", container,
-		"--", "sh", "-c", "valkey-cli -h $(hostname -i) -p "+strings.TrimSpace(string(port))+" CONFIG GET appendonly").CombinedOutput(); err != nil || !strings.Contains(string(out), "no") {
-		t.Errorf("appendonly with the key disabled: %q, %v", out, err)
+	if a := appendonly(); a != "appendonly no" {
+		t.Errorf("appendonly with the key disabled: %q, want no", a)
 	}
 
 	// Enabled again: an update re-enables persistence, and the volume is
@@ -388,7 +435,7 @@ func TestMemorystoreValkeyCMEKFilesOnDisk(t *testing.T) {
 		return i.GetState() == memorystorepb.Instance_ACTIVE && i.GetEncryptionInfo().GetKmsKeyPrimaryState() == memorystorepb.EncryptionInfo_ENABLED
 	})
 	eventuallyTrue(t, "the volume is written again", func() bool {
-		now := sealedNow()
+		now := sealedNow(true)
 		return !bytes.Equal(before, now) && !bytes.Contains(now, []byte(value))
 	})
 	valkeyEventually(t, ctx, valkeyPrimary(t, got), "cmek-probe", value)

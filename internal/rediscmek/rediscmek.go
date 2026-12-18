@@ -61,6 +61,11 @@ var magic = []byte("CBCMEK1\n")
 // Suffix ends every sealed file's name.
 const Suffix = ".sealed"
 
+// Stopped starts the line the keeper writes (to the server's log) once its
+// Cloud KMS check fails: from then on it seals nothing more, so nothing
+// more reaches the volume until the key can be used again.
+const Stopped = "memorystore-cmek: the key can no longer be used; nothing more is sealed:"
+
 // Decrypter is Cloud KMS's Decrypt.
 type Decrypter interface {
 	Decrypt(ctx context.Context, in *kmspb.DecryptRequest, opts ...grpc.CallOption) (*kmspb.DecryptResponse, error)
@@ -134,7 +139,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			d, err := Unwrap(ctx, kms, *key, wrapped)
 			switch {
 			case err != nil && !lost:
-				fmt.Fprintln(stderr, "memorystore-cmek: the key can no longer be used; nothing more is sealed:", err)
+				fmt.Fprintln(stderr, Stopped, err)
 				lost, k.DEK = true, nil
 			case err == nil && lost:
 				fmt.Fprintln(stderr, "memorystore-cmek: the key can be used again")
