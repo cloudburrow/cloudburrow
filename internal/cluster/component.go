@@ -55,6 +55,8 @@ func (c *Component) Cluster() *Cluster { return c.cluster }
 func (c *Component) Start(ctx context.Context) error {
 	if c.out != nil {
 		fmt.Fprintf(c.out, "cluster %s: ensuring it exists...\n", c.cluster.Name())
+		// Ensure's retry notes (#3149) go where up's progress goes.
+		c.cluster.log = c.out
 	}
 	created, err := c.cluster.Ensure(ctx, c.configPath)
 	if err != nil {

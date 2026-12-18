@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -22,6 +23,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/k8s"
 )
 
 // Status describes what exists for an instance.
@@ -130,6 +133,12 @@ type Cluster struct {
 	// podcontainers.go, which run every second while an instance stops.
 	nodesMu   sync.Mutex
 	nodeNames []string
+	// createRetry bounds Ensure's `kind create cluster` runs while they
+	// fail transiently (#3149): kindCreateRetry but in tests.
+	createRetry k8s.Backoff
+	// log receives Ensure's retry notes: the component's output when it
+	// runs under one, else os.Stderr.
+	log io.Writer
 }
 
 // New validates options and returns a Cluster.
@@ -161,7 +170,8 @@ func New(opts Options) (*Cluster, error) {
 	if lp == nil {
 		lp = exec.LookPath
 	}
-	return &Cluster{opts: opts, runner: r, lookPath: lp, stopPause: 5 * time.Second, listTimeout: NodeListTimeout}, nil
+	return &Cluster{opts: opts, runner: r, lookPath: lp, stopPause: 5 * time.Second, listTimeout: NodeListTimeout,
+		createRetry: kindCreateRetry, log: os.Stderr}, nil
 }
 
 // Name returns the cluster name.
@@ -316,15 +326,9 @@ func (c *Cluster) Ensure(ctx context.Context, configPath string) (created bool, 
 
 	// kind's network with an MTU that carries a VPC network's (#2423).
 	c.ensureKindNetwork(ctx)
-	if _, err := c.runner.Run(ctx, "kind", args...); err != nil {
-		// A failed create can leave a partial cluster behind. Clean up only
-		// what we were creating, then report the original cause.
-		if exists, checkErr := c.Exists(ctx); checkErr == nil && exists {
-			_, _ = c.runner.Run(ctx, "kind", "delete", "cluster", "--name", c.opts.Name)
-		}
-		return false, fmt.Errorf("create cluster %s: %w", c.opts.Name, err)
+	if err := c.createWithRetry(ctx, args); err != nil {
+		return false, err
 	}
-
 	return true, nil
 }
 
