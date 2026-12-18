@@ -4,12 +4,14 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	pmpb "cloud.google.com/go/parametermanager/apiv1/parametermanagerpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
 	"github.com/cloudburrow/cloudburrow/internal/ratequota"
+	"github.com/cloudburrow/cloudburrow/internal/sched"
 )
 
 func newTestServer(t *testing.T, opts Options) *Server {
@@ -100,6 +102,7 @@ func TestTemplateVersionLimits(t *testing.T) {
 func TestRequestQuotas(t *testing.T) {
 	ctx := context.Background()
 	l := ratequota.New()
+	l.Clock = sched.NewFakeClock(time.Date(2026, 12, 18, 19, 1, 59, 999_000_000, time.UTC))
 	s := newTestServer(t, Options{Quotas: l})
 	if err := l.Set(quotaRead, "p", 2); err != nil {
 		t.Fatal(err)

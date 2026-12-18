@@ -339,10 +339,9 @@ func TestParameterManagerRequestQuotas(t *testing.T) {
 			t.Cleanup(func() {
 				adminDo(t, http.MethodDelete, "http://"+control+"/admin/quotas?metric="+url.QueryEscape(metric)+"&project="+project, "", nil)
 			})
-			// Not across a minute's end, where the quota refills.
-			if s := time.Now().Second(); s > 50 {
-				time.Sleep(time.Duration(61-s) * time.Second)
-			}
+			// The project is new, so its minute starts at the first read
+			// and lasts a minute (Google's rolling window, #3220): no wait
+			// for the clock's whole minute is needed.
 			parent := "projects/" + project + "/locations/global"
 			for i := 0; i < 2; i++ {
 				if _, err := c.ListParameters(ctx, &pmpb.ListParametersRequest{Parent: parent}).Next(); err != nil && err != iterator.Done {

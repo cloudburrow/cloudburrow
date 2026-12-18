@@ -71,6 +71,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/iampolicy"
 	"github.com/cloudburrow/cloudburrow/internal/locations"
+	"github.com/cloudburrow/cloudburrow/internal/ratequota"
 )
 
 const (
@@ -180,7 +181,7 @@ type Server struct {
 
 	// rates are the rate quotas' minutes (quota.go).
 	rateMu sync.Mutex
-	rates  map[rateKey]*rateWindow
+	rates  map[rateKey]*ratequota.Window
 }
 
 type state struct {

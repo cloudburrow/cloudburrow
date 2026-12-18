@@ -6,10 +6,12 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/quotalimit"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
+	"github.com/cloudburrow/cloudburrow/internal/sched"
 	"github.com/cloudburrow/cloudburrow/internal/service/cloudquotas"
 	"github.com/cloudburrow/cloudburrow/internal/store"
 )
@@ -22,6 +24,7 @@ func TestNewRequestQuotasAppliesTheConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	l.Clock = sched.NewFakeClock(time.Date(2026, 12, 18, 19, 1, 59, 999_000_000, time.UTC))
 	for i := 0; i < 2; i++ {
 		if err := l.Charge("parametermanager.googleapis.com/read_requests", "quota-config"); err != nil {
 			t.Fatalf("call %d: %v", i+1, err)
@@ -40,7 +43,10 @@ func TestNewRequestQuotasAppliesTheConfiguration(t *testing.T) {
 // lists its request quotas, from the Cloud Quotas API, at their defaults
 // and enforced; Edit quotas (quota-set, an UpdateQuotaPreference) sets the
 // project's, which the tab then shows and which refuses the project's calls
-// past it, while another project keeps the default.
+// past it, while another project keeps the default. The reads run across
+// the clock's whole minute, as in the run that failed (#3220): Google's
+// minute is a rolling window from the first request, so it does not refill
+// there.
 func TestConsoleAPIQuotas(t *testing.T) {
 	ctx := context.Background()
 	cfg := config.Default()
@@ -49,6 +55,8 @@ func TestConsoleAPIQuotas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	clock := sched.NewFakeClock(time.Date(2026, 12, 18, 19, 1, 59, 910_000_000, time.UTC))
+	l.Clock = clock
 	q := cloudquotas.NewServer(store.NewMemory(), numberedProjects{"cq", "other"}, nil)
 	q.AddQuotas(requestQuotaInfos(l))
 	quotalimit.Use(q)
@@ -91,6 +99,7 @@ func TestConsoleAPIQuotas(t *testing.T) {
 		if err := l.Charge("parametermanager.googleapis.com/read_requests", "cq"); err != nil {
 			t.Fatalf("read %d: %v", i+1, err)
 		}
+		clock.Advance(100 * time.Microsecond) // 0.11 s in all, past 19:02:00
 	}
 	if err := l.Charge("parametermanager.googleapis.com/read_requests", "cq"); err == nil || !strings.Contains(err.Error(), "Quota exceeded") {
 		t.Errorf("read 1101 = %v; want the quota refusal", err)

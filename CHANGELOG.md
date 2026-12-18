@@ -1048,6 +1048,7 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Request quotas: per-minute request quotas (Parameter Manager's read, write and render requests; Service Directory's registration and lookup requests) count Google's rolling minute, which resets one minute after the first request (<https://docs.cloud.google.com/docs/quotas/overview>), not the calendar minute, which refilled every quota at the clock's whole minute and let a burst that ran across it past the limit (#3220).
 - Inventory: dependencies.json now records every Cloud SQL, Memorystore, GKE and XtraBackup image the product runs (29 were missing), each verified by digest, and a unit test fails if an image constant in internal/components is not recorded (#3216).
 - Tests: no compat, browser or e2e test pulls a registry image any more; each is a prebuilt, digest-pinned test image run with --pull=never, recorded in dependencies.json, and a repo test refuses a pull or a raw digest in the test trees (#3207).
 - Tests: Secret Manager's and Cloud KMS's expiry loops arm their timers at an absolute deadline (sched.At), so a test's fake clock moving while a timer is armed can no longer push the deadline past the one it waits for (#3205).
