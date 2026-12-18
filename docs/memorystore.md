@@ -577,8 +577,8 @@ checks in a row, or answers with another node ID (its pod started again, empty: 
 configuration is not kept), has failed: unless a replica of its shard already serves as the
 primary, the replica with the greatest replication offset is promoted (`CLUSTER FAILOVER
 TAKEOVER`, which needs no votes); `discovery_endpoints` stays the same address (#2746). A node that started again rejoins: its settings are set again, its old identity is
-forgotten on every other node, it `MEET`s the cluster and replicates its shard's primary (emptied
-first), so the shard keeps its replica count; a shard with no replica takes the node back as its
+forgotten on every other node, it `MEET`s the cluster through a node that kept its identity and replicates its shard's
+primary (emptied and reset first, #3184), so the shard keeps its replica count; a shard with no replica takes the node back as its
 primary, with the slots its old identity had and what it loaded from its persistence. The cluster
 stays `ACTIVE`; writes the replica had not received are lost, as with Google's asynchronous
 replication. Roles changed in the cluster itself (Valkey's own failover, a client's `CLUSTER
@@ -618,6 +618,31 @@ syncing that, where Google fails over to the replica. Measured in kind: see
 every Deployment scaled to 0 and back); unit `TestClusterAllNodesRestartNoPersistence3180`,
 `TestClusterAllNodesRestartPersistence3180`, `TestClusterAllNodesRestartWaitsForEveryNode3180`,
 `TestClusterAllNodesRestartRecordedLayout3180`, `TestClusterAllNodesRestartRetried3180`.
+
+**Every node of one shard started again** (#3184). Google: "each shard is designed to fail
+independently" and "shard failure limits the impact to the shard responsible for serving the
+slot" ([HA and replicas](https://docs.cloud.google.com/memorystore/docs/valkey/ha-and-replicas));
+"if both the primary and the replica fail simultaneously, then the nodes recover from the most
+recent snapshot" (RDB), and with AOF "the server replays AOF file commands sequentially to restore
+your data". When every node of one shard started again while the other shards kept their nodes,
+the shard's nodes rejoin together, once every node answers, through a node that answered as
+itself (never through one that started again too, which knows nothing of the cluster). The shard
+keeps its recorded primary as its primary: with persistence it keeps what it loaded and the slots
+Valkey took for those keys (an `ADDSLOTSRANGE` of those would fail "already busy"), and is given
+the rest of its shard's slots: those its old identity had, as the healthy nodes saw them, and
+those of the recorded slot layout no node serves. A node that rejoins as a replica (its shard's
+other node, or any node of a shard whose primary answers) is emptied and reset (`CLUSTER RESET
+HARD`) first, as `CLUSTER REPLICATE` refuses a node with keys or slots, and syncs from the primary.
+The healthy shards are only told to forget the old identities and meet the new ones: their node
+IDs, roles, slots and keys stay. The record takes the new identities only once the shard serves,
+so a rejoin that fails half way is tried again from the start at the next check. While the
+shard's slots are unserved, the whole cluster answers `CLUSTERDOWN` (the nodes run
+`cluster-require-full-coverage yes`). Tests: compat
+`TestMemorystoreValkeyClusterOneShardRestart3184` (two shards with a replica each, AOF and none,
+shard 0's Deployments scaled to 0 and back); unit `TestClusterOneShardRestartNoPersistence3184`,
+`TestClusterOneShardRestartPersistence3184`, `TestClusterOneShardRestartRecordedLayout3184`,
+`TestClusterOneShardRestartWaits3184`, `TestClusterOneShardRestartRetried3184`,
+`TestClusterReplicaRestartPersistence3184`.
 
 **IAM auth** (#1614): with `AUTH_MODE_IAM_AUTH` a client sends an access token as its AUTH
 password, with no username, `default` or the principal's email, as Google documents. The token is
