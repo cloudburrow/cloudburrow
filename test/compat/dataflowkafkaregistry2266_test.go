@@ -29,10 +29,6 @@ import (
 // (Apache-2.0), whose ccompat API is that REST API, run from its own
 // image's file system on the broker's VM, in memory.
 
-// apicurioImage is the registry's image, pinned by its index digest
-// (dependencies.json realTools.apicurioRegistry).
-const apicurioImage = "docker.io/apicurio/apicurio-registry:3.1.2@sha256:b9cee57da3c87321a5e960b61a1a7d7bbb19a2faab3cc584feb87236a9b32bc1"
-
 // schemaRegistry is a registry running on a broker's VM.
 type schemaRegistry struct {
 	// URL is the Confluent-compatible API at the VM's internal IP, which
@@ -45,7 +41,7 @@ type schemaRegistry struct {
 func newSchemaRegistry(t *testing.T, b *kafkaBroker) *schemaRegistry {
 	t.Helper()
 	v := b.vm
-	root := imageRootfs(t, apicurioImage)
+	root := imageRootfs(t, apicurioImage(context.Background(), t))
 	env := "/usr/bin/env -i HOME=/home/default PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" +
 		" JAVA_HOME=/usr/lib/jvm/jre JAVA_VERSION=17 JAVA_APP_DIR=/deployments JAVA_DATA_DIR=/deployments/data LANG=C.utf8" +
 		" JBOSS_CONTAINER_OPENJDK_JRE_MODULE=/opt/jboss/container/openjdk/jre JBOSS_CONTAINER_JAVA_PROXY_MODULE=/opt/jboss/container/java/proxy" +

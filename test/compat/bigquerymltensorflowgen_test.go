@@ -99,7 +99,7 @@ func TestBigQueryMLTensorFlowImportGenerated(t *testing.T) {
 	if err := d.EnsureNetwork(bctx); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(bctx, "docker", "run", "--rm", "--network", tfconvert.Network, "--read-only", "--tmpfs", "/tmp",
+	cmd := exec.CommandContext(bctx, "docker", "run", "--pull=never", "--rm", "--network", tfconvert.Network, "--read-only", "--tmpfs", "/tmp",
 		"--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
 		"-e", "HOME=/tmp", "-e", "TF_CPP_MIN_LOG_LEVEL=3", "-v", gen+":/w:ro", "-v", out+":/out",
 		"--entrypoint", "python3", img, "-I", "/w/gen_import.py", "/out")

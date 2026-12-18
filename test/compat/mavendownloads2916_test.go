@@ -98,8 +98,8 @@ func mavenCopyDependencies(t *testing.T, ctx context.Context, name, then string)
 		script += " && " + then
 	}
 	script += " && chmod -R a+rwX /w"
-	args := append([]string{"run", "--rm", "-v", work + ":/w", "-w", "/w"}, mavenDownloadsMount(name)...)
-	args = append(args, "--entrypoint", "sh", beamJavaBuildImage, "-c", script)
+	args := append([]string{"run", "--rm", "--pull=never", "-v", work + ":/w", "-w", "/w"}, mavenDownloadsMount(name)...)
+	args = append(args, "--entrypoint", "sh", beamJavaBuildImage(ctx, t), "-c", script)
 	out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
 	if err != nil {
 		t.Fatalf("resolve testdata/%s with Maven: %v\n%s", name, err, out)

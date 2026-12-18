@@ -3,6 +3,7 @@
 package browser
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -17,7 +18,7 @@ import (
 )
 
 // dmsBrowserSource starts a PostgreSQL 15 source (the instance's own Cloud
-// SQL image, so nothing else is pulled) on the kind network, with a
+// SQL image, the prebuilt test image dmsPostgresImage: nothing is pulled) on the kind network, with a
 // database of 20 rows, and returns its address there.
 func dmsBrowserSource(t *testing.T) (ip string, exec1 func(stmt string)) {
 	t.Helper()
@@ -35,9 +36,9 @@ func dmsBrowserSourceDB(t *testing.T) (ip string, execIn func(db, stmt string)) 
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("needs docker")
 	}
-	const image = "postgres:15-alpine@sha256:f7d23353e1b15400d22ebe31189f4d314b87a4c129cc400c8c2d8d4ca127bf81"
+	image := dmsPostgresImage(context.Background(), t)
 	name := fmt.Sprintf("cb-dms-browser-%d", time.Now().UnixNano()%1e9)
-	if out, err := exec.Command("docker", "run", "-d", "--name", name, "--network", "kind", "-e", "POSTGRES_PASSWORD=Src-pass1", image,
+	if out, err := exec.Command("docker", "run", "--pull=never", "-d", "--name", name, "--network", "kind", "-e", "POSTGRES_PASSWORD=Src-pass1", image,
 		"-c", "wal_level=logical", "-c", "max_replication_slots=10", "-c", "max_wal_senders=10").CombinedOutput(); err != nil {
 		t.Fatalf("docker run the source: %v: %s", err, out)
 	}

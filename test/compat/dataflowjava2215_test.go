@@ -17,14 +17,6 @@ import (
 	"google.golang.org/api/iterator"
 )
 
-// beamJavaBuildImage builds and runs the Java test pipelines
-// (testdata/dataflowjava): Maven on Eclipse Temurin 17, the JDK the
-// Apache Beam 2.78.0 Java 17 SDK harness runs.
-const beamJavaBuildImage = "maven:3.9.9-eclipse-temurin-17@sha256:" + mavenTemurin17Digest
-
-// mavenTemurin17Digest pins maven:3.9.9-eclipse-temurin-17.
-const mavenTemurin17Digest = "f58d59b6273e785ac0a4477f6e9b5ba1d7731c75b906c0f7b34076f1851318cc"
-
 // buildBeamJava resolves testdata/dataflowjava's dependencies (Apache Beam
 // 2.78.0's Java SDK, its Dataflow runner and Google Cloud I/O: in CI from
 // the nightly's copy of them, else from Maven Central, checked against
@@ -49,11 +41,11 @@ func runBeamJava(t *testing.T, ctx context.Context, network, work, main string, 
 // runBeamJavaEnv is runBeamJava with env (NAME=value) set.
 func runBeamJavaEnv(t *testing.T, ctx context.Context, network, work string, env []string, main string, args ...string) string {
 	t.Helper()
-	run := []string{"run", "--rm", "--network", network, "-v", work + ":/w:ro"}
+	run := []string{"run", "--rm", "--pull=never", "--network", network, "-v", work + ":/w:ro"}
 	for _, e := range env {
 		run = append(run, "-e", e)
 	}
-	run = append(append(run, "--entrypoint", "java", beamJavaBuildImage, "-cp", "/w/classes:/w/deps/*", main), args...)
+	run = append(append(run, "--entrypoint", "java", beamJavaBuildImage(ctx, t), "-cp", "/w/classes:/w/deps/*", main), args...)
 	out, err := exec.CommandContext(ctx, "docker", run...).CombinedOutput()
 	if err != nil {
 		t.Fatalf("java %s: %v\n%s", main, err, out)

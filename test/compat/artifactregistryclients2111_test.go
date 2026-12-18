@@ -106,7 +106,7 @@ func (o *ociRunner) has(bin string) bool {
 // TempDir cleanup cannot remove it (main run 45047408927).
 func (o *ociRunner) run(home, stdin, bin string, args ...string) (string, error) {
 	o.t.Helper()
-	a := []string{"run", "--rm", "-i", "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
+	a := []string{"run", "--pull=never", "--rm", "-i", "--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
 		"--network", o.network, "-v", o.tools + ":/tools:ro", "-v", o.work + ":/work", "-w", "/work",
 		"-e", "HOME=/work/" + home, "-e", "DOCKER_CONFIG=/work/" + home + "/.docker", "-e", "COSIGN_PASSWORD=", "-e", "COSIGN_YES=true", "-e", "COSIGN_EXPERIMENTAL=1",
 		"--entrypoint", "/tools/" + bin}
@@ -224,7 +224,7 @@ func (o *ociRunner) tlsRelay(port string) string {
 		t.Fatalf("build the TLS relay: %v\n%s", err, b)
 	}
 	relay := fmt.Sprintf("cb-tlsrelay-%d", time.Now().UnixNano()%1e9)
-	args := append([]string{"run", "-d", "--name", relay, "-v", dir + ":/relay:ro", "--entrypoint", "/relay/relay"}, hostRelayArgs(t, o.ctx)...)
+	args := append([]string{"run", "--pull=never", "-d", "--name", relay, "-v", dir + ":/relay:ro", "--entrypoint", "/relay/relay"}, hostRelayArgs(t, o.ctx)...)
 	args = append(args, o.image, "/relay/cert.pem", "/relay/key.pem", "host.docker.internal:"+port)
 	if b, err := exec.CommandContext(o.ctx, "docker", args...).CombinedOutput(); err != nil {
 		t.Fatalf("start the TLS relay: %v\n%s", err, b)
@@ -534,7 +534,7 @@ func TestIAMEnforcementArtifactRegistryOCIClients(t *testing.T) {
 		h := h.For(t)
 		g := newGcloudSession(t, h)
 		dind := fmt.Sprintf("cb-dind-%d", time.Now().UnixNano()%1e9)
-		if b, err := exec.CommandContext(ctx, "docker", "run", "-d", "--privileged", "--name", dind, "--network", o.network,
+		if b, err := exec.CommandContext(ctx, "docker", "run", "--pull=never", "-d", "--privileged", "--name", dind, "--network", o.network,
 			"-e", "DOCKER_TLS_CERTDIR=", image, "dockerd", "--insecure-registry="+reg).CombinedOutput(); err != nil {
 			t.Fatalf("start the docker daemon: %v\n%s", err, b)
 		}

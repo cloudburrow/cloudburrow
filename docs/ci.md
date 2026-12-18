@@ -446,7 +446,10 @@ matrix entry an image, once a run, in up to three tries of 220 s, and uploads it
 | `egress` | the no-egress container's Python and Node.js clients | `TestServedClientsSendNothingOffTheMachine`, `TestEnvResolvesNoGoogleName` |
 | `envdns` | gcloud and Java beside egress's clients | `TestEnvResolvesNoGoogleName` |
 | `dmsmysql` | Cloud SQL's MySQL 8.0 server image (`components.CloudSQLMySQL80Image`), a `FROM` of its pin and nothing else | the Database Migration Service tests that start a source (#3203) |
-| `dmspostgres` | Cloud SQL's PostgreSQL 15 server image (`components.CloudSQLPostgres15Image`), likewise | those tests, and `TestAlloyDBPoolerStatsConsole2386`'s psql (#3203) |
+| `dmspostgres` | Cloud SQL's PostgreSQL 15 server image (`components.CloudSQLPostgres15Image`), likewise | those tests, and `TestAlloyDBPoolerStatsConsole2386`'s psql (#3203); the browser tests' sources and bastion (#3207) |
+| `xtrabackup80` | Percona XtraBackup 8.0 (`components.XtraBackup80Image`), likewise | `TestDataMigrationMySQLPhysical`, `TestDataMigrationPhysicalThroughThePage` (#3207) |
+| `solr` | Apache Solr 9.8.1 (slim), likewise | `TestAlloyDBExtensionsPostgres14` to `18` (#3207) |
+| `curl` | curlimages/curl, likewise | `TestAContainerListsBucketsFromPlainEnvFile` (#3207) |
 
 `dmsmysql` and `dmspostgres` build nothing. The tests ran those two Docker Hub images by their
 references, which no step loads into the runner's Docker, so each `docker run` or `docker create`
@@ -456,6 +459,21 @@ alloydb 21/24 failed on `EGRESS dns registry-1.docker.io` in
 MySQL source had not pulled. Now they come from the job's artifacts like the others, and every run
 or create of one passes `--pull=never` (`dmsNoPull`), so an image missing at that point fails there,
 naming it, rather than reaching Docker Hub (`TestDMSSourceImagesAreNeverPulled3203`).
+
+#3207 did the same for every other registry image a test in `test/compat`, `test/browser` or
+`test/e2e` ran, created or pulled on the runner's Docker: the browser tests' Database Migration
+Service sources (`dmspostgres`, `dmsmysql`, through `test/browser`'s own `prebuiltTestImage`, which
+tags and fails alike), XtraBackup, Solr and curl above, and the images of the tests only the
+nightly Dataflow and Spark jobs and `functions.yml` run: `beampython`, `beamjava17` and
+`mavenjdk17` (internal/beamrun's pins), `cassandra`, `clickhouse`, `elasticsearch`, `activemq`,
+`kafka` and `apicurio` (the Dataflow templates' servers), `sparkpython` and `registry`. Those are
+`test-image.sh relayed`: no job sets `CLOUDBURROW_REQUIRE_PREBUILT_TEST_IMAGES` for their tests,
+so `prebuiltTestImage` builds one the runner lacks with `docker build`, which gocage's build relay
+runs outside the cage as a step would, and no `test-images` job builds them for parts that never
+run their tests (`TestTestImagesArePrebuiltAndLoaded` fails if a compat part's test asks for one).
+Every `docker run` and `docker create` in those trees passes `--pull=never`, no test runs
+`docker pull` but of its own local registries, and no Go file there names an image by its
+registry digest (`TestTestImagesAreNeverPulled3207`).
 
 Each part that ran one of those tests built its image inside the test, with Maven, pip and npm
 installs: 34 s to 1m44s in main run 49063106371, and main run 49089741994's sqlreplicas 2/21
@@ -1185,7 +1203,8 @@ once a pin:
   parts fetch them as ci.yml's compat parts fetch the fixtures (`keep: "false"`, `budget: "120"`).
   The nightly's own `maven-fixtures` job uploads each set afresh on main. Regenerate a list with
   `test-image.sh maven-lock <name>`. For a fixture without a Dockerfile, that resolves the pom in
-  the tests' own image (`beamJavaBuildImage`); remove that image by ID when done.
+  the tests' own image (`beamJavaBuildImage`, `testdata/mavenjdk17`'s `FROM`); remove that image
+  by ID when done.
 - **The Kafka Connect plugins.** Before its prefetch each `instance-images` job of a shard that
   serves `managedkafka` fetches the newest `kafka-connect-plugins-<hash of
   internal/kafkaconnectimage/kafkaconnectimage.go>` artifact an earlier main run kept into the

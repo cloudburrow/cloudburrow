@@ -127,7 +127,7 @@ func TestCloudRouterBGPWithARouterApplianceVM2140(t *testing.T) {
 		}
 		time.Sleep(5 * time.Second)
 	}
-	cid, err := exec.CommandContext(ctx, "docker", "create", img).Output()
+	cid, err := exec.CommandContext(ctx, "docker", "create", "--pull=never", img).Output()
 	if err != nil {
 		t.Fatalf("docker create %s: %v", img, err)
 	}

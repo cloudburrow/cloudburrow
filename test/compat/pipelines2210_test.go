@@ -66,7 +66,7 @@ func extraRelay(t *testing.T, ctx context.Context, network, alias, image, port s
 		t.Fatalf("build the relay: %v\n%s", err, b)
 	}
 	relay := fmt.Sprintf("cb-relay-%s-%d", alias, time.Now().UnixNano()%1e9)
-	args := append([]string{"run", "-d", "--name", relay, "-v", dir + ":/relay:ro", "--entrypoint", "/relay/relay"},
+	args := append([]string{"run", "--pull=never", "-d", "--name", relay, "-v", dir + ":/relay:ro", "--entrypoint", "/relay/relay"},
 		hostRelayArgs(t, ctx)...)
 	args = append(args, image, ":"+port, "host.docker.internal:"+port)
 	if b, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
@@ -221,7 +221,7 @@ func TestPythonGCPC(t *testing.T) {
 	}
 	network := internalNetwork(t, ctx, gcpcPyImage, port)
 	extraRelay(t, ctx, network, "cb-run.localhost", gcpcPyImage, runPort)
-	run := exec.CommandContext(ctx, "docker", "run", "--rm", "--network", network,
+	run := exec.CommandContext(ctx, "docker", "run", "--pull=never", "--rm", "--network", network,
 		"-v", filepath.Join(moduleRoot(t), "testdata", "gcpcpy", "flow.py")+":/flow/flow.py:ro",
 		"-v", creds+":/creds/adc.json:ro",
 		"-e", "CB_ENDPOINT=http://host.docker.internal:"+port,

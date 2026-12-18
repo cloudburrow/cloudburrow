@@ -108,7 +108,7 @@ func TestAlloyDBConnectorsSendRealSQL(t *testing.T) {
 		t.Fatalf("create the internal network: %v\n%s", err, b)
 	}
 	t.Cleanup(func() { _ = exec.Command("docker", "network", "rm", network).Run() })
-	args := []string{"run", "-d", "--name", relay, "-v", dir + ":/egress:ro", "--entrypoint", "/egress/sink"}
+	args := []string{"run", "--pull=never", "-d", "--name", relay, "-v", dir + ":/egress:ro", "--entrypoint", "/egress/sink"}
 	hostIP := "127.0.0.1"
 	if runtime.GOOS == "linux" {
 		hostIP = bridgeGateway(ctx, t)
@@ -140,7 +140,7 @@ func TestAlloyDBConnectorsSendRealSQL(t *testing.T) {
 	_, tlsPort, _ := net.SplitHostPort(tlsAddr)
 	for _, client := range []string{"go", "python", "java", "proxy"} {
 		t.Run(client, func(t *testing.T) {
-			out, err := exec.CommandContext(ctx, "docker", "run", "--rm", "--network", network, "--cap-add", "NET_ADMIN",
+			out, err := exec.CommandContext(ctx, "docker", "run", "--pull=never", "--rm", "--network", network, "--cap-add", "NET_ADMIN",
 				"-v", dir+":/egress:ro",
 				"-e", "EGRESS_FORWARDS="+strings.Join(forwards, " "),
 				"-e", "ADB_INSTANCE="+primary.GetName(),

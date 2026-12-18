@@ -98,7 +98,7 @@ func importVirtualDiskAndBoot(t *testing.T, file string) {
 		"for l in bin lib lib64 sbin; do [ -L /$l ] && cp -a /$l /r/; done; mkdir -p /r/proc /r/sys /r/dev /r/run /r/tmp; " +
 		"echo VDISK-MARK-" + sfx + " > /r/etc/cloudburrow-imported; " +
 		"mke2fs -q -t ext4 -L root -d /r /out/disk.raw 3G"
-	if b, err := exec.CommandContext(ctx, "docker", "run", "--rm", "--network", "none", "--label", "cloudburrow.dev/owned=true",
+	if b, err := exec.CommandContext(ctx, "docker", "run", "--pull=never", "--rm", "--network", "none", "--label", "cloudburrow.dev/owned=true",
 		"--entrypoint", "/bin/sh", "-v", out+":/out", ref, "-c", script).CombinedOutput(); err != nil {
 		t.Fatalf("make disk.raw: %v: %s", err, b)
 	}
