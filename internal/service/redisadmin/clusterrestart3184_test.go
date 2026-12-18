@@ -30,8 +30,9 @@ func (d *ccCluster) shard1() []ccNode {
 
 // undisturbed fails t when shard 1's nodes are not as before: the same
 // IDs, keys and slots, nothing sent to them but the forgetting of shard
-// 0's old identities, the meeting of its new ones, and reads.
-func (d *ccCluster) undisturbed(t *testing.T, before []ccNode) {
+// 0's old identities, the meeting of its new ones, reads, and also (the
+// lines also allows: #3194's releases of shard 0's slots).
+func (d *ccCluster) undisturbed(t *testing.T, before []ccNode, also ...string) {
 	t.Helper()
 	for k, got := range d.shard1() {
 		b := before[k]
@@ -39,7 +40,14 @@ func (d *ccCluster) undisturbed(t *testing.T, before []ccNode) {
 			t.Errorf("shard 1 node %s disturbed: id %s keys %d slots %v replicates %q; before id %s keys %d slots %v replicates %q",
 				got.server, got.id, got.keys, got.ranges, got.replicates, b.id, b.keys, b.ranges, b.replicates)
 		}
+		allowed := map[string]bool{}
+		for _, line := range also {
+			allowed[line] = true
+		}
 		for _, line := range d.f.sentTo(got.server) {
+			if allowed[line] {
+				continue
+			}
 			cmd := strings.Fields(strings.TrimPrefix(line, got.server+" "))
 			ok := len(cmd) >= 2 && (cmd[0] == "CLUSTER" && (cmd[1] == "FORGET" || cmd[1] == "MEET" || cmd[1] == "NODES") ||
 				cmd[0] == "INFO" && cmd[1] == "replication")
@@ -126,7 +134,9 @@ func TestClusterOneShardRestartRecordedLayout3184(t *testing.T) {
 
 // TestClusterOneShardRestartWaits3184: while shard 0's replica has not
 // started again, nothing is sent to its primary, which has; once it has,
-// the shard rejoins.
+// the shard rejoins. Meanwhile shard 1's nodes are only told, once, to
+// release shard 0's slots, so they keep serving theirs (two shards, one
+// down: a minority, #3194).
 func TestClusterOneShardRestartWaits3184(t *testing.T) {
 	d := newCCCluster(t, "", even)
 	logs := captureLog(t)
@@ -141,12 +151,13 @@ func TestClusterOneShardRestartWaits3184(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		d.check()
 	}
-	if sent := d.f.sentTo(d.servers...); len(sent) != 0 {
-		t.Fatalf("sent while a node is down: %v", sent)
+	released := []string{d.servers[2] + " CLUSTER DELSLOTSRANGE 0 8191", d.servers[3] + " CLUSTER DELSLOTSRANGE 0 8191"}
+	if sent := d.f.sentTo(d.servers...); fmt.Sprint(sent) != fmt.Sprint(released) {
+		t.Fatalf("sent while a node is down: %v; want only %v", sent, released)
 	}
 	d.f.restart(d.servers[1])
 	d.heal(t, logs)
-	d.undisturbed(t, before)
+	d.undisturbed(t, before, released...)
 }
 
 // TestClusterOneShardRestartRetried3184: a rejoin that fails half way

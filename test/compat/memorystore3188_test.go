@@ -41,10 +41,12 @@ import (
 // again rejoin (#3184): every key of shards 1 and 2 is still there, shard
 // 0's are gone (no persistence), and every shard takes writes again.
 //
-// Three shards, not two: Valkey refuses keys on a node that reaches fewer
-// than a majority of the primaries serving slots (a minority partition,
-// whatever cluster-require-full-coverage is), so with one of two shards
-// down the other refuses too (#3194).
+// Three shards, not two: the two still serving are a majority of the
+// primaries holding slots, so shard 0 keeps its slots and its keys answer
+// MOVED. With one of two shards down, the other's nodes release shard 0's
+// slots to stay out of Valkey's minority partition, and its keys answer
+// CLUSTERDOWN Hash slot not served (#3194,
+// TestMemorystoreValkeyClusterMinorityShards3194).
 func TestMemorystoreValkeyClusterShardFailsAlone3188(t *testing.T) {
 	h := New(t)
 	c, project := valkeyAdminClient(t, h)

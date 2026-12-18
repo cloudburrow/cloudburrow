@@ -10,8 +10,9 @@ import (
 	clusterpb "cloud.google.com/go/redis/cluster/apiv1/clusterpb"
 )
 
-// ccCluster is a CLUSTER mode instance of two shards with a replica each,
-// its nodes fakes (switchoverdown3175_test.go), formed with layout.
+// ccCluster is a CLUSTER mode instance of two shards (one for each range
+// list of its layout) with a replica each, its nodes fakes
+// (switchoverdown3175_test.go), formed with layout.
 type ccCluster struct {
 	f    *ccNodes
 	c    *clusters
@@ -32,11 +33,11 @@ func newCCCluster(t *testing.T, persistence string, layout [][][2]int) *ccCluste
 	s.valkey = c
 	name := ccParent + "/instances/cc-r"
 	base := ValkeyServerBase(name)
-	rec := &clusterRecord{Name: name, UID: newUID(), ShardCount: 2, ReplicaCount: 1, state: clusterpb.Cluster_ACTIVE,
+	rec := &clusterRecord{Name: name, UID: newUID(), ShardCount: int32(len(layout)), ReplicaCount: 1, state: clusterpb.Cluster_ACTIVE,
 		Valkey: &valkeyFields{Mode: "CLUSTER", NodeType: "SHARED_CORE_NANO", Persistence: persistence}}
 	d := &ccCluster{f: f, c: c, name: name, hs: map[string]*nodeHealth{}}
 	var all []*ccNode
-	for k := 0; k < 4; k++ {
+	for k := 0; k < 2*len(layout); k++ {
 		server := fmt.Sprintf("%s-%d", base, k)
 		n := f.add(server, k+1)
 		all = append(all, n)
@@ -49,7 +50,7 @@ func newCCCluster(t *testing.T, persistence string, layout [][][2]int) *ccCluste
 			n.knows[o.id] = true
 		}
 	}
-	for sh := 0; sh < 2; sh++ {
+	for sh := range layout {
 		p, r := all[2*sh], all[2*sh+1]
 		p.slots, p.ranges, p.keys = true, append([][2]int(nil), layout[sh]...), 5
 		r.replicates, r.keys = p.id, 5
@@ -106,8 +107,11 @@ func (d *ccCluster) formedAsBefore() string {
 		if got.id != n.id {
 			problems = append(problems, fmt.Sprintf("%s: id %s, kept %s", n.Server, got.id, n.id))
 		}
-		if len(got.knows) != 4 {
+		if len(got.knows) != len(nodes) {
 			problems = append(problems, fmt.Sprintf("%s knows %d nodes", n.Server, len(got.knows)))
+		}
+		if len(got.released) != 0 {
+			problems = append(problems, fmt.Sprintf("%s sees slots released %v", n.Server, got.released))
 		}
 		if n.Primary {
 			if want := fmt.Sprint(layout[n.Shard]); fmt.Sprint(slotRuns(runSlots(got.ranges))) != want || got.replicates != "" {

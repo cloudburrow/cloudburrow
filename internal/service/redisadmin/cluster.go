@@ -803,7 +803,9 @@ func (r *clusterRecord) spec(server string) Spec {
 	// configurations), so the service's own setting applies. With "yes"
 	// every node refused every key (CLUSTERDOWN) while one shard was down.
 	// Valkey still refuses on a node that reaches fewer than a majority of
-	// the slot-serving primaries (a minority partition).
+	// the slot-serving primaries (a minority partition), which the health
+	// check keeps the shards still serving out of (clusterminority.go,
+	// #3194).
 	cfg["cluster-require-full-coverage"] = "no"
 	return tls(Spec{Server: server, MaxMemory: r.maxMemory(), Configs: cfg, Version: r.engineVersion(), Release: r.nodeRelease(), Dir: dataDir(r.DataGen)})
 }
