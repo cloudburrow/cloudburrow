@@ -223,7 +223,7 @@ func TestInstanceImagesLoadTheVMImages(t *testing.T) {
 		t.Fatal("ci.yml has no instance-images job")
 	}
 	for _, want := range []string{
-		"needs: [changes, build, build-onnx, vm-images]",
+		"needs: [changes, build, build-onnx, vm-images, test-binaries]",
 		"(needs.vm-images.result == 'success' || needs.vm-images.result == 'failure')",
 	} {
 		if !strings.Contains(job, want) {

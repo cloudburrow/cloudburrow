@@ -27,7 +27,7 @@ func prefetchedMedia(t *testing.T, name, want string) ([]byte, bool) {
 	}
 	b, err := os.ReadFile(filepath.Join(dir, name))
 	if err != nil {
-		t.Fatalf("%s was not fetched into $%s before the cage (ci.yml, \"Fetch the tests' pinned media\"; test/compat/testdata/media.tsv): %v; this test fetches nothing from inside the cage", name, EnvTestMedia, err)
+		t.Fatalf("%s was not fetched into $%s before the cage (ci.yml, \"Check the tests' pinned media\"; test/compat/testdata/media.tsv): %v; this test fetches nothing from inside the cage", name, EnvTestMedia, err)
 	}
 	if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) != want {
 		t.Fatalf("$%s/%s's SHA-256 is %x, want %s", EnvTestMedia, name, sum, want)
