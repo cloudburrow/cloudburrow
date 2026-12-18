@@ -41,8 +41,25 @@ import (
 // detached without writes to its nodes: they were never linked to the new
 // primary. One still marked and unavailable at a later switchover, among
 // the other secondaries, is skipped as well and stays marked, to rejoin
-// the instance that switchover promotes. CLUSTER mode (crossclusterlink.go)
-// is not covered here (#3175).
+// the instance that switchover promotes.
+//
+// CLUSTER mode (#3175), a Memorystore for Valkey instance's or a Redis
+// cluster's (Google's Redis Cluster page has the same words of a "primary
+// cluster"): the switchover refuses the writes of no node of the
+// unavailable former primary (setWrites) and starts no replication link
+// into it (relinkClusters), and marks it as above. The cluster-mode health
+// check (watchClusters) leaves a marked instance alone, and probes it: once
+// every node answers, its rejoin asks each node its ID. A node's cluster
+// configuration is not kept across a start of its pod (cluster.go), so
+// nodes that started again have new identities and no slots, and refuse
+// every key (CLUSTERDOWN) until then: they are emptied, reset (CLUSTER
+// RESET HARD) and formed again as at a create, their ACL users refusing
+// writes as a secondary's. Then the secondary's own path links it
+// (linkSecondary): its slots placed as its new primary's ("Primary and
+// secondary instances have the same number of shards and slot
+// assignments"), writes refused, and each shard fed from the new primary's
+// shard of the same slots. A former primary whose nodes kept their
+// identities (unreachable, never restarted) is linked without forming.
 
 // rejoinOp marks an instance busy while it rejoins.
 const rejoinOp = "rejoin as a secondary"
@@ -77,7 +94,7 @@ func (c *clusters) unavailable(ctx context.Context, r *clusterRecord) string {
 // heldFormer is former, a switchover's former primary instance, when none
 // of its nodes answers, so the switchover goes ahead without it; else nil.
 func (c *clusters) heldFormer(ctx context.Context, former *clusterRecord, snaps map[*clusterRecord]*clusterRecord) *clusterRecord {
-	if former == nil || !former.standalone() || snaps[former] == nil {
+	if former == nil || snaps[former] == nil {
 		return nil
 	}
 	why := c.unavailable(ctx, snaps[former])
@@ -88,13 +105,59 @@ func (c *clusters) heldFormer(ctx context.Context, former *clusterRecord, snaps 
 	return former
 }
 
+// skipUnavailable is which members a switchover or detach of r skips, and
+// which of those it leaves to rejoin the primary afterwards (held): the
+// switchover's former primary instance, former, when unavailable, and any
+// former primary still to rejoin that is unavailable. One that is detached
+// (r, or among unlink) has nothing to undo: it was never linked.
+func (c *clusters) skipUnavailable(ctx context.Context, r, former *clusterRecord, snaps map[*clusterRecord]*clusterRecord, unlink, link []*clusterRecord) (map[*clusterRecord]bool, []*clusterRecord) {
+	skip := map[*clusterRecord]bool{}
+	var held []*clusterRecord
+	if h := c.heldFormer(ctx, former, snaps); h != nil {
+		skip[h], held = true, append(held, h)
+	}
+	for _, x := range append(append([]*clusterRecord(nil), unlink...), link...) {
+		// A former primary still to rejoin, while it is unavailable:
+		// never linked, it has nothing to undo when it is detached, and a
+		// later switchover leaves it to rejoin the new primary.
+		if !x.rejoinPending() || skip[x] {
+			continue
+		}
+		if why := c.unavailable(ctx, snaps[x]); why != "" {
+			log.Printf("memorystore: %s: %s, a former primary still to rejoin, is unavailable (%s): its nodes are not written to", r.Name, x.Name, why)
+			skip[x] = true
+			if x != r && !contains(unlink, x) {
+				held = append(held, x)
+			}
+		}
+	}
+	return skip, held
+}
+
+// markHeld marks each of held, skipped by r's switchover or detach, to
+// rejoin primary once it serves. Call with mu held, after setMembership.
+func (c *clusters) markHeld(r, primary *clusterRecord, held []*clusterRecord) {
+	for _, h := range held {
+		// GCP: "When the outage is resolved, the unavailable primary
+		// instance becomes a secondary instance"
+		// (about-cross-region-replication).
+		h.cir().Rejoin = true
+		_ = c.save(h)
+		if h.standalone() {
+			c.openEndpoints(h)
+		}
+		log.Printf("memorystore: %s: switchover done without the unavailable former primary %s; it becomes a secondary of %s once it serves again", r.Name, h.Name, primary.Name)
+	}
+}
+
 // rejoinHeld starts a rejoin of each idle, ACTIVE former primary still to
-// rejoin that no rejoin is probing.
-func (c *clusters) rejoinHeld(ctx context.Context) {
+// rejoin that no rejoin is probing: the CLUSTER_DISABLED ones (standalone,
+// watchStandalone's) or the cluster-mode ones (watchClusters').
+func (c *clusters) rejoinHeld(ctx context.Context, standalone bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	for name, r := range c.byName {
-		if !r.rejoinPending() || c.rejoining[name] || r.state != clusterpb.Cluster_ACTIVE {
+		if !r.rejoinPending() || r.standalone() != standalone || c.rejoining[name] || r.state != clusterpb.Cluster_ACTIVE {
 			continue
 		}
 		if _, pending := c.busy[name]; pending {
@@ -135,13 +198,22 @@ func (c *clusters) rejoinFormer(ctx context.Context, name string) {
 	if p == nil || n == nil {
 		return
 	}
-	// The probe runs unmarked: a down instance is probed every check.
-	pctx, cancel := context.WithTimeout(ctx, rejoinProbe)
-	err := c.ping(pctx, &snap, n)
-	cancel()
-	if err != nil {
-		return
+	// The probe runs unmarked: a down instance is probed every check. A
+	// CLUSTER_DISABLED instance rejoins once its primary node answers; a
+	// cluster-mode one once every node does, to be formed again.
+	probe := []*clusterNode{n}
+	if !snap.standalone() {
+		probe = snap.Nodes
 	}
+	for _, x := range probe {
+		pctx, cancel := context.WithTimeout(ctx, rejoinProbe)
+		err := c.ping(pctx, &snap, x)
+		cancel()
+		if err != nil {
+			return
+		}
+	}
+	var err error
 	c.mu.Lock()
 	r = c.byName[name]
 	_, pending := c.busy[name]
@@ -163,6 +235,11 @@ func (c *clusters) rejoinFormer(ctx context.Context, name string) {
 	start := time.Now()
 	rctx, rcancel := context.WithTimeout(ctx, clusterWait)
 	defer rcancel()
+	if !snap.standalone() {
+		err = c.rejoinCluster(rctx, &snap)
+		c.endRejoin(name, pname, start, err)
+		return
+	}
 	for _, x := range snap.Nodes {
 		// Its replicas may start after its primary.
 		if err == nil {
@@ -185,6 +262,12 @@ func (c *clusters) rejoinFormer(ctx context.Context, name string) {
 		// A node whose pod started again serves as a primary.
 		err = c.replicate(rctx, &snap, snap.Nodes, snap.Nodes)
 	}
+	c.endRejoin(name, pname, start, err)
+}
+
+// endRejoin ends former primary name's rejoin of pname, begun at start:
+// its busy mark is cleared, and, when it succeeded, its rejoin mark.
+func (c *clusters) endRejoin(name, pname string, start time.Time, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.busy[name] == rejoinOp {
@@ -194,13 +277,76 @@ func (c *clusters) rejoinFormer(ctx context.Context, name string) {
 		log.Printf("memorystore: %s: rejoin as a secondary of %s: %v; trying again", name, pname, err)
 		return
 	}
-	if r = c.byName[name]; r != nil && r.rejoinPending() && r.cir().Primary.Name == pname {
+	if r := c.byName[name]; r != nil && r.rejoinPending() && r.cir().Primary.Name == pname {
 		r.cir().Rejoin = false
 		_ = c.save(r)
-		c.unfence(r)
-		c.openEndpoints(r)
+		if r.standalone() {
+			c.unfence(r)
+			c.openEndpoints(r)
+		}
 	}
 	log.Printf("memorystore: %s: rejoined as a secondary of %s after %v", name, pname, time.Since(start).Round(time.Millisecond))
+}
+
+// rejoinCluster makes snap, a cluster-mode former primary whose nodes all
+// answer, a secondary of its primary instance: its nodes formed again when
+// any started again with a new identity, then linked as any secondary is
+// (linkSecondary).
+func (c *clusters) rejoinCluster(ctx context.Context, snap *clusterRecord) error {
+	var reborn []string
+	for _, n := range snap.Nodes {
+		cl := c.dial(n.addr, snap.password(), snap.TransitCA)
+		id, err := cl.Do(ctx, "CLUSTER", "MYID")
+		state := known(ctx, cl, "cluster_state")
+		cl.Close()
+		if err != nil {
+			return fmt.Errorf("CLUSTER MYID on node %s: %w", n.Server, err)
+		}
+		// A node with a new identity, or one a rejoin that failed left
+		// out of a formed cluster.
+		if fmt.Sprint(id) != n.id || state != "ok" {
+			reborn = append(reborn, n.Server)
+		}
+	}
+	if len(reborn) > 0 {
+		log.Printf("memorystore: %s: nodes %s started again with new identities or are not in a formed cluster; forming the cluster again", snap.Name, strings.Join(reborn, ", "))
+		if err := c.reform(ctx, snap); err != nil {
+			return fmt.Errorf("form the cluster again: %w", err)
+		}
+	}
+	if c.rejoinLink != nil {
+		return c.rejoinLink(ctx, snap.Name)
+	}
+	return c.linkSecondary(ctx, snap.Name)
+}
+
+// reform forms snap's nodes into a cluster again, as a create does, after
+// emptying and resetting each: a former primary that is to replicate its
+// new primary keeps none of its data, and a node that kept its identity
+// forgets its slots and peers. startNodes sets each node's settings and
+// ACL users again (a secondary's: writes refused) and its new ID.
+func (c *clusters) reform(ctx context.Context, snap *clusterRecord) error {
+	// FLUSHALL is a write: a node a failed rejoin already gave a
+	// secondary's users refuses it. Writes are let through until
+	// startNodes refuses them again, on nodes about to be emptied, or
+	// started again without slots (CLUSTERDOWN), as alignSecondary does.
+	open := *snap
+	open.dropCIR()
+	if err := c.setWrites(ctx, &open, open.Nodes, false); err != nil {
+		return err
+	}
+	for _, n := range snap.Nodes {
+		if err := c.do(ctx, snap, n, "FLUSHALL"); err != nil {
+			return err
+		}
+		if err := c.do(ctx, snap, n, "CLUSTER", "RESET", "HARD"); err != nil {
+			return err
+		}
+	}
+	if err := c.startNodes(ctx, snap, snap.Nodes); err != nil {
+		return err
+	}
+	return c.form(ctx, snap, snap.Nodes)
 }
 
 // contains is whether rs holds r.
