@@ -39,7 +39,12 @@
 //     logs its destination and refuses it; anything else the nat table did
 //     not take is refused by the filter table, and counted there;
 //   - IPv6 passes only to ::1 and fc00::/7, and anything else is refused
-//     and counted.
+//     and counted;
+//   - every DNS query, and the sink's answer, is tracked in a conntrack
+//     zone of the cage's own (the raw table), so a process outside the
+//     cage that asks the same server from a source port a caged query
+//     used meets no entry of the cage's, and is neither redirected nor
+//     counted (#3234).
 //
 // Each attempt is an EGRESS line, or a packet in the filter table's count,
 // and fails the run, as the sdkbox's do. Before the command, a control
@@ -394,6 +399,7 @@ func watchLog(path string, w io.Writer) (stop func()) {
 		var off int64
 		var partial string
 		printed := 0
+		var window []*regexp.Regexp // the probe's open GOCAGE-EXPECT window
 		read := func() {
 			f, err := os.Open(path)
 			if err != nil {
@@ -408,7 +414,24 @@ func watchLog(path string, w io.Writer) (stop func()) {
 			lines := strings.Split(partial+string(b), "\n")
 			partial = lines[len(lines)-1]
 			for _, l := range lines[:len(lines)-1] {
+				switch {
+				case strings.HasPrefix(l, "GOCAGE-EXPECT "):
+					if re, err := regexp.Compile(strings.TrimPrefix(l, "GOCAGE-EXPECT ")); err == nil {
+						window = append(window, re)
+					}
+					continue
+				case l == "GOCAGE-EXPECT-END":
+					window = nil
+					continue
+				}
 				if !strings.HasPrefix(l, "EGRESS ") || l == control {
+					continue
+				}
+				// The escape probe's own attempts, in its open window, are
+				// tallied by the verdict and use none of the lines: main run
+				// 50400369367's probe used all 50 by 23:13:35, and the one
+				// unexpected lookup after it had no time (#3234).
+				if probes(window, l) {
 					continue
 				}
 				if printed++; printed <= watchLogMax {
@@ -434,6 +457,16 @@ func watchLog(path string, w io.Writer) (stop func()) {
 		close(done)
 		<-finished
 	}
+}
+
+// probes is whether l matches one of an open window's expressions.
+func probes(window []*regexp.Regexp, l string) bool {
+	for _, re := range window {
+		if re.MatchString(l) {
+			return true
+		}
+	}
+	return false
 }
 
 // watchLogMax is how many attempts watchLog prints.
@@ -922,11 +955,61 @@ func (c *cage) block(p sinkPorts) error {
 	add("iptables", "nat", nat)
 	add("iptables", "filter", filter)
 	add("ip6tables", "filter", filter6)
+	// The conntrack zone of the cage's DNS (#3234; zoneRules).
+	raw, sinkSide := zoneRules(ctZone(os.Getpid()), p)
+	add("iptables", "raw", raw)
+	fmt.Fprintf(&b, "iptables -w 30 -t raw -N %s\n", c.id+sinkSuffix)
+	for _, r := range sinkSide {
+		fmt.Fprintf(&b, "iptables -w 30 -t raw -A %s %s\n", c.id+sinkSuffix, r)
+	}
+	fmt.Fprintf(&b, "iptables -w 30 -t raw -I OUTPUT 1 -s 127.0.0.1/32 -j %s\n", c.id+sinkSuffix)
 	c.rules = true
 	if err := privileged(b.String()); err != nil {
 		return fmt.Errorf("put up the block (iptables -m cgroup, cgroup v2): %v", err)
 	}
 	return nil
+}
+
+// sinkSuffix names the raw table chain that puts the sink's answers in the
+// cage's conntrack zone: CBGC-<pid>-S.
+const sinkSuffix = "-S"
+
+// ctZone is the conntrack zone of the cage of process pid: never 0, the
+// host's.
+func ctZone(pid int) int { return 1 + pid%65534 }
+
+// zoneRules are the raw table's rules that keep the cage's DNS out of the
+// host's conntrack zone (#3234): raw, for the cage's chain (jumped to from
+// OUTPUT for the cgroup's sockets), puts every query, which the nat table
+// sends to the sink whatever its server, in zone; sinkSide, for the chain
+// jumped to from OUTPUT for packets from 127.0.0.1, puts the sink's answers
+// from its DNS port there too, so they meet the query's entry and are
+// un-NATed.
+//
+// Without a zone, a query the nat table redirected stays in the conntrack
+// table after its socket closes (30 s for UDP), and the nat table is
+// consulted only for a connection's first packet: a process outside the
+// cage that sent from the same source port to the same server (the host's
+// own resolver, 127.0.0.53:53, from 127.0.0.1, as every process on the
+// runner asks it) met the cage's entry and went to the sink as if the cage
+// had asked (TestCageKeepsAHostSocketOut). Main run 50400369367, storage
+// 4/13: hosted-compute-request-orchestrator-prod-eus-01.githubapp.com, a
+// name of the runner's own provisioner (the Hosted Compute Agent, by the
+// job's log), type 1 alone where every lookup the cage made was asked as
+// 1 and 28, counted as compat.test's.
+//
+// DNS alone: it is the one destination the cage and the host share. The
+// cage's other attempts go to the address a name resolved to, the sink's
+// 198.18.0.1, or one off the machine that is already an escape; the sink
+// reads their original destination with SO_ORIGINAL_DST, which looks in
+// the host's zone only; and its traffic to the loopback and the private
+// ranges stays in the host's zone, where Docker's DNAT of a published port,
+// and its answer, are tracked.
+func zoneRules(zone int, p sinkPorts) (raw, sinkSide []string) {
+	ct := fmt.Sprintf("-j CT --zone %d", zone)
+	raw = []string{"-p udp --dport 53 " + ct, "-p tcp --dport 53 " + ct}
+	sinkSide = []string{fmt.Sprintf("-p udp --sport %d %s", p.dns, ct), fmt.Sprintf("-p tcp --sport %d %s", p.dns, ct)}
+	return raw, sinkSide
 }
 
 // refused is the filter table's count of what it refused, the packets the
@@ -970,11 +1053,14 @@ func rejectedPackets(listing string) int {
 func (c *cage) teardown() {
 	if c.rules {
 		var b strings.Builder
-		for _, t := range [][2]string{{"iptables", "nat"}, {"iptables", "filter"}, {"ip6tables", "filter"}} {
+		for _, t := range [][2]string{{"iptables", "nat"}, {"iptables", "filter"}, {"ip6tables", "filter"}, {"iptables", "raw"}} {
 			fmt.Fprintf(&b, "%s -w 30 -t %s -D OUTPUT -m cgroup --path %s -j %s 2>/dev/null || true\n", t[0], t[1], c.cgroup, c.id)
 			fmt.Fprintf(&b, "%s -w 30 -t %s -F %s 2>/dev/null || true\n", t[0], t[1], c.id)
 			fmt.Fprintf(&b, "%s -w 30 -t %s -X %s 2>/dev/null || true\n", t[0], t[1], c.id)
 		}
+		s := c.id + sinkSuffix
+		fmt.Fprintf(&b, "iptables -w 30 -t raw -D OUTPUT -s 127.0.0.1/32 -j %s 2>/dev/null || true\n", s)
+		fmt.Fprintf(&b, "iptables -w 30 -t raw -F %s 2>/dev/null || true\niptables -w 30 -t raw -X %s 2>/dev/null || true\n", s, s)
 		fmt.Fprintf(&b, "rmdir %s/%s 2>/dev/null || true\n", cgroupRoot, c.cgroup)
 		if err := privileged(b.String()); err != nil {
 			fmt.Fprintf(os.Stderr, "gocage: take the block down: %v\n", err)
@@ -1012,13 +1098,17 @@ func removeStale() {
 		return ids
 	}
 	var b strings.Builder
-	for _, t := range [][2]string{{"iptables", "nat"}, {"iptables", "filter"}, {"ip6tables", "filter"}} {
+	for _, t := range [][2]string{{"iptables", "nat"}, {"iptables", "filter"}, {"ip6tables", "filter"}, {"iptables", "raw"}} {
 		for _, id := range chains(t[0], t[1]) {
-			pid, err := strconv.Atoi(strings.TrimPrefix(id, chainPrefix))
+			pid, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(id, chainPrefix), sinkSuffix))
 			if err != nil || pid <= 0 || syscall.Kill(pid, 0) != syscall.ESRCH {
 				continue
 			}
-			fmt.Fprintf(&b, "%s -w 30 -t %s -D OUTPUT -m cgroup --path %s/%d -j %s 2>/dev/null || true\n", t[0], t[1], cgroupBase, pid, id)
+			if strings.HasSuffix(id, sinkSuffix) {
+				fmt.Fprintf(&b, "%s -w 30 -t %s -D OUTPUT -s 127.0.0.1/32 -j %s 2>/dev/null || true\n", t[0], t[1], id)
+			} else {
+				fmt.Fprintf(&b, "%s -w 30 -t %s -D OUTPUT -m cgroup --path %s/%d -j %s 2>/dev/null || true\n", t[0], t[1], cgroupBase, pid, id)
+			}
 			fmt.Fprintf(&b, "%s -w 30 -t %s -F %s 2>/dev/null || true\n%s -w 30 -t %s -X %s 2>/dev/null || true\n", t[0], t[1], id, t[0], t[1], id)
 		}
 	}

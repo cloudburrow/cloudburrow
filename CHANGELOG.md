@@ -176,6 +176,15 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   (main run 49301631734, memorystore 3/18, TestValkeyMaintenanceV1Beta2467).
 
 ### Testing
+- The Go compat binaries' egress cage (`test/tools/gocage`) tracks every DNS query it redirects to its sink, and the
+  sink's answer, in a conntrack zone of its own. A redirected query's conntrack entry outlives its socket (30 s for
+  UDP), and the nat table decides only a connection's first packet, so a process outside the cage that asked the
+  host's resolver (127.0.0.53:53) from a source port a caged query had just used met the cage's entry and was logged
+  as the cage's lookup: main run 50400369367, storage 4/13, failed on
+  `hosted-compute-request-orchestrator-prod-eus-01.githubapp.com` (type 1 only), a name of the runner's own
+  provisioner, after every test had passed (#3234). Every lookup a caged process makes is still answered by the sink,
+  logged and counted, and the block is unchanged. The live "seen:" lines no longer spend their 50 on the escape
+  probe's own expected attempts, so an unexpected one after the probe keeps its time.
 - The compat tests that run the mysql client through the Cloud SQL Auth Proxy in a container
   (TestCloudSQLMySQLVectorNearestTo2666, TestCloudSQLMySQLVectorPreviewProcedures2666 and
   TestCloudSQLMySQLVectorMySQLClient2545) read the container's stdout and stderr apart, stdout first, then stderr.

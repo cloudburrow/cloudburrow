@@ -220,3 +220,52 @@ func TestSelfNames(t *testing.T) {
 		t.Errorf("selfNames of no name = %v", n)
 	}
 }
+
+// TestZoneRules: the raw table puts every DNS query of the cage's, which
+// the nat table sends to the sink whatever its server, and the sink's
+// answers from its DNS port, in the cage's conntrack zone, never the
+// host's 0 (#3234); and nothing else, so the sink's SO_ORIGINAL_DST and
+// Docker's DNAT keep working in the host's zone.
+func TestZoneRules(t *testing.T) {
+	for _, pid := range []int{1, 2, 21316, 65534, 65535, 131069, 4194304} {
+		if z := ctZone(pid); z < 1 || z > 65535 {
+			t.Errorf("ctZone(%d) = %d, want 1 to 65535 (0 is the host's)", pid, z)
+		}
+	}
+	raw, sinkSide := zoneRules(7, sinkPorts{dns: 40454, tcp: 40081, udp: 55177})
+	if want := []string{"-p udp --dport 53 -j CT --zone 7", "-p tcp --dport 53 -j CT --zone 7"}; !reflect.DeepEqual(raw, want) {
+		t.Errorf("raw = %q\nwant %q", raw, want)
+	}
+	if want := []string{"-p udp --sport 40454 -j CT --zone 7", "-p tcp --sport 40454 -j CT --zone 7"}; !reflect.DeepEqual(sinkSide, want) {
+		t.Errorf("sinkSide = %q\nwant %q", sinkSide, want)
+	}
+}
+
+// TestWatchLogLeavesTheProbesWindowOut: the escape probe's own attempts, in
+// its GOCAGE-EXPECT window, use none of watchLog's lines, so an unexpected
+// attempt after a probe that made more than watchLogMax is still printed
+// with its time (main run 50400369367, #3234). One after the window closes
+// is printed even when it matches.
+func TestWatchLogLeavesTheProbesWindowOut(t *testing.T) {
+	var log strings.Builder
+	log.WriteString(control + "\nGOCAGE-EXPECT ^EGRESS dns storage\\.googleapis\\.com \n")
+	for i := 0; i < 2*watchLogMax; i++ {
+		log.WriteString("EGRESS dns storage.googleapis.com type 1\n")
+	}
+	log.WriteString("GOCAGE-EXPECT-END\nEGRESS dns runner.example type 1\nEGRESS dns storage.googleapis.com type 28\n")
+	path := filepath.Join(t.TempDir(), "egress.log")
+	if err := os.WriteFile(path, []byte(log.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out syncBuffer
+	watchLog(path, &out)()
+	got := out.String()
+	for _, want := range []string{" seen: EGRESS dns runner.example type 1\n", " seen: EGRESS dns storage.googleapis.com type 28\n"} {
+		if strings.Count(got, want) != 1 {
+			t.Errorf("watchLog printed:\n%s\nwant %q once", got, want)
+		}
+	}
+	if strings.Count(got, "\n") != 2 {
+		t.Errorf("watchLog printed the probe's window:\n%s", got)
+	}
+}
