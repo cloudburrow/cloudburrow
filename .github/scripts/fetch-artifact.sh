@@ -298,7 +298,10 @@ range() {
     echo "$c" >"$pidf"
     wait "$c" || rc=$?
     rm -f "$pidf"
-    got=$(wc -c <"$part" 2>/dev/null | tr -d ' ') || got=0
+    # No .part when no byte came (a copy stopped before its first byte):
+    # the braces put the shell's own "No such file" for the redirect,
+    # which comes before any 2> of wc's, with wc's errors.
+    got=$({ wc -c <"$part"; } 2>/dev/null | tr -d ' ') || got=0
     # Whole: this copy's .part is its own, so the rename cannot lose it;
     # over a whole copy another made first, it puts the same bytes.
     if [ "$rc" = 0 ] && [ "${got:-0}" -eq "$want" ] && mv -f "$part" "$file"; then
@@ -332,7 +335,7 @@ held() {
   for f in "$1"/c[0-9]*; do
     case $f in *.h[0-9]*.part | *.err | *.curl) continue ;; esac
     [ -f "$f" ] || continue
-    n=$((n + $(wc -c <"$f" 2>/dev/null || echo 0)))
+    n=$((n + $({ wc -c <"$f"; } 2>/dev/null || echo 0)))
   done
   echo "$n"
 }
@@ -372,8 +375,7 @@ workroot() {
 
 # clean <work>: the work directory's files, then the directory.
 clean() {
-  rm -f -- "$1"/c* "$1"/k*/t "$1/a.zip" "$1/failed"
-  rmdir -- "$1"/k* 2>/dev/null || true
+  rm -f -- "$1"/c* "$1"/k* "$1/a.zip" "$1/failed"
   rmdir -- "$1" 2>/dev/null || true
 }
 
@@ -387,12 +389,23 @@ stop() {
   done
 }
 
+# claim <file>: creates <file>, holding the time it was claimed, only if
+# no other worker has: the shell's noclobber opens it with O_EXCL, so of
+# two workers at once exactly one succeeds. Not mkdir, which was the claim
+# before: Ubuntu 26.04's mkdir, uutils coreutils 0.10.0, exits 0 for both
+# of two concurrent mkdirs of one directory (16 of 1000 four-way races in
+# its container; GNU mkdir 0 of 1000), so two workers took one chunk. Main
+# run 50217954600 (PR #3152, repo-4, #3154): worker 0's claim of chunk 4
+# got the test's crawl while a second claim fetched it at once, so the
+# crawl was stopped as done and never reported or requested again;
+# Landing 230's run (#2982) had chunks 4 and 8 taken twice the same way.
+claim() { (set -C && date +%s >"$1") 2>/dev/null; }
+
 # worker <work> <url> <size> <chunk> <n> <name> <number>: takes the next
-# chunk no other worker has taken (an atomic mkdir claims it) until none
-# is left, then re-requests the chunk that has been on its way longest,
-# when that is over FETCH_HEDGE_SECONDS (20): one copy of each chunk is
-# enough, so a chunk whose connection crawls ends with the faster copy
-# (main run
+# chunk no other worker has taken (claim) until none is left, then
+# re-requests the chunk that has been on its way longest, when that is
+# over FETCH_HEDGE_SECONDS (20): one copy of each chunk is enough, so a
+# chunk whose connection crawls ends with the faster copy (main run
 # 49089741994's instance-images-memorystore had 1482 of its 1836 MB at
 # 96 s, and the last 350 MB took 327 s more). A re-request is one try, and
 # its failure fails nothing while the first copy goes on.
@@ -400,8 +413,7 @@ worker() {
   local work=$1 url=$2 size=$3 chunk=$4 n=$5 name=$6 me=$7 i first last f t now pick age best due
   for ((i = 0; i < n; i++)); do
     [ ! -e "$work/failed" ] || return 1
-    mkdir "$work/k$i" 2>/dev/null || continue
-    date +%s >"$work/k$i/t"
+    claim "$work/k$i" || continue
     first=$((i * chunk))
     last=$((first + chunk - 1))
     [ "$last" -lt "$size" ] || last=$((size - 1))
@@ -411,19 +423,19 @@ worker() {
     now=$(date +%s) pick="" best=-1 due=0
     for ((i = 0; i < n; i++)); do
       f=$work/c$i
-      [ ! -f "$f" ] && [ ! -d "$work/kh$i" ] || continue
+      [ ! -f "$f" ] && [ ! -e "$work/kh$i" ] || continue
       # On its way: the worker that claimed it may not have stamped its
-      # start yet (between its mkdir and its date), and it is still due,
+      # start yet (between the claim's open and its date), and it is due,
       # or this worker would return and never request it again.
       due=1
       t=""
-      [ ! -f "$work/k$i/t" ] || read -r t <"$work/k$i/t" || true
+      [ ! -f "$work/k$i" ] || read -r t <"$work/k$i" || true
       case $t in '' | *[!0-9]*) continue ;; esac
       age=$((now - t))
       if [ "$age" -ge "$hedge" ] && [ "$age" -gt "$best" ]; then pick=$i best=$age; fi
     done
     [ "$due" = 1 ] || return 0
-    if [ -n "$pick" ] && mkdir "$work/kh$pick" 2>/dev/null; then
+    if [ -n "$pick" ] && claim "$work/kh$pick"; then
       first=$((pick * chunk))
       last=$((first + chunk - 1))
       [ "$last" -lt "$size" ] || last=$((size - 1))
