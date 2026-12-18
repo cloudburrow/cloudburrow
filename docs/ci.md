@@ -1212,6 +1212,40 @@ once a pin:
   workflow step names a Maven Central or Apache archive host (the nightly's `spark-jars`, which
   carries its jars the same way, excepted).
 
+### Host tools, fetched once a run
+
+Every compat part (about 400 a main run) used to install kind with `helm/kind-action`, which
+downloads kind from GitHub's release page and its own kubectl (v1.37.1, put ahead of the part's
+on `PATH`) from `dl.k8s.io`; and each part downloaded kubectl again, the tests' media from Hugging
+Face, the `iam` parts' registry clients from GitHub and the `sql` parts' Cloud SQL Auth Proxy from
+Google's bucket. Main run 50300018791's `crossservice 17/38` failed in setup when github.com
+answered kind's download with 403 six times (#3204). Now `test-binaries` fetches each of them
+once a run ("Fetch the host tools once", `.github/scripts/host-tools.sh fetch`), checks each
+against its pin, and uploads them as the `host-tools` artifact:
+
+- kind v0.33.0 (`components.cluster.kind`) and kubectl v1.36.4 (the node image's version), each
+  checked against the SHA-256 its release publishes (`kind-linux-amd64.sha256sum`,
+  `kubectl.sha256`), pinned in `host-tools.sh`;
+- the Cloud SQL Auth Proxy, through `make cloud-sql-proxy` and its pin;
+- oras, cosign and crane's release downloads (`scripts/oci-tools.sh --fetch-only`, against
+  `realTools`);
+- the tests' media (`test/compat/testdata/media.tsv`); one that cannot be fetched is left out with
+  a warning, and fails only the tests that read it.
+
+The compat parts download `host-tools` with the CLI and the test binaries (`fetch-artifact.sh`,
+in parallel ranges) and download nothing for these from outside the run: `host-tools.sh install`
+checks kind and kubectl against their pins again and puts them in `/usr/local/bin`, `host-tools.sh
+media` and `cloud-sql-proxy` check the media and the proxy into `CLOUDBURROW_TEST_MEDIA` and
+`CLOUDBURROW_TEST_CLOUD_SQL_PROXY`, and `oci-tools.sh --no-fetch` fails rather than fetch a
+registry client again. The `instance-images` jobs (one a shard) install kind and kubectl the same
+way, and so need `test-binaries`. A failed fetch fails `test-binaries`, once, naming the download,
+instead of one part in 400. `TestCompatPartsDownloadNoHostTools` (test/repo) fails when a compat
+or `instance-images` step uses `helm/kind-action` or downloads from an external host other than
+the images and caches listed there, and `TestHostToolsPins` holds `host-tools.sh`'s kind version
+to `dependencies.json`. The other workflows (`integration`, `node-images`, the nightly, `arm64`
+and the rest) still install kind with `helm/kind-action`: each runs it a few times a run, not
+once a part.
+
 ### GitHub's rate limit
 
 A refusal by GitHub's rate limit is not an answer, and a fixed few retries seconds apart do not
@@ -1512,8 +1546,10 @@ test runs with an environment of its own (only `PATH` and `HOME`, say) still fin
 `docker` on `PATH`; that shim then reads the real docker and the relay's socket from the cage's
 directory beside its `bin`, not from the variables the test left out (PR #2456's run 47207823942,
 alloydb 16: Database Migration Service's generated SSH script exited 127). The media files
-the tests read from outside the repository (`test/compat/testdata/media.tsv`) are fetched by the
-compat parts before the cage ("Fetch the tests' pinned media") into `CLOUDBURROW_TEST_MEDIA`.
+the tests read from outside the repository (`test/compat/testdata/media.tsv`) are fetched once a run,
+before the cage, by `test-binaries` into the `host-tools` artifact ("Host tools, fetched once a
+run"), and each compat part checks them into `CLOUDBURROW_TEST_MEDIA` ("Check the tests' pinned
+media").
 
 A Model Garden deployment's pod downloads its runtime (PyPI, PyTorch's CPU index, the inference
 toolkit's GitHub archive) and its model's weights (Hugging Face) itself. Behind kindblock, the

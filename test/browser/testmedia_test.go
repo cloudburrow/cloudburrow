@@ -23,7 +23,7 @@ func prefetchedMedia(t *testing.T, name, want string) ([]byte, bool) {
 	}
 	b, err := os.ReadFile(filepath.Join(dir, name))
 	if err != nil {
-		t.Fatalf("%s was not fetched into $CLOUDBURROW_TEST_MEDIA before the cage (ci.yml, \"Fetch the tests' pinned media\"): %v", name, err)
+		t.Fatalf("%s was not fetched into $CLOUDBURROW_TEST_MEDIA before the cage (ci.yml, \"Check the tests' pinned media\"): %v", name, err)
 	}
 	if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) != want {
 		t.Fatalf("$CLOUDBURROW_TEST_MEDIA/%s's SHA-256 is %x, want %s", name, sum, want)
