@@ -793,7 +793,18 @@ func (r *clusterRecord) spec(server string) Spec {
 	cfg["cluster-port"] = strconv.Itoa(clusterBusPort)
 	cfg["cluster-config-file"] = "/tmp/nodes.conf"
 	cfg["cluster-node-timeout"] = "5000"
-	cfg["cluster-require-full-coverage"] = "yes"
+	// A shard none of whose nodes serves leaves the other shards serving
+	// (#3188): GCP documents that "each shard is designed to fail
+	// independently" and that "shard failure limits the impact to the
+	// shard responsible for serving the slot" (ha-and-replicas, Valkey's
+	// and Redis Cluster's). Memorystore lists neither
+	// cluster-require-full-coverage nor cluster-allow-reads-when-down
+	// among the configurations a user sets (supported-instance-
+	// configurations), so the service's own setting applies. With "yes"
+	// every node refused every key (CLUSTERDOWN) while one shard was down.
+	// Valkey still refuses on a node that reaches fewer than a majority of
+	// the slot-serving primaries (a minority partition).
+	cfg["cluster-require-full-coverage"] = "no"
 	return tls(Spec{Server: server, MaxMemory: r.maxMemory(), Configs: cfg, Version: r.engineVersion(), Release: r.nodeRelease(), Dir: dataDir(r.DataGen)})
 }
 
@@ -1350,7 +1361,8 @@ func (c *clusters) replicate(ctx context.Context, r *clusterRecord, these, all [
 	return nil
 }
 
-// settle waits until every node says the cluster is ok, every replica is
+// settle waits until every node says the cluster is ok with every slot
+// served (clusterCovered), every replica is
 // linked to its primary, and every primary counts its shard's replicas
 // online: a primary that does not yet answers a slot move's CLUSTER SETSLOT
 // with NOREPLICAS (Valkey 8 replicates it and waits for the replicas, #1568).
@@ -1364,7 +1376,7 @@ func (c *clusters) settle(ctx context.Context, r *clusterRecord, nodes []*cluste
 	return c.until(ctx, "cluster_state:ok on every node", func() bool {
 		for _, n := range r.Nodes {
 			cl := c.dial(n.addr, r.password(), r.TransitCA)
-			ok := r.standalone() || known(ctx, cl, "cluster_state") == "ok"
+			ok := r.standalone() || clusterCovered(ctx, cl)
 			if ok && (!n.Primary || replicas[n.Shard] > 0) {
 				info, err := cl.Do(ctx, "INFO", "replication")
 				switch {
@@ -1396,6 +1408,27 @@ func onlineReplicas(info string) int {
 		}
 	}
 	return n
+}
+
+// clusterCovered is whether cl's node says the cluster is ok, every slot
+// assigned and none on a node it found failed: what cluster_state:ok alone
+// said while nodes ran with cluster-require-full-coverage yes. With "no"
+// (#3188) a node says ok as soon as it reaches a majority of the primaries
+// it knows to serve slots, so a node that has not yet learned who serves
+// every slot, or that finds a shard down, says ok too.
+func clusterCovered(ctx context.Context, cl ClusterNode) bool {
+	v, err := cl.Do(ctx, "CLUSTER", "INFO")
+	if err != nil {
+		return false
+	}
+	return infoCovered(fmt.Sprint(v))
+}
+
+// infoCovered is clusterCovered of a CLUSTER INFO reply.
+func infoCovered(info string) bool {
+	return clusterInfoField(info, "cluster_state") == "ok" &&
+		clusterInfoField(info, "cluster_slots_assigned") == strconv.Itoa(totalSlots) &&
+		clusterInfoField(info, "cluster_slots_fail") == "0"
 }
 
 // known is a CLUSTER INFO field.

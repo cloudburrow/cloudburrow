@@ -13,8 +13,8 @@ import (
 )
 
 // fakeValkeyNodes runs cluster nodes in memory: every command is OK but
-// CLUSTER MYID (the node's address), CLUSTER INFO (ok, knowing every node
-// running) and INFO (a replica linked to its primary).
+// CLUSTER MYID (the node's address), CLUSTER INFO (ok, every slot served,
+// knowing every node running) and INFO (a replica linked to its primary).
 type fakeValkeyNodes struct {
 	mu      sync.Mutex
 	running map[string]string // server -> addr
@@ -58,7 +58,7 @@ func (n fakeValkeyNode) Do(_ context.Context, args ...any) (any, error) {
 	case strings.HasPrefix(cmd, "CLUSTERINFO"):
 		n.f.mu.Lock()
 		defer n.f.mu.Unlock()
-		return fmt.Sprintf("cluster_state:ok\r\ncluster_known_nodes:%d\r\n", len(n.f.running)), nil
+		return fmt.Sprintf("cluster_state:ok\r\ncluster_slots_assigned:16384\r\ncluster_slots_ok:16384\r\ncluster_slots_pfail:0\r\ncluster_slots_fail:0\r\ncluster_known_nodes:%d\r\n", len(n.f.running)), nil
 	case strings.HasPrefix(cmd, "CLUSTERNODES"):
 		// Every running node, its ID its address (CLUSTER MYID), its
 		// handshake done (#1568).
