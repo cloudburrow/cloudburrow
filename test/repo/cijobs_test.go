@@ -255,7 +255,7 @@ func TestRaceShardsSplitTheRepoTestsOnce(t *testing.T) {
 // is a part's (internal/service/vertexai three parts', split by test name:
 // -run of two patterns and -skip of their union), and so are cmd/cloudburrow (cli-1 and
 // cli-2, split by a hash of its tests' names) and test/repo (repo-1 to
-// repo-4, split by its tests' weights).
+// repo-7, split by its tests' weights).
 func TestRaceShardsRunEveryPackageOnce(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go is not on PATH")
