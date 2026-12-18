@@ -13,13 +13,23 @@
 # again. Nothing here signs in to any registry: the pull is anonymous, and
 # the clients are only ever given tokens the local instance minted.
 #
-# Usage: scripts/oci-tools.sh <dir>
+# Usage: scripts/oci-tools.sh [--fetch-only | --no-fetch] <dir>
 # Prints CB_OCI_TOOLS=<dir>/bin and CB_OCI_CLIENT_IMAGE=docker@sha256:...,
 # for $GITHUB_ENV or eval. Requires curl, jq, tar, docker, and sha256sum
 # or shasum.
+#
+# CI fetches the linux/amd64 downloads once a run (#3204): the test-binaries
+# job runs --fetch-only, which downloads and checks <dir>/dl and stops there
+# (no docker), and .github/scripts/host-tools.sh hands that dl to the iam
+# parts, which run --no-fetch: a download missing from <dir>/dl, or not
+# matching its pin, then fails here instead of being fetched again.
 set -euo pipefail
 
-dir=${1:?usage: scripts/oci-tools.sh <dir>}
+mode=
+case "${1:-}" in
+  --fetch-only | --no-fetch) mode=$1; shift ;;
+esac
+dir=${1:?usage: scripts/oci-tools.sh [--fetch-only | --no-fetch] <dir>}
 root=$(cd "$(dirname "$0")/.." && pwd)
 deps="$root/dependencies.json"
 mkdir -p "$dir/bin" "$dir/dl"
@@ -29,7 +39,7 @@ sha256() {
   if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
 }
 
-arch=$(docker version --format '{{.Server.Arch}}')
+if [ "$mode" = --fetch-only ]; then arch=amd64; else arch=$(docker version --format '{{.Server.Arch}}'); fi
 case "$arch" in
   amd64) oras_arch=amd64 cosign_arch=amd64 crane_arch=x86_64 ;;
   arm64) oras_arch=arm64 cosign_arch=arm64 crane_arch=arm64 ;;
@@ -49,6 +59,10 @@ fetch() {
   local tool=$1 url=$2 asset=$3 dest="$dir/dl/$3" sum
   sum=$(pin "$tool" "$asset")
   if [ ! -f "$dest" ] || [ "$(sha256 "$dest")" != "$sum" ]; then
+    if [ "$mode" = --no-fetch ]; then
+      echo "oci-tools: $asset is not in $dir/dl, or does not match its pin (sha256 $sum), and --no-fetch fetches nothing" >&2
+      exit 1
+    fi
     echo "oci-tools: fetching $url" >&2
     # Bounded, with an ::error naming the asset if it stalls or runs out of
     # time (docs/ci.md, "Bounded network calls").
@@ -67,17 +81,21 @@ version() { jq -er --arg t "$1" '.components.realTools[$t].version' "$deps"; }
 v=$(version oras)
 asset="oras_${v}_linux_${oras_arch}.tar.gz"
 fetch oras "https://github.com/oras-project/oras/releases/download/v${v}/${asset}" "$asset"
-tar -xzf "$dir/dl/$asset" -C "$dir/bin" oras
+[ "$mode" = --fetch-only ] || tar -xzf "$dir/dl/$asset" -C "$dir/bin" oras
 
 v=$(version cosign)
 asset="cosign-linux-${cosign_arch}"
 fetch cosign "https://github.com/sigstore/cosign/releases/download/${v}/${asset}" "$asset"
-cp "$dir/dl/$asset" "$dir/bin/cosign"
+[ "$mode" = --fetch-only ] || cp "$dir/dl/$asset" "$dir/bin/cosign"
 
 v=$(version crane)
 asset="go-containerregistry_Linux_${crane_arch}.tar.gz"
 fetch crane "https://github.com/google/go-containerregistry/releases/download/${v}/${asset}" "$asset"
-tar -xzf "$dir/dl/$asset" -C "$dir/bin" crane
+[ "$mode" = --fetch-only ] || tar -xzf "$dir/dl/$asset" -C "$dir/bin" crane
+if [ "$mode" = --fetch-only ]; then
+  rmdir "$dir/bin" 2>/dev/null || true
+  exit 0
+fi
 
 chmod 0755 "$dir/bin/oras" "$dir/bin/cosign" "$dir/bin/crane"
 

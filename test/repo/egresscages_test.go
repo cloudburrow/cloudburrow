@@ -280,8 +280,17 @@ func TestPinnedMediaIsListed(t *testing.T) {
 		t.Error("no test names a pinned Hugging Face media URL: the check reads nothing")
 	}
 	ci := readWorkflow(t, "ci.yml")
-	if !strings.Contains(ci, "done < test/compat/testdata/media.tsv") || !strings.Contains(ci, `echo "CLOUDBURROW_TEST_MEDIA=$d" >> "$GITHUB_ENV"`) {
-		t.Error("ci.yml's compat job no longer fetches media.tsv's files into CLOUDBURROW_TEST_MEDIA before the tests")
+	// Fetched once a run into the host-tools artifact and checked by each
+	// part (.github/scripts/host-tools.sh, #3204).
+	tools, err := os.ReadFile(filepath.Join("..", "..", ".github", "scripts", "host-tools.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(ci, `.github/scripts/host-tools.sh fetch "$RUNNER_TEMP/host-tools"`) ||
+		!strings.Contains(ci, `.github/scripts/host-tools.sh media "$RUNNER_TEMP/host-tools" >> "$GITHUB_ENV"`) ||
+		strings.Count(string(tools), `done < "$root/test/compat/testdata/media.tsv"`) != 2 ||
+		!strings.Contains(string(tools), `echo "CLOUDBURROW_TEST_MEDIA=$dir/media"`) {
+		t.Error("ci.yml's compat job no longer fetches media.tsv's files into CLOUDBURROW_TEST_MEDIA before the tests (host-tools.sh fetch and media)")
 	}
 }
 

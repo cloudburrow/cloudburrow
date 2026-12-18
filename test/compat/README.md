@@ -455,8 +455,9 @@ product's workloads:
   probes Docker Hub, `gcr.io`, `ghcr.io` and GitHub for `doctor`'s reachability rows. Both run it
   with `-offline`, which leaves the probes out ("unknown: not probed").
 - The embedding tests fetched their pinned clips (`jfk.wav`, `sea-turtle.mp4`) from Hugging Face.
-  `testdata/media.tsv` lists every such file with its SHA-256; CI fetches them before the cage
-  into `CLOUDBURROW_TEST_MEDIA` ("Fetch the tests' pinned media"), and the tests read them from
+  `testdata/media.tsv` lists every such file with its SHA-256; CI fetches them once a run, before
+  the cage, in the `host-tools` artifact (#3204), and each part checks them into
+  `CLOUDBURROW_TEST_MEDIA` ("Check the tests' pinned media"), and the tests read them from
   there (`prefetchedMedia`), failing rather than fetching when one is missing. Without the
   variable (a developer's run) they fetch as before. `TestPinnedMediaIsListed` (`test/repo`)
   holds the tests' pinned media URLs to the list.
