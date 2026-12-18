@@ -291,12 +291,18 @@ not fit is split:
     `rest-1` at 12.5 and 12.8 minutes on macOS (main runs 47766943133 and 47796761772, #2621).
   - `cli-1` and `cli-2` are `cmd/cloudburrow`, its tests split in two. The `unit-cli` job runs
     them from the binary `race-binaries` compiles; see below.
-  - `rest-1` to `rest-7` hold every other package but `test/repo` and `internal/bigqueryfront`. They are balanced by the
-    seconds in `RACE_WEIGHTS` (each package's longest on macos-latest in main runs 47239808392,
-    47303490173 and 47374693358, and in the runs of 2026-12-06 where more), and a package with no
-    weight goes to a part chosen by a hash of its path. They were four until `rest-4` took 13.4
-    minutes on macOS in run 46314075305, too close to the 15-minute limit, and six until `rest-3`
-    took 11.5 to 12.3 in four main runs in a row (#2621).
+  - `rest-1` to `rest-8` hold every other package but `test/repo` and `internal/bigqueryfront`.
+    They are balanced by the seconds in `RACE_WEIGHTS`, and a package with no weight goes to a
+    part chosen by a hash of its path. A rest part's time is mostly compiling and linking its race
+    test binaries, not its tests (`rest-5`'s tests were 200 s of an 11-minute `go test`, the runner
+    at 0.1 GiB free), so since #3174 a weight is a package's estimated seconds on macOS with its
+    build: 2 s a MB of Go source in its test binary's dependencies that few other rest packages
+    share, 0.21 s a MB of all its dependencies, and a third of its longest test time, fitted to
+    the parts' times in four main runs. They were four until `rest-4` took 13.4 minutes on macOS
+    in run 46314075305, too close to the 15-minute limit, six until `rest-3` took 11.5 to 12.3 in
+    four main runs in a row (#2621), and seven until `rest-5` took 13.6 and 13.0 minutes on macOS
+    (main runs 50252123894 and 50255312386, #3174); eight plan about 7.5 minutes of `go test` at
+    most, `tools/coverage` alone in `rest-1` with only unweighed packages beside it.
   - `repo-1` to `repo-7` are `test/repo`, its tests split in seven by the seconds in
     `RACE_REPO_WEIGHTS` (under `-race` on an M-series Mac), a test with no weight by a hash of its
     name (`TestRaceShardsSplitTheRepoTestsOnce`). It was a package of `rest-1` until it took 708 s

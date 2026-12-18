@@ -250,7 +250,7 @@ jobs:
       fail-fast: false
       matrix:
         # cli-1 and cli-2, cmd/cloudburrow's, are verify-unit-cli's.
-        part: [vertexai-wasm-1, vertexai-wasm-2, vertexai-rest, embedding, speech, bigquery, rest-1, rest-2, rest-3, rest-4, rest-5, rest-6, rest-7, repo-1, repo-2, repo-3, repo-4, repo-5, repo-6, repo-7]
+        part: [vertexai-wasm-1, vertexai-wasm-2, vertexai-rest, embedding, speech, bigquery, rest-1, rest-2, rest-3, rest-4, rest-5, rest-6, rest-7, rest-8, repo-1, repo-2, repo-3, repo-4, repo-5, repo-6, repo-7]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
