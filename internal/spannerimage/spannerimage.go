@@ -51,7 +51,7 @@ const Upstream = "1.5.58"
 // third_party/spanner-emulator/licences/ in path order (#2719), as the
 // build script computes it. It is set by hand, with prebuilt.json, after
 // spanner-emulator-publish.yml publishes the build.
-const PatchHash = "60d531c55959"
+const PatchHash = "0687dfa9b699"
 
 // Version names a build: the upstream release and the patches.
 const Version = Upstream + "-cb." + PatchHash
