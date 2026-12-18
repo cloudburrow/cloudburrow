@@ -20,6 +20,29 @@
 #   dmspostgres        Cloud SQL's PostgreSQL 15 server image, unchanged:
 #                      Database Migration Service's PostgreSQL sources and
 #                      SSH containers, the AlloyDB pooler tests' psql (#3203)
+#   xtrabackup80       Percona XtraBackup 8.0, components.XtraBackup80Image,
+#                      unchanged: the Database Migration Service physical
+#                      migrations' backups, compat and browser (#3207)
+#   solr               Apache Solr 9.8.1 (slim), unchanged: the AlloyDB
+#                      external search check's server (#3207)
+#   curl               curlimages/curl, unchanged: the plain env file
+#                      test's container (#3207)
+#
+# The relayed images are the same kind, a FROM of a registry pin and nothing
+# else, for tests that only the nightly Dataflow and Spark jobs and
+# functions.yml run (#3207): those jobs do not set
+# CLOUDBURROW_REQUIRE_PREBUILT_TEST_IMAGES, so test/compat's
+# prebuiltTestImage builds one the runner lacks with docker build, which
+# gocage's build relay runs outside the cage, as a step would; no test-images
+# job builds them for parts that never run their tests (TestTestImagesAre
+# PrebuiltAndLoaded holds their tests to those jobs):
+#
+#   beampython beamjava17 mavenjdk17   Beam's SDK containers and Maven
+#                      (internal/beamrun's pins)
+#   cassandra clickhouse elasticsearch activemq kafka apicurio
+#                      the Dataflow templates' servers on a VM
+#   sparkpython        the custom Spark container's base
+#   registry           the Functions builds' local registry
 #
 # Each part built them inside the test before: Maven, pip and npm installs,
 # 34 s to 3 minutes on a runner, and main run 49089741994's sqlreplicas 2/21
@@ -37,6 +60,7 @@
 # to each other.
 #
 #   test-image.sh names                 the images, a line each
+#   test-image.sh relayed               the relayed images, a line each
 #   test-image.sh tag <name>
 #   test-image.sh build <name> [<dir>]  build it (3 tries); with <dir>, save
 #                                       it there as <name>.tar.zst
@@ -62,13 +86,14 @@
 # without its image fails at once rather than spend its minutes building.
 set -euo pipefail
 
-names="sqlpscconnectors alloydbconnectors egress envdns dmsmysql dmspostgres"
+names="sqlpscconnectors alloydbconnectors egress envdns dmsmysql dmspostgres xtrabackup80 solr curl"
+relayed="beampython beamjava17 mavenjdk17 cassandra clickhouse elasticsearch activemq kafka apicurio sparkpython registry"
 
-# check <name>: fails unless name is one of names.
+# check <name>: fails unless name is one of names or relayed.
 check() {
-  case " $names " in
+  case " $names $relayed " in
     *" $1 "*) ;;
-    *) echo "test-image.sh: no test image $1 (one of: $names)" >&2; exit 2 ;;
+    *) echo "test-image.sh: no test image $1 (one of: $names $relayed)" >&2; exit 2 ;;
   esac
 }
 
@@ -137,10 +162,10 @@ maven_lock() {
   else
     # A pom a compat test resolves itself, in a container it runs
     # (test/compat's mavenCopyDependencies, #2918): with that container's
-    # image, Maven and JDK (beamJavaBuildImage), so the list is what it
-    # resolves.
-    tools=maven:3.9.9-eclipse-temurin-17@sha256:$(sed -n 's/^const mavenTemurin17Digest = "\([0-9a-f]\{64\}\)"$/\1/p' test/compat/dataflowjava2215_test.go)
-    [ "${#tools}" -gt 64 ] || { echo "test-image.sh: no mavenTemurin17Digest in test/compat/dataflowjava2215_test.go" >&2; exit 2; }
+    # image, Maven and JDK (beamJavaBuildImage, testdata/mavenjdk17's FROM),
+    # so the list is what it resolves.
+    tools=$(sed -n 's/^FROM \(maven:[^ ]*@sha256:[0-9a-f]\{64\}\)$/\1/p' test/compat/testdata/mavenjdk17/Dockerfile)
+    [ "${#tools}" -gt 64 ] || { echo "test-image.sh: no maven FROM in test/compat/testdata/mavenjdk17/Dockerfile" >&2; exit 2; }
     echo "== image $tools (pulled if not here; docker image rm its ID when done)" >&2
   fi
   # The pom on stdin; Maven's log on stderr; the recorded list on stdout.
@@ -161,6 +186,7 @@ maven_lock() {
 cmd=${1:-}
 case "$cmd" in
   names) tr ' ' '\n' <<<"$names" ;;
+  relayed) tr ' ' '\n' <<<"$relayed" ;;
   tag)
     [ $# -eq 2 ] || { echo "usage: test-image.sh tag <name>" >&2; exit 2; }
     check "$2"
@@ -202,5 +228,5 @@ case "$cmd" in
     # maven-downloads.sh's fixtures).
     maven_lock "$2"
     ;;
-  *) echo "usage: test-image.sh names|tag <name>|build <name> [<dir>]|load <name> <dir>|maven-lock <name>" >&2; exit 2 ;;
+  *) echo "usage: test-image.sh names|relayed|tag <name>|build <name> [<dir>]|load <name> <dir>|maven-lock <name>" >&2; exit 2 ;;
 esac

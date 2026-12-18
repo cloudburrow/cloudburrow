@@ -65,7 +65,7 @@ func TestStorageGRPCCancelResumableWrite2623(t *testing.T) {
 	// publishes to the cluster, so the relay reaches it through the test
 	// process (loopbackNetwork), not the kind network's gateway.
 	network := loopbackNetwork(t, ctx, storageGRPCPyImage, endpoint)
-	run := exec.CommandContext(ctx, "docker", "run", "--rm", "--network", network,
+	run := exec.CommandContext(ctx, "docker", "run", "--pull=never", "--rm", "--network", network,
 		"-v", filepath.Join(moduleRoot(t), "testdata", "storagegrpcpy", "cancel.py")+":/flow/cancel.py:ro",
 		"-e", "CB_ENDPOINT=host.docker.internal:"+port, "-e", "CB_BUCKET="+bkt,
 		storageGRPCPyImage, "/flow/cancel.py")

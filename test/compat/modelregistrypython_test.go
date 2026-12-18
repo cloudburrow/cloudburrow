@@ -88,7 +88,7 @@ func internalNetwork(t *testing.T, ctx context.Context, relayImage, port string)
 		t.Fatalf("create the internal network: %v\n%s", err, b)
 	}
 	t.Cleanup(func() { _ = exec.Command("docker", "network", "rm", network).Run() })
-	args := append([]string{"run", "-d", "--name", relay, "-v", dir + ":/relay:ro", "--entrypoint", "/relay/relay"},
+	args := append([]string{"run", "--pull=never", "-d", "--name", relay, "-v", dir + ":/relay:ro", "--entrypoint", "/relay/relay"},
 		hostRelayArgs(t, ctx)...)
 	args = append(args, relayImage, ":"+port, "host.docker.internal:"+port)
 	if b, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
@@ -157,7 +157,7 @@ func TestPythonAIPlatformUploadAndDeploy(t *testing.T) {
 	}
 	network := internalNetwork(t, ctx, aiplatformPyImage, port)
 	name := fmt.Sprintf("python-sdk-%d", time.Now().UnixNano()%1e6)
-	run := exec.CommandContext(ctx, "docker", "run", "--rm", "--network", network,
+	run := exec.CommandContext(ctx, "docker", "run", "--pull=never", "--rm", "--network", network,
 		"-v", filepath.Join(moduleRoot(t), "testdata", "aiplatformpy", "flow.py")+":/flow/flow.py:ro",
 		"-v", creds+":/creds/adc.json:ro",
 		"-e", "CB_ENDPOINT=http://host.docker.internal:"+port,

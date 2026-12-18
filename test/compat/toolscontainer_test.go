@@ -383,7 +383,7 @@ func startTools(ctx context.Context, mounts []string) (*toolsStack, error) {
 	}
 
 	relay := "cb-tools-relay-" + suffix
-	args := []string{"run", "-d", "--platform", "linux/amd64", "--name", relay, "--label", "cloudburrow.compat=tools", "--label", pidLabel,
+	args := []string{"run", "--pull=never", "-d", "--platform", "linux/amd64", "--name", relay, "--label", "cloudburrow.compat=tools", "--label", pidLabel,
 		"-v", s.dir + ":/cbtools:ro", "--entrypoint", "/cbtools/sink"}
 	if runtime.GOOS == "linux" {
 		args = append(args, "--add-host", "host.docker.internal:"+hostIP)
@@ -423,7 +423,7 @@ func startTools(ctx context.Context, mounts []string) (*toolsStack, error) {
 // tools' beside it (pkgtools_test.go), whose EGRESS lines go to the same
 // log.
 func (s *toolsStack) runToolContainer(ctx context.Context, container, image string, mounts []string) error {
-	args := []string{"run", "-d", "--platform", "linux/amd64", "--name", container, "--label", "cloudburrow.compat=tools", "--label", pidLabel,
+	args := []string{"run", "--pull=never", "-d", "--platform", "linux/amd64", "--name", container, "--label", "cloudburrow.compat=tools", "--label", pidLabel,
 		"--network", s.network, "--cap-add", "NET_ADMIN", "-e", "CB_TOOLS_TOKEN=" + s.token,
 		"-e", fmt.Sprintf("CB_TOOLS_UID=%d", os.Getuid()), "-e", fmt.Sprintf("CB_TOOLS_GID=%d", os.Getgid()),
 		"-v", s.dir + ":/cbtools:ro", "-v", s.logDir + ":/cblog"}

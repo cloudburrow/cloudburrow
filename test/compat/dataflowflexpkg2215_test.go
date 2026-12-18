@@ -44,13 +44,8 @@ func pushFlexImage(t *testing.T, h *Harness, ctx context.Context, base string, f
 	repo := fmt.Sprintf("flex-%d", time.Now().UnixNano()%1e6)
 	formatRepo(t, actx, ar, runParent(h), repo, &arpb.Repository{Format: arpb.Repository_DOCKER})
 	saved := filepath.Join(t.TempDir(), "base.tar")
-	// docker save reads the local store: the pinned base, by digest, is
-	// pulled first when no earlier test ran it.
-	if exec.CommandContext(ctx, "docker", "image", "inspect", base).Run() != nil {
-		if out, err := exec.CommandContext(ctx, "docker", "pull", "--quiet", base).CombinedOutput(); err != nil {
-			t.Fatalf("docker pull %s: %v\n%s", base, err, out)
-		}
-	}
+	// docker save reads the local store: base is a prebuilt test image
+	// (beamPythonImage, beamJava17Image), never pulled here (#3207).
 	if out, err := exec.CommandContext(ctx, "docker", "save", "-o", saved, base).CombinedOutput(); err != nil {
 		t.Fatalf("docker save %s: %v\n%s", base, err, out)
 	}
@@ -207,9 +202,9 @@ func TestPythonDataflowFlexTemplatePackages(t *testing.T) {
 	}
 	env := []string{"FLEX_TEMPLATE_PYTHON_PY_FILE=/template/main.py", "FLEX_TEMPLATE_PYTHON_REQUIREMENTS_FILE=/template/requirements.txt",
 		"FLEX_TEMPLATE_PYTHON_SETUP_FILE=/template/setup.py", "FLEX_TEMPLATE_PYTHON_EXTRA_PACKAGES=/template/extra/" + extraName}
-	image := pushFlexImage(t, h, ctx, beamPythonImage, files,
+	image := pushFlexImage(t, h, ctx, beamPythonImage(ctx, t), files,
 		append(env, "PIP_INDEX_URL=https://us-central1-python.pkg.dev/"+project+"/"+pyRepo+"/simple/"))
-	noIndex := pushFlexImage(t, h, ctx, beamPythonImage, files, env)
+	noIndex := pushFlexImage(t, h, ctx, beamPythonImage(ctx, t), files, env)
 
 	bucket := fmt.Sprintf("%s-dataflow-flexpkg-%d", project, time.Now().UnixNano()%1e6)
 	sc := storageClient(t, h)
@@ -296,7 +291,7 @@ func TestJavaDataflowFlexTemplate(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	image := pushFlexImage(t, h, ctx, beamJava17Image, files, []string{
+	image := pushFlexImage(t, h, ctx, beamJava17Image(ctx, t), files, []string{
 		"FLEX_TEMPLATE_JAVA_MAIN_CLASS=dev.cloudburrow.dataflow.WordCount",
 		"FLEX_TEMPLATE_JAVA_CLASSPATH=/template/classes:/template/deps/*"})
 	bucket := fmt.Sprintf("%s-dataflow-jflex-%d", project, time.Now().UnixNano()%1e6)

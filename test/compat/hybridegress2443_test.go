@@ -296,7 +296,7 @@ func TestRunPrivateRangesOnlyDropsUncoveredPrivateDestinations2443(t *testing.T)
 		t.Cleanup(func() { _, _ = exec.Command("docker", "network", "disconnect", "-f", netName, node).CombinedOutput() })
 	}
 	srv := "cb-ct-pr-srv-" + sfx
-	if out, err := docker("run", "-d", "--name", srv, "--label", "cloudburrow.dev/owned=true", "--network", netName, "--ip", target,
+	if out, err := docker("run", "--pull=never", "-d", "--name", srv, "--label", "cloudburrow.dev/owned=true", "--network", netName, "--ip", target,
 		"-e", "PORT=80", vpcProbeImage); err != nil {
 		t.Fatalf("docker run: %v %s", err, out)
 	}

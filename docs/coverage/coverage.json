@@ -608,7 +608,7 @@
         "tests": [
           "test/compat/dns2350d_test.go:753 TestCloudRunJobResolvesPrivateZones2350",
           "test/compat/orgpolicycustom1895_test.go:185 TestOrgPolicyCustomConstraintsRunJobsWorkerPools",
-          "test/compat/runcloudsql_test.go:141 TestRunJobCloudSQLVolume",
+          "test/compat/runcloudsql_test.go:142 TestRunJobCloudSQLVolume",
           "test/compat/rungcsfuse_test.go:49 TestRunCloudStorageFUSEVolumes",
           "test/compat/runjobs_test.go:80 TestRunJobLifecycle",
           "test/compat/runnames_test.go:36 TestRunNamesPerProject",
@@ -668,7 +668,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dns2350d_test.go:753 TestCloudRunJobResolvesPrivateZones2350",
-          "test/compat/runcloudsql_test.go:141 TestRunJobCloudSQLVolume",
+          "test/compat/runcloudsql_test.go:142 TestRunJobCloudSQLVolume",
           "test/compat/rungcsfuse_test.go:49 TestRunCloudStorageFUSEVolumes",
           "test/compat/runjobs_test.go:80 TestRunJobLifecycle",
           "test/compat/runnames_test.go:36 TestRunNamesPerProject",
@@ -746,7 +746,7 @@
           "test/compat/orgpolicycustom1891_test.go:523 TestOrgPolicyCustomConstraintsRun",
           "test/compat/relayclients2689_test.go:100 TestRelayServesOfficialClientsByName2689",
           "test/compat/run_test.go:60 TestRunServiceLifecycle",
-          "test/compat/runcloudsql_test.go:89 TestRunServiceCloudSQLVolume",
+          "test/compat/runcloudsql_test.go:90 TestRunServiceCloudSQLVolume",
           "test/compat/runcloudsqlv1_test.go:53 TestRunServiceCloudSQLMySQLVolume",
           "test/compat/runcpuscaling_test.go:100 TestRunServiceCPUUtilizationScaling",
           "test/compat/rungcsfuse_test.go:215 TestTerraformRunCloudStorageVolume",
@@ -802,7 +802,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/run_test.go:60 TestRunServiceLifecycle",
-          "test/compat/runcloudsql_test.go:89 TestRunServiceCloudSQLVolume",
+          "test/compat/runcloudsql_test.go:90 TestRunServiceCloudSQLVolume",
           "test/compat/runcpuscaling_test.go:100 TestRunServiceCPUUtilizationScaling",
           "test/compat/rundisabled_test.go:51 TestRunServiceDisabledByManualZero",
           "test/compat/rungcsfuse_test.go:215 TestTerraformRunCloudStorageVolume",
@@ -1022,7 +1022,7 @@
           "test/compat/artifactregistrygo_test.go:147 TestArtifactRegistryKfpRepository",
           "test/compat/artifactregistrygo_test.go:59 TestArtifactRegistryGoRepository",
           "test/compat/artifactregistryvirtualdocker_test.go:24 TestArtifactRegistryVirtualDockerRepository",
-          "test/compat/bigquerysparkprocs3_2104_test.go:229 TestBigQuerySparkProcedureContainerImage",
+          "test/compat/bigquerysparkprocs3_2104_test.go:225 TestBigQuerySparkProcedureContainerImage",
           "test/compat/gclouddeploysource_test.go:89 TestSourceDeployArtifactRegistryAndCloudBuild",
           "test/compat/orgpolicycustom1895_artifactregistry_test.go:22 TestOrgPolicyCustomConstraintsArtifactRegistry",
           "test/compat/terraform_batch11_run_test.go:37 TestTerraformArtifactRegistryProjectConfigAndRepositories",
@@ -16113,7 +16113,7 @@
         "tests": [
           "test/compat/bigquerymethods_test.go:177 TestBigQueryDatasetUpdatesAreSaved",
           "test/compat/bigqueryobjectprivileges_test.go:26 TestBigQueryObjectPrivilegesAndSchemataLinks",
-          "test/compat/bigquerysparkprocs3_2104_test.go:332 TestBigQuerySparkProcedureInvoker"
+          "test/compat/bigquerysparkprocs3_2104_test.go:328 TestBigQuerySparkProcedureInvoker"
         ]
       },
       {
@@ -16445,9 +16445,9 @@
           "test/compat/bigqueryscriptpartition1512_test.go:29 TestBigQueryScriptCreateTableKeepsPartitioning",
           "test/compat/bigquerysilent_test.go:511 TestBigQueryExecuteImmediateInTurn",
           "test/compat/bigquerysparkprocs2104_test.go:125 TestBigQuerySparkStoredProcedures",
-          "test/compat/bigquerysparkprocs3_2104_test.go:229 TestBigQuerySparkProcedureContainerImage",
-          "test/compat/bigquerysparkprocs3_2104_test.go:332 TestBigQuerySparkProcedureInvoker",
-          "test/compat/bigquerysparkprocs3_2104_test.go:89 TestBigQuerySparkProcedureRuntimesAndTypes",
+          "test/compat/bigquerysparkprocs3_2104_test.go:225 TestBigQuerySparkProcedureContainerImage",
+          "test/compat/bigquerysparkprocs3_2104_test.go:328 TestBigQuerySparkProcedureInvoker",
+          "test/compat/bigquerysparkprocs3_2104_test.go:88 TestBigQuerySparkProcedureRuntimesAndTypes",
           "test/compat/bigquerysparkstaging2104_test.go:45 TestBigQuerySparkProcedureStagingAndCMEK",
           "test/compat/bigquerystoragebytes_test.go:30 TestBigQueryPartitionsBytesAndWriteTimes",
           "test/compat/bigquerystoragephysical_test.go:30 TestBigQueryTableStoragePhysicalAndJobColumns",
@@ -16769,9 +16769,9 @@
           "test/compat/bigqueryscriptpartition1512_test.go:29 TestBigQueryScriptCreateTableKeepsPartitioning",
           "test/compat/bigquerysilent_test.go:511 TestBigQueryExecuteImmediateInTurn",
           "test/compat/bigquerysparkprocs2104_test.go:125 TestBigQuerySparkStoredProcedures",
-          "test/compat/bigquerysparkprocs3_2104_test.go:229 TestBigQuerySparkProcedureContainerImage",
-          "test/compat/bigquerysparkprocs3_2104_test.go:332 TestBigQuerySparkProcedureInvoker",
-          "test/compat/bigquerysparkprocs3_2104_test.go:89 TestBigQuerySparkProcedureRuntimesAndTypes",
+          "test/compat/bigquerysparkprocs3_2104_test.go:225 TestBigQuerySparkProcedureContainerImage",
+          "test/compat/bigquerysparkprocs3_2104_test.go:328 TestBigQuerySparkProcedureInvoker",
+          "test/compat/bigquerysparkprocs3_2104_test.go:88 TestBigQuerySparkProcedureRuntimesAndTypes",
           "test/compat/bigquerysparkstaging2104_test.go:45 TestBigQuerySparkProcedureStagingAndCMEK",
           "test/compat/bigquerystoragebytes_test.go:30 TestBigQueryPartitionsBytesAndWriteTimes",
           "test/compat/bigquerystoragephysical_test.go:30 TestBigQueryTableStoragePhysicalAndJobColumns",
@@ -16936,9 +16936,9 @@
           "test/compat/bigqueryroutines_test.go:144 TestConsoleBigQueryRoutines",
           "test/compat/bigqueryroutines_test.go:29 TestBigQueryRoutinesListGetDelete",
           "test/compat/bigquerysparkprocs2104_test.go:125 TestBigQuerySparkStoredProcedures",
-          "test/compat/bigquerysparkprocs3_2104_test.go:229 TestBigQuerySparkProcedureContainerImage",
-          "test/compat/bigquerysparkprocs3_2104_test.go:332 TestBigQuerySparkProcedureInvoker",
-          "test/compat/bigquerysparkprocs3_2104_test.go:89 TestBigQuerySparkProcedureRuntimesAndTypes",
+          "test/compat/bigquerysparkprocs3_2104_test.go:225 TestBigQuerySparkProcedureContainerImage",
+          "test/compat/bigquerysparkprocs3_2104_test.go:328 TestBigQuerySparkProcedureInvoker",
+          "test/compat/bigquerysparkprocs3_2104_test.go:88 TestBigQuerySparkProcedureRuntimesAndTypes",
           "test/compat/bigquerytimes_test.go:22 TestBigQueryResourceTimesInMilliseconds",
           "test/compat/bigquerytvftables2120_test.go:269 TestBqTableFunctionTableParameter",
           "test/compat/bigquerytvftables2120_test.go:41 TestBigQueryTableFunctionTableParameters",
@@ -32674,29 +32674,29 @@
           "test/compat/alloydbprivate2448_test.go:200 TestDataflowProvidedIcebergToAlloyDBYaml",
           "test/compat/dataflowcdcgen2256_test.go:108 TestDataflowProvidedCdcDataGeneratorMySQL",
           "test/compat/dataflowcdcgen2256_test.go:69 TestDataflowProvidedCdcDataGeneratorSpanner",
-          "test/compat/dataflowclickhouse2266_test.go:109 TestGcloudDataflowProvidedBigQueryToClickHouse",
-          "test/compat/dataflowclickhouse2266_test.go:154 TestDataflowProvidedPubSubToClickHouse",
+          "test/compat/dataflowclickhouse2266_test.go:105 TestGcloudDataflowProvidedBigQueryToClickHouse",
+          "test/compat/dataflowclickhouse2266_test.go:150 TestDataflowProvidedPubSubToClickHouse",
           "test/compat/dataflowdlp2571_test.go:94 TestDataflowProvidedDLPTextToBigQuery",
-          "test/compat/dataflowelasticsearch2256_test.go:118 TestDataflowProvidedGCSToElasticsearch",
-          "test/compat/dataflowelasticsearch2256_test.go:157 TestGcloudDataflowProvidedBigQueryToElasticsearch",
-          "test/compat/dataflowelasticsearch2256_test.go:214 TestDataflowProvidedPubSubToElasticsearch",
-          "test/compat/dataflowflex2215_test.go:142 TestPythonDataflowFlexTemplate",
-          "test/compat/dataflowflexpkg2215_test.go:183 TestPythonDataflowFlexTemplatePackages",
-          "test/compat/dataflowflexpkg2215_test.go:275 TestJavaDataflowFlexTemplate",
+          "test/compat/dataflowelasticsearch2256_test.go:114 TestDataflowProvidedGCSToElasticsearch",
+          "test/compat/dataflowelasticsearch2256_test.go:153 TestGcloudDataflowProvidedBigQueryToElasticsearch",
+          "test/compat/dataflowelasticsearch2256_test.go:210 TestDataflowProvidedPubSubToElasticsearch",
+          "test/compat/dataflowflex2215_test.go:137 TestPythonDataflowFlexTemplate",
+          "test/compat/dataflowflexpkg2215_test.go:178 TestPythonDataflowFlexTemplatePackages",
+          "test/compat/dataflowflexpkg2215_test.go:270 TestJavaDataflowFlexTemplate",
           "test/compat/dataflowhbase2266_test.go:153 TestDataflowProvidedBigtableChangeStreamsToHBase",
           "test/compat/dataflowiceberg2408_test.go:111 TestDataflowProvidedPostgreSQLIcebergYaml",
           "test/compat/dataflowiceberg2408_test.go:140 TestDataflowProvidedKafkaToIcebergYaml",
           "test/compat/dataflowiceberg2408_test.go:77 TestDataflowProvidedMySQLIcebergYaml",
           "test/compat/dataflowjdbc2215_test.go:142 TestDataflowProvidedJdbcToBigQuery",
-          "test/compat/dataflowjms2266_test.go:169 TestGcloudDataflowProvidedPubSubToJmsAndMqtt",
-          "test/compat/dataflowjms2266_test.go:248 TestDataflowProvidedJmsToPubSub",
-          "test/compat/dataflowkafka2266_test.go:249 TestDataflowProvidedKafkaToBigQuery",
-          "test/compat/dataflowkafka2266_test.go:294 TestDataflowProvidedKafkaToKafka",
-          "test/compat/dataflowkafka2266_test.go:358 TestGcloudDataflowProvidedKafkaToGCS",
+          "test/compat/dataflowjms2266_test.go:165 TestGcloudDataflowProvidedPubSubToJmsAndMqtt",
+          "test/compat/dataflowjms2266_test.go:244 TestDataflowProvidedJmsToPubSub",
+          "test/compat/dataflowkafka2266_test.go:245 TestDataflowProvidedKafkaToBigQuery",
+          "test/compat/dataflowkafka2266_test.go:290 TestDataflowProvidedKafkaToKafka",
+          "test/compat/dataflowkafka2266_test.go:354 TestGcloudDataflowProvidedKafkaToGCS",
           "test/compat/dataflowkafkahidden2256_test.go:133 TestDataflowProvidedPubSubToKafka",
           "test/compat/dataflowkafkahidden2256_test.go:58 TestDataflowProvidedHiddenKafkaToBigQuery",
           "test/compat/dataflowkafkahidden2256_test.go:96 TestGcloudDataflowProvidedHiddenKafkaToGCS",
-          "test/compat/dataflowkafkaregistry2266_test.go:120 TestDataflowProvidedKafkaToBigQuerySchemaRegistry",
+          "test/compat/dataflowkafkaregistry2266_test.go:116 TestDataflowProvidedKafkaToBigQuerySchemaRegistry",
           "test/compat/dataflowkafkasecure2266_test.go:63 TestDataflowProvidedKafkaToBigQuerySecure",
           "test/compat/dataflowkafkaspanner2396_test.go:33 TestDataflowProvidedKafkaToSpannerYaml",
           "test/compat/dataflowmanagedio2266_test.go:105 TestDataflowProvidedManagedIOConnectorsNotBuilt",
@@ -32764,40 +32764,40 @@
         "method": "google.dataflow.v1beta3.JobsV1Beta3/AggregatedListJobs",
         "status": "Verified",
         "tests": [
-          "test/compat/dataflow2215_test.go:255 TestPythonDataflowWordCount"
+          "test/compat/dataflow2215_test.go:250 TestPythonDataflowWordCount"
         ]
       },
       {
         "method": "google.dataflow.v1beta3.JobsV1Beta3/CheckActiveJobs",
         "status": "Verified",
         "tests": [
-          "test/compat/dataflow2215_test.go:403 TestPythonDataflowStreamingDrain"
+          "test/compat/dataflow2215_test.go:398 TestPythonDataflowStreamingDrain"
         ]
       },
       {
         "method": "google.dataflow.v1beta3.JobsV1Beta3/CreateJob",
         "status": "Verified",
         "tests": [
-          "test/compat/dataflow2215_test.go:255 TestPythonDataflowWordCount",
+          "test/compat/dataflow2215_test.go:250 TestPythonDataflowWordCount",
           "test/compat/dataflowbigtable2215_test.go:24 TestJavaDataflowBigtableRead",
           "test/compat/dataflowgo2215_test.go:170 TestGoDataflowPubsub",
           "test/compat/dataflowgo2215_test.go:265 TestGoDataflowBigQuery",
           "test/compat/dataflowgo2215_test.go:340 TestGoDataflowBigQueryRead",
           "test/compat/dataflowgo2215_test.go:97 TestGoDataflowWordCount",
-          "test/compat/dataflowjava2215_test.go:97 TestJavaDataflowWordCount",
+          "test/compat/dataflowjava2215_test.go:89 TestJavaDataflowWordCount",
           "test/compat/dataflowjavapubsub2215_test.go:30 TestJavaDataflowPubsub",
           "test/compat/dataflowvpc2266_test.go:261 TestPythonDataflowWorkersTakeConnections",
-          "test/compat/dataflowxlang2215_test.go:121 TestPythonDataflowBeamYAMLJavaProvider",
-          "test/compat/dataflowxlang2215_test.go:69 TestPythonDataflowBigtableRead"
+          "test/compat/dataflowxlang2215_test.go:117 TestPythonDataflowBeamYAMLJavaProvider",
+          "test/compat/dataflowxlang2215_test.go:65 TestPythonDataflowBigtableRead"
         ]
       },
       {
         "method": "google.dataflow.v1beta3.JobsV1Beta3/GetJob",
         "status": "Verified",
         "tests": [
-          "test/compat/dataflow2215_test.go:255 TestPythonDataflowWordCount",
+          "test/compat/dataflow2215_test.go:250 TestPythonDataflowWordCount",
           "test/compat/dataflowgo2215_test.go:97 TestGoDataflowWordCount",
-          "test/compat/dataflowjava2215_test.go:97 TestJavaDataflowWordCount",
+          "test/compat/dataflowjava2215_test.go:89 TestJavaDataflowWordCount",
           "test/compat/pipelinesdataflow2362_test.go:171 TestPythonDataflowPipelineComponents"
         ]
       },
@@ -32805,7 +32805,7 @@
         "method": "google.dataflow.v1beta3.JobsV1Beta3/ListJobs",
         "status": "Verified",
         "tests": [
-          "test/compat/dataflow2215_test.go:255 TestPythonDataflowWordCount"
+          "test/compat/dataflow2215_test.go:250 TestPythonDataflowWordCount"
         ]
       },
       {
@@ -32819,8 +32819,8 @@
         "method": "google.dataflow.v1beta3.JobsV1Beta3/UpdateJob",
         "status": "Verified",
         "tests": [
-          "test/compat/dataflow2215_test.go:255 TestPythonDataflowWordCount",
-          "test/compat/dataflow2215_test.go:403 TestPythonDataflowStreamingDrain",
+          "test/compat/dataflow2215_test.go:250 TestPythonDataflowWordCount",
+          "test/compat/dataflow2215_test.go:398 TestPythonDataflowStreamingDrain",
           "test/compat/dataflowgo2215_test.go:170 TestGoDataflowPubsub",
           "test/compat/dataflowjavapubsub2215_test.go:30 TestJavaDataflowPubsub",
           "test/compat/pipelinesdataflow2362_test.go:304 TestPythonDataflowPipelineComponentsCancel"
@@ -32830,24 +32830,24 @@
         "method": "google.dataflow.v1beta3.MessagesV1Beta3/ListJobMessages",
         "status": "Verified",
         "tests": [
-          "test/compat/dataflow2215_test.go:255 TestPythonDataflowWordCount"
+          "test/compat/dataflow2215_test.go:250 TestPythonDataflowWordCount"
         ]
       },
       {
         "method": "google.dataflow.v1beta3.MetricsV1Beta3/GetJobExecutionDetails",
         "status": "Verified",
         "tests": [
-          "test/compat/dataflow2215_test.go:255 TestPythonDataflowWordCount"
+          "test/compat/dataflow2215_test.go:250 TestPythonDataflowWordCount"
         ]
       },
       {
         "method": "google.dataflow.v1beta3.MetricsV1Beta3/GetJobMetrics",
         "status": "Verified",
         "tests": [
-          "test/compat/dataflow2215_test.go:255 TestPythonDataflowWordCount",
-          "test/compat/dataflow2215_test.go:548 TestPythonDataflowCommittedAndTentative",
+          "test/compat/dataflow2215_test.go:250 TestPythonDataflowWordCount",
+          "test/compat/dataflow2215_test.go:543 TestPythonDataflowCommittedAndTentative",
           "test/compat/dataflowgo2215_test.go:97 TestGoDataflowWordCount",
-          "test/compat/dataflowjava2215_test.go:97 TestJavaDataflowWordCount",
+          "test/compat/dataflowjava2215_test.go:89 TestJavaDataflowWordCount",
           "test/compat/dataflowjavapubsub2215_test.go:30 TestJavaDataflowPubsub"
         ]
       },
@@ -32855,7 +32855,7 @@
         "method": "google.dataflow.v1beta3.MetricsV1Beta3/GetStageExecutionDetails",
         "status": "Verified",
         "tests": [
-          "test/compat/dataflow2215_test.go:255 TestPythonDataflowWordCount"
+          "test/compat/dataflow2215_test.go:250 TestPythonDataflowWordCount"
         ]
       },
       {
@@ -32899,7 +32899,7 @@
         "method": "google.dataflow.v1beta3.TemplatesService/LaunchTemplate",
         "status": "Verified",
         "tests": [
-          "test/compat/dataflowcassandra2266_test.go:78 TestDataflowProvidedCassandraToBigtable",
+          "test/compat/dataflowcassandra2266_test.go:74 TestDataflowProvidedCassandraToBigtable",
           "test/compat/dataflowdlp2571_test.go:120 TestDataflowProvidedDLPTextToBigQueryClassic",
           "test/compat/dataflowjdbc2215_test.go:142 TestDataflowProvidedJdbcToBigQuery",
           "test/compat/dataflowprovided2215_test.go:176 TestDataflowProvidedWordCount",
@@ -32977,7 +32977,7 @@
           "test/compat/datamigrationfilters2257_test.go:277 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
           "test/compat/datamigrationhetero2257_test.go:70 TestDataMigrationSQLServerHeterogeneous",
-          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical",
+          "test/compat/datamigrationphysical2257_test.go:85 TestDataMigrationMySQLPhysical",
           "test/compat/datamigrationsqlserver2257_test.go:78 TestDataMigrationSQLServerProfiles"
         ]
       },
@@ -33015,7 +33015,7 @@
           "test/compat/datamigrationfilters2257_test.go:277 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
           "test/compat/datamigrationhetero2257_test.go:70 TestDataMigrationSQLServerHeterogeneous",
-          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical",
+          "test/compat/datamigrationphysical2257_test.go:85 TestDataMigrationMySQLPhysical",
           "test/compat/datamigrationsqlserver2257_test.go:184 TestDataMigrationSQLServerMigration"
         ]
       },
@@ -33156,7 +33156,7 @@
           "test/compat/datamigration_test.go:288 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigrationfilters2257_test.go:277 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
-          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
+          "test/compat/datamigrationphysical2257_test.go:85 TestDataMigrationMySQLPhysical"
         ]
       },
       {
@@ -33229,7 +33229,7 @@
           "test/compat/datamigrationfilters2257_test.go:277 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
           "test/compat/datamigrationhetero2257_test.go:199 TestDataMigrationSQLServerToPostgres",
-          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical",
+          "test/compat/datamigrationphysical2257_test.go:85 TestDataMigrationMySQLPhysical",
           "test/compat/datamigrationsqlserver2257_test.go:184 TestDataMigrationSQLServerMigration"
         ]
       },
@@ -33289,7 +33289,7 @@
           "test/compat/datamigrationfilters2257_test.go:277 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
           "test/compat/datamigrationhetero2257_test.go:199 TestDataMigrationSQLServerToPostgres",
-          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical",
+          "test/compat/datamigrationphysical2257_test.go:85 TestDataMigrationMySQLPhysical",
           "test/compat/datamigrationsqlserver2257_test.go:184 TestDataMigrationSQLServerMigration"
         ]
       },
@@ -33320,7 +33320,7 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/UpdateMigrationJob",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
+          "test/compat/datamigrationphysical2257_test.go:85 TestDataMigrationMySQLPhysical"
         ]
       },
       {
@@ -33334,7 +33334,7 @@
           "test/compat/datamigration_test.go:288 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:575 TestDataMigrationMySQLToCloudSQL",
           "test/compat/datamigrationhetero2257_test.go:199 TestDataMigrationSQLServerToPostgres",
-          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical",
+          "test/compat/datamigrationphysical2257_test.go:85 TestDataMigrationMySQLPhysical",
           "test/compat/datamigrationsqlserver2257_test.go:184 TestDataMigrationSQLServerMigration"
         ]
       }
@@ -33792,14 +33792,14 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/AddAclEntry",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:97 TestManagedKafkaAclsAndAuth",
+          "test/compat/managedkafka2358b_test.go:98 TestManagedKafkaAclsAndAuth",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ],
         "unverified": [
           {
             "code": "ALREADY_EXISTS",
             "case": "an entry the ACL has",
-            "test": "test/compat/managedkafka2358b_test.go:97 TestManagedKafkaAclsAndAuth"
+            "test": "test/compat/managedkafka2358b_test.go:98 TestManagedKafkaAclsAndAuth"
           }
         ]
       },
@@ -33807,7 +33807,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/CreateAcl",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:97 TestManagedKafkaAclsAndAuth",
+          "test/compat/managedkafka2358b_test.go:98 TestManagedKafkaAclsAndAuth",
           "test/compat/managedkafka2358c_test.go:268 TestManagedKafkaMTLS",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
@@ -33816,7 +33816,7 @@
           {
             "code": "ALREADY_EXISTS",
             "case": "an ACL whose pattern has entries (docs re-read 2026-12-02, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-acls/update-kafka-acls)",
-            "test": "test/compat/managedkafka2358b_test.go:97 TestManagedKafkaAclsAndAuth"
+            "test": "test/compat/managedkafka2358b_test.go:98 TestManagedKafkaAclsAndAuth"
           }
         ]
       },
@@ -33869,7 +33869,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/DeleteAcl",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:97 TestManagedKafkaAclsAndAuth",
+          "test/compat/managedkafka2358b_test.go:98 TestManagedKafkaAclsAndAuth",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
@@ -33908,7 +33908,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/GetAcl",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:97 TestManagedKafkaAclsAndAuth",
+          "test/compat/managedkafka2358b_test.go:98 TestManagedKafkaAclsAndAuth",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
@@ -33952,7 +33952,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358_test.go:224 TestManagedKafkaValidation",
-          "test/compat/managedkafka2358b_test.go:97 TestManagedKafkaAclsAndAuth",
+          "test/compat/managedkafka2358b_test.go:98 TestManagedKafkaAclsAndAuth",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
       },
@@ -33986,7 +33986,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/RemoveAclEntry",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:97 TestManagedKafkaAclsAndAuth",
+          "test/compat/managedkafka2358b_test.go:98 TestManagedKafkaAclsAndAuth",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
       },
@@ -33994,7 +33994,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/UpdateAcl",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:97 TestManagedKafkaAclsAndAuth",
+          "test/compat/managedkafka2358b_test.go:98 TestManagedKafkaAclsAndAuth",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ],
@@ -34002,7 +34002,7 @@
           {
             "code": "ABORTED",
             "case": "a stale etag (docs re-read 2026-12-02, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-acls/update-kafka-acls)",
-            "test": "test/compat/managedkafka2358b_test.go:97 TestManagedKafkaAclsAndAuth"
+            "test": "test/compat/managedkafka2358b_test.go:98 TestManagedKafkaAclsAndAuth"
           }
         ]
       },
@@ -34011,7 +34011,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358_test.go:292 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafka2358b_test.go:600 TestManagedKafkaResize",
+          "test/compat/managedkafka2358b_test.go:601 TestManagedKafkaResize",
           "test/compat/managedkafka2358c_test.go:268 TestManagedKafkaMTLS",
           "test/compat/managedkafka2358c_test.go:85 TestManagedKafkaCMEK",
           "test/compat/managedkafka2358d_test.go:85 TestManagedKafkaPublicClusterAndDisk",
@@ -34027,7 +34027,7 @@
           {
             "code": "INVALID_ARGUMENT",
             "case": "the wording of the 10% rule",
-            "test": "test/compat/managedkafka2358b_test.go:600 TestManagedKafkaResize"
+            "test": "test/compat/managedkafka2358b_test.go:601 TestManagedKafkaResize"
           }
         ]
       },
@@ -34052,7 +34052,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/CreateConnectCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:367 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:368 TestManagedKafkaConnect",
           "test/compat/managedkafka2358c_test.go:383 TestManagedKafkaBigQuerySink",
           "test/compat/managedkafka2358e_test.go:40 TestManagedKafkaFromVMs",
           "test/compat/managedkafka2358f_test.go:222 TestManagedKafkaDebeziumPrivateIP",
@@ -34071,7 +34071,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/CreateConnector",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:367 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:368 TestManagedKafkaConnect",
           "test/compat/managedkafka2358c_test.go:383 TestManagedKafkaBigQuerySink",
           "test/compat/managedkafka2358d_test.go:226 TestManagedKafkaDebeziumCloudSQL",
           "test/compat/managedkafka2358f_test.go:222 TestManagedKafkaDebeziumPrivateIP",
@@ -34095,7 +34095,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/DeleteConnectCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:367 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:368 TestManagedKafkaConnect",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
@@ -34104,7 +34104,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/DeleteConnector",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:367 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:368 TestManagedKafkaConnect",
           "test/compat/managedkafka2358d_test.go:226 TestManagedKafkaDebeziumCloudSQL",
           "test/compat/managedkafka2358f_test.go:222 TestManagedKafkaDebeziumPrivateIP",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
@@ -34115,7 +34115,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/GetConnectCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:367 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:368 TestManagedKafkaConnect",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ],
@@ -34131,7 +34131,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/GetConnector",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:367 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:368 TestManagedKafkaConnect",
           "test/compat/managedkafka2358c_test.go:383 TestManagedKafkaBigQuerySink",
           "test/compat/managedkafka2358d_test.go:226 TestManagedKafkaDebeziumCloudSQL",
           "test/compat/managedkafka2358f_test.go:222 TestManagedKafkaDebeziumPrivateIP",
@@ -34143,7 +34143,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/ListConnectClusters",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:367 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:368 TestManagedKafkaConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
       },
@@ -34151,7 +34151,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/ListConnectors",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:367 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:368 TestManagedKafkaConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
       },
@@ -34159,7 +34159,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/PauseConnector",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:367 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:368 TestManagedKafkaConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
       },
@@ -34167,7 +34167,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/RestartConnector",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:367 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:368 TestManagedKafkaConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
       },
@@ -34175,7 +34175,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/ResumeConnector",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:367 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:368 TestManagedKafkaConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
       },
@@ -34183,7 +34183,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/StopConnector",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:367 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:368 TestManagedKafkaConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
       },
@@ -34191,7 +34191,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/UpdateConnectCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:367 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:368 TestManagedKafkaConnect",
           "test/compat/managedkafka2358f_test.go:222 TestManagedKafkaDebeziumPrivateIP",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
@@ -34201,7 +34201,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/UpdateConnector",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:367 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:368 TestManagedKafkaConnect",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]

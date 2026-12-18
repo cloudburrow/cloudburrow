@@ -29,10 +29,6 @@ import (
 // apiKey header is not checked). The test reads the indices through its
 // REST API over an SSH tunnel.
 
-// elasticsearchImage is the server's image, pinned by its index digest
-// (dependencies.json realTools.elasticsearchOSS).
-const elasticsearchImage = "docker.elastic.co/elasticsearch/elasticsearch-oss:7.10.2@sha256:2c257b68f361872e13bdd476cba152e232a314ec61b0eedfc1f71b628ba39432"
-
 // elasticsearch is a running server on a VM.
 type elasticsearch struct {
 	// URL is the server's address on the job's network
@@ -47,7 +43,7 @@ type elasticsearch struct {
 func newElasticsearch(t *testing.T, ctx context.Context, h *Harness, project, vm string) *elasticsearch {
 	t.Helper()
 	v := newVMServer(t, ctx, h, project, vm)
-	es := imageArchive(t, elasticsearchImage, "/usr/share/elasticsearch")
+	es := imageArchive(t, elasticsearchImage(ctx, t), "/usr/share/elasticsearch")
 	v.script(t, "set -e; "+untarTo(es, "/opt")+"; sudo useradd -r -M -d /opt/elasticsearch elasticsearch"+
 		"; sudo chown -R elasticsearch: /opt/elasticsearch"+
 		"; sudo systemd-run --unit elasticsearch --uid=elasticsearch --property=Restart=on-failure --property=LimitNOFILE=65535"+

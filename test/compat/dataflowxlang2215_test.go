@@ -33,8 +33,8 @@ func beamExpansionService(t *testing.T, ctx context.Context, network string) (st
 	work := mavenCopyDependencies(t, ctx, "dataflowexpansion", "")
 	name := "cb-dfexp-" + fmt.Sprint(time.Now().UnixNano()%1e9)
 	jar := "/w/deps/beam-sdks-java-io-google-cloud-platform-expansion-service-2.78.0.jar"
-	if out, err := exec.CommandContext(ctx, "docker", "run", "-d", "--name", name, "--network", network, "-v", work+":/w:ro",
-		"--entrypoint", "java", beamJava17Image, "-jar", jar, "8097").CombinedOutput(); err != nil {
+	if out, err := exec.CommandContext(ctx, "docker", "run", "-d", "--pull=never", "--name", name, "--network", network, "-v", work+":/w:ro",
+		"--entrypoint", "java", beamJava17Image(ctx, t), "-jar", jar, "8097").CombinedOutput(); err != nil {
 		t.Fatalf("start the expansion service: %v\n%s", err, out)
 	}
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", "-v", name).Run() })
@@ -52,10 +52,6 @@ func beamExpansionService(t *testing.T, ctx context.Context, network string) (st
 	}
 	return "container:" + name, "localhost:8097"
 }
-
-// beamJava17Image is Beam 2.78.0's Java 17 SDK container
-// (internal/beamrun's).
-const beamJava17Image = "apache/beam_java17_sdk@sha256:8acfe1acfd173b80474c12833397ca1d19b432a3aa5d0d160c5f8fd4abf95126"
 
 // covers: google.dataflow.v1beta3.JobsV1Beta3/CreateJob
 //
@@ -167,7 +163,7 @@ func TestPythonDataflowBeamYAMLJavaProvider(t *testing.T) {
 	// even when --beam_services names a running service (its
 	// ExternalJavaProvider.available looks java up), as on a developer's
 	// machine with a JDK: the Beam Java image's JDK, mounted read-only.
-	jdk := []string{"--mount", "type=image,source=" + beamJava17Image + ",target=/cb-jdk", "-e", "JAVA_HOME=/cb-jdk/opt/java/openjdk"}
+	jdk := []string{"--mount", "type=image,source=" + beamJava17Image(ctx, t) + ",target=/cb-jdk", "-e", "JAVA_HOME=/cb-jdk/opt/java/openjdk"}
 	id := jobIDOf(t, runBeamPythonWith(t, ctx, jdk, submit, project, args...))
 	if j := waitDataflowJob(t, ctx, c, project, id, dataflowpb.JobState_JOB_STATE_DONE, dataflowpb.JobState_JOB_STATE_FAILED); j.CurrentState != dataflowpb.JobState_JOB_STATE_DONE {
 		t.Fatalf("job %s is %s:\n%s", id, j.CurrentState, jobMessages(t, ctx, c, project, id))

@@ -66,7 +66,7 @@ func startNATTarget(ctx context.Context, t *testing.T, cluster string) natTarget
 		t.Fatal("no free range for the internal network")
 	}
 	t.Cleanup(func() { _, _ = exec.Command("docker", "network", "rm", tg.network).CombinedOutput() })
-	id, err := docker("run", "-d", "--rm", "--network", tg.network, "--ip", tg.ip, "--entrypoint", "sh", img, "-c",
+	id, err := docker("run", "--pull=never", "-d", "--rm", "--network", tg.network, "--ip", tg.ip, "--entrypoint", "sh", img, "-c",
 		"while :; do echo nat-target | nc -l -p 8080 -q 1; done")
 	if err != nil {
 		t.Fatalf("start the echo target: %v: %s", err, id)

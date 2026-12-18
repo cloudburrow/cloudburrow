@@ -22,6 +22,7 @@ import (
 	"cloud.google.com/go/pubsub/v2"
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"cloud.google.com/go/storage"
+	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
@@ -332,7 +333,7 @@ exit 1
 `
 	q := func(s string) string { b, _ := jsonMarshalString(s); return b }
 	manifest := `{"apiVersion":"v1","kind":"Pod","metadata":{"name":"` + name + `","namespace":"default"},"spec":{"restartPolicy":"Never",
-"containers":[{"name":"c","image":"apache/kafka:4.1.1@sha256:0bc1bb2478f45b6cea78864df86acdc11e8df2c5172477819a4d12942cbe5d40",
+"containers":[{"name":"c","image":"` + components.ManagedKafkaImage + `",
 "imagePullPolicy":"IfNotPresent","command":["sh","-c",` + q(script) + `],
 "env":[{"name":"CA","value":` + q(string(ca)) + `},{"name":"KAFKA_USER","value":` + q(email) + `},{"name":"KAFKA_PASS","value":` + q(token) + `},
 {"name":"BOOTSTRAP","value":` + q(bootstrap) + `}]}]}}`

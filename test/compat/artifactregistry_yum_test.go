@@ -240,7 +240,7 @@ func dnfImage(t *testing.T) (image, command string) {
 		}
 	}
 	for _, img := range candidates {
-		out, err := exec.Command("docker", "run", "--rm", "--network", "none", "--entrypoint", "sh", img, "-c",
+		out, err := exec.Command("docker", "run", "--pull=never", "--rm", "--network", "none", "--entrypoint", "sh", img, "-c",
 			"command -v dnf || command -v microdnf || command -v yum").Output()
 		if err == nil && strings.TrimSpace(string(out)) != "" {
 			return img, filepath.Base(strings.TrimSpace(strings.Split(string(out), "\n")[0]))
@@ -377,7 +377,7 @@ func yumInstall(t *testing.T, h *Harness, path string) {
 		t.Fatalf("create the internal network: %v\n%s", err, b)
 	}
 	t.Cleanup(func() { _ = exec.Command("docker", "network", "rm", network).Run() })
-	args := append([]string{"run", "-d", "--name", relay, "-v", dir + ":/relay:ro", "--entrypoint", "/relay/relay"},
+	args := append([]string{"run", "--pull=never", "-d", "--name", relay, "-v", dir + ":/relay:ro", "--entrypoint", "/relay/relay"},
 		hostRelayArgs(t, ctx)...)
 	args = append(args, image, ":"+port, "host.docker.internal:"+port)
 	if b, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
@@ -402,7 +402,7 @@ func yumInstall(t *testing.T, h *Harness, path string) {
 	if dnf == "microdnf" {
 		script = "microdnf -y --disablerepo='*' --enablerepo=cbtest --setopt=install_weak_deps=0 install cbhello && cbhello && rpm -q cbhello cbhello-data"
 	}
-	out, err := exec.CommandContext(ctx, "docker", "run", "--rm", "--network", network,
+	out, err := exec.CommandContext(ctx, "docker", "run", "--pull=never", "--rm", "--network", network,
 		"-v", filepath.Join(dir, "cbtest.repo")+":/etc/yum.repos.d/cbtest.repo:ro", "--entrypoint", "sh", image, "-c", script).CombinedOutput()
 	if err != nil {
 		t.Fatalf("%s install cbhello in %s: %v\n%s", dnf, image, err, out)

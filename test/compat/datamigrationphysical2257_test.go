@@ -15,8 +15,6 @@ import (
 	dmspb "cloud.google.com/go/clouddms/apiv1/clouddmspb"
 	"cloud.google.com/go/storage"
 	sqladmin "google.golang.org/api/sqladmin/v1"
-
-	"github.com/cloudburrow/cloudburrow/internal/components"
 )
 
 // dmsXtraBackup takes a full Percona XtraBackup backup of a MySQL source
@@ -32,9 +30,9 @@ func dmsXtraBackup(t *testing.T, h *Harness, src *dmsSource, bh *storage.BucketH
 	name := fmt.Sprintf("cb-dms-xb-%d", time.Now().UnixNano()%1e9)
 	script := "set -e; xtrabackup --backup --no-server-version-check --datadir=/var/lib/mysql --target-dir=/backup " +
 		"--host=127.0.0.1 --port=3306 --user=root --password=\"$SRC_PASSWORD\"; xtrabackup --prepare --target-dir=/backup"
-	if out, err := exec.Command("docker", "create", "--name", name, "--user", "0", "--volumes-from", src.name,
+	if out, err := exec.Command("docker", "create", dmsNoPull, "--name", name, "--user", "0", "--volumes-from", src.name,
 		"--network", "container:"+src.name, "-e", "SRC_PASSWORD="+dmsSourcePass, "--entrypoint", "bash",
-		components.XtraBackup80Image, "-c", script).CombinedOutput(); err != nil {
+		xtraBackup80Image(context.Background(), t), "-c", script).CombinedOutput(); err != nil {
 		t.Fatalf("docker create XtraBackup: %v: %s", err, out)
 	}
 	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", name).Run() })

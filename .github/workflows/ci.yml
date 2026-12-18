@@ -1638,7 +1638,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [sqlpscconnectors, alloydbconnectors, egress, envdns, dmsmysql, dmspostgres]
+        image: [sqlpscconnectors, alloydbconnectors, egress, envdns, dmsmysql, dmspostgres, xtrabackup80, solr, curl]
     # actions: read, for an earlier main run's Maven downloads
     # (.github/actions/maven-downloads).
     permissions:
