@@ -3,7 +3,9 @@ package main
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -168,4 +170,139 @@ func TestWithoutTheBlock(t *testing.T) {
 	if !strings.Contains(string(out), "no network-layer block on this host") {
 		t.Errorf("-mode auto did not say the block is missing:\n%s", out)
 	}
+}
+
+// dnsQuery is a DNS query for name, type A.
+func dnsQuery(name string) []byte {
+	q := []byte{0x32, 0x34, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0}
+	for _, l := range strings.Split(name, ".") {
+		q = append(q, byte(len(l)))
+		q = append(q, l...)
+	}
+	return append(q, 0, 0, 1, 0, 1)
+}
+
+// TestCageKeepsAHostSocketOut: a process outside the cage that sends from
+// the source port a caged lookup just used, to the same server, is not
+// redirected to the sink nor counted against the run (#3234). Main run
+// 50400369367: a lookup the runner's host side made of
+// hosted-compute-request-orchestrator-prod-eus-01.githubapp.com met the
+// conntrack entry of a caged query to 127.0.0.53:53 from the same port and
+// went to the sink, which failed a part whose tests had all passed. The
+// helper's own lookup is still logged and fails the run, and its answer
+// comes back from the server it asked, so the cage's zone carries the
+// sink's answers too.
+func TestCageKeepsAHostSocketOut(t *testing.T) {
+	if why := unavailable(); why != "" {
+		t.Skipf("no block on this host: %s", why)
+	}
+	bin := buildCage(t)
+	args := []string{"-mode", "require"}
+	if p := os.Getenv("GOCAGE_TEST_SINK"); p != "" {
+		args = append(args, "-sink", p)
+	}
+	done := filepath.Join(t.TempDir(), "done")
+	cmd := exec.Command(bin, append(args, "--", os.Args[0], "-test.run=^TestCageReuseHelper$", "-test.v")...)
+	cmd.Env = append(os.Environ(), "GOCAGE_REUSE_HELPER=1", "GOCAGE_REUSE_DONE="+done)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stderr syncBuffer
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	port := ""
+	sc := bufio.NewScanner(stdout)
+	for sc.Scan() {
+		out.WriteString(sc.Text() + "\n")
+		if p, ok := strings.CutPrefix(sc.Text(), "GOCAGE-PORT "); ok {
+			port = p
+			break
+		}
+	}
+	if port != "" {
+		// Outside the cage, from the port the caged lookup used, to the
+		// server it asked: nothing listens there, so this is refused or
+		// lost, and must not reach the sink.
+		var u *net.UDPConn
+		for i := 0; i < 50; i++ {
+			if u, err = net.ListenUDP("udp4", net.UDPAddrFromAddrPort(netipAddrPort(t, "127.0.0.1:"+port))); err == nil {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		if err != nil {
+			t.Errorf("bind 127.0.0.1:%s outside the cage: %v", port, err)
+		} else {
+			_, _ = u.WriteToUDP(dnsQuery("gocage-host-side.invalid"), &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 53})
+			u.Close()
+		}
+	} else {
+		t.Error("the helper named no port")
+	}
+	_ = os.WriteFile(done, nil, 0o644)
+	for sc.Scan() {
+		out.WriteString(sc.Text() + "\n")
+	}
+	err = cmd.Wait()
+	all := out.String() + stderr.String()
+	t.Logf("%s", all)
+	if code := exitCode(err); code != 1 {
+		t.Errorf("the cage exited %d, want 1: the helper passed, and its own lookup fails the run", code)
+	}
+	if !strings.Contains(all, "--- PASS: TestCageReuseHelper") {
+		t.Error("the helper did not pass")
+	}
+	if !strings.Contains(all, "EGRESS dns gocage-cage-side.invalid type 1") {
+		t.Error("the caged lookup was not counted")
+	}
+	if strings.Contains(all, "gocage-host-side.invalid") {
+		t.Error("a lookup from outside the cage, from a port a caged lookup had used, went to the sink and was counted as the cage's")
+	}
+}
+
+func netipAddrPort(t *testing.T, s string) netip.AddrPort {
+	t.Helper()
+	ap, err := netip.ParseAddrPort(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ap
+}
+
+// TestCageReuseHelper is what TestCageKeepsAHostSocketOut runs in the
+// cage: a lookup at 127.0.0.1:53 from a port it then frees and names.
+func TestCageReuseHelper(t *testing.T) {
+	if os.Getenv("GOCAGE_REUSE_HELPER") != "1" {
+		t.Skip("run by TestCageKeepsAHostSocketOut, in the cage")
+	}
+	u, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := u.LocalAddr().(*net.UDPAddr).Port
+	if _, err := u.WriteToUDP(dnsQuery("gocage-cage-side.invalid"), &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 53}); err != nil {
+		t.Fatal(err)
+	}
+	_ = u.SetReadDeadline(time.Now().Add(5 * time.Second))
+	buf := make([]byte, 512)
+	n, from, err := u.ReadFromUDP(buf)
+	u.Close()
+	if err != nil {
+		t.Fatalf("no answer from the sink: %v", err)
+	}
+	// Un-NATed in the cage's zone: from the server asked, with the answer.
+	if from.String() != "127.0.0.1:53" || n < 12 || buf[0] != 0x32 || buf[1] != 0x34 {
+		t.Errorf("the answer came from %s (%d bytes), want 127.0.0.1:53's to this query", from, n)
+	}
+	fmt.Printf("GOCAGE-PORT %d\n", port)
+	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		if _, err := os.Stat(os.Getenv("GOCAGE_REUSE_DONE")); err == nil {
+			break
+		}
+	}
+	time.Sleep(time.Second) // the sink logs what it got
 }

@@ -203,7 +203,11 @@ not fit is split:
   ranges, every DNS query and every other connection logged by the sink and refused. Any such
   attempt fails the step, after the binary's own result; the cage's lines ("gocage: ...") are on
   stderr. Each attempt is also printed as the sink logs it ("gocage: HH:MM:SS seen: EGRESS ..."),
-  so the test running then can be read off the log: the verdict at the end has no times. The acceptance shard runs test/e2e and test/k8s through `go test -exec "$GOCAGE"`, and
+  so the test running then can be read off the log: the verdict at the end has no times. The
+  escape probe's own expected attempts are not printed there (the verdict tallies them), so they
+  do not use up its 50 lines. The cage's DNS queries, and the sink's answers, are tracked in a
+  conntrack zone of the cage's own, so a host process that asks the same resolver from a source
+  port a caged query used is not taken for the cage's (#3234). The acceptance shard runs test/e2e and test/k8s through `go test -exec "$GOCAGE"`, and
   `remote-compute-shard.sh` its walk-through browser tests through `$GOCAGE`. The go command the
   tests run inside fetches modules through the cage's GOPROXY relay. Putting the block up and
   taking it down takes about a second a run. The storage shard alone sets
