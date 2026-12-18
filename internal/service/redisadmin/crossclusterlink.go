@@ -738,16 +738,23 @@ func (c *clusters) setWrites(ctx context.Context, r *clusterRecord, nodes []*clu
 
 // relinkClusters is a switchover or detach in CLUSTER mode: each of unlink
 // stops replicating and takes writes again, then each of link refuses
-// writes and replicates primary.
-func (c *clusters) relinkClusters(ctx context.Context, snaps map[*clusterRecord]*clusterRecord, unlink, link []*clusterRecord, primary *clusterRecord) error {
+// writes and replicates primary. A member in skip, unavailable (#3175,
+// switchoverdown.go), is not written to: its nodes do not answer.
+func (c *clusters) relinkClusters(ctx context.Context, snaps map[*clusterRecord]*clusterRecord, unlink, link []*clusterRecord, primary *clusterRecord, skip map[*clusterRecord]bool) error {
 	for _, x := range unlink {
 		c.crossClusterUnlink(x.Name)
+		if skip[x] {
+			continue
+		}
 		if err := c.setWrites(ctx, snaps[x], snaps[x].Nodes, false); err != nil {
 			return fmt.Errorf("let %s take writes: %w", x.Name, err)
 		}
 	}
 	for _, x := range link {
 		c.crossClusterUnlink(x.Name)
+		if skip[x] {
+			continue
+		}
 		if err := c.setWrites(ctx, snaps[x], snaps[x].Nodes, true); err != nil {
 			return fmt.Errorf("refuse %s's writes: %w", x.Name, err)
 		}

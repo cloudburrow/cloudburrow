@@ -806,8 +806,14 @@ func (c *clusters) updateReplication(api *Server, r *clusterRecord, role string,
 	return api.launch(op, func() {
 		ctx, cancel := context.WithTimeout(c.bg, clusterWait)
 		defer cancel()
+		// A switchover goes ahead while the former primary instance is
+		// unavailable (#3167, in CLUSTER mode #3175): its nodes are
+		// skipped, not waited for, and it rejoins as a secondary once it
+		// serves (switchoverdown.go). Every other member's nodes are
+		// waited for as before (#3165).
+		skip, held := c.skipUnavailable(ctx, r, former, snaps, st.unlink, st.link)
 		if !r.standalone() {
-			err := c.relinkClusters(ctx, snaps, st.unlink, st.link, primary)
+			err := c.relinkClusters(ctx, snaps, st.unlink, st.link, primary, skip)
 			c.mu.Lock()
 			c.clearBusy(marked, op)
 			r.state = clusterpb.Cluster_ACTIVE
@@ -819,35 +825,12 @@ func (c *clusters) updateReplication(api *Server, r *clusterRecord, role string,
 					}
 				}
 				c.setMembership(primary, members)
+				c.markHeld(r, primary, held)
 			}
 			out := c.output(r)
 			c.mu.Unlock()
 			c.finish(op, out, err)
 			return
-		}
-		// A switchover goes ahead while the former primary instance is
-		// unavailable (#3167): its nodes are skipped, not waited for, and
-		// it rejoins as a secondary once it serves (switchoverdown.go).
-		// Every other member's nodes are waited for as before (#3165).
-		skip := map[*clusterRecord]bool{}
-		var held []*clusterRecord
-		if h := c.heldFormer(ctx, former, snaps); h != nil {
-			skip[h], held = true, append(held, h)
-		}
-		for _, x := range append(append([]*clusterRecord(nil), st.unlink...), st.link...) {
-			// A former primary still to rejoin, while it is unavailable:
-			// never linked, it has nothing to undo when it is detached,
-			// and a later switchover leaves it to rejoin the new primary.
-			if !x.rejoinPending() || skip[x] {
-				continue
-			}
-			if why := c.unavailable(ctx, snaps[x]); why != "" {
-				log.Printf("memorystore: %s: %s, a former primary still to rejoin, is unavailable (%s): its nodes are not written to", r.Name, x.Name, why)
-				skip[x] = true
-				if x != r && !contains(st.unlink, x) {
-					held = append(held, x)
-				}
-			}
 		}
 		var trusting []*clusterRecord
 		for _, x := range append([]*clusterRecord{primary}, st.link...) {
@@ -897,15 +880,7 @@ func (c *clusters) updateReplication(api *Server, r *clusterRecord, role string,
 				}
 			}
 			c.setMembership(primary, members)
-			for _, h := range held {
-				// GCP: "When the outage is resolved, the unavailable
-				// primary instance becomes a secondary instance"
-				// (about-cross-region-replication).
-				h.cir().Rejoin = true
-				_ = c.save(h)
-				c.openEndpoints(h)
-				log.Printf("memorystore: %s: switchover done without the unavailable former primary %s; it becomes a secondary of %s once it serves again", r.Name, h.Name, primary.Name)
-			}
+			c.markHeld(r, primary, held)
 			for _, x := range members {
 				c.unfence(x)
 			}

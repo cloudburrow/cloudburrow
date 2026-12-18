@@ -973,8 +973,27 @@ primary, and opens its endpoints: it serves the new primary's keys and refuses w
 primary of which any node answers is only restarting and is waited for as above. Detaching such a
 former primary while it is still down skips its nodes, which were never linked
 (`TestSwitchoverPrimaryInstanceDown3167`, `TestDetachUnavailableFormerPrimary3167`,
-`TestMemorystoreValkeySwitchoverPrimaryDown3167`). In `CLUSTER` mode a switchover still needs the
-primary instance's nodes (#3175).
+`TestMemorystoreValkeySwitchoverPrimaryDown3167`). In `CLUSTER` mode (#3175), and for a Redis
+cluster's cross-cluster replication, whose [page](https://docs.cloud.google.com/memorystore/docs/cluster/about-cross-region-replication)
+says the same of an unavailable "primary cluster", the switchover likewise goes ahead: it neither
+refuses the former primary's writes on its nodes nor starts the replication links into it, logs
+that it skipped them, and reports it a `SECONDARY` of the promoted instance. The cluster-mode
+health check leaves it alone (no automatic failover or node repair) and probes it; once every
+node answers, it rejoins. A node's cluster configuration is not kept across a start of its pod,
+so nodes that started again come back with new identities and no slots, refusing every key
+(`CLUSTERDOWN`) meanwhile: they are emptied, reset (`CLUSTER RESET HARD`) and formed again as at a
+create, with a secondary's ACL users (writes refused), then linked as any secondary is, their
+slots placed as the new primary's (Google: "Primary and secondary instances have the same number
+of shards and slot assignments"). Its `CLUSTER SLOTS` and `CLUSTER NODES` then show a formed
+cluster of its own nodes holding the new primary's slot ranges. A former primary whose nodes kept
+their identities (unreachable, never restarted) is linked without forming. One detached while
+still down skips its nodes and is no longer marked: once back, its nodes take the cluster's node
+repair, which does not yet form again a cluster all of whose nodes started again (#3180). A primary instance of
+which any node answers is not unavailable: the switchover writes to every node and fails naming
+the one that does not answer, as before (`TestClusterSwitchoverPrimaryInstanceDown3175`,
+`TestClusterRejoinKeptIdentities3175`, `TestClusterSwitchoverPrimaryNodeUp3175`,
+`TestClusterDetachUnavailableFormerPrimary3175`,
+`TestMemorystoreValkeyClusterSwitchoverPrimaryDown3175`).
 In `CLUSTER` mode (#1577) a secondary takes its primary's shard count and engine version, as
 Google's guide says they are copied. A cluster-mode Valkey node refuses `REPLICAOF` ("REPLICAOF
 not allowed in cluster mode", measured in `TestMemorystoreValkeyClusterUpgradeKeepsWrites`) and its

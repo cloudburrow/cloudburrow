@@ -318,7 +318,7 @@ func (c *clusters) watchStandalone(ctx context.Context, every, tend time.Duratio
 		}
 		// Former primaries a switchover found unavailable rejoin once
 		// they serve (switchoverdown.go, #3167).
-		c.rejoinHeld(ctx)
+		c.rejoinHeld(ctx, true)
 		for _, name := range c.checkStandalone(ctx, hs, every, tend) {
 			h := hs[name]
 			down := h.failingSince
