@@ -1286,7 +1286,9 @@ func (s *Server) Run(ctx context.Context) {
 			}
 		case !next.IsZero():
 			retry = time.Second
-			wait = s.clock.After(next.Sub(s.now()))
+			// An absolute arm: a relative one computed from an earlier
+			// read of now is late by any time that passes meanwhile (#3205).
+			wait = sched.At(s.clock, next)
 		default:
 			retry = time.Second
 		}
