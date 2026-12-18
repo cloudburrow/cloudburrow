@@ -40,8 +40,11 @@ func TestListenUDPAndTCPRetriesATakenTCPPort(t *testing.T) {
 	}
 	defer pc.Close()
 	defer ln.Close()
-	if calls != 2 || pc.LocalAddr().String() == held.Addr().String() || pc.LocalAddr().String() != ln.Addr().String() {
-		t.Errorf("after %d tries: UDP %s, TCP %s; want one fresh port for both, not %s", calls, pc.LocalAddr(), ln.Addr(), held.Addr())
+	// At least one retry: the held port is given up. Another process on a
+	// busy machine may hold the TCP side of the next OS-assigned port too,
+	// so more tries are allowed, up to osAssignedTries (#3231).
+	if calls < 2 || calls > osAssignedTries || pc.LocalAddr().String() == held.Addr().String() || pc.LocalAddr().String() != ln.Addr().String() {
+		t.Errorf("after %d tries: UDP %s, TCP %s; want one fresh port for both, not %s, in 2 to %d tries", calls, pc.LocalAddr(), ln.Addr(), held.Addr(), osAssignedTries)
 	}
 
 	// A named port is the caller's: no other is tried.
