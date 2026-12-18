@@ -59,6 +59,8 @@ type nodeHealth struct {
 	failed int
 	// reborn is the node's new ID, when it answered with one.
 	reborn string
+	// up is whether the node answered the last check (#3180).
+	up bool
 }
 
 // watchClusters checks every cluster-mode cluster of c every every.
@@ -105,6 +107,7 @@ func (c *clusters) watchClusters(ctx context.Context, every time.Duration) {
 		for name := range hs {
 			if _, ok := c.lookup(name); !ok && !running[name] {
 				delete(hs, name)
+				c.setReforming(name, false)
 			}
 		}
 	}
@@ -202,6 +205,7 @@ func (c *clusters) checkCluster(ctx context.Context, name string, hs map[string]
 			hs[n.Server] = h
 		}
 		id, primary, _, err := c.probe(ctx, &snap, n, timeout)
+		h.up = err == nil
 		if (err != nil || id != n.id) && h.failed == 0 && h.reborn == "" {
 			log.Printf("memorystore: %s: node %s: check: id %q (kept %q), %v", name, n.Server, id, n.id, err)
 		}
@@ -218,10 +222,21 @@ func (c *clusters) checkCluster(ctx context.Context, name string, hs map[string]
 			due = true
 		}
 	}
-	// Roles changed elsewhere: a healthy node's own word wins.
+	// Every node answered as itself: the slot layout is recorded, to form
+	// the cluster again with it should every node start again (#3180,
+	// clusterrestart.go). A reform still to be tried again is due.
+	reforming := c.isReforming(name)
+	if len(roles) == len(nodes) && !reforming {
+		c.recordLayout(ctx, &snap, nodes)
+	}
+	if reforming {
+		due = true
+	}
+	// Roles changed elsewhere: a healthy node's own word wins; not a
+	// node's of a cluster half formed again, whose roles are the record's.
 	changed := false
 	c.mu.Lock()
-	if r, ok := c.byName[name]; ok && c.busy[name] == "" {
+	if r, ok := c.byName[name]; ok && c.busy[name] == "" && !reforming {
 		for _, n := range r.Nodes {
 			if p, ok := roles[n.Server]; ok && p != n.Primary {
 				n.Primary, changed = p, true
@@ -260,6 +275,12 @@ func (c *clusters) repairCluster(ctx context.Context, name string, hs map[string
 		}
 		c.mu.Unlock()
 	}()
+	// No node answers as itself: there is none to rejoin through, so the
+	// cluster is formed again once every node answers (clusterrestart.go,
+	// #3180).
+	if c.repairRestarted(ctx, name, &snap, hs) {
+		return
+	}
 	failed := func(n *clusterNode) bool {
 		h := hs[n.Server]
 		return h != nil && (h.failed >= failAfter || h.reborn != "")
