@@ -221,10 +221,11 @@ func (c *clusters) checkKeys(ctx context.Context) {
 		}
 		r.KeyChecked = c.now()
 		if err != nil {
-			lost := r.KeyState == ""
-			r.KeyState = keyState(err)
-			if lost && !r.suspended {
-				c.persistenceOff(r)
+			if r.KeyState == "" && !r.suspended {
+				// Reported once the nodes' persistence is off (#3186).
+				c.persistenceOff(r, keyState(err))
+			} else {
+				r.KeyState = keyState(err)
 			}
 			c.mu.Unlock()
 			continue
@@ -261,8 +262,13 @@ func errKeyUnavailable(r *clusterRecord) error {
 // reads and writes, but its persistence is deactivated, so nothing more is
 // written to persistent storage, while what is there stays sealed with the
 // data key, which each node's keeper no longer has once its own Cloud KMS
-// check fails (internal/rediscmek). Call with mu held.
-func (c *clusters) persistenceOff(r *clusterRecord) {
+// check fails (internal/rediscmek). The key's state, state, is reported
+// (encryption_info's kms_key_primary_state) only once every node's
+// persistence is off, so a write made after a read that shows it reaches
+// no file (#3186): Memorystore "immediately stops writing new data to the
+// disk" (https://docs.cloud.google.com/memorystore/docs/valkey/about-cmek).
+// Call with mu held.
+func (c *clusters) persistenceOff(r *clusterRecord, state string) {
 	c.busy[r.Name] = "kms-key"
 	snap := *r
 	nodes := append([]*clusterNode(nil), r.Nodes...)
@@ -276,6 +282,9 @@ func (c *clusters) persistenceOff(r *clusterRecord) {
 		}
 		c.mu.Lock()
 		delete(c.busy, snap.Name)
+		if live := c.byName[snap.Name]; live != nil {
+			live.KeyState = state
+		}
 		c.mu.Unlock()
 	}()
 }
