@@ -38,7 +38,8 @@
       },
       "beamPythonSDK312": {
         "$comment": "Dataflow (#2215): the Apache Beam 2.78.0 Python 3.12 SDK harness, which internal/beamrun runs as the job's worker pool (--worker_pool) in the job server's network namespace, and the job's launcher and relay (python3) run in; the Python SDK's DataflowRunner tests (test/compat/dataflow2215_test.go) submit from it.",
-        "image": "apache/beam_python3.12_sdk:2.78.0",
+        "image": "apache/beam_python3.12_sdk",
+        "version": "2.78.0",
         "digest": "sha256:bf536d721f825259329a396a20947b81ce8d0bbe08472b26f3f149c9957c1e56",
         "license": "Apache-2.0 (Apache Beam) and the Debian and PyPI packages it is built on",
         "redistribution": "not published: pulled by digest by the local CLI on a Dataflow job's first run",
@@ -68,7 +69,8 @@
       },
       "beamJavaSDK17": {
         "$comment": "Dataflow (#2215): the Apache Beam 2.78.0 Java 17 SDK harness. internal/beamrun runs a Java job's workers in it as Beam's ExternalWorkerService (org.apache.beam.fn.harness.ExternalWorkerService) on the job's staged jars, in the job server's network namespace, when the job's pipeline names beam_java17_sdk.",
-        "image": "apache/beam_java17_sdk:2.78.0",
+        "image": "apache/beam_java17_sdk",
+        "version": "2.78.0",
         "digest": "sha256:8acfe1acfd173b80474c12833397ca1d19b432a3aa5d0d160c5f8fd4abf95126",
         "license": "Apache-2.0 (Apache Beam) and the Debian and Eclipse Temurin packages it is built on",
         "redistribution": "not published: pulled by digest by the local CLI on a Java Dataflow job's first run",
@@ -3333,6 +3335,24 @@
         "updateFeed": "docker-hub-tags",
         "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest with `docker buildx imagetools inspect`."
       },
+      "cloudSQLXtraBackup80": {
+        "$comment": "Percona XtraBackup 8.0 (8.0.35-36.1), components.XtraBackup80Image: the backup tool of a physical Database Migration Service or replica sync from a MySQL 8.0 source (#2257); pulled by a node only when one runs. The Database Migration Service tests run the same digest as the prebuilt test image test/compat/testdata/xtrabackup80/Dockerfile builds FROM (#3207). NOT a Google-published component.",
+        "image": "percona/percona-xtrabackup:8.0",
+        "version": "8.0.35-36.1",
+        "digest": "sha256:368c3429c4ccddc46eb88e7f6afb0dd31db28e5611a053f4bb6401e4251a3319",
+        "source": "https://hub.docker.com/r/percona/percona-xtrabackup",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "license": "GPL-2.0 (Percona XtraBackup), run unmodified as a separate program, never copied into the repository or linked; the image also carries Red Hat UBI 9 Minimal and its packages",
+        "redistribution": "not-redistributed",
+        "redistributionPlan": "Pulled from Docker Hub by digest at run time, and loaded prebuilt by the compat tests; never published by cloudburrow.",
+        "usedBy": "internal/components/optional.go XtraBackup80Image; test/compat/testdata/xtrabackup80/Dockerfile (#3207), pinned to it by test/repo/testimagepulls3207_test.go",
+        "verification": "compat-tested",
+        "updateFeed": "docker-hub-tags",
+        "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. percona/percona-xtrabackup:8.0 resolved to this index (XTRABACKUP_VERSION=8.0.35-36.1 in its config) on 2026-12-18; re-resolve with `docker buildx imagetools inspect percona/percona-xtrabackup:8.0` and change XtraBackup80Image and the test Dockerfile with it."
+      },
       "cloudSQLMySQL97": {
         "$comment": "MySQL 9.7.4, the server of a Cloud SQL Admin API instance created with MYSQL_9_7 (#2829); pulled by a node only when one is created. NOT a Google-published component.",
         "image": "mysql:9.7.4",
@@ -4284,6 +4304,23 @@
         "verification": "image-digest",
         "notes": "The offline buildpacks download mirror's server (internal/buildpacks/mirror.go, #2775, #2776): prefetch's buildpacks group builds cloudburrow-buildpacks-mirror from it with buildpacksMirrorFiles, and an offline Ruby or PHP build runs it in the build registry's network namespace on 443, with a certificate the build's own CA signs."
       },
+      "buildRegistry": {
+        "$comment": "The Distribution registry 2.8.3, the throwaway local registry pack publishes a Cloud Run or Functions build's image to (cmd/cloudburrow/runbuild.go buildRegistryImage, #678); the Functions workflow's tests run the same digest as the prebuilt test image test/compat/testdata/registry/Dockerfile builds FROM (#3207).",
+        "image": "registry",
+        "version": "2.8.3",
+        "digest": "sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373",
+        "source": "https://hub.docker.com/_/registry, built from https://github.com/distribution/distribution",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "license": "Apache-2.0 (Distribution), on the Alpine Linux base",
+        "redistribution": "pull-only: pulled by digest by the local CLI on a build's first run; never copied into the repository",
+        "usedBy": "cmd/cloudburrow/runbuild.go buildRegistryImage; test/compat/testdata/registry/Dockerfile (#3207)",
+        "verification": "image-digest",
+        "updateFeed": "docker-hub-tags",
+        "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. registry:2.8.3 resolved to this index on 2026-12-18; re-resolve with `docker buildx imagetools inspect registry:<version>` and change buildRegistryImage and the test Dockerfile with it."
+      },
       "buildpacksMirrorFiles": {
         "$comment": "The files Google's Ruby and PHP buildpacks download past their runtimes, which the offline mirror serves at their own URLs (internal/buildpacks/mirror.go, #2775, #2776). Each is added to the mirror image with `ADD --checksum=sha256:...` at prefetch, so Docker refuses one whose content changed.",
         "version": "RubyGems 3.3.15, Bundler 2.6.9, Rack 3.2.8, Composer 2.2.24, the Composer installer at composer/getcomposer.org@3f9479eece0e10bdbb1c173a6376cbda79b56d15, and the 7 packages of the PHP Functions Framework 1.1.0 lockfile (google.php.functions-framework 0.9.6, converter/composer.lock)",
@@ -5017,6 +5054,42 @@
         "verification": "image-digest",
         "updateFeed": "docker-hub-tag-list",
         "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. busybox:1.38.0 resolved to this index on 2026-11-25; re-resolve with `docker buildx imagetools inspect busybox:<version>`."
+      },
+      "envFileCurl": {
+        "$comment": "curl's own image, the container the plain env file test runs curl in (#284); a prebuilt test image (test/compat/testdata/curl/Dockerfile, #3207).",
+        "image": "curlimages/curl",
+        "version": "8.16.0",
+        "digest": "sha256:463eaf6072688fe96ac64fa623fe73e1dbe25d8ad6c34404a669ad3ce1f104b6",
+        "source": "https://hub.docker.com/r/curlimages/curl, built from https://github.com/curl/curl-container",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "license": "curl (MIT-style, curl's own licence) and the Alpine Linux packages it is built on; run as a test fixture only, never copied into the repository",
+        "redistribution": "not published: pulled by digest by the compat tests only",
+        "scope": "test-only",
+        "usedBy": "test/compat/testdata/curl/Dockerfile (#3207): test/compat/envfile_test.go's curl container",
+        "verification": "image-digest",
+        "updateFeed": "docker-hub-tag-list",
+        "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. curlimages/curl:8.16.0 resolved to this index on 2026-12-18; re-resolve with `docker buildx imagetools inspect curlimages/curl:<version>`."
+      },
+      "alloyDBSolr": {
+        "$comment": "Docker's official Apache Solr image, slim variant: the external search server of the AlloyDB external search check (#2317), with basic authentication and a docs collection; a prebuilt test image (test/compat/testdata/solr/Dockerfile, #3207). Not the Dataproc SOLR component (bigqueryml.dataprocSolrImage).",
+        "image": "solr:9.8.1-slim",
+        "version": "9.8.1",
+        "digest": "sha256:99469bc1cfee49297d0e943c6255e7b20c9b8cdafb489d203eff9fded1987978",
+        "source": "https://hub.docker.com/_/solr",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "license": "Apache-2.0 (Apache Solr; its Eclipse Temurin runtime GPL-2.0 with the Classpath Exception, run unmodified); run as a test fixture only, never copied into the repository",
+        "redistribution": "not published: pulled by digest by the compat tests only",
+        "scope": "test-only",
+        "usedBy": "test/compat/testdata/solr/Dockerfile (#3207): test/compat/alloydbsearch2317_test.go's Solr",
+        "verification": "image-digest",
+        "updateFeed": "docker-hub-tag-list",
+        "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. solr:9.8.1-slim resolved to this index on 2026-12-18 (before #3207 the test ran the tag unpinned); re-resolve with `docker buildx imagetools inspect solr:<version>-slim`."
       }
     },
     "realTools": {
