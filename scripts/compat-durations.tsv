@@ -3567,6 +3567,9 @@ memorystore	c	TestValkeyReplacedNodeClusterIPDrains3112	250
 # #3138 (2026-12-17, an estimate until a CI run measures it): TestValkeyDrainedNodeTLSVerifies3138 ran 170 s on a Mac,
 # 120 s of it the replaced nodes' fixed drain (wall clock); the rest given twice its time, and its probe's build, 250.
 memorystore	c	TestValkeyDrainedNodeTLSVerifies3138	250
+# #3167 (2026-12-18, an estimate until a CI run measures it): TestMemorystoreValkeySwitchoverPrimaryDown3167 ran 43 s on a Mac
+# (two TLS instances, their nodes stopped and started again); given twice its time, 90.
+memorystore	c	TestMemorystoreValkeySwitchoverPrimaryDown3167	90
 localai	c	TestStreamingPredictOnTheEmbeddingModel	3
 sql	c	TestCloudSQLMySQL84SkipCharsetHandshake3047	160
 sql	c	TestCloudSQLMySQL97Vector3027	109

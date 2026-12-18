@@ -94,6 +94,11 @@ type cirConfig struct {
 	// PeerCAs, PEM, are the members' CAs with in-transit encryption,
 	// which each member's nodes trust besides their own.
 	PeerCAs string `json:"peerCas,omitempty"`
+	// Rejoin marks a former primary that a switchover found unavailable
+	// (#3167): its nodes were not written to, and it replicates its new
+	// primary once it serves again (switchoverdown.go). Not rendered: the
+	// API reports it a secondary from the switchover on.
+	Rejoin bool `json:"rejoin,omitempty"`
 }
 
 // migration is an instance's migration_config.
@@ -325,16 +330,7 @@ var nodeBackWait = 3 * time.Minute
 // after a failover succeeds once the instance is back. The wait is
 // logged when it begins and when it ends.
 func (c *clusters) serving(ctx context.Context, r *clusterRecord, n *clusterNode) error {
-	ping := func() error {
-		cl := c.dial(n.addr, r.password(), r.TransitCA)
-		defer cl.Close()
-		_, err := cl.Do(ctx, "PING")
-		var reply redis.Error
-		if errors.As(err, &reply) {
-			return nil
-		}
-		return err
-	}
+	ping := func() error { return c.ping(ctx, r, n) }
 	err := ping()
 	if err == nil {
 		return nil
@@ -362,6 +358,23 @@ func (c *clusters) serving(ctx context.Context, r *clusterRecord, n *clusterNode
 	}
 }
 
+// ping is whether node n of r answers a PING: nil for any reply of the
+// server, an error one (LOADING, NOAUTH) too, else the failed
+// connection's error.
+func (c *clusters) ping(ctx context.Context, r *clusterRecord, n *clusterNode) error {
+	if n.addr == "" {
+		return fmt.Errorf("node %s is not running", n.Server)
+	}
+	cl := c.dial(n.addr, r.password(), r.TransitCA)
+	defer cl.Close()
+	_, err := cl.Do(ctx, "PING")
+	var reply redis.Error
+	if errors.As(err, &reply) {
+		return nil
+	}
+	return err
+}
+
 // primaryServing is serving for r's primary node, when it has one running.
 func (c *clusters) primaryServing(ctx context.Context, r *clusterRecord) error {
 	n := r.firstPrimary()
@@ -387,8 +400,10 @@ func (c *clusters) setMembership(p *clusterRecord, secs []*clusterRecord) {
 	}
 	_ = c.save(p)
 	for _, s := range secs {
+		// A former primary still to rejoin p (#3167) stays marked.
+		rejoin := s.rejoinPending() && s.cir().Primary.Name == p.Name
 		s.setCIR(&cirConfig{Role: memorystorepb.CrossInstanceReplicationConfig_SECONDARY.String(),
-			Primary: &remoteInstance{p.Name, p.UID}, Secondaries: rs, Updated: now, PeerCAs: trust})
+			Primary: &remoteInstance{p.Name, p.UID}, Secondaries: rs, Updated: now, PeerCAs: trust, Rejoin: rejoin})
 		_ = c.save(s)
 	}
 }
@@ -698,6 +713,9 @@ func (c *clusters) updateReplication(api *Server, r *clusterRecord, role string,
 	var st step
 	var primary *clusterRecord
 	var members []*clusterRecord
+	// former is a switchover's former primary instance, which it may find
+	// unavailable (#3167).
+	var former *clusterRecord
 	asked := map[string]bool{}
 	for _, x := range asked0 {
 		asked[x] = true
@@ -738,7 +756,7 @@ func (c *clusters) updateReplication(api *Server, r *clusterRecord, role string,
 				return nil, apierror.InvalidArgument("a switchover's %s must include %s", w.secondaries, x.Name)
 			}
 		}
-		st.unlink, st.link, primary, members = []*clusterRecord{r}, others, r, others
+		st.unlink, st.link, primary, members, former = []*clusterRecord{r}, others, r, others, old
 	case cur == primaryR && role == none:
 		st.unlink, primary = c.secondariesOf(r.Name), r
 	case cur == primaryR && role == primaryR:
@@ -784,10 +802,6 @@ func (c *clusters) updateReplication(api *Server, r *clusterRecord, role string,
 		snaps[x] = &sn
 	}
 	src := c.sourceOf(primary)
-	var linked []*clusterRecord
-	for _, x := range st.link {
-		linked = append(linked, snaps[x])
-	}
 	trust := trustOf(append([]*clusterRecord{primary}, members...))
 	return api.launch(op, func() {
 		ctx, cancel := context.WithTimeout(c.bg, clusterWait)
@@ -811,14 +825,47 @@ func (c *clusters) updateReplication(api *Server, r *clusterRecord, role string,
 			c.finish(op, out, err)
 			return
 		}
+		// A switchover goes ahead while the former primary instance is
+		// unavailable (#3167): its nodes are skipped, not waited for, and
+		// it rejoins as a secondary once it serves (switchoverdown.go).
+		// Every other member's nodes are waited for as before (#3165).
+		skip := map[*clusterRecord]bool{}
+		var held []*clusterRecord
+		if h := c.heldFormer(ctx, former, snaps); h != nil {
+			skip[h], held = true, append(held, h)
+		}
+		for _, x := range append(append([]*clusterRecord(nil), st.unlink...), st.link...) {
+			// A former primary still to rejoin, while it is unavailable:
+			// never linked, it has nothing to undo when it is detached,
+			// and a later switchover leaves it to rejoin the new primary.
+			if !x.rejoinPending() || skip[x] {
+				continue
+			}
+			if why := c.unavailable(ctx, snaps[x]); why != "" {
+				log.Printf("memorystore: %s: %s, a former primary still to rejoin, is unavailable (%s): its nodes are not written to", r.Name, x.Name, why)
+				skip[x] = true
+				if x != r && !contains(st.unlink, x) {
+					held = append(held, x)
+				}
+			}
+		}
+		var trusting []*clusterRecord
+		for _, x := range append([]*clusterRecord{primary}, st.link...) {
+			if !skip[x] {
+				trusting = append(trusting, snaps[x])
+			}
+		}
 		// Over TLS, the members that will replicate the new primary trust
 		// its CA first.
-		err := c.shareTrust(ctx, append([]*clusterRecord{snaps[primary]}, linked...), trust)
+		err := c.shareTrust(ctx, trusting, trust)
 		if err == nil && len(st.link) > 0 {
 			// A former secondary, never watched, has no role Services yet.
 			err = c.publish(ctx, src)
 		}
 		for _, x := range st.unlink {
+			if skip[x] {
+				continue
+			}
 			if err == nil {
 				err = c.primaryServing(ctx, snaps[x])
 			}
@@ -828,6 +875,9 @@ func (c *clusters) updateReplication(api *Server, r *clusterRecord, role string,
 			err = c.unlink(ctx, snaps[x])
 		}
 		for _, x := range st.link {
+			if skip[x] {
+				continue
+			}
 			if err == nil {
 				err = c.primaryServing(ctx, snaps[x])
 			}
@@ -847,6 +897,15 @@ func (c *clusters) updateReplication(api *Server, r *clusterRecord, role string,
 				}
 			}
 			c.setMembership(primary, members)
+			for _, h := range held {
+				// GCP: "When the outage is resolved, the unavailable
+				// primary instance becomes a secondary instance"
+				// (about-cross-region-replication).
+				h.cir().Rejoin = true
+				_ = c.save(h)
+				c.openEndpoints(h)
+				log.Printf("memorystore: %s: switchover done without the unavailable former primary %s; it becomes a secondary of %s once it serves again", r.Name, h.Name, primary.Name)
+			}
 			for _, x := range members {
 				c.unfence(x)
 			}
