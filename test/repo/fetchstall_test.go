@@ -257,22 +257,7 @@ func TestFetchArtifactRerequestsACrawlingRange(t *testing.T) {
 	f := fakeRunArtifacts(t)
 	// A 9 MB artifact in 1 MB chunks: the first request for bytes from
 	// 4 MiB on sends one byte a second; later ones are served at once.
-	var buf bytes.Buffer
-	zw := zip.NewWriter(&buf)
-	zf, err := zw.CreateHeader(&zip.FileHeader{Name: "big.tar", Method: zip.Store})
-	if err != nil {
-		t.Fatal(err)
-	}
-	data := make([]byte, 9<<20)
-	for i := range data {
-		data[i] = byte(i * 7)
-	}
-	zf.Write(data)
-	if err := zw.Close(); err != nil {
-		t.Fatal(err)
-	}
-	sum := sha256.Sum256(buf.Bytes())
-	big := &fakeArtifact{id: 5000, name: "instance-images-crawl", zip: buf.Bytes(), digest: "sha256:" + hex.EncodeToString(sum[:])}
+	big, data := bigFakeArtifact(t, "instance-images-crawl")
 	f.arts = append([]*fakeArtifact{big}, f.arts...)
 	var mu sync.Mutex
 	crawled := 0
@@ -315,6 +300,93 @@ func TestFetchArtifactRerequestsACrawlingRange(t *testing.T) {
 	for _, want := range []string{"range 4194304-5242879: on its way for", "requesting it again", "instance-images-crawl: 9 MB in", "10 chunks, 4 streams"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	got, err := os.ReadFile(filepath.Join(dest, "big.tar"))
+	if err != nil || !bytes.Equal(got, data) {
+		t.Errorf("big.tar: %d bytes, %v; want the artifact's %d", len(got), err, len(data))
+	}
+}
+
+// bigFakeArtifact: a 9 MiB artifact, id 5000, whose zip stores big.tar
+// uncompressed, and big.tar's bytes.
+func bigFakeArtifact(t *testing.T, name string) (*fakeArtifact, []byte) {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	zf, err := zw.CreateHeader(&zip.FileHeader{Name: "big.tar", Method: zip.Store})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := make([]byte, 9<<20)
+	for i := range data {
+		data[i] = byte(i * 7)
+	}
+	zf.Write(data)
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(buf.Bytes())
+	return &fakeArtifact{id: 5000, name: name, zip: buf.Bytes(), digest: "sha256:" + hex.EncodeToString(sum[:])}, data
+}
+
+// Each chunk is taken by one stream only, whatever mkdir does when two
+// make one directory at once. The streams claimed chunks with mkdir, and
+// Ubuntu 26.04's (uutils coreutils 0.10.0) exits 0 for both of two
+// concurrent mkdirs of one directory: main run 50217954600 (#3154) took
+// TestFetchArtifactRerequestsACrawlingRange's crawling chunk twice, the
+// second copy fetched it at once, and the crawl was never reported or
+// requested again. Here a mkdir that always succeeds (mkdir -p), as the
+// worst of those races, is first on PATH, and every range must be asked
+// for once.
+func TestFetchArtifactClaimsEachChunkOnce(t *testing.T) {
+	requireTools(t, "bash", "curl", "jq", "unzip", "sha256sum", "mkdir")
+	realMkdir, _ := exec.LookPath("mkdir")
+	bin := t.TempDir()
+	shim := "#!/bin/sh\nexec " + realMkdir + " -p \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "mkdir"), []byte(shim), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f := fakeRunArtifacts(t)
+	big, data := bigFakeArtifact(t, "instance-images-once")
+	f.arts = append([]*fakeArtifact{big}, f.arts...)
+	var mu sync.Mutex
+	asked := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/blob/5000" {
+			mu.Lock()
+			asked[r.Header.Get("Range")]++
+			mu.Unlock()
+		}
+		f.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	dest := t.TempDir()
+	path, err := filepath.Abs(filepath.Join("..", "..", ".github", "scripts", "fetch-artifact.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := t.TempDir()
+	cmd := exec.Command("bash", path, dest, "instance-images-once")
+	cmd.Env = []string{"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"), "HOME=" + tmp, "RUNNER_TEMP=" + tmp,
+		"GH_TOKEN=fake", "GITHUB_REPOSITORY=o/r", "GITHUB_RUN_ID=7", "GITHUB_API_URL=" + srv.URL,
+		"FETCH_CHUNK_MB=1", "FETCH_STREAMS=4"}
+	outb, err := cmd.CombinedOutput()
+	out := string(outb)
+	if err != nil {
+		t.Fatalf("fetch-artifact.sh: %v\n%s", err, out)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	n := (len(big.zip) + 1<<20 - 1) >> 20
+	if len(asked) != n {
+		t.Errorf("%d distinct ranges asked for, want the %d chunks: %v\n%s", len(asked), n, asked, out)
+	}
+	for i := 0; i < n; i++ {
+		last := min((i+1)<<20, len(big.zip)) - 1
+		rng := fmt.Sprintf("bytes=%d-%d", i<<20, last)
+		if asked[rng] != 1 {
+			t.Errorf("%s asked for %d times, want once (two streams took the chunk)\n%s", rng, asked[rng], out)
 		}
 	}
 	got, err := os.ReadFile(filepath.Join(dest, "big.tar"))

@@ -187,6 +187,13 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   calls, and now requires the method and the code in the same entry. The CLI reads the Bigtable front's call log
   every 2 s, so a read could land between ReadRows and the refused call and see only the earlier calls (main run
   49733603548, emulators 10/14, #3001). The front records the call before it replies; the entry was late, not lost.
+- CI's `fetch-artifact.sh` streams claim a chunk by creating its claim file with the shell's noclobber (`O_EXCL`),
+  not with `mkdir`. Ubuntu 26.04's `mkdir` (uutils coreutils 0.10.0) exits 0 for both of two concurrent `mkdir`s of
+  one directory, so two streams could take one chunk: on PR #3152's run 50217954600 a second copy fetched the
+  crawling chunk of TestFetchArtifactRerequestsACrawlingRange at once, and the crawl was stopped without being
+  reported or requested again (#3154). TestFetchArtifactClaimsEachChunkOnce puts a `mkdir` that always succeeds
+  first on `PATH` and requires each range to be asked for once. A copy stopped before its first byte no longer
+  prints the shell's "No such file or directory" for its missing `.part`.
 - CI's `fetch-artifact.sh` gives each copy of a chunk its own `.part`, `.curl` and `.err` files. Two copies of one
   chunk shared them on main run 49468251769: one renamed the `.part` away under the other (`mv: cannot stat
   .../c8.p.part`), and one removed the pid file of the other's crawling curl, so the fetch could not stop the crawl
