@@ -167,7 +167,7 @@ func (c *clusters) reformRestarted(ctx context.Context, snap *clusterRecord) err
 			// Its keys stay; CLUSTER RESET refuses a primary holding
 			// keys, so the peers a reform that did not finish introduced
 			// are forgotten instead.
-			if err := c.forgetPeers(ctx, snap, n); err != nil {
+			if err := c.forgetPeers(ctx, snap, n, nil); err != nil {
 				return err
 			}
 			continue
@@ -226,8 +226,9 @@ func (c *clusters) reformRestarted(ctx context.Context, snap *clusterRecord) err
 	return c.linkSecondary(ctx, snap.Name)
 }
 
-// forgetPeers makes n forget every other node it knows.
-func (c *clusters) forgetPeers(ctx context.Context, snap *clusterRecord, n *clusterNode) error {
+// forgetPeers makes n forget every other node it knows but those of keep
+// (#3184).
+func (c *clusters) forgetPeers(ctx context.Context, snap *clusterRecord, n *clusterNode, keep map[string]bool) error {
 	cl := c.dial(n.addr, snap.password(), snap.TransitCA)
 	defer cl.Close()
 	v, err := cl.Do(ctx, "CLUSTER", "NODES")
@@ -236,7 +237,7 @@ func (c *clusters) forgetPeers(ctx context.Context, snap *clusterRecord, n *clus
 	}
 	for _, line := range strings.Split(fmt.Sprint(v), "\n") {
 		f := strings.Fields(line)
-		if len(f) < 3 || strings.Contains(","+f[2]+",", ",myself,") {
+		if len(f) < 3 || strings.Contains(","+f[2]+",", ",myself,") || keep[f[0]] {
 			continue
 		}
 		if _, err := cl.Do(ctx, "CLUSTER", "FORGET", f[0]); err != nil && !strings.Contains(err.Error(), "nknown node") {

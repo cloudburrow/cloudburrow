@@ -36,12 +36,13 @@ import (
 //     as Google documents of asynchronous replication. The record's roles
 //     follow, so discovery_endpoints (the first shard's primary) moves to
 //     the promoted node.
-//   - a node that answers with a new ID rejoins: its settings are set
-//     again (startNodes), its old identity is forgotten on every other
-//     node, it MEETs the cluster, and it is made a replica of its shard's
-//     primary (emptied first: it syncs from the primary). A shard with no
-//     replica keeps the node as its primary, which takes the slots its old
-//     identity had, with what it loaded from its persistence.
+//   - a node that answers with a new ID rejoins, once every node answers,
+//     together with the others that did (rejoin): through a node that
+//     kept its identity, it is made a replica of its shard's primary
+//     (emptied and reset first: it syncs from the primary), or, in a shard
+//     none of whose nodes kept its identity, the shard's primary again,
+//     with the slots its old identity had and what it loaded from its
+//     persistence (#3184).
 //
 // A node's own ID is the one it gave when CloudBurrow started it
 // (startNodes asks CLUSTER MYID, and the checks begin only once every node
@@ -308,18 +309,29 @@ func (c *clusters) repairCluster(ctx context.Context, name string, hs map[string
 		}
 	}
 	c.keepRoles(name, &snap)
-	// Rejoin: every node that started again with a new identity.
+	// Rejoin: the nodes that started again with a new identity, together,
+	// once every node answers: a node still down would never come to know
+	// the others, and the nodes of a shard all of whose nodes started
+	// again rejoin as one (#3184).
+	var reborn []*clusterNode
+	allUp := true
 	for _, n := range snap.Nodes {
 		h := hs[n.Server]
-		if h == nil || h.reborn == "" {
-			continue
+		if h == nil || !h.up {
+			allUp = false
 		}
-		if err := c.rejoin(ctx, &snap, n); err != nil {
-			log.Printf("memorystore: %s: node %s rejoining the cluster: %v", name, n.Server, err)
-			c.keepRoles(name, &snap)
+		if h != nil && h.reborn != "" {
+			reborn = append(reborn, n)
+		}
+	}
+	if len(reborn) > 0 && allUp {
+		if err := c.rejoin(ctx, &snap, hs, reborn); err != nil {
+			log.Printf("memorystore: %s: nodes %s rejoining the cluster: %v; trying again", name, nodeServers(reborn), err)
 			return
 		}
-		log.Printf("memorystore: %s: node %s started again and rejoined the cluster", name, n.Server)
+		for _, n := range reborn {
+			log.Printf("memorystore: %s: node %s started again and rejoined the cluster", name, n.Server)
+		}
 		c.keepRoles(name, &snap)
 	}
 	if c.api != nil && c.api.events != nil {
@@ -370,76 +382,186 @@ func (c *clusters) takeOver(ctx context.Context, snap *clusterRecord, old *clust
 	return nil
 }
 
-// rejoin brings n, started again with a new identity, back into the
-// cluster: as a replica of its shard's primary, or as the primary of a
-// shard that has no other node.
-func (c *clusters) rejoin(ctx context.Context, snap *clusterRecord, n *clusterNode) error {
-	oldID := n.id
-	var via, primary *clusterNode
-	for _, m := range snap.Nodes {
-		if m == n {
+// rejoin brings reborn, nodes of snap that started again with new
+// identities while other nodes kept theirs, back into the cluster through
+// a node that answered as itself (#3184; not through a node that started
+// again too, which knows nothing of the cluster).
+//
+// A shard with a primary that answers as itself (or one a failover just
+// promoted) takes its nodes that started again as replicas: emptied and
+// reset (CLUSTER RESET HARD) before their settings are set again, since a
+// node that loaded keys from its persistence files took their slots at its
+// start and CLUSTER REPLICATE refuses a node with keys or slots. A shard
+// every node of which started again keeps its recorded primary as its
+// primary, which keeps what it loaded from its persistence (RDB snapshot
+// or AOF replay, as GCP recovers a shard whose primary and replica both
+// failed) and the slots it took for those keys, and is given the rest of
+// its shard's slots: those its old identity held, as the nodes that kept
+// theirs saw it, and those of the shard's recorded layout (SlotLayout,
+// #3180) that no node serves. The shards that kept their nodes are not
+// touched but to forget the old identities.
+//
+// The nodes are worked on as copies: the record takes their new
+// identities only once they serve, so a rejoin that fails half way finds
+// them started again at the next check and is tried again from the start.
+func (c *clusters) rejoin(ctx context.Context, snap *clusterRecord, hs map[string]*nodeHealth, reborn []*clusterNode) error {
+	work := *snap
+	work.Nodes = make([]*clusterNode, len(snap.Nodes))
+	copyOf := map[*clusterNode]*clusterNode{}
+	isReborn := map[*clusterNode]bool{}
+	for _, n := range reborn {
+		isReborn[n] = true
+	}
+	c.mu.Lock()
+	for i, n := range snap.Nodes {
+		m := *n
+		work.Nodes[i], copyOf[n] = &m, &m
+	}
+	c.mu.Unlock()
+	var via *clusterNode
+	var live []*clusterNode
+	for _, n := range snap.Nodes {
+		if isReborn[n] {
 			continue
 		}
-		if via == nil {
+		m := copyOf[n]
+		live = append(live, m)
+		if via == nil || (!via.Primary && m.Primary) {
 			via = m
-		}
-		if m.Shard == n.Shard && m.Primary {
-			primary = m
 		}
 	}
 	if via == nil {
-		return fmt.Errorf("no other node")
+		return fmt.Errorf("no node answers as itself")
 	}
-	var slots []int
-	if primary == nil {
-		owned, err := c.ownedSlots(ctx, snap, via)
-		if err != nil {
-			return err
-		}
-		slots = owned[oldID]
-	}
-	// The node's settings again, and its new ID, address and pod IP.
-	if err := c.startNodes(ctx, snap, []*clusterNode{n}); err != nil {
+	owned, err := c.ownedSlots(ctx, &work, via)
+	if err != nil {
 		return err
 	}
-	others := make([]*clusterNode, 0, len(snap.Nodes)-1)
-	for _, m := range snap.Nodes {
-		if m != n {
-			others = append(others, m)
+	ownedBy := map[int]string{}
+	for id, slots := range owned {
+		for _, s := range slots {
+			ownedBy[s] = id
 		}
 	}
-	for _, m := range others {
-		if err := c.do(ctx, snap, m, "CLUSTER", "FORGET", oldID); err != nil && !strings.Contains(err.Error(), "nknown node") {
-			return err
+	layout := snap.slotLayout()
+	var rejoining, primaries, replicas []*clusterNode
+	want := map[*clusterNode][]int{}
+	stale := map[string]bool{}
+	for _, n := range reborn {
+		m := copyOf[n]
+		cur := hs[n.Server].reborn
+		stale[n.id], stale[cur] = true, true
+		rejoining = append(rejoining, m)
+		if !m.Primary {
+			replicas = append(replicas, m)
+			continue
+		}
+		primaries = append(primaries, m)
+		slots := map[int]bool{}
+		for _, s := range owned[n.id] {
+			slots[s] = true
+		}
+		if m.Shard < len(layout) {
+			for _, s := range runSlots(layout[m.Shard]) {
+				if id, ok := ownedBy[s]; !ok || id == n.id || id == cur {
+					slots[s] = true
+				}
+			}
+		}
+		for s := range slots {
+			want[m] = append(want[m], s)
 		}
 	}
-	if primary != nil {
-		if err := c.do(ctx, snap, n, "FLUSHALL"); err != nil {
-			return err
-		}
-	}
-	if err := c.meet(ctx, snap, via, []*clusterNode{n}); err != nil {
+	// FLUSHALL is a write: a secondary's node a rejoin that did not finish
+	// left with a secondary's users refuses it. Writes are let through
+	// until startNodes sets the record's users again.
+	open := work
+	open.dropCIR()
+	if err := c.setWrites(ctx, &open, rejoining, false); err != nil {
 		return err
 	}
-	if primary != nil {
-		c.mu.Lock()
-		n.Primary = false
-		c.mu.Unlock()
-		if err := c.replicate(ctx, snap, []*clusterNode{n}, snap.Nodes); err != nil {
+	for _, m := range replicas {
+		if err := c.do(ctx, &work, m, "FLUSHALL"); err != nil {
 			return err
 		}
-	} else {
-		c.mu.Lock()
-		n.Primary = true
-		c.mu.Unlock()
-		for _, rg := range slotRuns(slots) {
-			if err := c.do(ctx, snap, n, "CLUSTER", "ADDSLOTSRANGE", rg[0], rg[1]); err != nil {
+		if err := c.do(ctx, &work, m, "CLUSTER", "RESET", "HARD"); err != nil {
+			return err
+		}
+	}
+	// The nodes' settings again, and their new IDs, addresses and pod IPs.
+	if err := c.startNodes(ctx, &work, rejoining); err != nil {
+		return err
+	}
+	current := map[string]bool{}
+	for _, m := range work.Nodes {
+		current[m.id] = true
+	}
+	// The identities the nodes had, and those a reset replaced, are
+	// forgotten by the nodes that kept theirs; a kept primary forgets the
+	// peers a rejoin that did not finish introduced.
+	for _, m := range live {
+		for id := range stale {
+			if id == "" || current[id] {
+				continue
+			}
+			if err := c.do(ctx, &work, m, "CLUSTER", "FORGET", id); err != nil && !strings.Contains(err.Error(), "nknown node") {
 				return err
 			}
 		}
-		_ = c.do(ctx, snap, n, "CLUSTER", "BUMPEPOCH")
 	}
-	return c.settle(ctx, snap, snap.Nodes)
+	for _, m := range primaries {
+		if err := c.forgetPeers(ctx, &work, m, current); err != nil {
+			return err
+		}
+		// The slots it took for the keys it loaded stay; the rest are added.
+		mine, err := c.ownedSlots(ctx, &work, m)
+		if err != nil {
+			return err
+		}
+		taken := map[int]bool{}
+		for _, s := range mine[m.id] {
+			taken[s] = true
+		}
+		var missing []int
+		for _, s := range want[m] {
+			if !taken[s] {
+				missing = append(missing, s)
+			}
+		}
+		for _, rg := range slotRuns(missing) {
+			if err := c.do(ctx, &work, m, "CLUSTER", "ADDSLOTSRANGE", rg[0], rg[1]); err != nil {
+				return err
+			}
+		}
+	}
+	if err := c.meet(ctx, &work, via, rejoining); err != nil {
+		return err
+	}
+	for _, m := range primaries {
+		_ = c.do(ctx, &work, m, "CLUSTER", "BUMPEPOCH")
+	}
+	if err := c.replicate(ctx, &work, replicas, work.Nodes); err != nil {
+		return err
+	}
+	if err := c.settle(ctx, &work, work.Nodes); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	for _, n := range reborn {
+		m := copyOf[n]
+		n.id, n.addr, n.podIP, n.port, n.Primary = m.id, m.addr, m.podIP, m.port, m.Primary
+	}
+	c.mu.Unlock()
+	return nil
+}
+
+// nodeServers are nodes' servers, comma-separated.
+func nodeServers(nodes []*clusterNode) string {
+	var out []string
+	for _, n := range nodes {
+		out = append(out, n.Server)
+	}
+	return strings.Join(out, ",")
 }
 
 // slotRuns are slots, sorted, as ranges.
