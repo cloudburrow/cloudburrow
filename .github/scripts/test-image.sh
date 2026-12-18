@@ -15,10 +15,21 @@
 #                      TestEnvResolvesNoGoogleName)
 #   envdns             gcloud and Java beside egress's clients
 #                      (TestEnvResolvesNoGoogleName)
+#   dmsmysql           Cloud SQL's MySQL 8.0 server image, unchanged:
+#                      Database Migration Service's MySQL sources (#3203)
+#   dmspostgres        Cloud SQL's PostgreSQL 15 server image, unchanged:
+#                      Database Migration Service's PostgreSQL sources and
+#                      SSH containers, the AlloyDB pooler tests' psql (#3203)
 #
 # Each part built them inside the test before: Maven, pip and npm installs,
 # 34 s to 3 minutes on a runner, and main run 49089741994's sqlreplicas 2/21
 # stalled after pip's downloads and was stopped at the build's 6 minutes.
+# dmsmysql and dmspostgres build nothing: each is a FROM of a Docker Hub
+# image pinned by digest, which the tests ran by that reference, absent from
+# the runner's Docker, so each docker run or create of one pulled it from
+# Docker Hub inside the test, behind gocage's block (main run 50300018791's
+# alloydb 21/24 resolved registry-1.docker.io in
+# TestDataMigrationMySQLClientCertReverseSSH).
 # The tag is the one test/compat's prebuiltTestImage computes
 # (cloudburrow-compat-<name>:<12 hex digits>: the directory's regular files,
 # by name, "<name>\0<size>\0<bytes>", SHA-256), so compat.test finds the
@@ -51,7 +62,7 @@
 # without its image fails at once rather than spend its minutes building.
 set -euo pipefail
 
-names="sqlpscconnectors alloydbconnectors egress envdns"
+names="sqlpscconnectors alloydbconnectors egress envdns dmsmysql dmspostgres"
 
 # check <name>: fails unless name is one of names.
 check() {

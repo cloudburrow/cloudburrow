@@ -445,6 +445,17 @@ matrix entry an image, once a run, in up to three tries of 220 s, and uploads it
 | `alloydbconnectors` | the AlloyDB Java and Python connectors and the Auth Proxy | `TestAlloyDBConnectorsSendRealSQL` |
 | `egress` | the no-egress container's Python and Node.js clients | `TestServedClientsSendNothingOffTheMachine`, `TestEnvResolvesNoGoogleName` |
 | `envdns` | gcloud and Java beside egress's clients | `TestEnvResolvesNoGoogleName` |
+| `dmsmysql` | Cloud SQL's MySQL 8.0 server image (`components.CloudSQLMySQL80Image`), a `FROM` of its pin and nothing else | the Database Migration Service tests that start a source (#3203) |
+| `dmspostgres` | Cloud SQL's PostgreSQL 15 server image (`components.CloudSQLPostgres15Image`), likewise | those tests, and `TestAlloyDBPoolerStatsConsole2386`'s psql (#3203) |
+
+`dmsmysql` and `dmspostgres` build nothing. The tests ran those two Docker Hub images by their
+references, which no step loads into the runner's Docker, so each `docker run` or `docker create`
+of one pulled it from Docker Hub inside the test, behind gocage's block: main run 50300018791's
+alloydb 21/24 failed on `EGRESS dns registry-1.docker.io` in
+`TestDataMigrationMySQLClientCertReverseSSH`, whose SSH containers ran the PostgreSQL image its
+MySQL source had not pulled. Now they come from the job's artifacts like the others, and every run
+or create of one passes `--pull=never` (`dmsNoPull`), so an image missing at that point fails there,
+naming it, rather than reaching Docker Hub (`TestDMSSourceImagesAreNeverPulled3203`).
 
 Each part that ran one of those tests built its image inside the test, with Maven, pip and npm
 installs: 34 s to 1m44s in main run 49063106371, and main run 49089741994's sqlreplicas 2/21
@@ -459,7 +470,7 @@ the script compute alike, so a change to a Dockerfile, a lockfile or a probe is 
 the same run. Every package the images install from a registry is locked with its hash:
 
 - Python: `requirements.txt`, compiled from `requirements.in` (the command is in its header), under
-  `pip install --require-hashes --no-deps --only-binary=:all:`, in all four;
+  `pip install --require-hashes --no-deps --only-binary=:all:`, in the first four;
 - Node.js: `package-lock.json` under `npm ci`, in `sqlpscconnectors`, `egress` and `envdns`
   (`egress` and `envdns` share their lockfiles byte for byte, and so their first layers);
 - Java: Apache Maven 3.9 (checked against Apache's SHA-512), whose resolver checks every jar and
