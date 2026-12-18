@@ -117,6 +117,7 @@ func TestValkeyDrainedNodeTLSVerifies3138(t *testing.T) {
 	if len(before) != 2 {
 		t.Fatalf("CLUSTER NODES before = %v", before)
 	}
+	oldAddrs := clusterSlotAddrs(t, h, rc)
 
 	// hostMyID is CLUSTER MYID from addr on the host, over TLS verified in
 	// full against serverName (addr's host when "").
@@ -344,5 +345,7 @@ func TestValkeyDrainedNodeTLSVerifies3138(t *testing.T) {
 			t.Errorf("new node %s's certificate does not name its own cluster IP %s: %v", n, s.ip, ips)
 		}
 	}
-	clusterKeys(t, h, rc, "vdt", 10, false)
+	// rc, idle since before the change, refreshes through the discovery
+	// endpoint (#3151).
+	readBackAfterDrains(t, h, rc, net.JoinHostPort(ep.GetAddress(), strconv.Itoa(int(ep.GetPort()))), tc, "vdt", 10, before, oldAddrs)
 }
