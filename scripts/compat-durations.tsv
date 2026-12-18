@@ -3570,6 +3570,9 @@ memorystore	c	TestValkeyDrainedNodeTLSVerifies3138	250
 # #3167 (2026-12-18, an estimate until a CI run measures it): TestMemorystoreValkeySwitchoverPrimaryDown3167 ran 43 s on a Mac
 # (two TLS instances, their nodes stopped and started again); given twice its time, 90.
 memorystore	c	TestMemorystoreValkeySwitchoverPrimaryDown3167	90
+# #3175 (2026-12-18, an estimate until a CI run measures it): TestMemorystoreValkeyClusterSwitchoverPrimaryDown3175 ran 51-58 s on a Mac
+# (two CLUSTER mode instances, the primary's four nodes stopped, started again and formed again); given twice its time, 120.
+memorystore	c	TestMemorystoreValkeyClusterSwitchoverPrimaryDown3175	120
 localai	c	TestStreamingPredictOnTheEmbeddingModel	3
 sql	c	TestCloudSQLMySQL84SkipCharsetHandshake3047	160
 sql	c	TestCloudSQLMySQL97Vector3027	109

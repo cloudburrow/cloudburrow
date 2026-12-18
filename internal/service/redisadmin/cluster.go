@@ -267,6 +267,9 @@ type clusters struct {
 	// unavailable which a rejoin is probing or relinking now
 	// (switchoverdown.go, #3167).
 	rejoining map[string]bool
+	// rejoinLink, when set (tests), links a cluster-mode former primary
+	// that rejoins in place of linkSecondary (switchoverdown.go, #3175).
+	rejoinLink func(ctx context.Context, name string) error
 	// disc are the cluster-mode clusters' discovery endpoints, by name
 	// (clusterdiscovery.go).
 	disc map[string]*endpoint

@@ -84,6 +84,9 @@ func (c *clusters) watchClusters(ctx context.Context, every time.Duration) {
 		case <-t.C:
 		}
 		c.syncDiscovery()
+		// Former primaries a switchover found unavailable rejoin once
+		// they serve (switchoverdown.go, #3175).
+		c.rejoinHeld(ctx, false)
 		for _, name := range c.clusterModeNames() {
 			if running[name] {
 				continue
@@ -115,13 +118,16 @@ func (c *clusters) lookup(name string) (*clusterRecord, bool) {
 }
 
 // clusterModeNames are the clusters to check: ACTIVE, in cluster mode,
-// with no operation in progress.
+// with no operation in progress. A former primary still to rejoin its
+// cross-instance replication (switchoverdown.go, #3175) is not: its nodes
+// are down, or started again with new identities, and its rejoin forms
+// them again.
 func (c *clusters) clusterModeNames() []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	var out []string
 	for name, r := range c.byName {
-		if r.standalone() || r.suspended || c.busy[name] != "" || r.state != clusterpb.Cluster_ACTIVE {
+		if r.standalone() || r.suspended || c.busy[name] != "" || r.state != clusterpb.Cluster_ACTIVE || r.rejoinPending() {
 			continue
 		}
 		out = append(out, name)
