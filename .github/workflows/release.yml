@@ -549,6 +549,7 @@ jobs:
             .github/scripts/bounded.sh
             .github/scripts/gh-api.sh
           sparse-checkout-cone-mode: false
+          filter: blob:limit=1g
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1128,6 +1129,7 @@ jobs:
           path: src
           sparse-checkout: deploy/macos
           sparse-checkout-cone-mode: false
+          filter: blob:limit=1g
           persist-credentials: false
         if: steps.secrets.outputs.present == 'true'
 
@@ -1670,6 +1672,7 @@ jobs:
             .github/scripts/bounded.sh
             .github/scripts/gh-api.sh
           sparse-checkout-cone-mode: false
+          filter: blob:limit=1g
           persist-credentials: false
       - name: Mark the release a full release, and latest
         env:
@@ -1705,6 +1708,7 @@ jobs:
             .github/scripts/bounded.sh
             .github/scripts/gh-api.sh
           sparse-checkout-cone-mode: false
+          filter: blob:limit=1g
           persist-credentials: false
       # The tap is another repository, so this needs a token that can push to
       # it and to nothing else. Without one the release is still complete;
@@ -1723,8 +1727,11 @@ jobs:
           # docs/ci.md, "Bounded network calls").
           .github/scripts/bounded.sh -m 120 -t 3 "${RELEASE_TAG}'s cloudburrow.rb" -- gh release download "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" --pattern cloudburrow.rb --clobber ||
             { echo "::error title=gh failed::downloading ${RELEASE_TAG}'s cloudburrow.rb failed (exit $?)"; exit 1; }
-          timeout 120 git clone "https://x-access-token:${TAP_TOKEN}@github.com/cloudburrow/homebrew-tap.git" tap ||
-            { echo "::error title=git failed::cloning cloudburrow/homebrew-tap failed or took over 120 s (exit $?)"; exit 1; }
+          # A clone is a read, so it gets bounded.sh's tries (a failed or
+          # killed clone removes the tap directory it made); the push below
+          # is a write and keeps its one bounded try (#3228).
+          .github/scripts/bounded.sh -m 120 -t 3 "the clone of cloudburrow/homebrew-tap" -- git clone --quiet "https://x-access-token:${TAP_TOKEN}@github.com/cloudburrow/homebrew-tap.git" tap ||
+            { echo "::error title=git failed::cloning cloudburrow/homebrew-tap failed or took over 120 s a try (exit $?)"; exit 1; }
           mkdir -p tap/Formula
           cp cloudburrow.rb tap/Formula/cloudburrow.rb
           cd tap

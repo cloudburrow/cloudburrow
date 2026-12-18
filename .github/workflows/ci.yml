@@ -1609,6 +1609,7 @@ jobs:
             .github/scripts/tools-image.sh
             test/compat/testdata/tools
           sparse-checkout-cone-mode: false
+          filter: blob:limit=1g
       - name: Build the tools image
         run: .github/scripts/tools-image.sh build "$RUNNER_TEMP/tools-image"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1661,6 +1662,7 @@ jobs:
             .github/scripts/test-image.sh
             test/compat/testdata/${{ matrix.image }}
           sparse-checkout-cone-mode: false
+          filter: blob:limit=1g
       # What the image's build would fetch from Maven Central, fetched once
       # a pin and carried from run to run (#2907): main run 49198198654's
       # alloydbconnectors build got 429 for the Maven release in all three
@@ -1718,6 +1720,7 @@ jobs:
             testdata/relayclients
             test/compat/testdata/pkgtools
           sparse-checkout-cone-mode: false
+          filter: blob:limit=1g
       - uses: ./.github/actions/maven-downloads
         with:
           image: ${{ matrix.image }}
@@ -2407,6 +2410,7 @@ jobs:
             dependencies.json
             scripts/localai-models.sh
           sparse-checkout-cone-mode: false
+          filter: blob:limit=1g
       # The compat parts' key ("Key the local AI model caches").
       - name: Key the generation model's cache
         id: key
@@ -4288,6 +4292,7 @@ jobs:
           sparse-checkout: |
             scripts/compat-refusal.sh
           sparse-checkout-cone-mode: false
+          filter: blob:limit=1g
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: compat-refused-*
@@ -4490,6 +4495,7 @@ jobs:
             .github/scripts/bounded.sh
             .github/scripts/gh-api.sh
           sparse-checkout-cone-mode: false
+          filter: blob:limit=1g
       - env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -4537,6 +4543,7 @@ jobs:
             .github/scripts/bounded.sh
             .github/scripts/gh-api.sh
           sparse-checkout-cone-mode: false
+          filter: blob:limit=1g
       - env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -4588,6 +4595,7 @@ jobs:
             scripts/ci-job-trend-allowances.tsv
             .github/scripts/gh-api.sh
           sparse-checkout-cone-mode: false
+          filter: blob:limit=1g
       # Every job of this run attempt (they all finished: ci-green needs
       # them), by its runner time; a re-run attempt is checked alone.
       # It keeps the times it read (CI_JOB_DURATIONS_OUT) for the trend
