@@ -113,6 +113,9 @@ func (c *clusters) watchClusters(ctx context.Context, every time.Duration) {
 			if _, ok := c.lookup(name); !ok && !running[name] {
 				delete(hs, name)
 				c.setReforming(name, false)
+				c.mu.Lock()
+				delete(c.unserving, name)
+				c.mu.Unlock()
 			}
 		}
 	}
@@ -227,6 +230,15 @@ func (c *clusters) checkCluster(ctx context.Context, name string, hs map[string]
 			due = true
 		}
 	}
+	// The discovery endpoint tries the nodes that did not answer as
+	// themselves last (clusterdiscovery.go, #3193).
+	unserving := map[string]bool{}
+	for _, n := range nodes {
+		if h := hs[n.Server]; !h.up || h.reborn != "" {
+			unserving[n.Server] = true
+		}
+	}
+	c.noteServing(name, unserving)
 	// Every node answered as itself: the slot layout is recorded, to form
 	// the cluster again with it should every node start again (#3180,
 	// clusterrestart.go). A reform still to be tried again is due.

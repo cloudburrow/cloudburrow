@@ -283,6 +283,10 @@ type clusters struct {
 	// discFailed are the clusters whose discovery endpoint did not open,
 	// logged once.
 	discFailed map[string]bool
+	// unserving are, by cluster name, the servers of its nodes the last
+	// health check found not serving: no answer, or a new identity not yet
+	// rejoined. The discovery endpoint tries them last (#3193).
+	unserving map[string]map[string]bool
 	// autoSynced is what each Valkey instance last asked service
 	// connectivity automation for (pscauto.go, #2543), by name.
 	autoSynced map[string]string
