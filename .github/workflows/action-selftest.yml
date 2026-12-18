@@ -411,6 +411,7 @@ jobs:
             .github/scripts/bounded.sh
             .github/scripts/gh-api.sh
           sparse-checkout-cone-mode: false
+          filter: blob:limit=1g
           persist-credentials: false
       # A job cannot watch its own post step, which runs after its last
       # step. This reads each finished job's log and requires the line the

@@ -636,6 +636,7 @@ jobs:
             testdata/dataflowexpansion
             testdata/dataflowjdbc
           sparse-checkout-cone-mode: false
+          filter: blob:limit=1g
       - uses: ./.github/actions/maven-downloads
         with:
           image: ${{ matrix.image }}
@@ -669,6 +670,7 @@ jobs:
             .github/scripts/fetch-artifact.sh
             .github/scripts/gh-api.sh
           sparse-checkout-cone-mode: false
+          filter: blob:limit=1g
       - uses: ./.github/actions/apache-downloads
 
   # AlloyDB's server images (#2302, #2310, #2311, #2315), as ci.yml's
@@ -982,6 +984,7 @@ jobs:
             .github/scripts/test-image.sh
             test/compat/testdata/${{ matrix.image }}
           sparse-checkout-cone-mode: false
+          filter: blob:limit=1g
       # What the image's build would fetch from Maven Central, fetched once
       # a pin and carried from run to run (#2907): main run 49198198654's
       # alloydbconnectors build got 429 for the Maven release in all three
@@ -2323,6 +2326,7 @@ jobs:
             scripts/ci-job-budgets.tsv
             .github/scripts/gh-api.sh
           sparse-checkout-cone-mode: false
+          filter: blob:limit=1g
       - name: No job took longer than 15 minutes, or its budget
         env:
           GH_TOKEN: ${{ github.token }}
