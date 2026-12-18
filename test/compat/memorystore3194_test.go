@@ -32,8 +32,8 @@ import (
 // replicas, only "the portion of the keyspace that is provisioned in the
 // affected zone" is unavailable (ha-and-replicas, Valkey's and Redis
 // Cluster's). So while shard 0 is down, shard 1's primary and replica say
-// cluster_state:ok, a client made before and a new one (seeded with shard
-// 1's primary) read and write every key of shard 1 for 20 seconds without
+// cluster_state:ok, a client made before and a new one (seeded with the
+// discovery endpoint alone, #3193) read and write every key of shard 1 for 20 seconds without
 // one error, and a key of shard 0 answers "CLUSTERDOWN Hash slot not
 // served". Shard 0's nodes started again rejoin (#3184) with their slots:
 // the slot ranges are as before, every key of shard 1 is still there,
@@ -181,7 +181,7 @@ func TestMemorystoreValkeyClusterMinorityShards3194(t *testing.T) {
 		t.Fatalf("shard 1's primary %s 60 s after shard 0 went down: %v\n%s", healthyPrimary, err, info)
 	}
 	t.Logf("shard 1 serves alone %v after shard 0 went down", time.Since(downAt).Round(100*time.Millisecond))
-	fresh := redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{healthyPrimary}, MaxRetries: 3,
+	fresh := redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{addr}, MaxRetries: 3,
 		DialTimeout: 3 * time.Second, ReadTimeout: 3 * time.Second})
 	defer fresh.Close()
 	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(2 * time.Second) {

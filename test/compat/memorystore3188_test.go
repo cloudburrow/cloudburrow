@@ -31,9 +31,8 @@ import (
 // responsible for serving the slot" (ha-and-replicas, Valkey's and Redis
 // Cluster's). So while shard 0 is down, a client created before it went
 // down reads and writes every key of shards 1 and 2 without one error;
-// a new client seeded with the other shards' primaries does too (not the
-// discovery endpoint, which still carries a new connection to shard 0's
-// down primary, #3193);
+// a new client seeded with the discovery endpoint alone does too (it
+// passes over shard 0's down primary, #3193);
 // the other shards' nodes say cluster_state:ok, and answer a key of shard
 // 0 with MOVED to shard 0's own primary (the cluster's map, whose node
 // does not answer), never CLUSTERDOWN; and the client's command for such a
@@ -203,10 +202,9 @@ func TestMemorystoreValkeyClusterShardFailsAlone3188(t *testing.T) {
 	if p := healthyOps(cc, "the client made before"); len(p) > 0 {
 		t.Errorf("shards 1 and 2 refused keys with shard 0 down:\n%s", strings.Join(p, "\n"))
 	}
-	// A new client, seeded with the healthy shards' primaries: the
-	// discovery endpoint still carries a new connection to shard 0's
-	// primary, whose tunnel accepts it and closes it (#3193).
-	fresh := redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{healthy[0].addr, healthy[1].addr}, MaxRetries: 3,
+	// A new client, seeded with the discovery endpoint alone, which passes
+	// over shard 0's down primary (#3193).
+	fresh := redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{addr}, MaxRetries: 3,
 		DialTimeout: 3 * time.Second, ReadTimeout: 3 * time.Second})
 	if p := healthyOps(fresh, "a new client"); len(p) > 0 {
 		t.Errorf("shards 1 and 2 refused a new client's keys with shard 0 down:\n%s", strings.Join(p, "\n"))

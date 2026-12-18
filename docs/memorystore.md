@@ -433,7 +433,18 @@ counts" ([Redis Cluster](https://docs.cloud.google.com/memorystore/docs/cluster/
 ([networking](https://docs.cloud.google.com/memorystore/docs/cluster/networking)). Here it is a
 listener on the host (and `[::1]` on `127.0.0.1`) that passes each new connection to a node that
 serves at that moment: the first shard's primary, or when it does not answer the next primary,
-then a replica.
+then a replica. A node whose pod is gone still has its host tunnel listening, which accepts a
+connection and closes it, so "does not answer" is the health check's word, not a failed dial: the
+nodes the last check (every second) found not answering, or answering with a new identity not yet
+rejoined, are tried last (#3193). So while a shard's nodes are down, a new client given only the
+discovery endpoint still bootstraps from a node that serves, as on Google ("each shard is designed
+to fail independently"); before #3193 every new connection ended with `EOF` while the first
+shard's primary was down. Tests: unit `TestClusterDiscoveryPassesOverDownNode3193`,
+`TestClusterCheckNotesUnserving3193`, `TestClusterUnservingForgotten3193`; compat
+`TestMemorystoreValkeyClusterDiscoveryShardDown3193` (two shards without replicas, shard 0's node
+stopped: 20 new connections through the discovery endpoint answer `PING` and `CLUSTER SLOTS`, and
+three cluster clients seeded with it alone read and write every key of shard 1; then shard 0's
+node started again and reached through it).
 Any node answers `CLUSTER SLOTS`, `CLUSTER SHARDS` and `CLUSTER NODES` with the nodes as they are,
 so a client started before a node type change, a maintenance event or a failover finds the new nodes
 through the same seed. The PSC connection (and a CLUSTER mode Valkey instance's
@@ -658,16 +669,14 @@ write their keys as before, and their nodes answer a key of the down shard with 
 shard's own primary (the slot map is unchanged; no node serves the slot), so a cluster client's
 command for it fails with that node's connection error, never `CLUSTERDOWN`. When the shard's
 nodes start again they rejoin (#3184). With half or more of the shards down, the others keep
-serving too (#3194, below). While the first shard's primary is down, the discovery endpoint still
-carries a new connection to it (its tunnel accepts and closes it), so a new client seeded only with
-the discovery endpoint cannot bootstrap until it serves again (#3193); clients that already know the
-cluster, or are seeded with another node, are unaffected. CloudBurrow's waits for a formed cluster (a create, a scaling, a failover, a
+serving too (#3194, below). A new client seeded only with the discovery endpoint bootstraps while
+a shard is down: the endpoint passes over nodes that do not answer (#3193, above). CloudBurrow's waits for a formed cluster (a create, a scaling, a failover, a
 rejoin) take a node as settled only when `CLUSTER INFO` says `cluster_state:ok` with all 16384
 slots assigned and none failed, which `cluster_state:ok` alone said under
 `cluster-require-full-coverage yes`. Tests: compat `TestMemorystoreValkeyClusterShardFailsAlone3188`
 (three shards with a replica each; shard 0's Deployments scaled to 0, the other shards' keys read
-and written by a client made before and one made after (seeded with the other shards'
-primaries), shard 0's keys `MOVED` and failing; then
+and written by a client made before and one made after (seeded with the discovery endpoint
+alone), shard 0's keys `MOVED` and failing; then
 scaled back and the instance whole again); unit `TestClusterNodesNotFullCoverage3188`,
 `TestClusterCoverageNotUserSettable3188`, `TestInfoCovered3188`,
 `TestSettleWaitsForEverySlot3188`, `TestClusterRejoinUncoveredFormedAgain3188`.
@@ -696,7 +705,7 @@ a node that was only unreachable from CloudBurrow claims its slots back in its n
 let users set it). Tests: compat `TestMemorystoreValkeyClusterMinorityShards3194` (two shards with
 a replica each; shard 0's Deployments scaled to 0, shard 1's primary and replica `cluster_state:ok`
 and every key of shard 1 read and written for 20 seconds by a client made before and one made
-after, shard 0's keys `CLUSTERDOWN Hash slot not served`; then scaled back and the instance whole
+after (seeded with the discovery endpoint alone), shard 0's keys `CLUSTERDOWN Hash slot not served`; then scaled back and the instance whole
 again); unit `TestClusterMinorityTwoShards3194`, `TestClusterMajorityKept3194`,
 `TestClusterHalfOrMoreDown3194`, `TestClusterPrimaryDownReplicaPromoted3194`,
 `TestMinorityDarkSlots3194`, `TestClusterNodesKeepValkeyMinorityRule3194`.

@@ -65,8 +65,14 @@ func clusterAfterPrimaryLoss(t *testing.T, ctx context.Context, kubeconfig, base
 	}
 	// master is the shard's primary that serves: its node ID and address,
 	// "" while CLUSTER SHARDS through the discovery endpoint names none.
+	// Asked of the node the discovery endpoint carries the connection to,
+	// not through a cluster client, which sends it to a node of the slot
+	// map it read: while the failover is under way that is the failed
+	// primary's address, where the node started again answers alone, as a
+	// primary, before it rejoins (#3193: the discovery endpoint now gives
+	// the replica's map then, not the failed primary's EOF).
 	master := func() (id, at string) {
-		c := redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{addr}})
+		c := redis.NewClient(&redis.Options{Addr: addr})
 		defer c.Close()
 		shards, err := c.ClusterShards(ctx).Result()
 		if err != nil || len(shards) != 1 {
