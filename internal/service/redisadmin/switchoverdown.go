@@ -297,14 +297,16 @@ func (c *clusters) rejoinCluster(ctx context.Context, snap *clusterRecord) error
 	for _, n := range snap.Nodes {
 		cl := c.dial(n.addr, snap.password(), snap.TransitCA)
 		id, err := cl.Do(ctx, "CLUSTER", "MYID")
-		state := known(ctx, cl, "cluster_state")
+		covered := clusterCovered(ctx, cl)
 		cl.Close()
 		if err != nil {
 			return fmt.Errorf("CLUSTER MYID on node %s: %w", n.Server, err)
 		}
 		// A node with a new identity, or one a rejoin that failed left
-		// out of a formed cluster.
-		if fmt.Sprint(id) != n.id || state != "ok" {
+		// out of a formed cluster (one that does not see every slot
+		// served: with cluster-require-full-coverage no, #3188, a node
+		// says ok without that).
+		if fmt.Sprint(id) != n.id || !covered {
 			reborn = append(reborn, n.Server)
 		}
 	}
