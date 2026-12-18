@@ -41,6 +41,11 @@ type ccNodes struct {
 	failAdd int
 	// failRepl fails that many CLUSTER REPLICATEs (#3180).
 	failRepl int
+	// uncovered are servers that say the cluster is ok with half the
+	// slots assigned (#3188): what a node running with
+	// cluster-require-full-coverage no says before it has learned who
+	// serves every slot.
+	uncovered map[string]bool
 }
 
 func newCCNodes() *ccNodes {
@@ -158,11 +163,15 @@ func (c ccConn) Do(_ context.Context, args ...any) (any, error) {
 	case cmd == "CLUSTER MYID":
 		return n.id, nil
 	case cmd == "CLUSTER INFO":
-		state := "fail"
+		state, assigned := "fail", 0
 		if f.formed(n) {
-			state = "ok"
+			state, assigned = "ok", totalSlots
 		}
-		return fmt.Sprintf("cluster_state:%s\r\ncluster_known_nodes:%d\r\n", state, len(n.knows)), nil
+		if f.uncovered[n.server] {
+			state, assigned = "ok", totalSlots/2
+		}
+		return fmt.Sprintf("cluster_state:%s\r\ncluster_slots_assigned:%d\r\ncluster_slots_ok:%d\r\ncluster_slots_pfail:0\r\ncluster_slots_fail:0\r\ncluster_known_nodes:%d\r\n",
+			state, assigned, assigned, len(n.knows)), nil
 	case cmd == "ROLE":
 		if n.replicates != "" {
 			return []any{"slave", "10.0.0.1", int64(7000), "connected", int64(0)}, nil

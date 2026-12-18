@@ -636,13 +636,43 @@ HARD`) first, as `CLUSTER REPLICATE` refuses a node with keys or slots, and sync
 The healthy shards are only told to forget the old identities and meet the new ones: their node
 IDs, roles, slots and keys stay. The record takes the new identities only once the shard serves,
 so a rejoin that fails half way is tried again from the start at the next check. While the
-shard's slots are unserved, the whole cluster answers `CLUSTERDOWN` (the nodes run
-`cluster-require-full-coverage yes`). Tests: compat
+shard's slots are unserved, the other shards keep serving theirs (#3188, below). Tests: compat
 `TestMemorystoreValkeyClusterOneShardRestart3184` (two shards with a replica each, AOF and none,
 shard 0's Deployments scaled to 0 and back); unit `TestClusterOneShardRestartNoPersistence3184`,
 `TestClusterOneShardRestartPersistence3184`, `TestClusterOneShardRestartRecordedLayout3184`,
 `TestClusterOneShardRestartWaits3184`, `TestClusterOneShardRestartRetried3184`,
 `TestClusterReplicaRestartPersistence3184`.
+
+**A shard down leaves the others serving** (#3188). Google: "each shard is designed to fail
+independently" and "shard failure limits the impact to the shard responsible for serving the
+slot" ([Valkey](https://docs.cloud.google.com/memorystore/docs/valkey/ha-and-replicas) and
+[Redis Cluster](https://docs.cloud.google.com/memorystore/docs/cluster/ha-and-replicas) HA and
+replicas). Neither `cluster-require-full-coverage` nor `cluster-allow-reads-when-down` is among
+the configurations Memorystore lets a user set
+([Valkey](https://docs.cloud.google.com/memorystore/docs/valkey/supported-instance-configurations),
+[Redis Cluster](https://docs.cloud.google.com/memorystore/docs/cluster/supported-instance-configurations)),
+so both stay refused in `engine_configs` and `redis_configs` and the service's own setting
+applies: cluster-mode nodes run `cluster-require-full-coverage no` (`cluster-allow-reads-when-down`
+keeps Valkey's default, `no`). While every node of one shard is down, the other shards read and
+write their keys as before, and their nodes answer a key of the down shard with `MOVED` to that
+shard's own primary (the slot map is unchanged; no node serves the slot), so a cluster client's
+command for it fails with that node's connection error, never `CLUSTERDOWN`. When the shard's
+nodes start again they rejoin (#3184). One limit is Valkey's own: a node that reaches fewer than a
+majority of the primaries serving slots (a minority partition) refuses every key, so in an
+instance of two shards one shard down still takes the other down, and in general half or more of
+the shards down does (#3194). While the first shard's primary is down, the discovery endpoint still
+carries a new connection to it (its tunnel accepts and closes it), so a new client seeded only with
+the discovery endpoint cannot bootstrap until it serves again (#3193); clients that already know the
+cluster, or are seeded with another node, are unaffected. CloudBurrow's waits for a formed cluster (a create, a scaling, a failover, a
+rejoin) take a node as settled only when `CLUSTER INFO` says `cluster_state:ok` with all 16384
+slots assigned and none failed, which `cluster_state:ok` alone said under
+`cluster-require-full-coverage yes`. Tests: compat `TestMemorystoreValkeyClusterShardFailsAlone3188`
+(three shards with a replica each; shard 0's Deployments scaled to 0, the other shards' keys read
+and written by a client made before and one made after (seeded with the other shards'
+primaries), shard 0's keys `MOVED` and failing; then
+scaled back and the instance whole again); unit `TestClusterNodesNotFullCoverage3188`,
+`TestClusterCoverageNotUserSettable3188`, `TestInfoCovered3188`,
+`TestSettleWaitsForEverySlot3188`, `TestClusterRejoinUncoveredFormedAgain3188`.
 
 **IAM auth** (#1614): with `AUTH_MODE_IAM_AUTH` a client sends an access token as its AUTH
 password, with no username, `default` or the principal's email, as Google documents. The token is
