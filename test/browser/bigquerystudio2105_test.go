@@ -67,6 +67,20 @@ func studioSaveAs(p *tab, name string) {
 	p.waitForWithin(fmt.Sprintf(`[...document.querySelectorAll("[role=tab].is-selected")].some((n) => n.textContent.includes(%q))`, name), time.Minute)
 }
 
+// studioNotebookTab is the tab of a test whose execution runs a notebook
+// task: its 10-minute execution wait, plus the screens before and after.
+// A notebook task connects to a notebook runtime (internal/nbruntime),
+// and on an instance that has not run a notebook yet that first builds
+// the runtime's image, as Google's console warns "It might take several
+// minutes to connect to the default runtime if you don't already have an
+// active runtime" (https://docs.cloud.google.com/bigquery/docs/create-notebooks).
+// Under open's 3 minutes the pipeline test took 110 to 175 s in main runs
+// 50040287564 to 50194031041 and ran out in 50205610421 (#3156): the tab's
+// context ended at 3 minutes ("context deadline exceeded", not the
+// 10-minute wait's polling timeout), 5 s after the image was built and
+// before the notebook had run on it.
+const studioNotebookTab = 15 * time.Minute
+
 // studioWaitExecution waits for the execution shown in scope to finish and
 // returns its state.
 func studioWaitExecution(p *tab, scope string, limit time.Duration) string {
@@ -100,7 +114,10 @@ func TestDataformBigQueryStudioScheduledNotebookThroughThePage(t *testing.T) {
 	fixture(t, "storage", s.project, `{"name":"`+bucket+`"}`, bucket)
 	nbName := fmt.Sprintf("scheduled notebook %d", s.stamp)
 
-	p := open(t)
+	// The run's notebook task connects to a notebook runtime, which on a
+	// CI part's fresh instance first builds the runtime image (#3156):
+	// the execution wait below needs a tab that outlives open's 3 minutes.
+	p := openWithin(t, studioNotebookTab)
 	p.navigate("/bigquery-studio" + s.q)
 	p.waitFor(`document.querySelector(".bq-home") !== null && document.querySelector(".bq-tree") !== null`)
 	p.clickText(".bq-home-action", "Notebook")
@@ -218,7 +235,10 @@ func TestDataformBigQueryStudioPipelineThroughThePage(t *testing.T) {
 	fixture(t, "storage", s.project, `{"name":"`+bucket+`"}`, bucket)
 	name := fmt.Sprintf("browser pipeline %d", s.stamp)
 
-	p := open(t)
+	// The Notebook task connects to a notebook runtime, which on a CI
+	// part's fresh instance first builds the runtime image (#3156): the
+	// execution wait below needs a tab that outlives open's 3 minutes.
+	p := openWithin(t, studioNotebookTab)
 	p.navigate("/bigquery-studio" + s.q)
 	p.waitFor(`document.querySelector(".bq-home") !== null && document.querySelector(".bq-tree") !== null`)
 	p.clickText(".bq-home-action", "Pipeline")
