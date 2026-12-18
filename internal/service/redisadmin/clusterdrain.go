@@ -2,6 +2,7 @@ package redisadmin
 
 import (
 	"context"
+	"fmt"
 	"time"
 )
 
@@ -46,6 +47,33 @@ type NodeRetirer interface {
 	Retire(ctx context.Context, server, to string, drain time.Duration) error
 }
 
+// A drain with in-transit encryption (#3138). The node a replaced node's
+// address leads to answers its TLS handshakes with its own server
+// certificate, which names its own addresses; a client that dialed the
+// replaced node's and checks the certificate's names (go-redis does)
+// would refuse it. Memorystore's draining node "continues" to serve
+// "new requests" for the drain period, so it presents a certificate
+// valid for its address. Google documents that Memorystore puts DNS
+// names in its server certificates' subject alternative names
+// (https://docs.cloud.google.com/memorystore/docs/cluster/use-customer-managed-ca,
+// re-read 2026-12-17: "Allow DNS names in subject alternative names
+// (SAN)", "don't set any restrictions on the format for the DNS names"),
+// not which. So the runtime gives the node the address leads to a
+// certificate of the same CA that also names the replaced node's
+// addresses for the drain (TLSNodeRetirer), and one without them after.
+
+// CertLoader gives the node of server, of the cluster it was handed for,
+// a new server certificate (ClusterCertRotator.StageNodeCert), loaded at
+// once (CONFIG SET tls-cert-file), as a rotation does.
+type CertLoader func(ctx context.Context, server string) error
+
+// TLSNodeRetirer is a NodeRetirer that, retiring a node of a cluster with
+// in-transit encryption, gives the nodes its addresses lead to
+// certificates that name them, with load (#3138).
+type TLSNodeRetirer interface {
+	RetireTLS(ctx context.Context, server, to string, drain time.Duration, load CertLoader) error
+}
+
 // clusterDrain is how long a replaced node's address is kept: "on the
 // order of minutes".
 var clusterDrain = 2 * time.Minute
@@ -61,7 +89,45 @@ func (c *clusters) retireNode(snap *clusterRecord, old *clusterNode) {
 	}
 	ctx, cancel := context.WithTimeout(c.bg, clusterWait)
 	defer cancel()
+	if tr, ok := c.rt.(TLSNodeRetirer); ok && snap.TransitCA != "" {
+		_ = tr.RetireTLS(ctx, old.Server, to.Server, clusterDrain, c.certLoader(snap.Name))
+		return
+	}
 	_ = rr.Retire(ctx, old.Server, to.Server, clusterDrain)
+}
+
+// certLoader is a CertLoader of the nodes of the cluster name, as it is
+// when it is called.
+func (c *clusters) certLoader(name string) CertLoader {
+	return func(ctx context.Context, server string) error {
+		rot, ok := c.rt.(ClusterCertRotator)
+		if !ok {
+			return fmt.Errorf("node %s cannot load a new server certificate while it runs", server)
+		}
+		c.mu.Lock()
+		var snap clusterRecord
+		var node *clusterNode
+		if r, ok := c.byName[name]; ok {
+			snap = *r
+			for _, n := range r.Nodes {
+				if n.Server == server && n.addr != "" {
+					node = n
+				}
+			}
+		}
+		c.mu.Unlock()
+		if node == nil {
+			return fmt.Errorf("%s has no node %s", name, server)
+		}
+		cert, key, err := rot.StageNodeCert(ctx, snap.spec(server))
+		if err != nil {
+			return err
+		}
+		if err := c.do(ctx, &snap, node, "CONFIG", "SET", "tls-cert-file", cert, "tls-key-file", key); err != nil {
+			return fmt.Errorf("load the new server certificate: %w", err)
+		}
+		return nil
+	}
 }
 
 // drainTarget is where old's address leads while it drains: the newest
