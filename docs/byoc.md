@@ -229,7 +229,15 @@ A move to or from this machine copies through this machine's own connection to t
 
 The move, step by step (each step is a line in the console and the terminal):
 
-1. **stop**: the instance's `up` stops (its arguments were recorded when it started);
+1. **stop**: the instance's `up` stops (its arguments were recorded when it started). Each of
+   its cluster's kind nodes stops its pods, and then drops the compressed copy of each image
+   layer that its containerd has already unpacked (`ctr content prune references`), so the
+   node's `/var` goes across without them (#3222). The node runs its images from the unpacked
+   copies, and kind's containerd drops these copies itself after every pull. The images that
+   `up` imports from the offline cache, and the kind node image's own images, kept them: in a
+   default instance's node that was 978 MiB, about half of the compressed `/var` a move
+   carried. Nothing is dropped while any image is still packed. A Kubernetes Engine node pool's
+   nodes keep their layers, because an upgrade exports the images loaded into them;
 2. **connect**: the VM is reached and checked as `up --compute` checks a host;
 3. **carry**: each of the instance's containers (the kind nodes first) is committed with `docker
    commit`, which keeps a node's `/etc/kubernetes` and `/kind`, and its image goes across with

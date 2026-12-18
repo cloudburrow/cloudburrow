@@ -301,6 +301,16 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Compute and networking
 
+- `cloudburrow cloud move` carries about 40% less (#3222). A kind node's `/var` held two copies of
+  each image that `up` imports from the offline cache, and of the kind node image's own images: the
+  unpacked one the node runs, and the compressed layers that `ctr import` keeps beside it. Kind's
+  containerd drops the compressed layers after every pull. In a default instance's node they were
+  978 MiB, incompressible, and half of the 1.7 GB the move streamed for the volume. Once the node's
+  pods have stopped, the move now drops them with containerd's own `ctr content prune references`,
+  but only when every image is unpacked. A Kubernetes Engine node pool's nodes keep theirs, because
+  an upgrade exports their loaded images. Each move of the BYOC walk-through carried 1.2 GiB rather
+  than 2.0 GiB on a Mac. On a loaded CI runner each move had carried 2.3 GiB at about 13 MB/s, and
+  `TestByocWalkThroughMovesAcrossClouds` ran past its time in main run 50360006132.
 - Compute Engine VMs take more than one network interface (#2838); `instances.insert` answered 501
   for a second one. Each additional vNIC (nic1 and on) is on its own VPC network's data path: the
   guest gets `vpc1` (and so on), a VXLAN device on that network's segment with the interface's
