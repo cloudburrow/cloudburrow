@@ -1048,6 +1048,7 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Pub/Sub: changing or deleting a BigQuery or Cloud Storage export subscription could deadlock the front's exports, and with them every call that reads a subscription's state: the sync waited for the stopped delivery while holding the lock the delivery takes to record its state on the way out. It now waits with the lock released (#3171).
 - CI: the sqlreplicas compat split goes from 21 to 27 parts by measured test time (365 s budget), so no part runs over about 11 minutes (part 5 ran 12.4 and 12.5 in consecutive main runs); the extra parts take the compat matrices to three jobs (compat 192, compat-b 150, the new compat-c 56) under GitHub's cap (#3147).
 - Memorystore for Valkey: a cross-instance switchover or detach waits (up to 3 minutes, logged) for a node that does not answer, such as the failed primary of an automatic failover whose pod is starting again, before it writes to it; a TLS switchover a second after a failover failed with `CONFIG SET tls-ca-cert-file ... EOF` (#3165).
 - Database Migration Service: after an SSH tunnel's Service has a ready endpoint, the source is used only once every node of the instance's cluster forwards it (a fresh probe connection each 500 ms, up to a minute). A destination's first connection could beat kube-proxy's rules and stay un-NATed in conntrack until psql's "timeout expired" (#3155).
