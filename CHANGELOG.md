@@ -1048,6 +1048,7 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Inventory: dependencies.json now records every Cloud SQL, Memorystore, GKE and XtraBackup image the product runs (29 were missing), each verified by digest, and a unit test fails if an image constant in internal/components is not recorded (#3216).
 - Tests: no compat, browser or e2e test pulls a registry image any more; each is a prebuilt, digest-pinned test image run with --pull=never, recorded in dependencies.json, and a repo test refuses a pull or a raw digest in the test trees (#3207).
 - Tests: Secret Manager's and Cloud KMS's expiry loops arm their timers at an absolute deadline (sched.At), so a test's fake clock moving while a timer is armed can no longer push the deadline past the one it waits for (#3205).
 - Tests: the Database Migration Service compat tests' MySQL and PostgreSQL source images are prebuilt, digest-pinned test images run with --pull=never, so no test pulls from Docker Hub inside the egress cage (#3203).
