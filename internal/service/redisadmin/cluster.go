@@ -223,6 +223,10 @@ type clusterRecord struct {
 	// (restart.go): 1 at create, one more each time CloudBurrow forms the
 	// nodes again after a restart; 0 for a record kept before formations.
 	DataGen int `json:"dataGen,omitempty"`
+	// SlotLayout is the slots of each shard, as runs, recorded while the
+	// cluster is healthy, to form it again with them after every node
+	// started again (clusterrestart.go, #3180); nil for the even spread.
+	SlotLayout [][][2]int `json:"slotLayout,omitempty"`
 	// restore is the RDB files a create loads once the nodes serve.
 	restore         [][]byte
 	state           clusterpb.Cluster_State
@@ -270,6 +274,9 @@ type clusters struct {
 	// rejoinLink, when set (tests), links a cluster-mode former primary
 	// that rejoins in place of linkSecondary (switchoverdown.go, #3175).
 	rejoinLink func(ctx context.Context, name string) error
+	// reforming are the cluster-mode clusters being formed again after
+	// every node started again (clusterrestart.go, #3180).
+	reforming map[string]bool
 	// disc are the cluster-mode clusters' discovery endpoints, by name
 	// (clusterdiscovery.go).
 	disc map[string]*endpoint

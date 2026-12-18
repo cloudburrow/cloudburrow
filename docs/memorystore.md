@@ -589,6 +589,36 @@ replica; official clients and go-redis), and for a Standard tier instance
 `TestMemorystoreAutomaticFailoverReadEndpoint` (its read endpoint keeps serving reads at the same
 address after the failover).
 
+**Every node started again** (#3180). Google keeps an instance's shards and slot assignment
+across node failures, and its data as far as its persistence keeps it: "Nodes with replicas
+prioritize data recovery from the replica", but "if both the primary and the replica fail
+simultaneously, then the nodes recover from the most recent snapshot"
+([RDB](https://docs.cloud.google.com/memorystore/docs/valkey/about-rdb-persistence)); with AOF
+"the server replays AOF file commands sequentially to restore your data"
+([AOF](https://docs.cloud.google.com/memorystore/docs/valkey/about-aof-persistence)); "Persistence
+provides disaster recovery for rare events when all nodes in a shard fail and HA can't help"
+([overview](https://docs.cloud.google.com/memorystore/docs/valkey/persistence-overview)). When no
+node of a cluster answers as itself any more (every pod started again, so every node has a new
+identity, no peers and no slots, and the cluster refuses every key with `CLUSTERDOWN`), there is
+no node to rejoin through: once every node answers, the health check forms the cluster again with
+the shards, roles and slot layout it had. The layout is recorded while the cluster is healthy (so
+a layout a migration placed is kept too); without a record it is a create's even spread. With
+persistence (RDB or AOF) each shard's primary keeps what it loaded from its files at its start:
+it is neither emptied nor reset, keeps the slots Valkey took for the keys it loaded and is given
+the rest of its shard's, and its replicas are emptied, reset (`CLUSTER RESET HARD`) and sync from
+it. Without persistence every node is emptied and reset, so the instance serves again empty, as
+Memorystore loses a node's data without persistence. A formation that fails half way is tried
+again at the next check (the roles the half-formed nodes report are not taken into the record
+meanwhile); a secondary of cross-instance replication is linked again as at a create. Keeping
+each node's `nodes.conf` on its volume was not taken: a pod starts again with a new IP, so nodes
+all of which started again find none of the peers their files name, and a primary that started
+again quickly with its old identity but no persistence would keep its slots empty, its replica
+syncing that, where Google fails over to the replica. Measured in kind: see
+`TestMemorystoreValkeyClusterAllNodesRestart3180` (two shards with a replica each, AOF and none,
+every Deployment scaled to 0 and back); unit `TestClusterAllNodesRestartNoPersistence3180`,
+`TestClusterAllNodesRestartPersistence3180`, `TestClusterAllNodesRestartWaitsForEveryNode3180`,
+`TestClusterAllNodesRestartRecordedLayout3180`, `TestClusterAllNodesRestartRetried3180`.
+
 **IAM auth** (#1614): with `AUTH_MODE_IAM_AUTH` a client sends an access token as its AUTH
 password, with no username, `default` or the principal's email, as Google documents. The token is
 checked: the nodes take it only when this instance minted it (its metadata server, its token
@@ -988,7 +1018,8 @@ of shards and slot assignments"). Its `CLUSTER SLOTS` and `CLUSTER NODES` then s
 cluster of its own nodes holding the new primary's slot ranges. A former primary whose nodes kept
 their identities (unreachable, never restarted) is linked without forming. One detached while
 still down skips its nodes and is no longer marked: once back, its nodes take the cluster's node
-repair, which does not yet form again a cluster all of whose nodes started again (#3180). A primary instance of
+repair, which forms it again keeping what its persistence kept, as any cluster all of whose nodes
+started again (#3180, below; `TestClusterDetachedWhileDownRestart3180`). A primary instance of
 which any node answers is not unavailable: the switchover writes to every node and fails naming
 the one that does not answer, as before (`TestClusterSwitchoverPrimaryInstanceDown3175`,
 `TestClusterRejoinKeptIdentities3175`, `TestClusterSwitchoverPrimaryNodeUp3175`,

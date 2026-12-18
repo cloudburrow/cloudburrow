@@ -24,6 +24,9 @@ type ccNode struct {
 	knows               map[string]bool // node IDs, its own included
 	replicates          string          // a primary's ID
 	acl                 map[string][]any
+	// ranges are the slots it holds (#3180), keys how many keys.
+	ranges [][2]int
+	keys   int
 }
 
 // ccNodes are fake cluster-mode nodes by address, a ClusterRuntime too,
@@ -34,6 +37,10 @@ type ccNodes struct {
 	bySrv map[string]*ccNode
 	ids   int
 	sent  []string
+	// failAdd fails that many CLUSTER ADDSLOTSRANGEs (#3180).
+	failAdd int
+	// failRepl fails that many CLUSTER REPLICATEs (#3180).
+	failRepl int
 }
 
 func newCCNodes() *ccNodes {
@@ -64,7 +71,7 @@ func (f *ccNodes) restart(servers ...string) {
 	defer f.mu.Unlock()
 	for _, s := range servers {
 		n := f.bySrv[s]
-		n.down, n.id, n.slots, n.replicates = false, f.newID(), false, ""
+		n.down, n.id, n.slots, n.replicates, n.ranges, n.keys = false, f.newID(), false, "", nil, 0
 		n.knows = map[string]bool{n.id: true}
 		n.acl = map[string][]any{"default": {"on", "+@all"}}
 	}
@@ -142,7 +149,7 @@ func (c ccConn) Do(_ context.Context, args ...any) (any, error) {
 		words = append(words, fmt.Sprint(a))
 	}
 	cmd := strings.ToUpper(strings.Join(words[:min(2, len(words))], " "))
-	if cmd != "PING" && cmd != "CLUSTER MYID" && cmd != "CLUSTER INFO" {
+	if cmd != "PING" && cmd != "CLUSTER MYID" && cmd != "CLUSTER INFO" && cmd != "ROLE" && cmd != "CLUSTER SHARDS" {
 		f.sent = append(f.sent, n.server+" "+strings.Join(words, " "))
 	}
 	switch {
@@ -156,11 +163,40 @@ func (c ccConn) Do(_ context.Context, args ...any) (any, error) {
 			state = "ok"
 		}
 		return fmt.Sprintf("cluster_state:%s\r\ncluster_known_nodes:%d\r\n", state, len(n.knows)), nil
+	case cmd == "ROLE":
+		if n.replicates != "" {
+			return []any{"slave", "10.0.0.1", int64(7000), "connected", int64(0)}, nil
+		}
+		return []any{"master", int64(0), []any{}}, nil
 	case cmd == "CLUSTER RESET":
-		n.id, n.slots, n.replicates = f.newID(), false, ""
+		if n.keys > 0 && n.replicates == "" {
+			return nil, errors.New("ERR CLUSTER RESET can't be called with master nodes containing keys")
+		}
+		n.id, n.slots, n.replicates, n.ranges = f.newID(), false, "", nil
 		n.knows = map[string]bool{n.id: true}
 	case cmd == "CLUSTER ADDSLOTSRANGE":
-		n.slots = true
+		if f.failAdd > 0 {
+			f.failAdd--
+			return nil, errors.New("ERR injected")
+		}
+		lo, _ := toInt(words[2])
+		hi, _ := toInt(words[3])
+		n.slots, n.ranges = true, append(n.ranges, [2]int{lo, hi})
+	case cmd == "CLUSTER FORGET":
+		delete(n.knows, words[2])
+	case cmd == "CLUSTER SHARDS":
+		var out []any
+		for _, o := range f.byAdr {
+			if !n.knows[o.id] || o.replicates != "" || len(o.ranges) == 0 {
+				continue
+			}
+			var slots []any
+			for _, rg := range o.ranges {
+				slots = append(slots, int64(rg[0]), int64(rg[1]))
+			}
+			out = append(out, []any{"slots", slots, "nodes", []any{[]any{"id", o.id, "role", "master"}}})
+		}
+		return out, nil
 	case cmd == "CLUSTER MEET":
 		for _, o := range f.byAdr {
 			if o.podIP == words[2] && !o.down {
@@ -183,11 +219,19 @@ func (c ccConn) Do(_ context.Context, args ...any) (any, error) {
 	case cmd == "CLUSTER NODES":
 		var lines []string
 		for id := range n.knows {
-			lines = append(lines, id+" 10.0.0.1:7000@17000 master - 0 0 1 connected")
+			flags := "master"
+			if id == n.id {
+				flags = "myself,master"
+			}
+			lines = append(lines, id+" 10.0.0.1:7000@17000 "+flags+" - 0 0 1 connected")
 		}
 		sort.Strings(lines)
 		return strings.Join(lines, "\n"), nil
 	case cmd == "CLUSTER REPLICATE":
+		if f.failRepl > 0 {
+			f.failRepl--
+			return nil, errors.New("ERR injected")
+		}
 		n.replicates = words[2]
 	case cmd == "INFO REPLICATION":
 		if n.replicates != "" {
@@ -216,6 +260,7 @@ func (c ccConn) Do(_ context.Context, args ...any) (any, error) {
 		if refusesWrites(n.acl["default"]) {
 			return nil, errors.New("NOPERM this user has no permissions to run the 'flushall' command")
 		}
+		n.keys = 0
 	}
 	return "OK", nil
 }

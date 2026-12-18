@@ -3573,6 +3573,9 @@ memorystore	c	TestMemorystoreValkeySwitchoverPrimaryDown3167	90
 # #3175 (2026-12-18, an estimate until a CI run measures it): TestMemorystoreValkeyClusterSwitchoverPrimaryDown3175 ran 51-58 s on a Mac
 # (two CLUSTER mode instances, the primary's four nodes stopped, started again and formed again); given twice its time, 120.
 memorystore	c	TestMemorystoreValkeyClusterSwitchoverPrimaryDown3175	120
+# #3180 (2026-12-18, an estimate until a CI run measures it): TestMemorystoreValkeyClusterAllNodesRestart3180 ran 68-82 s on a Mac
+# (two CLUSTER mode instances, all eight nodes stopped, started again and formed again); given twice its time, 165.
+memorystore	c	TestMemorystoreValkeyClusterAllNodesRestart3180	165
 localai	c	TestStreamingPredictOnTheEmbeddingModel	3
 sql	c	TestCloudSQLMySQL84SkipCharsetHandshake3047	160
 sql	c	TestCloudSQLMySQL97Vector3027	109
