@@ -1060,6 +1060,11 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # and #3138's TestValkeyDrainedNodeTLSVerifies3138 (250 s each, estimates)
 # take nine of memorystore's 19 parts to 484-491 s: memorystore to 20
 # (compat_part_items and compat_part_seconds, each part checked).
+# #3180 and #3184 (2026-12-18): TestMemorystoreValkeyClusterAllNodesRestart3180
+# (165 s) and TestMemorystoreValkeyClusterOneShardRestart3184 (130 s,
+# estimates) take memorystore's 20 parts to 482-493 s: memorystore to 21,
+# each part planning at most 465 s (compat_part_items and
+# compat_part_seconds, each part checked).
 # #3114 (2026-12-17): sql 7/36 ran 12.7 to 14.1 minutes in main runs
 # 49995044167, 50040287564, 50075765438 and 50096994316 (ci-green's trend
 # check), and localai 1/10 13.0. Their rows were refreshed from those runs'

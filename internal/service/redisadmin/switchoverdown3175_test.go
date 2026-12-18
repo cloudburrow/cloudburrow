@@ -181,6 +181,17 @@ func (c ccConn) Do(_ context.Context, args ...any) (any, error) {
 		}
 		lo, _ := toInt(words[2])
 		hi, _ := toInt(words[3])
+		// A slot the node or a node it knows holds is busy (#3184).
+		for _, o := range f.byAdr {
+			if o != n && !n.knows[o.id] {
+				continue
+			}
+			for _, rg := range o.ranges {
+				if rg[0] <= hi && lo <= rg[1] {
+					return nil, fmt.Errorf("ERR Slot %d is already busy", max(lo, rg[0]))
+				}
+			}
+		}
 		n.slots, n.ranges = true, append(n.ranges, [2]int{lo, hi})
 	case cmd == "CLUSTER FORGET":
 		delete(n.knows, words[2])
@@ -231,6 +242,11 @@ func (c ccConn) Do(_ context.Context, args ...any) (any, error) {
 		if f.failRepl > 0 {
 			f.failRepl--
 			return nil, errors.New("ERR injected")
+		}
+		// A primary with keys or slots is refused, as Valkey refuses it
+		// (#3184).
+		if n.replicates == "" && (n.keys > 0 || len(n.ranges) > 0) {
+			return nil, errors.New("ERR To set a master the node must be empty and without assigned slots.")
 		}
 		n.replicates = words[2]
 	case cmd == "INFO REPLICATION":
