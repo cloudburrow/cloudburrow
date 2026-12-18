@@ -1041,6 +1041,7 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Memorystore for Valkey: the node-replacement drain tests read back through a cluster client the way GCP documents (a refused dial to a removed node triggers a topology refresh through the discovery endpoint), and now also check that the discovery endpoint's CLUSTER SLOTS and the client's CLUSTER NODES name only the new nodes (#3151).
 - `cloudburrow up`: when `kind create cluster` fails on a transient control-plane error (for example `etcdserver: request timed out` while installing the CNI on a busy machine), the partial cluster is deleted and created again, up to 3 runs in all; other failures still fail at once (#3149).
 - Spanner emulator: an instance no longer vanishes from a long-running query-statistics wait; the action registry is read-only once built (patch 0013, emulator 1.5.58-cb.0687dfa9b699) (#3100).
 - CI: the slowest jobs are split by measured time (Cloud SQL compat 36 → 48 parts, local AI 10 → 13, macOS/Linux test/repo race parts 4 → 7), so no job runs over 12 minutes (#3114).

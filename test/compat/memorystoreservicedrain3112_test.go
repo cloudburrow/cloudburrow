@@ -4,6 +4,8 @@ package compat
 
 import (
 	"bytes"
+	"crypto/tls"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -88,6 +90,7 @@ func TestValkeyReplacedNodeClusterIPDrains3112(t *testing.T) {
 	if len(before) != 2 {
 		t.Fatalf("CLUSTER NODES before = %v", before)
 	}
+	oldAddrs := clusterSlotAddrs(t, h, rc)
 
 	// The nodes' Services: name, cluster IP and port.
 	type service struct{ ip, port string }
@@ -215,5 +218,121 @@ func TestValkeyReplacedNodeClusterIPDrains3112(t *testing.T) {
 			}
 		}
 	}
-	clusterKeys(t, h, rc, "vsd", 10, false)
+	readBackAfterDrains(t, h, rc, net.JoinHostPort(ep.GetAddress(), strconv.Itoa(int(ep.GetPort()))), nil, "vsd", 10, before, oldAddrs)
+}
+
+// clusterSlotAddrs is the host addresses of every node CLUSTER SLOTS
+// names, primaries and replicas.
+func clusterSlotAddrs(t *testing.T, h *Harness, rc *redis.ClusterClient) map[string]bool {
+	t.Helper()
+	slots, err := rc.ClusterSlots(h.Context()).Result()
+	if err != nil {
+		t.Fatalf("CLUSTER SLOTS: %v", err)
+	}
+	out := map[string]bool{}
+	for _, s := range slots {
+		for _, n := range s.Nodes {
+			out[n.Addr] = true
+		}
+	}
+	if len(out) == 0 {
+		t.Fatalf("CLUSTER SLOTS names no node: %v", slots)
+	}
+	return out
+}
+
+// readBackAfterDrains reads back, once every replaced node's drain has
+// ended, the n keys prefix-0... that rc wrote before the change (#3151).
+//
+// rc is the host's cluster client, seeded with the discovery endpoint
+// alone (discovery) and not used since before the change, so its slot map
+// still names the replaced nodes' host addresses (old), which refuse
+// connections once their drains have ended. Google documents this
+// window: "If the client tries to reach a removed node after the drain
+// period, then the attempt fails. This failure triggers a node topology
+// refresh on the connecting client so that it learns about the replica
+// change" (About maintenance,
+// https://docs.cloud.google.com/memorystore/docs/valkey/about-maintenance),
+// and clients are to "use the Memorystore for Valkey discovery endpoint to
+// perform node discovery" (General best practices,
+// https://docs.cloud.google.com/memorystore/docs/valkey/general-best-practices;
+// both re-read 2026-12-17). go-redis (v9.23.0, osscluster.go) does not
+// reload its map on a refused dial: a read with a map older than
+// ClusterStateReloadInterval (60 s) starts a reload in the background and
+// is sent with the old map meanwhile, and that reload asks the addresses
+// the map holds (the replaced nodes') before a later one falls back to
+// the seed. Whether the first read lands before or after the seed reload
+// is a race, which main run 50205610421 lost (#3151).
+//
+// So: the discovery endpoint answers CLUSTER SLOTS with none of the
+// replaced nodes' addresses; rc's reads may fail for up to 30 s, but only
+// with refused dials to a replaced node's address, while it refreshes;
+// then every key reads back, and CLUSTER NODES through rc names only nodes
+// that were not there before.
+func readBackAfterDrains(t *testing.T, h *Harness, rc *redis.ClusterClient, discovery string, tc *tls.Config, prefix string, n int, before, old map[string]bool) {
+	t.Helper()
+	oldPorts := map[string]bool{}
+	for a := range old {
+		if _, p, err := net.SplitHostPort(a); err == nil {
+			oldPorts[p] = true
+		}
+	}
+	opts := &redis.Options{Addr: discovery, MaxRetries: -1, DialTimeout: 5 * time.Second, ReadTimeout: 5 * time.Second, PoolSize: 1}
+	if tc != nil {
+		opts.TLSConfig = tc.Clone()
+	}
+	dc := redis.NewClient(opts)
+	defer dc.Close()
+	slots, err := dc.ClusterSlots(h.Context()).Result()
+	if err != nil {
+		t.Fatalf("CLUSTER SLOTS through the discovery endpoint %s after the drains: %v", discovery, err)
+	}
+	covered := 0
+	for _, s := range slots {
+		covered += s.End - s.Start + 1
+		for _, nd := range s.Nodes {
+			if _, p, _ := net.SplitHostPort(nd.Addr); old[nd.Addr] || oldPorts[p] {
+				t.Errorf("CLUSTER SLOTS through the discovery endpoint after the drains names replaced node %s: %v", nd.Addr, slots)
+			}
+		}
+	}
+	if covered != 16384 {
+		t.Errorf("CLUSTER SLOTS through the discovery endpoint after the drains covers %d slots, want 16384: %v", covered, slots)
+	}
+
+	k := prefix + "-0"
+	start, failed := time.Now(), 0
+	for deadline := start.Add(30 * time.Second); ; time.Sleep(time.Second) {
+		v, err := rc.Get(h.Context(), k).Result()
+		if err == nil {
+			if v != "0" {
+				t.Fatalf("GET %s after the drains = %q, want 0", k, v)
+			}
+			break
+		}
+		var op *net.OpError
+		port := ""
+		if errors.As(err, &op) && op.Op == "dial" && op.Addr != nil {
+			_, port, _ = net.SplitHostPort(op.Addr.String())
+		}
+		if !oldPorts[port] {
+			t.Fatalf("GET %s after the drains: %v; want the value, or a refused dial to a replaced node's address (%v) until the client refreshes", k, err, old)
+		}
+		failed++
+		if time.Now().After(deadline) {
+			t.Fatalf("GET %s after the drains still dials a replaced node after %s (%d reads): %v; the client never refreshed through the discovery endpoint", k, time.Since(start).Round(time.Second), failed, err)
+		}
+	}
+	t.Logf("after the drains, the host client read %s in %s, after %d failed reads (each of go-redis's own up to %d tries): it refreshed its slot map through the discovery endpoint",
+		k, time.Since(start).Round(time.Millisecond), failed, rc.Options().MaxRedirects+1)
+	clusterKeys(t, h, rc, prefix, n, false)
+	after := clusterNodeIDs(h, rc)
+	if len(after) != len(before) {
+		t.Errorf("CLUSTER NODES through the host client after the drains = %v, want %d nodes", after, len(before))
+	}
+	for id := range after {
+		if before[id] {
+			t.Errorf("CLUSTER NODES through the host client after the drains names node %s from before the change: %v", id, after)
+		}
+	}
 }
