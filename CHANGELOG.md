@@ -1041,6 +1041,8 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Spanner emulator: an instance no longer vanishes from a long-running query-statistics wait; the action registry is read-only once built (patch 0013, emulator 1.5.58-cb.0687dfa9b699) (#3100).
+- CI: the slowest jobs are split by measured time (Cloud SQL compat 36 → 48 parts, local AI 10 → 13, macOS/Linux test/repo race parts 4 → 7), so no job runs over 12 minutes (#3114).
 - Memorystore cluster mode with in-transit encryption: while a replaced node drains, the node its address
   leads to presents a certificate that also names the old node's cluster IP and Service names, so a client
   that verifies the server's name connects; the names are dropped when the drain ends (#3138).

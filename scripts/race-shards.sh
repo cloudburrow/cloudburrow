@@ -36,7 +36,7 @@
 # (go test -c -race, the race-binaries job) and both run it, named by
 # CLI_RACE_TEST, from cmd/cloudburrow. Without CLI_RACE_TEST they run go
 # test -race with the half's -run. test/repo, the repository's checks,
-# is in RACE_REPO_PARTS parts of its own, repo-1 to repo-4: alone it took
+# is in RACE_REPO_PARTS parts of its own, repo-1 to repo-7: alone it took
 # 708 s of rest-1's go test on macos-latest (main run 47374693358, which
 # cancelled the job at its 15 minutes, every package passed; 650 s and
 # 643 s in 47239808392 and 47303490173), up from the 302 it weighed in
@@ -46,7 +46,17 @@
 # 1.25 times that on ubuntu-latest and 2.2 on macos-latest, from main run
 # 49063106371's repo parts), longest first to the lightest part, and
 # those with no weight by a hash of their name (repo-tests;
-# TestRaceShardsSplitTheRepoTestsOnce). The other packages are split over
+# TestRaceShardsSplitTheRepoTestsOnce). #3114 (2026-12-17): four parts
+# took repo-2 on macos-latest to 12.6 to 14.3 minutes in four main runs
+# (50096994316's go test 714 s; 630 to 657 s in 49995044167, 50040287564
+# and 50075765438), mostly TestAuthProxiesAndConnectorsOptOutOfTelemetry
+# (141 s, no weight, so hashed into repo-2) and other unweighed tests.
+# Every test of 1.5 s or more in a go test -race -json run of main
+# 170739ca5 on an M-series Mac (912 s in all; macos-latest took 2.4 to
+# 2.8 times a part's local seconds in those runs) is weighed now, at the
+# larger of that run and its earlier weight: 915 s in seven parts is at
+# most 141 s a part (183 at five, 153 at six), about 400 s on
+# macos-latest. The other packages are split over
 # RACE_REST_PARTS parts by their measured seconds (RACE_WEIGHTS, each
 # package's longest on macos-latest in main runs 47239808392, 47303490173
 # and 47374693358, raised to its longest in 47667083504, 47692260063,
@@ -59,7 +69,7 @@ set -eu
 
 RACE_REST_PARTS=7
 RACE_CLI_PARTS=2
-RACE_REPO_PARTS=4
+RACE_REPO_PARTS=7
 # vertexai's wasm tests, in two parts (#2621): on an M-series Mac under
 # -race TestSpeechBatchRecognize took 75 s, TestDocumentAIBatchShards 45
 # and TestRecognize 30; the three in one part ran 471 s on macos-latest
@@ -104,54 +114,80 @@ RACE_WEIGHTS='./internal/netfwd 144
 ./internal/metadata 7
 ./internal/service/redisadmin 7
 ./internal/transport/grpc 7'
-RACE_REPO_WEIGHTS='TestAlloyDBVersionsCoverTheTests 29
-TestNothingAcceptsOracleInstantClientTerms 27
+RACE_REPO_WEIGHTS='TestAuthProxiesAndConnectorsOptOutOfTelemetry 141
+TestEveryPartThatBootsAVMLoadsTheVMImages 49
+TestNoJobFetchesFromMavenCentralBeyondItsCache 45
+TestCIStepsServicesListEachServiceOnce 31
+TestTestImagesArePrebuiltAndLoaded 31
+TestAlloyDBVersionsCoverTheTests 29
+TestNothingAcceptsOracleInstantClientTerms 28
 TestUnverifiedMarkersAreDated 27
 TestDocsDoNotDenyVerifiedFeatures 26
-TestNoFakeGCSServerReferences 24
+TestNoFakeGCSServerReferences 25
+TestCompatPartsFitTheirShardsTime 24
+TestCompatPartsSplitEachShardOnce 22
 TestWatchdogStopsAHungStep2620 22
-TestCompatPartsSplitEachShardOnce 19
-TestCIStepsServicesListEachServiceOnce 18
-TestNothingAcceptsTheGatedModelLicences 15
+TestFetchArtifactWaitsOutTheRateLimit 20
+TestResultsTokenIsDroppedBeforeTests 18
 TestNothingAcceptsTheAlloyDBOmniTerms 15
+TestNothingAcceptsTheGatedModelLicences 15
 TestRaceShardsRunEveryPackageOnce 15
-TestImageBuildsReachTheCagesRelay 12
-TestOfficialClientsGoThroughLocalclient 12
+TestCompatVMShardsSplitTheServedShard 13
+TestImageBuildsReachTheCagesRelay 13
+TestNoJobFetchesFromApacheBeyondItsCache 13
 TestFetchURLGivesUpOnAStalledServer 12
-TestCompatVMShardsSplitTheServedShard 12
+TestOfficialClientsGoThroughLocalclient 12
 TestEveryAlloyDBPartLoadsItsTestsVersions 11
-TestVetWarmGroupsCoverEveryDependencyOnce 10
+TestFetchArtifactGivesUpOnAStalledBlob 11
+TestSpannerEmulatorFetch 11
 TestFetchArtifactGivesUpOnAStalledAPI 10
-TestFetchArtifactGivesUpOnAStalledBlob 9
+TestVetWarmGroupsCoverEveryDependencyOnce 10
 TestBoundedEndsAStalledCommand 9
+TestCIJobDurationsFailsWhenTheRateLimitOutlastsItsBound 9
+TestBoundedRateLimitedReleaseViewIsNotNotFound 8
+TestFetchArtifactThroughTheResultsService 8
 TestONNXPackages 8
-TestEveryHostListenerTakesItsPortFromTheRange 7
+TestBoundedWaitsOutTheRateLimit 7
 TestCLILicencesComplete 7
-TestEveryHTTPListenerIsGuarded 6
+TestEveryHostListenerTakesItsPortFromTheRange 7
+TestFetchArtifactGlobGetsEveryMatchWhileTheListMoves 7
+TestOSVMirrorUploadWaitsOutTheRateLimit 7
+TestCIJobDurationsWaitsOutTheRateLimit 6
 TestEveryForwardAndPublishTakesItsPortFromTheRange 6
+TestEveryHTTPListenerIsGuarded 6
+TestFetchArtifactGlobGetsEveryMatchWhenAnOverwriteMovesRows 6
+TestFetchArtifactWaitsForTheRateLimitReset 6
 TestNightlyRangerPartsGetTheImage 6
-TestRaceWarmGroupsCoverEveryDependencyOnce 6
 TestNoLibraryListensOnAPortOfItsOwn 6
+TestRaceWarmGroupsCoverEveryDependencyOnce 6
+TestCompatTestsSkipWhereTheirEndpointsAreNotServed 5
 TestFetchArtifactStopsAtSetupDeadline 5
 TestNightlyPrebuildsAreCachedAndShared 5
-TestCompatTestsSkipWhereTheirEndpointsAreNotServed 5
-TestCompatShardsAreComplete 4
-TestFetchURLGivesUpAtItsWholeBound 4
-TestNoticeNamesMPLModules 4
 TestArm64WorkflowRunsCheckUpAndACompatSubset 4
+TestCompatShardsAreComplete 4
+TestFetchArtifactRerequestsACrawlingRange 4
+TestFetchURLGivesUpAtItsWholeBound 4
+TestGhAPIIsPOSIX 4
+TestNoticeNamesMPLModules 4
+TestAlloyDBImagesFailLoudly 3
+TestCompatBrowserTestsRunWhereTheirServicesAre 3
+TestCompatCleanupsDoNotUseACancelledContext 3
+TestCompatConnectorListenersReadInOnePlace 3
+TestCompatGKEShardsSplitTheKubernetesEngineTests 3
+TestCompatTerraformTestsTakeAContextPerCall 3
+TestDataflowPartModulesMatchTheTests 3
 TestDataflowPartModulesShell 3
 TestDocsPinTheLatestRelease 3
-TestCompatBrowserTestsRunWhereTheirServicesAre 3
-TestCompatGKEShardsSplitTheKubernetesEngineTests 3
-TestDataflowPartModulesMatchTheTests 3
+TestEveryOnDemandGroupHasAnOfflineRun2696 3
+TestFetchArtifactGlobFailsWhenAMatchFails 3
 TestFunctionsWorkflowRunsTheGatedTests 3
-TestCompatTerraformTestsTakeAContextPerCall 3
-TestAlloyDBImagesFailLoudly 3
-TestCompatCleanupsDoNotUseACancelledContext 3
-TestEveryAlloyDBWorkflowLoadsTheImages 2
 TestBuildJobsCompileBesideTheEmbeddedJob 2
-TestVerifyLocalInstanceNamesFit 2
+TestCIJobTrendFailsAJobOverTheLimitInEveryRun 2
+TestCloudSQLMLImagesLoadSideBySide2620 2
+TestDebianSourcesFetchesAndChecks 2
+TestEveryAlloyDBWorkflowLoadsTheImages 2
 TestLinuxBinariesNeverImportPurego 2
+TestVerifyLocalInstanceNamesFit 2
 TestVerifyLocalRefusesBeforeStarting 2'
 
 list() {

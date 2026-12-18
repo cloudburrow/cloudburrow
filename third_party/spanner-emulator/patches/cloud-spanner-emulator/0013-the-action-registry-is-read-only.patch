@@ -1,0 +1,237 @@
+CloudBurrow patch 13 to the Cloud Spanner emulator v1.5.58
+(GoogleCloudPlatform/cloud-spanner-emulator, commit
+a081a7e71aba5f4d05fc8c6b21ef1a269dcbac28, Apache-2.0). It applies after
+0012 (it fixes a race 0009 exposed).
+
+Upstream files: backend/actions/{manager.h,manager.cc},
+backend/transaction/read_write_transaction_test.cc.
+
+Why (cloudburrow/cloudburrow#3100): a database's read-write transactions
+share its schema's ActionRegistry, and since 0009 (row and range locks)
+they run concurrently. ActionRegistry::ExecuteValidators, ExecuteEffectors,
+ExecuteModifiers and ExecuteVerifiers looked a table's actions up with
+operator[], which inserts an empty entry for a table that has none of that
+kind: the registry is built from the schema's public tables only, so the
+first write after a schema change to an index's data table or a change
+stream's partition table inserted into a shared absl::flat_hash_map. Two
+transactions doing so at once raced, and a rehash freed the slots the other
+was writing. Two change streams created by one DDL batch (compat test
+TestSpannerFGACGaps2694's database) have churning threads that wake
+together 20 seconds later and each write their partition table for the
+first time: in CI the emulator aborted then ("malloc(): unaligned tcache
+chunk detected", runs 49563218583 and 50040287564) and its databases were
+lost. Reproduced locally (several databases with ten change streams each):
+"double free or corruption (out)" in
+raw_hash_set::GrowToNextCapacityAndPrepareInsert under
+ActionRegistry::ExecuteValidators, from
+ChangeStreamPartitionChurner::SplitPartition.
+
+The Execute methods are now const and look actions up with find: a table
+without an entry has no actions of that kind, as before, and a built
+registry is never modified. ExecuteEvaluatedKeyEffectors already checked
+with find before its operator[], and now uses the iterator.
+
+Tests: read_write_transaction_test's
+ConcurrentFirstWritesOnlyReadTheActions (the patch-tests stage), and
+CloudBurrow's compat test TestSpannerChangeStreamsChurnTogether3100.
+
+diff --git a/backend/actions/manager.cc b/backend/actions/manager.cc
+index 45c424e..a8ee364 100644
+--- a/backend/actions/manager.cc
++++ b/backend/actions/manager.cc
+@@ -87,19 +87,38 @@ class RootPlacementTableValidator : public Validator {
+   std::string table_name_;
+ };
+ 
++// CloudBurrow (#3100): the actions registered for a table, or null when it
++// has none. A schema's registry is shared by every read-write transaction on
++// it, and since 0009 they run concurrently, so once built it is only read:
++// operator[] inserted an empty entry the first time a table with no actions
++// of a kind was written (an index's data table, a change stream's partition
++// table), racing the lookups and inserts of other transactions (a concurrent
++// rehash freed the table another was writing: "double free or corruption",
++// the emulator aborted and its databases were lost).
++template <typename Map>
++const typename Map::mapped_type* ActionsOf(const Map& map,
++                                           const typename Map::key_type& key) {
++  auto it = map.find(key);
++  return it == map.end() ? nullptr : &it->second;
++}
++
+ }  // namespace
+ 
+ absl::Status ActionRegistry::ExecuteValidators(const ActionContext* ctx,
+-                                               const WriteOp& op) {
+-  for (auto& validator : table_validators_[TableOf(op)]) {
++                                               const WriteOp& op) const {
++  const auto* validators = ActionsOf(table_validators_, TableOf(op));
++  if (validators == nullptr) return absl::OkStatus();
++  for (const auto& validator : *validators) {
+     GOOGLESQL_RETURN_IF_ERROR(validator->Validate(ctx, op));
+   }
+   return absl::OkStatus();
+ }
+ 
+ absl::Status ActionRegistry::ExecuteEffectors(const ActionContext* ctx,
+-                                              const WriteOp& op) {
+-  for (auto& effector : table_effectors_[TableOf(op)]) {
++                                              const WriteOp& op) const {
++  const auto* effectors = ActionsOf(table_effectors_, TableOf(op));
++  if (effectors == nullptr) return absl::OkStatus();
++  for (const auto& effector : *effectors) {
+     GOOGLESQL_RETURN_IF_ERROR(effector->Effect(ctx, op));
+   }
+   return absl::OkStatus();
+@@ -108,28 +127,29 @@ absl::Status ActionRegistry::ExecuteEffectors(const ActionContext* ctx,
+ absl::Status ActionRegistry::ExecuteEvaluatedKeyEffectors(
+     const MutationOp& op,
+     std::vector<std::vector<googlesql::Value>>* evaluated_values,
+-    std::vector<const Column*>* columns_with_evaluated_values) {
+-  if (table_evaluated_key_effectors_.find(op.table) ==
+-      table_evaluated_key_effectors_.end()) {
+-    return absl::OkStatus();
+-  }
+-
+-  GOOGLESQL_RETURN_IF_ERROR(table_evaluated_key_effectors_[op.table]->Effect(
+-      op, evaluated_values, columns_with_evaluated_values));
++    std::vector<const Column*>* columns_with_evaluated_values) const {
++  const auto* effector = ActionsOf(table_evaluated_key_effectors_, op.table);
++  if (effector == nullptr) return absl::OkStatus();
++  GOOGLESQL_RETURN_IF_ERROR((*effector)->Effect(op, evaluated_values,
++                                                columns_with_evaluated_values));
+   return absl::OkStatus();
+ }
+ 
+ absl::Status ActionRegistry::ExecuteModifiers(const ActionContext* ctx,
+-                                              const WriteOp& op) {
+-  for (auto& modifier : table_modifiers_[TableOf(op)]) {
++                                              const WriteOp& op) const {
++  const auto* modifiers = ActionsOf(table_modifiers_, TableOf(op));
++  if (modifiers == nullptr) return absl::OkStatus();
++  for (const auto& modifier : *modifiers) {
+     GOOGLESQL_RETURN_IF_ERROR(modifier->Modify(ctx, op));
+   }
+   return absl::OkStatus();
+ }
+ 
+ absl::Status ActionRegistry::ExecuteVerifiers(const ActionContext* ctx,
+-                                              const WriteOp& op) {
+-  for (auto& verifier : table_verifiers_[TableOf(op)]) {
++                                              const WriteOp& op) const {
++  const auto* verifiers = ActionsOf(table_verifiers_, TableOf(op));
++  if (verifiers == nullptr) return absl::OkStatus();
++  for (const auto& verifier : *verifiers) {
+     GOOGLESQL_RETURN_IF_ERROR(verifier->Verify(ctx, op));
+   }
+   return absl::OkStatus();
+diff --git a/backend/actions/manager.h b/backend/actions/manager.h
+index cc51518..735b9bc 100644
+--- a/backend/actions/manager.h
++++ b/backend/actions/manager.h
+@@ -48,7 +48,9 @@ namespace backend {
+ // ActionRegistry is a collection of actions for a given schema.
+ //
+ // Transactions use this registry for constraint checking the writes to a
+-// database.
++// database. CloudBurrow (#3100): read-write transactions on a database run
++// concurrently and share it, so once built it is never modified (the Execute
++// methods are const).
+ class ActionRegistry {
+  public:
+   explicit ActionRegistry(const Schema* schema,
+@@ -56,22 +58,26 @@ class ActionRegistry {
+                           googlesql::TypeFactory* type_factory);
+ 
+   // Executes the list of validators that apply to the given operation.
+-  absl::Status ExecuteValidators(const ActionContext* ctx, const WriteOp& op);
++  absl::Status ExecuteValidators(const ActionContext* ctx,
++                                 const WriteOp& op) const;
+ 
+   // Executes the list of effectors that apply to the given operation.
+-  absl::Status ExecuteEffectors(const ActionContext* ctx, const WriteOp& op);
++  absl::Status ExecuteEffectors(const ActionContext* ctx,
++                                const WriteOp& op) const;
+ 
+   // Executes the evaluated key effector that applies to the given mutation op.
+   absl::Status ExecuteEvaluatedKeyEffectors(
+       const MutationOp& op,
+       std::vector<std::vector<googlesql::Value>>* evaluated_values,
+-      std::vector<const Column*>* columns_with_evaluated_values);
++      std::vector<const Column*>* columns_with_evaluated_values) const;
+ 
+   // Executes the list of modifiers that apply to the given operation.
+-  absl::Status ExecuteModifiers(const ActionContext* ctx, const WriteOp& op);
++  absl::Status ExecuteModifiers(const ActionContext* ctx,
++                                const WriteOp& op) const;
+ 
+   // Executes the list of verifiers that apply to the given operation.
+-  absl::Status ExecuteVerifiers(const ActionContext* ctx, const WriteOp& op);
++  absl::Status ExecuteVerifiers(const ActionContext* ctx,
++                                const WriteOp& op) const;
+ 
+  private:
+   // Initialize the validators, effectors, modifiers and verifiers for each
+diff --git a/backend/transaction/read_write_transaction_test.cc b/backend/transaction/read_write_transaction_test.cc
+index c141f09..4876e19 100644
+--- a/backend/transaction/read_write_transaction_test.cc
++++ b/backend/transaction/read_write_transaction_test.cc
+@@ -16,6 +16,8 @@
+ 
+ #include "backend/transaction/read_write_transaction.h"
+ 
++#include <atomic>
++#include <cstdint>
+ #include <functional>
+ #include <memory>
+ #include <string>
+@@ -190,6 +192,50 @@ TEST_F(ReadWriteTransactionTest, CanReadAfterFlush) {
+                                 {Int64(3), String("value3")}}));
+ }
+ 
++// CloudBurrow (#3100): read-write transactions on a database run concurrently
++// (0009) and share its schema's action registry. The first writes after a
++// schema change of a table with no actions of a kind (here the index's data
++// table, as a change stream's partition table when its churning threads first
++// churn together) only read the registry: they inserted its entry, racing
++// each other ("double free or corruption", and the emulator aborted).
++TEST_F(ReadWriteTransactionTest, ConcurrentFirstWritesOnlyReadTheActions) {
++  constexpr int kThreads = 8;
++  constexpr int kRounds = 100;
++  for (int round = 0; round < kRounds; ++round) {
++    // A new registry, as each schema change builds.
++    action_manager_->AddActionsForSchema(
++        versioned_catalog_->GetSchema(absl::InfiniteFuture()),
++        /*function_catalog=*/nullptr, type_factory_.get());
++    std::atomic<int> ready = 0;
++    std::vector<absl::Status> statuses(kThreads);
++    std::vector<std::thread> threads;
++    for (int i = 0; i < kThreads; ++i) {
++      threads.emplace_back([&, i] {
++        std::unique_ptr<ReadWriteTransaction> txn =
++            CreateReadWriteTransaction();
++        int64_t key = int64_t{round} * kThreads + i;
++        Mutation m;
++        m.AddWriteOp(MutationOpType::kInsert, "test_table",
++                     {"int64_col", "string_col"},
++                     {{Int64(key), String(std::to_string(key))}});
++        ready.fetch_add(1);
++        while (ready.load() < kThreads) {
++        }
++        absl::Status status = txn->Write(m);
++        if (status.ok()) status = txn->Commit();
++        statuses[i] = status;
++      });
++    }
++    for (std::thread& thread : threads) thread.join();
++    for (const absl::Status& status : statuses) {
++      GOOGLESQL_EXPECT_OK(status);
++    }
++  }
++  EXPECT_THAT(ReadAll(CreateReadWriteTransaction().get(), {"int64_col"}),
++              googlesql_base::testing::IsOkAndHolds(
++                  testing::SizeIs(kThreads * kRounds)));
++}
++
+ TEST_F(ReadWriteTransactionTest, ReadEmptyDatabase) {
+   auto txn1 = CreateReadWriteTransaction();
+   EXPECT_THAT(ReadAll(txn1.get(), {"int64_col", "string_col"}),
