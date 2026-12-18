@@ -105,7 +105,11 @@ Google's per-project, per-minute quotas are enforced: 1,800 render requests
 (`Get*`, `List*`) and 1,200 write requests (`Create*`, `Update*`,
 `Delete*`). A call past one is `RESOURCE_EXHAUSTED` (HTTP 429) with Google's
 "Quota exceeded for quota metric ..." text and a `RATE_LIMIT_EXCEEDED`
-`ErrorInfo`. Change them for every project in the configuration file,
+`ErrorInfo`. A minute is Google's rolling window: it resets one minute
+after the project's first request, not at the clock's whole minute
+("For per-minute quotas, the time period resets one minute after your first
+request in a rolling window.", <https://docs.cloud.google.com/docs/quotas/overview>; #3220).
+Change them for every project in the configuration file,
 
 ```json
 { "requestQuotas": { "parametermanager.googleapis.com/read_requests": 600 } }

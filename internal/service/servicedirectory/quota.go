@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/quotalimit"
+	"github.com/cloudburrow/cloudburrow/internal/ratequota"
 )
 
 // Quotas (#2357 round 4). Google's quotas page
@@ -210,35 +210,29 @@ var (
 // rateKey is one project's region's minute of a rate quota.
 type rateKey struct{ quota, project, region string }
 
-type rateWindow struct {
-	minute time.Time
-	used   int64
-}
-
 // chargeRate counts one call to rate quota id in project's region, and
-// refuses it past the minute's value. The minute is the calendar minute,
-// as Google's per-minute quotas refill.
+// refuses it past the minute's value. The minute is Google's rolling
+// window, starting at the first request (ratequota.Window, #3220).
 func (s *Server) chargeRate(id, project, region string) error {
 	v := limit(project, id, region)
 	if v < 0 {
 		return nil
 	}
-	minute := s.now().Truncate(time.Minute)
+	now := s.now()
 	k := rateKey{id, s.number(project), region}
 	s.rateMu.Lock()
 	defer s.rateMu.Unlock()
 	if s.rates == nil {
-		s.rates = map[rateKey]*rateWindow{}
+		s.rates = map[rateKey]*ratequota.Window{}
 	}
 	w := s.rates[k]
-	if w == nil || !w.minute.Equal(minute) {
-		w = &rateWindow{minute: minute}
+	if w == nil {
+		w = &ratequota.Window{}
 		s.rates[k] = w
 	}
-	if w.used >= v {
+	if !w.Take(now, v) {
 		return s.quotaExceeded(id, project, region, v)
 	}
-	w.used++
 	return nil
 }
 
