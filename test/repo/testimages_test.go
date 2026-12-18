@@ -253,6 +253,7 @@ func TestTestImagesArePrebuiltAndLoaded(t *testing.T) {
 		{"ci.yml", map[string]string{
 			"compat":   "Start an instance and run the compatibility suite",
 			"compat-b": "Start an instance and run the compatibility suite",
+			"compat-c": "Start an instance and run the compatibility suite",
 		}, "ci-green", true},
 		{"nightly-sql-ephemeral.yml", map[string]string{
 			"sql-ephemeral": "Start an ephemeral instance and run the part's Cloud SQL tests",

@@ -104,7 +104,7 @@ func TestTestStepsEndBeforeTheJobTimeout2620(t *testing.T) {
 			uses := strings.Contains(body, "watchdog_start") || strings.Contains(body, `"$(left)"`) ||
 				strings.Contains(body, "left() {") || strings.Contains(body, "PART_DEADLINE")
 			if strings.Contains(body, "    steps: *compat-steps") {
-				// ci.yml's compat-b: compat's steps, by alias, so compat's
+				// ci.yml's compat-b and compat-c: compat's steps, by alias, so compat's
 				// deadlines, which hold only with compat's timeout.
 				if file != "ci.yml" || timeoutLine.FindString(body) != timeoutLine.FindString(jobs["compat"]) {
 					t.Errorf("%s's %s job runs compat's steps with another timeout-minutes than compat's", file, id)

@@ -180,10 +180,10 @@ func jobMatrix(t *testing.T, bash, file, body string, wf workflowFile, jobName s
 		return nil
 	}
 	// ci.yml's compat-retry runs the parts compat-refused lists (#2902):
-	// any part of the compat and compat-b jobs' matrices.
+	// any part of the compat jobs' matrices.
 	if file == "ci.yml" && m[1] == "compat-refused" && m[2] == "matrix" {
 		var all []compatMatrixEntry
-		for _, j := range []string{"compat", "compat-b"} {
+		for _, j := range compatJobs {
 			all = append(all, jobMatrix(t, bash, file, body, wf, j, wf.Jobs[j].Strategy.Matrix)...)
 		}
 		return all

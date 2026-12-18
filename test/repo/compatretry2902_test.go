@@ -95,15 +95,15 @@ func TestCompatRetryTakesOnlyRefusedParts2902(t *testing.T) {
 		t.Fatal("ci.yml has no compat, compat-refused or compat-retry job")
 	}
 
-	// compat-refused runs after both halves of the compat matrix, and
+	// compat-refused runs after every compat job's matrix, and
 	// reads only the refused parts' artifacts.
 	rn := jobNeeds(t, refused, "compat-refused")
-	for _, want := range []string{"compat", "compat-b"} {
+	for _, want := range compatJobs {
 		if !slices.Contains(rn, want) {
 			t.Errorf("compat-refused does not need %s: %v", want, rn)
 		}
 	}
-	if s := stepString(refused, "if"); !strings.Contains(s, "!cancelled()") || !strings.Contains(s, "needs.compat.result != 'skipped' || needs.compat-b.result != 'skipped'") {
+	if s := stepString(refused, "if"); !strings.Contains(s, "!cancelled()") || !strings.Contains(s, compatJobsRan) {
 		t.Errorf("compat-refused does not run whenever a compat job ran: if %q", s)
 	}
 	var downloads, lists int
@@ -130,7 +130,7 @@ func TestCompatRetryTakesOnlyRefusedParts2902(t *testing.T) {
 	// its matrix is compat-refused's alone, run only when a part was
 	// refused.
 	tn := jobNeeds(t, retry, "compat-retry")
-	for _, want := range append(jobNeeds(t, compat, "compat"), "compat", "compat-b", "compat-refused") {
+	for _, want := range append(append(jobNeeds(t, compat, "compat"), compatJobs...), "compat-refused") {
 		if !slices.Contains(tn, want) {
 			t.Errorf("compat-retry does not need %s: %v", want, tn)
 		}
