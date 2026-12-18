@@ -272,3 +272,53 @@ func TestRunDrainsInFlightWork(t *testing.T) {
 		t.Error("Run returned while a handler was still running")
 	}
 }
+
+// AfterAt arms an absolute deadline: it fires at once when the deadline
+// has passed, and an Advance landing after the caller computed the
+// deadline does not move it, as After(deadline.Sub(Now())) would (#3205).
+func TestFakeClockAfterAtIsAbsolute(t *testing.T) {
+	c := NewFakeClock(start())
+	due := start().Add(time.Hour)
+
+	select {
+	case <-c.AfterAt(start()):
+	default:
+		t.Fatal("AfterAt(now) did not fire at once")
+	}
+
+	// The caller reads now, then an Advance lands before it arms.
+	relative := due.Sub(c.Now())
+	c.Advance(30 * time.Minute)
+	late := c.After(relative)
+	abs := At(c, due)
+	if !c.HasWaiterAt(due) {
+		t.Fatal("At did not arm the deadline itself")
+	}
+	c.Advance(30 * time.Minute)
+	select {
+	case <-abs:
+	default:
+		t.Fatal("At did not fire at its deadline")
+	}
+	select {
+	case <-late:
+		t.Fatal("the relative timer fired at the deadline; this test no longer shows the race")
+	default:
+	}
+
+	// A deadline already behind the clock fires at once through At.
+	select {
+	case <-At(c, start()):
+	default:
+		t.Fatal("At(past) did not fire at once")
+	}
+}
+
+// At on a clock without AfterAt falls back to After from its Now.
+func TestAtOnAPlainClock(t *testing.T) {
+	select {
+	case <-At(RealClock{}, time.Now().Add(-time.Second)):
+	case <-time.After(3 * time.Second):
+		t.Fatal("At(past) on the real clock did not fire")
+	}
+}

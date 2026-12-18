@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -70,6 +71,59 @@ func TestSecretExpiresOnTheStoreClock(t *testing.T) {
 	})
 	_, err = g.GetSecret(ctx, &secretmanagerpb.GetSecretRequest{Name: "projects/demo/secrets/short"})
 	wantGRPCCode(t, err, codes.NotFound)
+}
+
+// stepClock moves its FakeClock forward by step the first time a timer is
+// armed, before arming it: a test's Advance landing between Run's read of
+// the time and its timer (#3205).
+type stepClock struct {
+	*sched.FakeClock
+	step time.Duration
+	once sync.Once
+}
+
+func (c *stepClock) jump() { c.once.Do(func() { c.FakeClock.Advance(c.step) }) }
+
+func (c *stepClock) After(d time.Duration) <-chan time.Time {
+	c.jump()
+	return c.FakeClock.After(d)
+}
+
+func (c *stepClock) AfterAt(deadline time.Time) <-chan time.Time {
+	c.jump()
+	return c.FakeClock.AfterAt(deadline)
+}
+
+// Run still deletes a secret at its expire_time when the clock reaches
+// that time while Run is arming its timer. It used to arm now+(expire-
+// then), past the expire_time by however far the clock had moved, and the
+// secret outlived its expire_time (#3205).
+func TestRunExpiresWhenTheClockMovesWhileArming(t *testing.T) {
+	t.Parallel()
+	db := store.NewMemory()
+	t.Cleanup(func() { _ = db.Close() })
+	clock := &stepClock{FakeClock: sched.NewFakeClock(fakeStart), step: time.Hour}
+	s := NewStoreOnClock(db, clock)
+	if _, err := s.CreateSecretExpiring("demo", "short", nil, nil, fakeStart.Add(time.Hour), ""); err != nil {
+		t.Fatal(err)
+	}
+	// Drop the creation's wake-up, so Run's first timer is the one it
+	// sleeps on rather than one a spurious wake-up replaces.
+	select {
+	case <-s.rearm:
+	default:
+	}
+	runCtx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); s.Run(runCtx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	waitFor(t, func() bool {
+		keys, _ := s.db.List("")
+		return len(keys) == 0
+	})
+	if now := clock.Now(); !now.Equal(fakeStart.Add(time.Hour)) {
+		t.Fatalf("clock = %s, want only the one step to %s", now, fakeStart.Add(time.Hour))
+	}
 }
 
 func waitFor(t *testing.T, cond func() bool) {
