@@ -1037,6 +1037,12 @@ had 1482 of its 1836 MB at 96 s and the last 350 MB took 327 s more, and sqlrepl
 SQL image loads of 122 and 239 MB took 150 and 99 s. That points at the runner's disk as much as
 at the network, so:
 
+- A stream takes a chunk by creating the chunk's claim file with the shell's noclobber (`O_EXCL`), so
+  of two streams at once exactly one gets it. It was `mkdir`, and Ubuntu 26.04's `mkdir` (uutils
+  coreutils 0.10.0) exits 0 for both of two concurrent `mkdir`s of one directory (16 of 1000 four-way
+  races in an `ubuntu:26.04` container; GNU `mkdir`, 0): two streams took one chunk, and PR #3152's
+  run 50217954600 fetched the crawling chunk of `TestFetchArtifactRerequestsACrawlingRange` a second
+  time at once and never reported the crawl (#3154; `TestFetchArtifactClaimsEachChunkOnce`).
 - A stream that finds no chunk left requests again the chunk that has been on its way longest, once
   it is past `FETCH_HEDGE_SECONDS` (20), as one try; the first whole copy wins and the other
   request is stopped. A crawling connection holds back one chunk, never the artifact
