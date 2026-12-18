@@ -57,17 +57,29 @@
 # larger of that run and its earlier weight: 915 s in seven parts is at
 # most 141 s a part (183 at five, 153 at six), about 400 s on
 # macos-latest. The other packages are split over
-# RACE_REST_PARTS parts by their measured seconds (RACE_WEIGHTS, each
-# package's longest on macos-latest in main runs 47239808392, 47303490173
-# and 47374693358, raised to its longest in 47667083504, 47692260063,
-# 47703074587 and 47715140373 where that is more; seven parts' worth of
-# packages in four had rest-4 at 13.4 minutes in run 46314075305, so six
-# then, and seven since rest-3 took 11.5 to 12.3 minutes on macOS in all
-# four of those runs, #2621), longest first to the lightest part, and
-# those with no weight by a hash of their path.
+# RACE_REST_PARTS parts by their weights (RACE_WEIGHTS), heaviest first
+# to the lightest part, and those with no weight by a hash of their path.
+# They were four until rest-4 took 13.4 minutes on macOS in run
+# 46314075305, six until rest-3 took 11.5 to 12.3 in four main runs
+# (#2621), and seven until rest-5 took 13.6 and 13.0 minutes on
+# macos-latest (main runs 50252123894 and 50255312386, #3174). rest-5's
+# tests were 200 s of its 11-minute go test, its slowest package 48 s:
+# a rest part's time is compiling and linking its race test binaries
+# (the runner showed 0.1 GiB free), so the weights since #3174 are a
+# package's estimated seconds on macos-latest with its build: 2 s a MB
+# of Go source in its test binary's dependencies that fewer than a tenth
+# of the rest packages share (compiled for it alone), 0.21 s a MB of all
+# its dependencies (the link) and a third of its longest test time in
+# main runs 50222639724, 50236691894, 50252123894 and 50255312386 (three
+# test binaries run at once), fitted to those runs' rest-1 to rest-7
+# step times (within a minute of each part's mean). Packages under 10 s
+# are hashed. Eight parts plan 365 to 374 s each, tools/coverage (174 MB
+# of dependencies) alone in rest-1, and about 7.5 minutes of go test at
+# most, 9 minutes a job; seven would plan up to 8 minutes of go test,
+# too near 12 at rest-5's 1.6 minutes of run-to-run spread.
 set -eu
 
-RACE_REST_PARTS=7
+RACE_REST_PARTS=8
 RACE_CLI_PARTS=2
 RACE_REPO_PARTS=7
 # vertexai's wasm tests, in two parts (#2621): on an M-series Mac under
@@ -77,43 +89,75 @@ RACE_REPO_PARTS=7
 VERTEXAI_WASM_1='TestSpeechBatchRecognize'
 VERTEXAI_WASM_2='TestDocumentAIBatchShards|TestRecognize'
 VERTEXAI_WASM_TESTS="^($VERTEXAI_WASM_1|$VERTEXAI_WASM_2)\$"
-RACE_WEIGHTS='./internal/netfwd 144
-./tools/coverage 103
-./internal/ocr 92
-./internal/modelgarden 82
-./internal/service/compute 49
-./test/install 48
-./third_party/aac-go 45
-./internal/sparkproc 43
-./internal/archtest 40
-./internal/gkelb 40
-./internal/adapter/run 39
-./internal/service/dataform 36
-./internal/service/resourcemanager 33
-./internal/service/storage 32
-./internal/service/kms 30
-./internal/service/alloydb 19
-./internal/supervisor 19
-./internal/pubsubfront 17
-./internal/service/datamigration 15
-./third_party/govpx/vp9hbd 15
-./internal/service/sqladmin 14
-./internal/service/workflows 14
-./internal/speaker 13
-./internal/osvscan 11
-./internal/bigtablefront 10
-./internal/firestoreadmin 10
-./third_party/zetasketch/hllplus 10
-./internal/service/managedkafka 9
-./internal/service/networkservices 9
-./internal/vmimages 9
-./internal/admin 8
-./internal/beamrun 7
-./internal/cluster 7
-./internal/console 7
-./internal/metadata 7
-./internal/service/redisadmin 7
-./internal/transport/grpc 7'
+RACE_WEIGHTS='./tools/coverage 367
+./internal/console 262
+./internal/service/compute 104
+./internal/marketplace 88
+./internal/service/alloydb 88
+./internal/service/sqladmin 84
+./internal/iameval 81
+./internal/bigtablefront 77
+./internal/service/storage 74
+./internal/adapter/run 73
+./internal/remotecompute 72
+./internal/netfwd 69
+./internal/service/redisadmin 67
+./internal/byoc/awsprov 58
+./internal/localclient 51
+./internal/bqiceberg 47
+./internal/service/resourcemanager 46
+./internal/ocr 45
+./internal/modelgarden 43
+./internal/gkelb 42
+./internal/service/networksecurity 39
+./internal/firestoreadmin 37
+./internal/service/gke 37
+./internal/service/managedkafka 37
+./internal/service/storage/storagev2pb 36
+./internal/spannerfront 34
+./internal/service/certificatemanager 33
+./internal/service/logging 33
+./internal/callfront 32
+./internal/service/storagejobs 32
+./internal/vmimages 32
+./internal/components 31
+./internal/service/backupdr 31
+./internal/service/datastream 31
+./internal/service/vpcaccess 30
+./internal/storageserver 30
+./internal/byoc/azureprov 28
+./internal/videodecode 28
+./test/install 27
+./internal/service/dataform 25
+./internal/poolstats 24
+./internal/service/kms 24
+./internal/sparkproc 23
+./test/tools/kindblock 22
+./internal/service/networkservices 21
+./internal/iamgate 20
+./internal/pubsubfront 20
+./tools/sampleimage 20
+./internal/kafkaconnectimage 19
+./test/sampleimage 19
+./internal/osvscan 18
+./internal/service/datamigration 16
+./internal/service/monitoring 16
+./tools/osvmirror 16
+./internal/admin 15
+./internal/cluster 15
+./internal/archtest 13
+./internal/service/dataproc 13
+./internal/service/tasks 13
+./internal/service/workflows 13
+./third_party/aac-go 13
+./tools/spannerlicences 13
+./tools/surface 13
+./internal/metadata 11
+./internal/service/dns 11
+./internal/service/scheduler 11
+./internal/service/dataplex 10
+./internal/service/filestore 10
+./internal/service/privateca 10'
 RACE_REPO_WEIGHTS='TestAuthProxiesAndConnectorsOptOutOfTelemetry 141
 TestEveryPartThatBootsAVMLoadsTheVMImages 49
 TestNoJobFetchesFromMavenCentralBeyondItsCache 45
