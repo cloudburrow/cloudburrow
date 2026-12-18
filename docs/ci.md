@@ -1152,6 +1152,31 @@ outlive setup. `test/repo/networkbounds_test.go` fails on a `curl` without `--ma
 outside `bounded.sh` or `timeout`; `test/repo/fetchstall_test.go` runs the three scripts against a
 server that accepts a connection and never answers, and against one that trickles.
 
+### Checkouts fetch everything in the retried fetch
+
+`actions/checkout` (v7.0.1) retries its `git fetch` (three tries, 10–20 s apart), its `git lfs
+fetch` and its default-branch lookup, and no other git call. With `sparse-checkout` and no
+`filter` it fetches with `--filter=blob:none`: the clone is partial, and `git checkout` then
+fetches the sparse set's blobs lazily from the promisor remote, with no retry. Main run 50381621888
+failed that way: `compat test image (sqlpscconnectors)`'s fetch succeeded, then its checkout timed
+out connecting to github.com after 300 s ("could not fetch … from promisor remote"; #3228).
+
+So every sparse checkout (23 in the workflows) sets `filter: blob:limit=1g`. `filter` overrides
+the implied `blob:none`, and no blob on github.com reaches 1 GiB (GitHub refuses files over
+100 MiB), so every blob of the commit comes in the retried fetch and `git checkout` makes no
+network call. The working tree stays sparse. Measured from a laptop against
+cloudburrow/cloudburrow at `6d60b1c9f` (depth 1, the test-images job's sparse set, 8 runs): the
+fetch is about 60 MB instead of 0.5 MB, and fetch plus checkout take 6.2–8.6 s (median 6.7)
+instead of 0.8–1.0 s (a full, non-sparse checkout: 3.1–4.3 s): under 10 s a job against a
+15-minute budget. A checkout with `submodules`, or with `lfs` and `sparse-checkout`, would make an
+un-retried call as well; none does.
+
+`TestNoCheckoutFetchesLazily` (`test/repo/checkoutretry3228_test.go`) fails on any
+`actions/checkout` in a workflow or composite action whose options leave a lazy or un-retried
+fetch (`sparse-checkout` without `filter`, `blob:none`, `tree:0`, a `blob:limit` of 100 MiB or
+less, `submodules`, or `lfs` with `sparse-checkout`), and on a `run:` step that makes a partial
+clone of its own (`git … --filter=` or `--sparse`).
+
 ### Maven Central, once a pin
 
 Maven Central answers a burst of requests with 429 Too Many Requests, and now and then not at all:

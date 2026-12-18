@@ -680,6 +680,7 @@ jobs:
             scripts/ci-job-durations.sh
             .github/scripts/gh-api.sh
           sparse-checkout-cone-mode: false
+          filter: blob:limit=1g
       - name: No job took longer than 15 minutes
         env:
           GH_TOKEN: ${{ github.token }}

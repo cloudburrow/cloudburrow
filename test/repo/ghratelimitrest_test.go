@@ -156,6 +156,7 @@ func TestRateLimitCheckoutsAreSparse(t *testing.T) {
             .github/scripts/bounded.sh
             .github/scripts/gh-api.sh
           sparse-checkout-cone-mode: false
+          filter: blob:limit=1g
           persist-credentials: false
       - `
 	}
