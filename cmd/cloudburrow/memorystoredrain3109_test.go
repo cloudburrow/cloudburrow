@@ -97,8 +97,18 @@ func TestDrainedNodePortStaysTheRanges3109(t *testing.T) {
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
 	ln.Close()
+	// A fresh allocator, as `up` starts with (#3183): the port is one of
+	// the OS's, and earlier tests of this process that took a port with
+	// no range configured (portrange.Pick, netfwd's freePort) leave the
+	// one the OS chose marked in use for good, which Configure keeps. When
+	// the OS hands this test such a port again, it was in use before the
+	// drain and stayed so after it.
+	portrange.Reset()
 	portrange.Configure(portrange.Range{Lo: port, Hi: port}, nil)
 	t.Cleanup(portrange.Reset)
+	if u := portrange.Usage(); u.Free != 1 {
+		t.Fatalf("before the drain the range %s is not all free: %+v", u.Range, u)
+	}
 	p := &memorystoreProvisioner{bg: ctx, tunnels: map[string]*netfwd.Forwarder{}}
 
 	const drain = 500 * time.Millisecond
