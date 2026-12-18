@@ -1048,6 +1048,7 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Tests: the Memorystore drain port test starts from a clean port range, so a port an earlier test in the same process took can no longer make it fail on Linux (#3183).
 - CI: the race tests' rest packages now run in eight parts, weighted by each package's measured build and test time on macOS, so no part runs near the 12-minute limit (macOS rest-5 had taken 13.6 and 13.0 minutes) (#3174).
 - Pub/Sub: changing or deleting a BigQuery or Cloud Storage export subscription could deadlock the front's exports, and with them every call that reads a subscription's state: the sync waited for the stopped delivery while holding the lock the delivery takes to record its state on the way out. It now waits with the lock released (#3171).
 - CI: the sqlreplicas compat split goes from 21 to 27 parts by measured test time (365 s budget), so no part runs over about 11 minutes (part 5 ran 12.4 and 12.5 in consecutive main runs); the extra parts take the compat matrices to three jobs (compat 192, compat-b 150, the new compat-c 56) under GitHub's cap (#3147).
