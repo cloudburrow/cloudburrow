@@ -1074,7 +1074,27 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # TestEmbedContentEmbedsAVideosAudioTrackThroughThePredictionClient's part
 # (443 s, that test alone). compat_part_items and compat_part_seconds,
 # each part checked.
-COMPAT_SHARD_PARTS="storage:13 served:30 gke:39 gkeupgrade:8 computevms:12 vpcvms:21 run:31 crossservice:38 scale:9 emulators:14 memorystore:20 sql:48 sqlreplicas:21 alloydb:24 alloydbmetrics:8 acceptance:1 iam:3 localai:13 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
+# #3147 (2026-12-17): sqlreplicas 2/21 took 12.6 minutes in main run
+# 50194031041 (11.5 and 8.5 in 50180568585 and 50162727119; ci-green's
+# trend check warned). Its rows were refreshed from those runs' logs, each
+# test at the larger of its row and its longest time there (15 raised:
+# TestCloudSQLPasswordAuthentication 326 to 365 s,
+# TestCloudSQLExternalMySQLPhysical 280 to 312, TestCloudSQLReadPools 218
+# to 249, TestCloudSQLBlueGreenDeploymentHA 151 to 176; the four whose
+# subtests run in parallel, TestCloudSQLMySQLReplicaRestart2737,
+# TestCloudSQLUpgradeWithReplicas, TestCloudSQLCascadingAndCrossRegion-
+# Replicas and TestCloudSQLReadReplicasBeforePostgres12, measured by their
+# wall times, as go reports 0 s for them); the tests with no row skip or take
+# under 2 s. At 21 parts that planned up to 469 s. A sqlreplicas part's job
+# took 134 s more than its tests at the median of those 63 parts, 234 s at
+# the 95th percentile and 305 s at most (2/21 in 50194031041). So
+# sqlreplicas plans at most 365 s a part (COMPAT_SHARD_PART_SECONDS): 27
+# parts, 365 s at most, TestCloudSQLPasswordAuthentication's part (that
+# test alone; about 10.0 minutes at the 95th percentile, 11.2 at the
+# worst). The six parts took compat-b to 206, past its 200 with compat at
+# 192: ci.yml's compat-c takes acceptance to remotehosts.
+# compat_part_items and compat_part_seconds, each part checked.
+COMPAT_SHARD_PARTS="storage:13 served:30 gke:39 gkeupgrade:8 computevms:12 vpcvms:21 run:31 crossservice:38 scale:9 emulators:14 memorystore:20 sql:48 sqlreplicas:27 alloydb:24 alloydbmetrics:8 acceptance:1 iam:3 localai:13 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
 # COMPAT_PART_SECONDS: the most seconds of tests (compat_part_seconds) a
 # part may plan, unless one test alone plans more (it cannot be split):
 # 480 s, which with a median setup (about 110 s) and `up` (about 60 s)
@@ -1083,7 +1103,7 @@ COMPAT_SHARD_PARTS="storage:13 served:30 gke:39 gkeupgrade:8 computevms:12 vpcvm
 # ("shard:seconds"). test/repo's TestCompatPartsFitTheirShardsTime holds
 # every ci.yml shard's parts to it, which the landings had checked by hand.
 COMPAT_PART_SECONDS=480
-COMPAT_SHARD_PART_SECONDS="run:360 crossservice:360 sql:380 localai:360"
+COMPAT_SHARD_PART_SECONDS="run:360 crossservice:360 sql:380 localai:360 sqlreplicas:365"
 # COMPAT_WALK_PHASE_SECONDS: what a walk-through phase (an own-instance
 # browser test, w; scripts/remote-compute-shard.sh walkthrough) takes
 # beside its test, which compat_part_seconds plans with the test's row:

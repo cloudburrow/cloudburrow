@@ -257,10 +257,13 @@ func checkAlloyDBImagesWorkflow(t *testing.T, file, consumer string, loadMajors 
 		return false
 	}
 	shards := consumerShards(t, file, jobs, consumer)
-	// ci.yml's compat parts are two jobs, compat and compat-b, the second
-	// the first by alias with a matrix of its own (GitHub's 256-job cap).
-	if _, ok := jobs[consumer+"-b"]; ok {
-		shards = append(shards, consumerShards(t, file, jobs, consumer+"-b")...)
+	// ci.yml's compat parts are three jobs, compat, compat-b and compat-c,
+	// the others the first by alias with matrices of their own (GitHub's
+	// 256-job cap).
+	for _, suffix := range []string{"-b", "-c"} {
+		if _, ok := jobs[consumer+suffix]; ok {
+			shards = append(shards, consumerShards(t, file, jobs, consumer+suffix)...)
+		}
 	}
 	for _, shard := range shards {
 		if got, serves := requires(shard), servesAlloyDB(t, shard); got != serves {
