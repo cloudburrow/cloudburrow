@@ -1048,6 +1048,7 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Tests: no compat, browser or e2e test pulls a registry image any more; each is a prebuilt, digest-pinned test image run with --pull=never, and a repo test refuses a pull or a raw digest in the test trees (#3207).
 - Tests: the Database Migration Service compat tests' MySQL and PostgreSQL source images are prebuilt, digest-pinned test images run with --pull=never, so no test pulls from Docker Hub inside the egress cage (#3203).
 - CI: the compat parts no longer download kind, kubectl, test media or registry clients from external hosts each; the test-binaries job fetches them once a run, checks each against a pinned SHA-256, and hands them on as an artifact (a GitHub releases 403 had failed a part) (#3204).
 - Memorystore for Valkey (`CLUSTER` mode) and Redis Cluster: a new client given only the discovery endpoint now bootstraps while a shard's primary is down. The endpoint went to the first shard's primary first and passed over a node only when the dial failed, but a down node's host tunnel keeps listening and closes each connection it accepts, so every new connection ended with `EOF`; GCP's discovery endpoint "remains unchanged throughout the lifecycle of the instance" and "each shard is designed to fail independently". The endpoint now tries last the nodes the health check (every second) found not answering, or answering with a new identity not yet rejoined (#3193).
