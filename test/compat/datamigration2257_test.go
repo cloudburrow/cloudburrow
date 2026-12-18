@@ -112,8 +112,9 @@ func startDMSSourceWith(t *testing.T, mysql bool, opts dmsSourceOpts) *dmsSource
 	if network == "" {
 		network = "kind"
 	}
+	ctx := context.Background()
 	name := fmt.Sprintf("cb-dms-src-%d", time.Now().UnixNano()%1e9)
-	args := []string{"create", "--name", name, "--network", network}
+	args := []string{"create", dmsNoPull, "--name", name, "--network", network}
 	port := "5432"
 	if mysql {
 		port = "3306"
@@ -132,14 +133,14 @@ func startDMSSourceWith(t *testing.T, mysql bool, opts dmsSourceOpts) *dmsSource
 			prep = "mkdir -p /etc/dmstls && cp /dmstls/* /etc/dmstls/ && chown -R mysql:mysql /etc/dmstls && chmod 600 /etc/dmstls/server-key.pem && "
 			server += " --ssl-ca=/etc/dmstls/ca.pem --ssl-cert=/etc/dmstls/server-cert.pem --ssl-key=/etc/dmstls/server-key.pem"
 		}
-		args = append(args, "-e", "MYSQL_ROOT_PASSWORD="+dmsSourcePass, "--entrypoint", "sh", dmsMySQLImage, "-c", prep+"exec "+server)
+		args = append(args, "-e", "MYSQL_ROOT_PASSWORD="+dmsSourcePass, "--entrypoint", "sh", dmsMySQLImage(ctx, t), "-c", prep+"exec "+server)
 	} else {
 		server = "docker-entrypoint.sh postgres -c wal_level=logical -c max_replication_slots=10 -c max_wal_senders=10 -c max_worker_processes=16"
 		if opts.tls != nil {
 			prep = "mkdir -p /etc/dmstls && cp /dmstls/* /etc/dmstls/ && chown -R postgres:postgres /etc/dmstls && chmod 600 /etc/dmstls/server-key.pem && "
 			server += " -c ssl=on -c ssl_cert_file=/etc/dmstls/server-cert.pem -c ssl_key_file=/etc/dmstls/server-key.pem -c ssl_ca_file=/etc/dmstls/ca.pem"
 		}
-		args = append(args, "-e", "POSTGRES_PASSWORD="+dmsSourcePass, "--entrypoint", "sh", dmsPostgresImage, "-c", prep+"exec "+server)
+		args = append(args, "-e", "POSTGRES_PASSWORD="+dmsSourcePass, "--entrypoint", "sh", dmsPostgresImage(ctx, t), "-c", prep+"exec "+server)
 	}
 	if out, err := exec.Command("docker", args...).CombinedOutput(); err != nil {
 		t.Fatalf("docker create the source: %v: %s", err, out)
@@ -197,11 +198,16 @@ func dmsSSHBinary(t *testing.T) string {
 }
 
 // dmsRunSSH runs dmsssh in a container on networks (the first its own),
-// from the PostgreSQL source image already pulled, and answers its name.
+// from the PostgreSQL source's image, and answers its name. That image is
+// not the source's when the source is MySQL's
+// (TestDataMigrationMySQLClientCertReverseSSH), so it is not "already
+// pulled" then: before #3203 this create was the test's own pull of
+// postgres:15-alpine from Docker Hub.
 func dmsRunSSH(t *testing.T, bin string, networks []string, args ...string) string {
 	t.Helper()
+	ctx := context.Background()
 	name := fmt.Sprintf("cb-dms-ssh-%d", time.Now().UnixNano()%1e9)
-	create := append([]string{"create", "--name", name, "--network", networks[0], "--entrypoint", "/dmsssh", dmsPostgresImage}, args...)
+	create := append([]string{"create", dmsNoPull, "--name", name, "--network", networks[0], "--entrypoint", "/dmsssh", dmsPostgresImage(ctx, t)}, args...)
 	if out, err := exec.Command("docker", create...).CombinedOutput(); err != nil {
 		t.Fatalf("docker create %s: %v: %s", name, err, out)
 	}

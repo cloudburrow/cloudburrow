@@ -143,7 +143,9 @@ func loopbackNetwork(t *testing.T, ctx context.Context, relayImage, addr string)
 	if err := checkInternal(ctx, network); err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"run", "-d", "--name", relay, "-v", dir + ":/relay:ro", "-e", "CB_RELAY_TOKEN=" + token, "--entrypoint", "/relay/relay"}
+	// relayImage is one the caller has in Docker already (built, or a
+	// prebuilt test image, #3203): never pulled here.
+	args := []string{"run", "-d", "--pull=never", "--name", relay, "-v", dir + ":/relay:ro", "-e", "CB_RELAY_TOKEN=" + token, "--entrypoint", "/relay/relay"}
 	if runtime.GOOS == "linux" {
 		args = append(args, "--add-host", "host.docker.internal:"+hostIP)
 	}
