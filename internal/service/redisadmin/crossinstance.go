@@ -2,6 +2,7 @@ package redisadmin
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -13,6 +14,7 @@ import (
 	longrunningpb "cloud.google.com/go/longrunning/autogen/longrunningpb"
 	memorystorepb "cloud.google.com/go/memorystore/apiv1/memorystorepb"
 	clusterpb "cloud.google.com/go/redis/cluster/apiv1/clusterpb"
+	"github.com/redis/go-redis/v9"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
@@ -286,6 +288,12 @@ func (c *clusters) shareTrust(ctx context.Context, rs []*clusterRecord, bundle s
 			continue
 		}
 		for _, n := range r.Nodes {
+			// A node whose pod is starting again (the failed primary
+			// of an automatic failover, #3165) is written to once it
+			// serves: its tunnel closes connections until then.
+			if err := c.serving(ctx, r, n); err != nil {
+				return err
+			}
 			if out, err := sh.Exec(ctx, n.Server, nil, "sh", "-c", `printf '%s' "$1" > `+trustFile, "sh", bundle); err != nil {
 				return fmt.Errorf("write node %s's CAs: %v: %s", n.Server, err, out)
 			}
@@ -295,6 +303,72 @@ func (c *clusters) shareTrust(ctx context.Context, rs []*clusterRecord, bundle s
 		}
 	}
 	return nil
+}
+
+// nodeBackWait bounds how long a switchover or detach waits for a node of
+// its members that does not answer to serve again: Google's Memorystore
+// for Valkey HA page says "Node repair can take time on the order of
+// minutes for the service to replace the failed node"
+// (https://docs.cloud.google.com/memorystore/docs/valkey/ha-and-replicas,
+// re-read 2026-12-18), and a node's pod started again by its Deployment
+// is given memorystoreReadyTimeout's three minutes to roll out.
+var nodeBackWait = 3 * time.Minute
+
+// serving waits, up to nodeBackWait, until node n of r answers a PING: a
+// reply of the server, even an error one (LOADING, NOAUTH), is an answer;
+// a connection that fails (EOF, refused, a TLS handshake cut short) is
+// not. A node's tunnel closes each connection while its pod starts
+// again (netfwd's ResetWhileDown, which the health checks need), so a
+// command sent to the failed primary of an automatic failover before its
+// new pod serves ends EOF (#3165: a switchover's CONFIG SET
+// tls-ca-cert-file a second after the failover). On GCP an update made
+// after a failover succeeds once the instance is back. The wait is
+// logged when it begins and when it ends.
+func (c *clusters) serving(ctx context.Context, r *clusterRecord, n *clusterNode) error {
+	ping := func() error {
+		cl := c.dial(n.addr, r.password(), r.TransitCA)
+		defer cl.Close()
+		_, err := cl.Do(ctx, "PING")
+		var reply redis.Error
+		if errors.As(err, &reply) {
+			return nil
+		}
+		return err
+	}
+	err := ping()
+	if err == nil {
+		return nil
+	}
+	start := time.Now()
+	log.Printf("memorystore: %s: node %s does not answer (%v); waiting up to %v for it to serve again", r.Name, n.Server, err, nodeBackWait)
+	wctx, cancel := context.WithTimeout(ctx, nodeBackWait)
+	defer cancel()
+	t := time.NewTicker(250 * time.Millisecond)
+	defer t.Stop()
+	for {
+		select {
+		case <-wctx.Done():
+			log.Printf("memorystore: %s: node %s still does not answer after %v: %v", r.Name, n.Server, time.Since(start).Round(time.Millisecond), err)
+			if ctx.Err() != nil {
+				return fmt.Errorf("waiting for node %s to serve again: %w (last: %v)", n.Server, ctx.Err(), err)
+			}
+			return fmt.Errorf("node %s did not serve again within %v: %w", n.Server, nodeBackWait, err)
+		case <-t.C:
+		}
+		if err = ping(); err == nil {
+			log.Printf("memorystore: %s: node %s answers again after %v", r.Name, n.Server, time.Since(start).Round(time.Millisecond))
+			return nil
+		}
+	}
+}
+
+// primaryServing is serving for r's primary node, when it has one running.
+func (c *clusters) primaryServing(ctx context.Context, r *clusterRecord) error {
+	n := r.firstPrimary()
+	if n == nil || n.addr == "" {
+		return nil
+	}
+	return c.serving(ctx, r, n)
 }
 
 // setMembership makes p the primary of secs, and saves them all. Call with
@@ -745,12 +819,18 @@ func (c *clusters) updateReplication(api *Server, r *clusterRecord, role string,
 			err = c.publish(ctx, src)
 		}
 		for _, x := range st.unlink {
+			if err == nil {
+				err = c.primaryServing(ctx, snaps[x])
+			}
 			if err != nil {
 				break
 			}
 			err = c.unlink(ctx, snaps[x])
 		}
 		for _, x := range st.link {
+			if err == nil {
+				err = c.primaryServing(ctx, snaps[x])
+			}
 			if err != nil {
 				break
 			}

@@ -949,6 +949,15 @@ ends after it, finding the primary node a replica, does not fence it, and a fenc
 instance that is no longer checked (a secondary, a migration's target) is lifted at the next
 check, so its primary endpoint reaches its primary node instead of closing every connection
 (`TestValkeySwitchoverCheckLeavesEndpointOpen`).
+A switchover or detach sent while a node of a member starts again (the failed primary of an
+automatic failover, whose pod is replaced; its tunnel closes every connection until the new pod
+serves) waits for that node to answer before it sends it anything, up to three minutes, logging
+the wait, and then succeeds (#3165): Google's HA page says "Node repair can take time on the order
+of minutes for the service to replace the failed node", and its cross-region replication page
+that a switchover can be made even while the primary instance is unavailable. Before, the
+switchover's `CONFIG SET tls-ca-cert-file` reached such a node a second after the failover and
+the operation failed `EOF` (`TestSwitchoverWaitsForARestartingNode3165`,
+`TestMemorystoreValkeyCrossInstanceFollowsFailover`).
 In `CLUSTER` mode (#1577) a secondary takes its primary's shard count and engine version, as
 Google's guide says they are copied. A cluster-mode Valkey node refuses `REPLICAOF` ("REPLICAOF
 not allowed in cluster mode", measured in `TestMemorystoreValkeyClusterUpgradeKeepsWrites`) and its
