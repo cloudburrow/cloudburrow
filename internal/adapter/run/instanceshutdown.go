@@ -187,7 +187,9 @@ func drainEnd(cs []NodeContainer, began, seen time.Time) (time.Time, bool) {
 
 // StartInstanceShutdown runs the revision pods' shutdown watch until ctx
 // ends (an instance calls it; tests drive followStops themselves). Without
-// a NodeRuntime there is nothing it can do.
+// a NodeRuntime there is nothing it can do. The instance starts it only
+// once its cluster and Knative are ready (#3253), so a failure here is a
+// real one.
 func (s *Server) StartInstanceShutdown(ctx context.Context) {
 	if s.nodeRuntime == nil {
 		return
@@ -201,7 +203,7 @@ func (s *Server) StartInstanceShutdown(ctx context.Context) {
 				return
 			}
 			if err != nil && ctx.Err() == nil && !warned {
-				slog.Warn("Cloud Run could not watch its instances' shutdown", "err", err)
+				s.warnf("Cloud Run could not watch its instances' shutdown", "err", err)
 				warned = true
 			} else if err == nil {
 				warned = false

@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -70,6 +71,18 @@ type Server struct {
 	// cpu is the CPU utilization driver's state (cpuscaling.go); nil until
 	// StartCPUScaling, when no revision has a CPU floor.
 	cpu *cpuScaler
+	// warn reports a background watcher's failure (the CPU driver's, the
+	// instance shutdown watch's); nil is slog.Warn. Tests replace it.
+	warn func(msg string, args ...any)
+}
+
+// warnf is s.warn, or slog.Warn without one.
+func (s *Server) warnf(msg string, args ...any) {
+	if s.warn != nil {
+		s.warn(msg, args...)
+		return
+	}
+	slog.Warn(msg, args...)
 }
 
 // WithSecrets attaches a secret resolver, enabling secretKeyRef environment
