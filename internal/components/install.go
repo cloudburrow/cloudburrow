@@ -701,8 +701,8 @@ func (i *Installer) KubectlStream(ctx context.Context, args ...string) (io.ReadC
 
 // KubectlHeld runs kubectl with stdin written to it and held open until
 // kubectl exits (k8s.Runner.DoHeld): a file copied into a pod with exec,
-// whose command reads exactly len(stdin) bytes, so the end of stdin cannot
-// race the data (#3124).
+// whose command reads exactly len(stdin) bytes and so ends without the end
+// of stdin (#3124), and keeps its stdout open while it reads (#3237).
 func (i *Installer) KubectlHeld(ctx context.Context, stdin []byte, args ...string) (string, error) {
 	inv := i.Kube
 	if inv == nil {

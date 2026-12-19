@@ -86,14 +86,13 @@ func (f *fakeIO) Exec(_ context.Context, _ string, stdin []byte, argv ...string)
 	switch {
 	case argv[0] == "cat":
 		return f.files[argv[1]], nil
-	case argv[0] == "sh" && strings.HasPrefix(argv[2], "wc -c < "):
-		return []byte(fmt.Sprintf("%d\n", len(f.files[strings.TrimPrefix(argv[2], "wc -c < ")]))), nil
 	case argv[0] == "sh":
 		if f.short > 0 {
 			f.short--
 			stdin = stdin[:len(stdin)/2]
 		}
 		f.files[copyTarget(argv[2])] = stdin
+		return []byte(fmt.Sprintf("%d\n", len(stdin))), nil
 	case strings.HasSuffix(argv[0], "-check-rdb") && f.badRDB:
 		return []byte("--- RDB ERROR DETECTED ---\n[offset 0] Wrong signature trying to load DB from file"), errors.New("exit status 1")
 	case strings.HasSuffix(argv[0], "-cli") && argv[len(argv)-1] == "ping":
