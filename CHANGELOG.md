@@ -30,6 +30,12 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-20
+
+CloudBurrow 1.0.0: the first stable release. From 1.0.0 on, versions follow Semantic Versioning
+strictly: a minor version adds behaviour and never changes it, and only a major version may. The
+README's support matrix is generated from the API surface audit (`go run ./tools/surface`).
+
 ### Datastream
 - Datastream (`datastream.googleapis.com` v1) is served with `--services datastream` on `--port-datastream`
   (default 9082), over gRPC and JSON, with IAM permission checks (#3040). It covers connection profiles (MySQL,
@@ -3712,7 +3718,8 @@ operation in [docs/compatibility.md](docs/compatibility.md) and summarised in
   one `checksums.txt`, a Homebrew formula and an installer that refuses an archive it cannot
   verify (#71, #324).
 
-[Unreleased]: https://github.com/cloudburrow/cloudburrow/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/cloudburrow/cloudburrow/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/cloudburrow/cloudburrow/compare/v0.15.0...v1.0.0
 [0.16.0]: https://github.com/cloudburrow/cloudburrow/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/cloudburrow/cloudburrow/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/cloudburrow/cloudburrow/compare/v0.13.0...v0.14.0
