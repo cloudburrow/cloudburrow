@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"math"
 	"strconv"
 	"strings"
@@ -45,8 +44,11 @@ import (
 // CPUs per instance are the container's CPU limit, Cloud Run's default of
 // 1 when none is set.
 
+// cpuInterval is how often the driver runs; a variable so tests can
+// shorten it.
+var cpuInterval = 10 * time.Second
+
 const (
-	cpuInterval   = 10 * time.Second
 	cpuDownWindow = 60 * time.Second
 	cpuTolerance  = 0.1
 	// defaultCPUTarget is Cloud Run's 60%, for a template that sets none.
@@ -279,7 +281,9 @@ func revisionCPUTarget(sc *runpb.RevisionScaling) float64 {
 }
 
 // StartCPUScaling runs the CPU driver until ctx ends (an instance calls it;
-// tests drive scaleOnCPU themselves).
+// tests drive scaleOnCPU themselves). The instance starts it only once
+// Knative is ready (#3253): before then every pass fails on the missing
+// Knative Service type, which is not a failure worth a warning.
 func (s *Server) StartCPUScaling(ctx context.Context) {
 	if s.cpu == nil {
 		s.cpu = newCPUScaler()
@@ -296,7 +300,7 @@ func (s *Server) StartCPUScaling(ctx context.Context) {
 			}
 			if err := s.scaleOnCPUSafely(ctx); err != nil && ctx.Err() == nil && !warned {
 				// Once: without metrics-server every pass fails the same way.
-				slog.Warn("Cloud Run could not scale on CPU utilization", "err", err)
+				s.warnf("Cloud Run could not scale on CPU utilization", "err", err)
 				warned = true
 			} else if err == nil {
 				warned = false
