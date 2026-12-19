@@ -11,13 +11,12 @@ import (
 )
 
 // hangShell is a Shell whose copies (sh -c "head -c N > ...") hang until their
-// context ends, the first hangs of them, and whose other commands answer
-// what answer gives.
+// context ends, the first hangs of them, the others answering the size
+// copied, and whose other commands answer what answer gives.
 type hangShell struct {
 	mu     sync.Mutex
 	hangs  int // copies still to hang
 	copies int
-	stored int // bytes the last finished copy wrote
 	answer func(argv []string) ([]byte, error)
 }
 
@@ -34,15 +33,7 @@ func (s *hangShell) Exec(ctx context.Context, server string, stdin []byte, argv 
 			<-ctx.Done()
 			return nil, ctx.Err()
 		}
-		s.mu.Lock()
-		s.stored = len(stdin)
-		s.mu.Unlock()
-		return nil, nil
-	}
-	if len(argv) == 3 && argv[0] == "sh" && strings.HasPrefix(argv[2], "wc -c < ") {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		return []byte(strconv.Itoa(s.stored) + "\n"), nil
+		return []byte(strconv.Itoa(len(stdin)) + "\n"), nil
 	}
 	if s.answer != nil {
 		return s.answer(argv)
