@@ -111,6 +111,12 @@ func (p *sqlProvisioner) uploadPhysical(ctx context.Context, deploy string, b sq
 	if err := exec(ctx, nil, &bytes.Buffer{}, "sh", "-c", `rm -rf "$1" && mkdir -p "$1"`, "sh", dir); err != nil {
 		return err
 	}
+	return copyPhysicalFiles(ctx, exec, dir, b)
+}
+
+// copyPhysicalFiles writes each of the backup's files under dir in exec's
+// container (copyIntoContainer, #3238).
+func copyPhysicalFiles(ctx context.Context, exec containerExec, dir string, b sqladmin.PhysicalBackup) error {
 	for _, f := range b.Files {
 		clean := path.Clean("/" + f)
 		if clean == "/" {
@@ -120,9 +126,8 @@ func (p *sqlProvisioner) uploadPhysical(ctx context.Context, deploy string, b sq
 		if err != nil {
 			return fmt.Errorf("read %s: %w", f, err)
 		}
-		var out bytes.Buffer
-		if err := exec(ctx, bytes.NewReader(data), &out, "sh", "-c", `mkdir -p "$(dirname "$1")" && cat > "$1"`, "sh", dir+clean); err != nil {
-			return fmt.Errorf("write %s: %w %s", f, err, strings.TrimSpace(out.String()))
+		if err := copyIntoContainer(ctx, exec, dir+clean, bytes.NewReader(data)); err != nil {
+			return fmt.Errorf("write %s: %w", f, err)
 		}
 	}
 	return nil
@@ -552,20 +557,11 @@ func (p *sqlProvisioner) physicalRestoreEphemeral(ctx context.Context, spec sqla
 			return fmt.Errorf("unpack the backup on the replica: %w %s", rerr, rout.String())
 		}
 	} else {
-		for _, f := range b.Files {
-			clean := path.Clean("/" + f)
-			if clean == "/" {
-				continue
-			}
-			data, err := b.Read(ctx, f)
-			if err != nil {
-				return fmt.Errorf("read %s: %w", f, err)
-			}
-			out.Reset()
-			if err := p.execContainer(ctx, pod, xb, bytes.NewReader(data), &out, "sh", "-c", `mkdir -p "$(dirname "$1")" && cat > "$1"`,
-				"sh", dir+clean); err != nil {
-				return fmt.Errorf("write %s: %w %s", f, err, strings.TrimSpace(out.String()))
-			}
+		exec := func(ctx context.Context, stdin io.Reader, stdout io.Writer, argv ...string) error {
+			return p.execContainer(ctx, pod, xb, stdin, stdout, argv...)
+		}
+		if err := copyPhysicalFiles(ctx, exec, dir, b); err != nil {
+			return err
 		}
 	}
 	out.Reset()

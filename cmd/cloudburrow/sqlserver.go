@@ -162,12 +162,16 @@ func (p *sqlProvisioner) ReadServerFile(ctx context.Context, server, path string
 }
 
 func (p *sqlProvisioner) WriteServerFile(ctx context.Context, server, path string, r io.Reader) error {
+	return writeServerFile(ctx, podExec(p.cfg, p.serverDeployment(server)), path, r)
+}
+
+// writeServerFile is WriteServerFile through exec (copyIntoContainer,
+// #3238). The path is passed as an argument, never in the script.
+func writeServerFile(ctx context.Context, exec containerExec, path string, r io.Reader) error {
 	if err := mssqlPath(path); err != nil {
 		return err
 	}
-	// The path is passed as an argument, never in the script.
-	return podExec(p.cfg, p.serverDeployment(server))(ctx, r, io.Discard, "sh", "-c",
-		`mkdir -p "$(dirname "$1")" && cat > "$1"`, "sh", path)
+	return copyIntoContainer(ctx, exec, path, r)
 }
 
 func (p *sqlProvisioner) RemoveServerFile(ctx context.Context, server, path string) error {
