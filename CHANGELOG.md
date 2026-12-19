@@ -176,6 +176,17 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   (main run 49301631734, memorystore 3/18, TestValkeyMaintenanceV1Beta2467).
 
 ### Testing
+- CI: no node-images job lets `kind create cluster` pull the kind node image from Docker Hub any more. Main run
+  50421065300's `on-demand node images (workloads)` started a throwaway cluster for its one registry.k8s.io image,
+  and kind's own pull of `kindest/node:v1.36.4` took the step's whole 4 minutes (#3244). A new `kind node image` job
+  stores the pinned image once a run (an earlier main run's copy of the same digest when there is one, else one
+  bounded pull) as the `kind-node-image-<digest>` artifact, checked by digest
+  (`.github/scripts/kind-node-image.sh`); the node-images groups load it only when they need a cluster, and
+  `tools/sampleimage -no-node-pull` refuses to start one without it. A group's registry.k8s.io and ghcr.io images
+  (`gke`, `modelgarden`, `workloads`), pulled every run before, are carried from main run to main run as an
+  artifact named by the sha256 of the group's full pinned list. The 25 `instance-images` shards and the
+  `integration (cluster)` job, which each pulled the node image every run, take the same artifact.
+  `TestNodeImagesJobsNeverLetKindPullTheNodeImage` (test/repo) holds the jobs to it.
 - The Go compat binaries' egress cage (`test/tools/gocage`) tracks every DNS query it redirects to its sink, and the
   sink's answer, in a conntrack zone of its own. A redirected query's conntrack entry outlives its socket (30 s for
   UDP), and the nat table decides only a connection's first packet, so a process outside the cage that asked the

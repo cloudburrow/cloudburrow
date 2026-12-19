@@ -154,8 +154,10 @@ func TestNightlySQLEphemeralIsPinnedAndReadOnly(t *testing.T) {
 		// and instance-images fetch an earlier main run's Maven downloads
 		// and Kafka Connect plugins (fetch-artifact.sh --from-main, #2907),
 		// maven-fixtures the dataflow tests' poms' (#2918), and apache-downloads
-		// their Apache releases (#2922).
-		case name == "job-durations" || name == "sql-ephemeral" || name == "spark" || name == "dataflow" || nightlyCarried[name] ||
+		// their Apache releases (#2922); kind-node-image an earlier main
+		// run's node image, and node-images a group's carried copy
+		// (fetch-artifact.sh --from-main, #3244).
+		case name == "job-durations" || name == "kind-node-image" || name == "node-images" || name == "sql-ephemeral" || name == "spark" || name == "dataflow" || nightlyCarried[name] ||
 			name == "test-images" || name == "instance-images" || name == "maven-fixtures" || name == "apache-downloads":
 			if n != 1 || !strings.Contains(j, "    permissions:\n      contents: read\n      actions: read\n") {
 				t.Errorf("%s's %s does not ask for exactly contents: read and actions: read", nightlySQLWorkflow, name)

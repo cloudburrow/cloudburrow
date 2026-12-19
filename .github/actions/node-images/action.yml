@@ -9,22 +9,31 @@ description: >-
   outside the machine: the watch downloads the artifact the first time a node
   asks for one of its images (-fetch-artifacts) and imports the image into
   that node. ci.yml's and nightly-sql-ephemeral.yml's node-images jobs run it,
-  after checkout and setup-go.
+  after checkout and setup-go, and with actions: read.
 
   The group's Docker Hub images are kept in the Actions cache, keyed by their
   pins (main run 47412096122: the postgres group's anonymous pulls got
   toomanyrequests). A hit pulls none of them; a miss restores the newest
   older entry of the group, prunes the images no longer pinned and pulls only
   the new pins. Only a caller that passes save (ci.yml on main) saves it
-  (docs/ci.md, "The Actions cache budget"). Images of the other registries
-  (registry.k8s.io, ghcr.io), which no anonymous limit has failed, are pulled
-  every run and not cached.
+  (docs/ci.md, "The Actions cache budget"). A group with images of other
+  registries (registry.k8s.io, ghcr.io) is carried whole from main run to
+  main run as the artifact node-images-main-<group>-<os>-<arch>-<sha256 of
+  the group's full pinned list>, kept four days (fetch-artifact.sh
+  --from-main): the cache's 10 GB has no room for them. Only a caller that
+  passes save uploads it, and only when it found none.
+
+  A throwaway cluster is started only for images neither held, and only on
+  the pinned kind node image loaded from the run's kind-node-image-<digest>
+  artifact (the kind-node-image job, .github/scripts/kind-node-image.sh):
+  tools/sampleimage -no-node-pull refuses to let kind pull it from Docker Hub
+  (#3244: main run 50421065300's workloads group spent its 4 minutes there).
 inputs:
   group:
     description: the group of components.OnDemandNodeImages (postgres, mysql, memorystore or managedkafka)
     required: true
   save:
-    description: true to save the group's Docker Hub images to the Actions cache on a miss (ci.yml, on main only)
+    description: true to save the group's Docker Hub images to the Actions cache, and carry a group with other registries' images as an artifact, on a miss (ci.yml, on main only)
     required: false
     default: "false"
 runs:
@@ -36,7 +45,8 @@ runs:
         version: v0.33.0
     # The group's Docker Hub images, by digest: the cache key. The version
     # (v1) changes with the archives' format (internal/prefetch), which a
-    # restored older entry would otherwise keep.
+    # restored older entry would otherwise keep. And the group's full
+    # pinned list, every registry's, which names its carried copy.
     - name: Key the group's Docker Hub images by their pins
       id: key
       shell: bash
@@ -44,20 +54,65 @@ runs:
         GROUP: ${{ inputs.group }}
       run: |
         go run ./tools/sampleimage -on-demand "$GROUP" -registry docker.io -list > "$RUNNER_TEMP/node-images-hub.txt"
-        cat "$RUNNER_TEMP/node-images-hub.txt"
+        go run ./tools/sampleimage -on-demand "$GROUP" -list > "$RUNNER_TEMP/node-images-all.txt"
+        cat "$RUNNER_TEMP/node-images-all.txt"
+        hub=$(wc -l < "$RUNNER_TEMP/node-images-hub.txt" | tr -d ' ')
+        all=$(wc -l < "$RUNNER_TEMP/node-images-all.txt" | tr -d ' ')
         {
-          echo "count=$(wc -l < "$RUNNER_TEMP/node-images-hub.txt" | tr -d ' ')"
+          echo "count=$hub"
+          echo "others=$((all - hub))"
           echo "prefix=node-images-v1-$GROUP-$RUNNER_OS-$RUNNER_ARCH-"
           echo "key=node-images-v1-$GROUP-$RUNNER_OS-$RUNNER_ARCH-$(sha256sum < "$RUNNER_TEMP/node-images-hub.txt" | cut -c1-64)"
+          echo "carried=node-images-main-$GROUP-$RUNNER_OS-$RUNNER_ARCH-$(sha256sum < "$RUNNER_TEMP/node-images-all.txt" | cut -c1-64)"
+          echo "kind-node-image=$(.github/scripts/kind-node-image.sh name)"
         } >> "$GITHUB_OUTPUT"
+    # The whole group as an earlier main run stored it, under the same
+    # full pinned list; none (exit 3) or a failed download is a miss.
+    - name: Fetch the group's carried copy from main
+      id: carried
+      if: steps.key.outputs.others != '0'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        NAME: ${{ steps.key.outputs.carried }}
+      run: |
+        if .github/scripts/fetch-artifact.sh --from-main "$RUNNER_TEMP/node-images" "$NAME"; then
+          echo "found=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "no copy of $NAME from an earlier main run; its images are pulled below"
+        fi
     - name: Restore the group's Docker Hub images
       id: cache
-      if: steps.key.outputs.count != '0'
+      if: steps.key.outputs.count != '0' && steps.carried.outputs.found != 'true'
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/node-images
         key: ${{ steps.key.outputs.key }}
         restore-keys: ${{ steps.key.outputs.prefix }}
+    # Whether a pull step below starts a throwaway kind cluster: only for
+    # what neither the cache nor the carried copy held.
+    - name: Find the images neither held
+      id: need
+      shell: bash
+      env:
+        GROUP: ${{ inputs.group }}
+      run: |
+        go run ./tools/sampleimage -on-demand "$GROUP" -list -missing -cache "$RUNNER_TEMP/node-images" > "$RUNNER_TEMP/node-images-missing.txt"
+        cat "$RUNNER_TEMP/node-images-missing.txt"
+        echo "missing=$(wc -l < "$RUNNER_TEMP/node-images-missing.txt" | tr -d ' ')" >> "$GITHUB_OUTPUT"
+    # The run's pinned kind node image (the kind-node-image job), checked
+    # by digest and loaded into Docker before any throwaway cluster, so
+    # `kind create cluster` finds it and pulls nothing (#3244).
+    - name: Download the run's kind node image
+      if: steps.need.outputs.missing != '0'
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: ${{ steps.key.outputs.kind-node-image }}
+        path: ${{ runner.temp }}/kind-node-image
+    - name: Load the run's kind node image
+      if: steps.need.outputs.missing != '0'
+      shell: bash
+      run: time .github/scripts/kind-node-image.sh load "$RUNNER_TEMP/kind-node-image"
     - name: Pull the group's Docker Hub images the cache lacks
       id: hub
       if: steps.key.outputs.count != '0'
@@ -66,27 +121,32 @@ runs:
         GROUP: ${{ inputs.group }}
       run: |
         # On a hit every image is "cached:" and nothing is pulled; -prune
-        # drops what an older key's entry held that is no longer pinned.
-        time go run ./tools/sampleimage -store-only -prune -on-demand "$GROUP" -registry docker.io -cache "$RUNNER_TEMP/node-images" -timeout 8m
+        # drops what an older key's entry held that is no longer pinned
+        # (and keeps the group's other registries' images).
+        time go run ./tools/sampleimage -store-only -prune -no-node-pull -on-demand "$GROUP" -registry docker.io -cache "$RUNNER_TEMP/node-images" -timeout 8m
         du -sh "$RUNNER_TEMP/node-images"
+    # Before the other registries' images join the directory; not when the
+    # carried copy (which holds them) filled it.
     - name: Save the group's Docker Hub images
-      if: inputs.save == 'true' && steps.key.outputs.count != '0' && steps.cache.outputs.cache-hit != 'true' && steps.hub.outcome == 'success'
+      if: inputs.save == 'true' && steps.key.outputs.count != '0' && steps.carried.outputs.found != 'true' && steps.cache.outputs.cache-hit != 'true' && steps.hub.outcome == 'success'
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ runner.temp }}/node-images
         key: ${{ steps.key.outputs.key }}
     - name: Pull the group's other images
+      id: other
       shell: bash
       env:
         GROUP: ${{ inputs.group }}
       run: |
         # Pinned by digest, each pulled once in a throwaway kind cluster of
-        # the pinned node image and exported from there, as `cloudburrow
-        # prefetch` stores a backend's; the Docker Hub images are cached
-        # already, so only the other registries' are pulled. -timeout fails
-        # it, saying where it was, before the job's 15 minutes (with the
+        # the pinned node image (loaded above; -no-node-pull) and exported
+        # from there, as `cloudburrow prefetch` stores a backend's; the
+        # Docker Hub images are cached already, and a carried copy holds
+        # the rest, so this pulls only what changed. -timeout fails it,
+        # saying where it was, before the job's 15 minutes (with the
         # Docker Hub step's 8m).
-        time go run ./tools/sampleimage -store-only -on-demand "$GROUP" -cache "$RUNNER_TEMP/node-images" -timeout 4m
+        time go run ./tools/sampleimage -store-only -no-node-pull -on-demand "$GROUP" -cache "$RUNNER_TEMP/node-images" -timeout 4m
         du -sh "$RUNNER_TEMP/node-images"
     - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
@@ -96,4 +156,17 @@ runs:
         if-no-files-found: error
         overwrite: true
         # Image layers are compressed already.
+        compression-level: 0
+    # The whole group, for the next main runs (fetch-artifact.sh
+    # --from-main): uploaded once per full pinned list, while main's copy
+    # lasts, and only by a caller that saves (ci.yml on main).
+    - name: Carry the group to the next main runs
+      if: inputs.save == 'true' && steps.key.outputs.others != '0' && steps.carried.outputs.found != 'true' && steps.other.outcome == 'success'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.key.outputs.carried }}
+        path: ${{ runner.temp }}/node-images
+        retention-days: 4
+        if-no-files-found: error
+        overwrite: true
         compression-level: 0

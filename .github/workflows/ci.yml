@@ -1329,6 +1329,83 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # The pinned kind node image (config.DefaultNodeImage, 367 MiB as an
+  # archive), stored once a run and handed to the jobs that start kind
+  # clusters as the run's kind-node-image-<digest> artifact
+  # (.github/scripts/kind-node-image.sh; docs/ci.md, "The kind node image,
+  # once a run"). Main run 50421065300's on-demand node images (workloads)
+  # started a throwaway kind cluster for one registry.k8s.io image, and
+  # kind pulled the node image from Docker Hub itself, unbounded, for the
+  # step's whole 4 minutes; the 25 instance-images shards and the
+  # integration job pulled it each run too. This job takes an earlier main
+  # run's copy of the same digest (fetch-artifact.sh --from-main, kept four
+  # days, so no Actions cache space), checked by digest, and pulls it
+  # (bounded, two tries) only when there is none. The node-images jobs
+  # load it before any throwaway cluster and refuse to start one without
+  # it (tools/sampleimage -no-node-pull; TestNodeImagesJobsNeverLetKindPullTheNodeImage).
+  kind-node-image:
+    name: kind node image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration')
+    # actions: read, for an earlier main run's copy (fetch-artifact.sh
+    # --from-main).
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Name the pinned kind node image
+        id: name
+        run: echo "name=$(.github/scripts/kind-node-image.sh name)" >> "$GITHUB_OUTPUT"
+      - name: Fetch an earlier main run's copy
+        id: main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.name.outputs.name }}
+        run: |
+          dir="$RUNNER_TEMP/kind-node-image"
+          if .github/scripts/fetch-artifact.sh --from-main "$dir" "$NAME" && .github/scripts/kind-node-image.sh check "$dir"; then
+            echo "fetched=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "no checked copy of $NAME from an earlier main run; pulling it once below"
+            rm -f "$(.github/scripts/kind-node-image.sh path "$dir")"
+          fi
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.main.outputs.fetched != 'true'
+        with:
+          go-version: "1.27"
+          check-latest: false
+          cache: false
+      - name: Restore Go's module downloads
+        if: steps.main.outputs.fetched != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      # Docker pulls it by digest, which checks it, in two bounded tries;
+      # sampleimage saves it named, as `cloudburrow prefetch` does.
+      - name: Pull and store the pinned kind node image
+        if: steps.main.outputs.fetched != 'true'
+        run: |
+          ref=$(.github/scripts/kind-node-image.sh ref)
+          time .github/scripts/bounded.sh -m 300 -t 2 "the kind node image ($ref)" -- docker pull -q "$ref"
+          time go run ./tools/sampleimage -node-image -store-only -cache "$RUNNER_TEMP/kind-node-image" -timeout 3m
+          .github/scripts/kind-node-image.sh check "$RUNNER_TEMP/kind-node-image"
+      # Kept four days from main, for the next runs' --from-main; a day
+      # from any other ref.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.name.outputs.name }}
+          path: ${{ runner.temp }}/kind-node-image
+          retention-days: ${{ github.ref == 'refs/heads/main' && 4 || 1 }}
+          if-no-files-found: error
+          overwrite: true
+          # Image layers are compressed already.
+          compression-level: 0
+
   # The images an instance's kind nodes pull only when a test creates an
   # instance of another version or a deployment (components.OnDemandNodeImages:
   # Cloud SQL's PostgreSQL and MySQL versions, Memorystore's Redis and
@@ -1343,8 +1420,12 @@ jobs:
   # that creates no other version downloads nothing. Each group's Docker
   # Hub images are kept in the Actions cache by their pins, saved from main
   # only (main run 47412096122: the postgres group's anonymous pulls got
-  # toomanyrequests); the other registries' are pulled each run (docs/ci.md,
-  # "The Actions cache budget"; TestNodeImagesAreCachedByTheirPins).
+  # toomanyrequests); a group with other registries' images is carried from
+  # main run to main run whole, as node-images-<group>-<sha256 of its full
+  # pinned list>, an artifact (docs/ci.md, "The Actions cache budget";
+  # TestNodeImagesAreCachedByTheirPins). A throwaway cluster, needed only
+  # for what neither held, runs on the run's kind-node-image, loaded first:
+  # kind never pulls the node image itself here (#3244).
   # The workloads group is test/sampleimage's: pinned images a few tests
   # run in the instance's own cluster (Kubernetes' e2e NFS server, and the
   # pipeline task image a model's container runs from).
@@ -1354,8 +1435,16 @@ jobs:
     name: on-demand node images (${{ matrix.group }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration')
+    # kind-node-image, whose artifact a group loads before a throwaway
+    # cluster; whatever its result: a group that needs no cluster needs no
+    # node image, and one that does fails, naming it.
+    needs: [changes, kind-node-image]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && (github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration')) }}
+    # actions: read, for an earlier main run's copy of a group's other
+    # registries' images (fetch-artifact.sh --from-main).
+    permissions:
+      contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -1436,11 +1525,14 @@ jobs:
     name: instance images (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # test-binaries, for the run's host-tools artifact (kind and kubectl).
-    needs: [changes, build, build-onnx, vm-images, test-binaries]
+    # test-binaries, for the run's host-tools artifact (kind and kubectl);
+    # kind-node-image, for the pinned kind node image, whatever its result
+    # (prefetch pulls it when that job failed, as before).
+    needs: [changes, build, build-onnx, vm-images, test-binaries, kind-node-image]
     if: >-
       !cancelled() && needs.build.result == 'success' && needs.build-onnx.result == 'success' && needs.test-binaries.result == 'success' &&
       (needs.vm-images.result == 'success' || needs.vm-images.result == 'failure') &&
+      (needs.kind-node-image.result == 'success' || needs.kind-node-image.result == 'failure') &&
       (github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration'))
     strategy:
       fail-fast: false
@@ -1476,6 +1568,16 @@ jobs:
         run: |
           .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/host-tools" host-tools
           .github/scripts/host-tools.sh install "$RUNNER_TEMP/host-tools"
+      # The pinned kind node image from the run's kind-node-image artifact
+      # (#3244), checked by digest, into the state directory's cache
+      # (images/, which prefetch moves under images/linux-amd64/ after
+      # checking its platform): prefetch then finds it there and does not
+      # pull it from Docker Hub, as each of these 25 shards did each run.
+      - name: Put the run's kind node image in the cache
+        if: needs.kind-node-image.result == 'success'
+        run: |
+          .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/cb/cache" "$(.github/scripts/kind-node-image.sh name)"
+          .github/scripts/kind-node-image.sh check "$RUNNER_TEMP/cb/cache"
       # Compute Engine's VM images: a prefetch that stores the compute
       # on-demand group loads them from the vm-images job's tars
       # (CLOUDBURROW_VM_IMAGES) rather than build them from the
@@ -2329,9 +2431,11 @@ jobs:
     timeout-minutes: 15
     # Cluster tests are slow and need Docker. They run on main, and on a pull
     # request that touches code they cover (see the changes job) or is labelled
-    # run-integration. A docs-only change still skips them.
-    needs: changes
-    if: github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration')
+    # run-integration. A docs-only change still skips them. kind-node-image,
+    # whose artifact the tests' clusters run on, whatever its result (they
+    # pull it when that job failed, as before).
+    needs: [changes, kind-node-image]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && (github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration')) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -2357,6 +2461,22 @@ jobs:
         with:
           install_only: true
           version: v0.33.0
+
+      # The run's pinned kind node image (#3244), checked by digest, loaded,
+      # and tagged kindest/node:v1.36.4, which the tests name: their
+      # clusters pulled it from Docker Hub each run.
+      - name: Name the run's kind node image
+        id: kindnode
+        if: needs.kind-node-image.result == 'success'
+        run: echo "name=$(.github/scripts/kind-node-image.sh name)" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.kind-node-image.result == 'success'
+        with:
+          name: ${{ steps.kindnode.outputs.name }}
+          path: ${{ runner.temp }}/kind-node-image
+      - name: Load the run's kind node image
+        if: needs.kind-node-image.result == 'success'
+        run: time .github/scripts/kind-node-image.sh load "$RUNNER_TEMP/kind-node-image"
 
       - name: Cluster lifecycle tests
         # 12m inside the job's 15 (3.6 minutes in main run 46104074032).
@@ -4572,7 +4692,7 @@ jobs:
     name: ci-green
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, embedded, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, localai-models, node-images, instance-images, tools-image, test-images, maven-fixtures, compat, compat-b, compat-c, compat-refused, compat-retry, compat-coverage, cloudsql-ml-images]
+    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, embedded, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, localai-models, node-images, instance-images, tools-image, test-images, maven-fixtures, compat, compat-b, compat-c, compat-refused, compat-retry, compat-coverage, cloudsql-ml-images, kind-node-image]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:
