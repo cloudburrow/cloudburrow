@@ -40,8 +40,21 @@ type Options struct {
 	// BaseDelay is the wait before the first retry, doubled for each
 	// later one; 0 is 1 s.
 	BaseDelay time.Duration
+	// MaxRetryAfter, when set, caps the wait a server's Retry-After asks
+	// for: a longer one is waited for this long and the request retried,
+	// rather than ending the retries. 0 waits it out in full (and gives up
+	// when that would run past the Budget).
+	MaxRetryAfter time.Duration
 	// Logf, when set, is told of each retry.
 	Logf func(format string, a ...any)
+}
+
+// capRetryAfter is wait, the server's Retry-After, cut to o.MaxRetryAfter.
+func (o Options) capRetryAfter(wait time.Duration) time.Duration {
+	if o.MaxRetryAfter > 0 && wait > o.MaxRetryAfter {
+		return o.MaxRetryAfter
+	}
+	return wait
 }
 
 // UserAgent is every request's User-Agent unless FileOptions.Header sets
@@ -119,8 +132,10 @@ func Get(ctx context.Context, rawURL string, o Options) ([]byte, error) {
 		if !transient {
 			return nil, &Error{URL: rawURL, Attempts: n, Err: err}
 		}
-		// The server's Retry-After is waited out in full; one that would
-		// run past the budget ends the retries rather than being cut short.
+		// The server's Retry-After is waited out in full (or up to
+		// MaxRetryAfter); one that would run past the budget ends the
+		// retries rather than being cut short.
+		wait = o.capRetryAfter(wait)
 		if wait <= 0 {
 			wait = delay
 		}
