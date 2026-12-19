@@ -128,6 +128,7 @@ func File(ctx context.Context, rawURL, dst string, o FileOptions) (int64, error)
 			// Progress: the attempts and the budget start again.
 			furthest, start, delay, n = d.written, time.Now(), base, 1
 		}
+		wait = o.capRetryAfter(wait)
 		if wait <= 0 {
 			wait = delay
 		}

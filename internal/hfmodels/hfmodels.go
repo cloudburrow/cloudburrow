@@ -148,17 +148,73 @@ func CheckID(id string) error {
 }
 
 func (m *Manager) get(ctx context.Context, u string, auth bool) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return nil, err
-	}
+	token := ""
 	if auth {
-		if t := m.token(); t != "" {
-			req.Header.Set("Authorization", "Bearer "+t)
-		}
+		token = m.token()
 	}
-	return m.client().Do(req)
+	return m.send(ctx, http.MethodGet, u, token, true)
 }
+
+// APIFetch tunes every read of the Hub's API and of a resolve URL that is
+// not a file download (model info, search, a card's README, a small file,
+// an access check), through httpfetch.Do (#3247): a transient failure
+// (429, 408, a 5xx, a reset, a timeout) is retried with backoff, honouring
+// Retry-After up to MaxRetryAfter, within Attempts and Budget; any other
+// answer, a 404 above all, is returned at once. Hugging Face answers a
+// burst of anonymous API reads from one address (a CI runner's) with 429
+// (main run 50423423497's mgtimesfm1, its first lookup). Its Client is the
+// Manager's. Tests shorten its waits.
+var APIFetch = httpfetch.Options{Attempts: 6, Budget: 90 * time.Second, MaxRetryAfter: 20 * time.Second}
+
+// send makes one Hub request with APIFetch's retries, with token as its
+// bearer when not empty; follow false returns a redirect as the answer.
+func (m *Manager) send(ctx context.Context, method, u, token string, follow bool) (*http.Response, error) {
+	o := APIFetch
+	o.Client = m.client()
+	if !follow {
+		c := *o.Client
+		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		o.Client = &c
+	}
+	resp, err := httpfetch.Do(ctx, func(ctx context.Context) (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, method, u, nil)
+		if err != nil {
+			return nil, err
+		}
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		return req, nil
+	}, o)
+	if err != nil {
+		return nil, hubError(err, token)
+	}
+	return resp, nil
+}
+
+// hubError is a failed Hub request's error: "HTTP 429 (after 6 attempts)"
+// when the Hub's last answer was a status, the transport's error
+// otherwise, with token scrubbed. It wraps err.
+func hubError(err error, token string) error {
+	var se *httpfetch.StatusError
+	if !errors.As(err, &se) {
+		return &scrubbed{msg: Scrub(err.Error(), token), err: err}
+	}
+	msg := fmt.Sprintf("HTTP %d", se.StatusCode)
+	var fe *httpfetch.Error
+	if errors.As(err, &fe) && fe.Attempts > 1 {
+		msg += fmt.Sprintf(" (after %d attempts)", fe.Attempts)
+	}
+	return &scrubbed{msg: msg, err: err}
+}
+
+type scrubbed struct {
+	msg string
+	err error
+}
+
+func (e *scrubbed) Error() string { return e.msg }
+func (e *scrubbed) Unwrap() error { return e.err }
 
 // Lookup reads a model's licence, gated status, revision and files.
 func (m *Manager) Lookup(ctx context.Context, id string) (Info, error) {
