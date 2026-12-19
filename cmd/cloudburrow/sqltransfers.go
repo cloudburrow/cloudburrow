@@ -290,7 +290,7 @@ func (x sqlTransferer) ImportCSV(ctx context.Context, t sqladmin.DumpTarget, dat
 	}
 	file := dir + "/" + scratchName()
 	defer func() { _ = m.exec(context.Background(), nil, io.Discard, "rm", "-f", file) }()
-	if err := m.exec(ctx, r, io.Discard, "sh", "-c", `cat > "$1"`, "sh", file); err != nil {
+	if err := copyIntoContainer(ctx, m.exec, file, r); err != nil {
 		return err
 	}
 	stmt := "LOAD DATA INFILE " + mysqlLiteral(file) + " INTO TABLE " + table + " " + mysqlCSVClause(o)

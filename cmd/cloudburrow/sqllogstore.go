@@ -181,10 +181,14 @@ func (d *sqlDumper) pushFile(ctx context.Context, t sqladmin.DumpTarget, path, d
 		end := min(off+pushChunk, len(b64))
 		// kubectl exec -i can end before the whole of stdin has arrived:
 		// a chunk is appended only once all of it has, else sent again.
+		// head reads exactly the chunk ($3 bytes), not to the end of
+		// stdin (#3124), and the shell, which runs more after it, holds
+		// the exec's stdout while head reads: containerd stops passing
+		// stdin on once that has closed (#3238, copyInScript).
 		var ok bytes.Buffer
 		for try := 0; try < 5 && strings.TrimSpace(ok.String()) != "ok"; try++ {
 			ok.Reset()
-			if err := d.sh(ctx, t, bytes.NewReader(b64[off:end]), &ok, `cat > "$1/.$2.part"
+			if err := d.sh(ctx, t, bytes.NewReader(b64[off:end]), &ok, `head -c "$3" > "$1/.$2.part"
 if [ "$(wc -c < "$1/.$2.part")" -eq "$3" ]; then cat "$1/.$2.part" >> "$1/.$2.b64"; echo ok; fi
 rm -f "$1/.$2.part"`, dir, name, fmt.Sprint(end-off)); err != nil {
 				return err
