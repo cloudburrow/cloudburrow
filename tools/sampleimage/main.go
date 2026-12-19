@@ -38,11 +38,31 @@
 // limited: main run 47412096122's postgres group got toomanyrequests).
 // The node-images action keys its Actions cache by the -list of a group's
 // Docker Hub images, so the cache holds those alone, and with -prune a
-// -store-only run removes the archives of images it was not given (a
+// -store-only run removes the archives of images not in its groups (a
 // cache restored from an older key's pins), so the directory holds exactly
-// the images listed.
+// the groups' images; -registry does not narrow what -prune keeps.
 //
 //	go run ./tools/sampleimage -on-demand postgres -registry docker.io -list
+//
+// With -missing, -list prints only the images the -cache lacks: the
+// node-images action asks it whether a step will start a throwaway kind
+// cluster, and so needs the pinned kind node image loaded first.
+//
+// With -no-node-pull a throwaway kind cluster is started only when Docker
+// already holds the pinned node image (config.DefaultNodeImage), loaded
+// from the run's kind-node-image artifact (.github/scripts/kind-node-image.sh
+// load); without it the run fails, naming the image, rather than let `kind
+// create cluster` pull about 1 GB from Docker Hub itself (#3244: main run
+// 50421065300's workloads group spent its whole 4 minutes in kind's
+// "Ensuring node image").
+//
+// With -node-image it works on the pinned kind node image alone, as a host
+// image (`docker pull` when Docker lacks it, then `docker save`, named as
+// `cloudburrow prefetch` names it): the kind-node-image job stores it once
+// a run, and the node-images, instance-images and integration jobs load
+// that copy (docs/ci.md, "The kind node image, once a run").
+//
+//	go run ./tools/sampleimage -node-image -store-only -cache "$RUNNER_TEMP/kind-node-image"
 //
 // With -pull-in-throwaway a miss is pulled in a throwaway kind cluster of
 // its own (cloudburrow-sampleimage-*, the instance's node image), deleted
@@ -95,21 +115,40 @@ func run(ctx context.Context, args []string, r prefetch.Runner, out io.Writer) e
 	list := fs.Bool("list", false, "print the images, one a line, and do nothing else")
 	registries := fs.String("registry", "", "comma-separated registries (docker.io for Docker Hub) whose images alone to work on")
 	prune := fs.Bool("prune", false, "with -store-only, remove the cached image archives of images not worked on")
+	missing := fs.Bool("missing", false, "with -list, print only the images the -cache lacks")
+	noNodePull := fs.Bool("no-node-pull", false, "refuse to start a throwaway kind cluster unless Docker holds the pinned node image already")
+	nodeImage := fs.Bool("node-image", false, "work on the pinned kind node image alone, as a host image")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	refs := sampleimage.All()
+	if *nodeImage {
+		if *onDemand != "" || *registries != "" || *prune {
+			return errors.New("-node-image works without -on-demand, -registry and -prune")
+		}
+		refs = []string{config.DefaultNodeImage}
+	}
 	if *onDemand != "" {
 		var err error
 		if refs, err = sampleimage.OnDemand(strings.Split(*onDemand, ",")...); err != nil {
 			return err
 		}
 	}
+	// -prune keeps every image of the groups, whatever -registry says: the
+	// node-images action carries a group's other registries' images in
+	// the same directory (#3244), and its Docker Hub step prunes.
+	group := refs
 	if *registries != "" {
 		refs = FromRegistries(refs, strings.Split(*registries, ","))
 	}
+	if *missing && (!*list || *dir == "") {
+		return errors.New("-missing works with -list and -cache only")
+	}
 	if *list {
 		for _, r := range refs {
+			if *missing && (prefetch.Cache{Dir: *dir}).Has(Artifact(r)) {
+				continue
+			}
 			fmt.Fprintln(out, r)
 		}
 		return nil
@@ -123,12 +162,25 @@ func run(ctx context.Context, args []string, r prefetch.Runner, out io.Writer) e
 	ctx, cancel := context.WithTimeout(ctx, *timeout)
 	defer cancel()
 	if *prune {
-		if err := Prune(prefetch.Cache{Dir: *dir}, refs, out); err != nil {
+		if err := Prune(prefetch.Cache{Dir: *dir}, group, out); err != nil {
 			return err
 		}
 	}
+	if *nodeImage {
+		if !*storeOnly {
+			return errors.New("-node-image works with -store-only or -list only")
+		}
+		return storeNodeImage(ctx, prefetch.Cache{Dir: *dir}, r, out)
+	}
 	if *storeOnly {
-		return store(ctx, prefetch.Cache{Dir: *dir}, r, refs, throwawayNodeOf(r, func(context.Context) (string, error) { return config.DefaultNodeImage, nil }), out)
+		node := func(context.Context) (string, error) { return config.DefaultNodeImage, nil }
+		if *noNodePull {
+			node = loadedNodeImage(r, config.DefaultNodeImage)
+		}
+		return store(ctx, prefetch.Cache{Dir: *dir}, r, refs, throwawayNodeOf(r, node), out)
+	}
+	if *noNodePull {
+		return errors.New("-no-node-pull works with -store-only only")
 	}
 	p := preloader{Cache: prefetch.Cache{Dir: *dir}, Cluster: *cluster, Runner: r, Offline: *offline, Out: out}
 	if *throwaway {
@@ -232,6 +284,47 @@ func store(ctx context.Context, cache prefetch.Cache, r prefetch.Runner, refs []
 	}
 	fmt.Fprintf(out, "stored %d image(s) in %s\n", len(missing), cache.Dir)
 	return nil
+}
+
+// NodeImageArtifact is the pinned kind node image as the cache keeps it:
+// a host image, at the path `cloudburrow prefetch` gives it, so a state
+// directory's cache that holds this archive (instance-images) stores no
+// other copy.
+func NodeImageArtifact() prefetch.Artifact {
+	return prefetch.Artifact{Kind: prefetch.HostImage, What: "kind node image", Ref: config.DefaultNodeImage}
+}
+
+// storeNodeImage caches the pinned kind node image unless the cache has
+// it: from Docker when Docker holds it (the kind-node-image job pulls it
+// first, with bounded tries), else pulled.
+func storeNodeImage(ctx context.Context, cache prefetch.Cache, r prefetch.Runner, out io.Writer) error {
+	a := NodeImageArtifact()
+	if cache.Has(a) {
+		fmt.Fprintf(out, "cached: %s (%s)\n", a.Ref, cache.Path(a))
+		return nil
+	}
+	pf := &prefetch.Prefetcher{Cache: cache, Runner: r, Out: out}
+	if err := pf.StoreHostImages(ctx, []prefetch.Artifact{a}); err != nil {
+		return err
+	}
+	if !cache.Has(a) {
+		return fmt.Errorf("%s is not in %s after the save", a.Ref, cache.Dir)
+	}
+	fmt.Fprintf(out, "stored %s in %s\n", a.Ref, cache.Path(a))
+	return nil
+}
+
+// loadedNodeImage gives image when Docker holds it, and otherwise refuses
+// (-no-node-pull): `kind create cluster` pulls a node image Docker lacks
+// itself, unbounded, from Docker Hub (#3244).
+func loadedNodeImage(r prefetch.Runner, image string) func(context.Context) (string, error) {
+	return func(ctx context.Context) (string, error) {
+		if _, err := r.Run(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", image); err != nil {
+			return "", fmt.Errorf("docker does not hold the pinned kind node image %s, and -no-node-pull refuses to let kind pull it: "+
+				"load the run's kind-node-image artifact first (.github/scripts/kind-node-image.sh load): %w", image, err)
+		}
+		return image, nil
+	}
 }
 
 // throwawayNode starts a kind cluster of its own, of the instance's node

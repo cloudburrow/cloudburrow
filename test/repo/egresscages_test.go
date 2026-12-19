@@ -217,7 +217,7 @@ func TestBlockedNodesGetTheOnDemandImages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"-store-only -on-demand \"$GROUP\"", "name: node-images-${{ inputs.group }}"} {
+	for _, want := range []string{"-store-only -no-node-pull -on-demand \"$GROUP\"", "name: node-images-${{ inputs.group }}"} {
 		if !strings.Contains(string(action), want) {
 			t.Errorf(".github/actions/node-images/action.yml lost %q", want)
 		}

@@ -1002,8 +1002,13 @@ parts then fetched the model from Hugging Face inside their deadline and timed o
   restores the group's newest older entry, `-prune`s the images no longer pinned and pulls only
   the new pins; only ci.yml on main saves. The other registries' images (registry.k8s.io's,
   ghcr.io's: the whole `gke` group, llama.cpp and Text Embeddings Inference in `modelgarden`,
-  the NFS server in `workloads`, about 0.7 GB) are pulled every run and not cached.
-  TestNodeImagesAreCachedByTheirPins holds the action to this.
+  the NFS server in `workloads`, about 0.75 GB) have no room here; they were pulled every run, in
+  a throwaway kind cluster whose node image kind pulled from Docker Hub too (#3244). A group
+  with any is now carried whole from main run to main run as an artifact,
+  `node-images-main-<group>-<os>-<arch>-<sha256 of tools/sampleimage -on-demand <group> -list>`
+  (every registry's pins), kept four days: the action fetches it first
+  (`fetch-artifact.sh --from-main`) and, on main, uploads it when it found none. A hit pulls
+  nothing and starts no cluster. TestNodeImagesAreCachedByTheirPins holds the action to this.
 - **The nightly saves nothing.** `nightly-sql-ephemeral.yml` restores ci.yml's caches (the
   emulator binaries, Go's module downloads, Compute Engine's VM images) and saves none. Its own builds, the Dataflow
   templates (1 to 1.8 GB a module, 22 modules), the Ranger Admin image (0.6 GB) and the Spark
@@ -1304,6 +1309,69 @@ the images and caches listed there, and `TestHostToolsPins` holds `host-tools.sh
 to `dependencies.json`. The other workflows (`integration`, `node-images`, the nightly, `arm64`
 and the rest) still install kind with `helm/kind-action`: each runs it a few times a run, not
 once a part.
+
+### The kind node image, once a run
+
+The pinned kind node image (`config.DefaultNodeImage`, `kindest/node:v1.36.4@sha256:099e…`,
+367 MiB as an archive, 1.3 GB in Docker) was pulled from Docker Hub by every job that started a
+kind cluster outside the compat parts: each of the 25 `instance-images` shards (its prefetch
+stores it), `integration (cluster)`, and every `node-images` group that needed a throwaway
+cluster. Main run 50421065300's `on-demand node images (workloads)` needed one for its one
+registry.k8s.io image (the NFS server), and `kind create cluster`'s own pull of the node image
+took the step's whole 4 minutes: kind's pull has no bound, and the step's `-timeout` stopped it
+(#3244). Now:
+
+- **The `kind node image` job** (ci.yml and the nightly) stores it once a run as the artifact
+  `kind-node-image-<the pin's sha256>` (`.github/scripts/kind-node-image.sh name`): an earlier
+  main run's copy of the same digest when there is one (`fetch-artifact.sh --from-main`; main's
+  is kept four days, so it takes no Actions cache space), else one `docker pull` by digest
+  (`bounded.sh`, two tries of 5 minutes) saved by `tools/sampleimage -node-image -store-only`,
+  named as `cloudburrow prefetch` names it. `kind-node-image.sh check` checks the archive by digest
+  before it is uploaded and wherever it is used: its `index.json` names the pinned reference at
+  the pinned digest, and that blob's SHA-256 is the digest (`docker load` checks every other blob
+  against its digest as containerd imports it).
+- **`node-images`** finds what neither the cache nor the carried copy holds
+  (`tools/sampleimage -list -missing`) and, only then, downloads the artifact and loads it
+  (`kind-node-image.sh load`: `docker load`, the pinned reference resolved, and the pin's tag
+  added). Its pull steps pass `-no-node-pull`: sampleimage refuses to start a throwaway cluster,
+  naming the image, unless Docker holds the pinned node image already, so kind never pulls it.
+  A group whose images are all held downloads nothing.
+- **`instance-images`** puts it, checked, in the state directory's cache (`images/`, which
+  prefetch moves under `images/linux-amd64/` after checking its platform), so prefetch stores it
+  without pulling. When the `kind node image` job failed, prefetch pulls it as before.
+- **`integration (cluster)`** loads it and tags it `kindest/node:v1.36.4`, the name its tests'
+  clusters use.
+
+`TestNodeImagesJobsNeverLetKindPullTheNodeImage` (test/repo) fails when the node-images action runs
+`tools/sampleimage -store-only` without `-no-node-pull`, starts a cluster or pulls the node image
+itself, or does not load the artifact before its first pull, and when a workflow's node-images,
+instance-images or integration job does not take the artifact. `TestKindNodeImageScriptFollowsThePin`
+holds the script to `config.DefaultNodeImage` and prefetch's path, and checks that it refuses an
+archive of another digest.
+
+Times. The `kind node image` job, with main's copy: checkout and the lookup about 10 s, the
+367 MiB download about 3 to 8 s (`fetch-artifact.sh` gave 45 to 145 MB/s to the compat parts'
+artifacts in main run 50403128836), the check under a second, and the upload about 10 to 20 s:
+under a minute. Without one it adds setup-go, the pull (28 s for the whole throwaway cluster,
+node image included, in main run 50421065300's `gke` group; the job's bound is 10 minutes) and
+the save (3 s for the arm64 archive on a laptop). A `node-images` group that needs a cluster adds
+the download (single stream, about 10 to 30 s for 367 MiB) and `docker load` (about 10 to 15 s:
+the compat parts loaded 231 MB in 7 s in main run 50403128836) and saves kind's pull, 28 s to
+over 4 minutes; one that needs none adds about 2 s for `-list -missing`. Each `instance-images`
+shard adds the download (3 to 8 s) and saves its pull (about 30 s, unbounded). Every job stays
+within its 15 minutes: the node-images pulls keep their 8 + 4 minutes (TestNodeImagesAreCachedByTheirPins).
+
+Other images still pulled live each run, by job, not changed here: the `compat` parts of
+`crossservice` and `iam` pull the pipeline task image (`python:3.15.2-alpine3.24`, about 20 MB, bounded,
+three tries); a compat part whose LiteRT-LM image is not in the Actions cache pulls it from
+ghcr.io; `remotehosts`' sample-image store (`DOCKER_HOST="" tools/sampleimage -store-only`, on a
+sample cache miss only) can start a cluster on the runner's Docker; `gkeupgrade`'s prefetch pulls
+the previous node image (`config.GKEPreviousNodeImage`, v1.35.8); and the other workflows'
+instances (`cli-integration`, `functions`, `upgrade`, `footprint`, `offline`, `arm64` and
+`action-selftest`, a few jobs a run each, none in ci.yml) pull the node image through `up` or
+prefetch. `node-images` and `integration`
+still install kind with `helm/kind-action` (GitHub's release page), as "Host tools, fetched once
+a run" says.
 
 ### GitHub's rate limit
 

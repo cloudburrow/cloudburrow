@@ -12,7 +12,11 @@ import (
 // The node-images action keeps each group's Docker Hub images in the
 // Actions cache, keyed by their pins, so a run whose pins are unchanged
 // asks Docker Hub for nothing (main run 47412096122: the postgres group's
-// anonymous pulls got toomanyrequests and failed the run). The key is the
+// anonymous pulls got toomanyrequests and failed the run). A group with
+// other registries' images is carried whole from main run to main run as
+// an artifact named by the sha256 of its full pinned list (#3244: the
+// workloads group's NFS server was pulled every run, in a cluster whose
+// node image kind pulled too); the Actions cache has no room for it. The key is the
 // sha256 of the group's Docker Hub images as tools/sampleimage lists them,
 // every digest of components.OnDemandNodeImages and test/sampleimage that
 // decides the content; a hit pulls none of them; a miss restores the
@@ -38,14 +42,24 @@ func TestNodeImagesAreCachedByTheirPins(t *testing.T) {
 		switch {
 		case strings.Contains(st, "-registry docker.io -list"):
 			name = "key"
+		case strings.Contains(st, "fetch-artifact.sh --from-main"):
+			name = "carried"
 		case strings.Contains(st, "actions/cache/restore@"):
 			name = "restore"
+		case strings.Contains(st, "-list -missing"):
+			name = "need"
+		case strings.Contains(st, "actions/download-artifact@"):
+			name = "download"
+		case strings.Contains(st, "kind-node-image.sh load"):
+			name = "load"
 		case strings.Contains(st, "-store-only -prune") && strings.Contains(st, "-registry docker.io"):
 			name = "hub"
 		case strings.Contains(st, "actions/cache/save@"):
 			name = "save"
-		case strings.Contains(st, "go run ./tools/sampleimage -store-only -on-demand"):
+		case strings.Contains(st, "go run ./tools/sampleimage -store-only -no-node-pull -on-demand"):
 			name = "other"
+		case strings.Contains(st, "actions/upload-artifact@") && strings.Contains(st, "steps.key.outputs.carried"):
+			name = "carry"
 		case strings.Contains(st, "actions/upload-artifact@"):
 			name = "upload"
 		}
@@ -54,7 +68,7 @@ func TestNodeImagesAreCachedByTheirPins(t *testing.T) {
 			order = append(order, name)
 		}
 	}
-	want := []string{"key", "restore", "hub", "save", "other", "upload"}
+	want := []string{"key", "carried", "restore", "need", "download", "load", "hub", "save", "other", "upload", "carry"}
 	if strings.Join(order, ",") != strings.Join(want, ",") {
 		t.Fatalf("the node-images action's steps are %v; want %v in that order", order, want)
 	}
@@ -68,6 +82,10 @@ func TestNodeImagesAreCachedByTheirPins(t *testing.T) {
 		`echo "prefix=node-images-v1-$GROUP-$RUNNER_OS-$RUNNER_ARCH-"`,
 		`echo "key=node-images-v1-$GROUP-$RUNNER_OS-$RUNNER_ARCH-$(sha256sum < "$RUNNER_TEMP/node-images-hub.txt" | cut -c1-64)"`,
 		`echo "count=`,
+		// The full pinned list, every registry's, names the carried copy.
+		`go run ./tools/sampleimage -on-demand "$GROUP" -list > "$RUNNER_TEMP/node-images-all.txt"`,
+		`echo "carried=node-images-main-$GROUP-$RUNNER_OS-$RUNNER_ARCH-$(sha256sum < "$RUNNER_TEMP/node-images-all.txt" | cut -c1-64)"`,
+		`echo "others=`,
 	} {
 		if !strings.Contains(key, w) {
 			t.Errorf("the node-images action's key step lacks %q:\n%s", w, key)
@@ -75,6 +93,15 @@ func TestNodeImagesAreCachedByTheirPins(t *testing.T) {
 	}
 	const path = "path: ${{ runner.temp }}/node-images\n"
 	const some = "steps.key.outputs.count != '0'"
+	// A group with other registries' images first takes main's copy of
+	// the whole group, under its full pinned list (#3244).
+	carried := steps["carried"]
+	for _, w := range []string{"id: carried", "steps.key.outputs.others != '0'", "GH_TOKEN: ${{ github.token }}", "NAME: ${{ steps.key.outputs.carried }}",
+		`.github/scripts/fetch-artifact.sh --from-main "$RUNNER_TEMP/node-images" "$NAME"`, `echo "found=true" >> "$GITHUB_OUTPUT"`} {
+		if !strings.Contains(carried, w) {
+			t.Errorf("the node-images action's carried step lacks %q:\n%s", w, carried)
+		}
+	}
 	restore := steps["restore"]
 	for _, w := range []string{"id: cache", path, "key: ${{ steps.key.outputs.key }}", "restore-keys: ${{ steps.key.outputs.prefix }}", some} {
 		if !strings.Contains(restore, w) {
@@ -94,10 +121,21 @@ func TestNodeImagesAreCachedByTheirPins(t *testing.T) {
 	save := steps["save"]
 	for _, w := range []string{
 		"inputs.save == 'true'", some, "steps.cache.outputs.cache-hit != 'true'", "steps.hub.outcome == 'success'",
-		path, "key: ${{ steps.key.outputs.key }}",
+		"steps.carried.outputs.found != 'true'", path, "key: ${{ steps.key.outputs.key }}",
 	} {
 		if !strings.Contains(save, w) {
 			t.Errorf("the node-images action's save lacks %q:\n%s", w, save)
+		}
+	}
+	// The whole group goes to the next main runs, from main only, once per
+	// full pinned list, and only after its other images are all there.
+	carry := steps["carry"]
+	for _, w := range []string{
+		"inputs.save == 'true'", "steps.key.outputs.others != '0'", "steps.carried.outputs.found != 'true'", "steps.other.outcome == 'success'",
+		"name: ${{ steps.key.outputs.carried }}", path, "retention-days: 4",
+	} {
+		if !strings.Contains(carry, w) {
+			t.Errorf("the node-images action's carry lacks %q:\n%s", w, carry)
 		}
 	}
 	if !regexp.MustCompile(`(?m)^  save:\n(?:    [^\n]*\n)*?    default: "false"$`).MatchString(action) {
