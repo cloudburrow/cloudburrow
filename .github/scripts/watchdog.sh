@@ -59,6 +59,12 @@
 # Every 60 s until then it prints one line: the time left, the running
 # tests, and the runner's free memory and load, so a step that starves the
 # runner shows it in the log.
+#
+# A step whose go test runs its test binaries through scripts/race-shards.sh
+# exec (ci.yml's unit and unit-cli, #3256) exports RACE_PROGRESS, the file
+# where each binary's start and end are written: with no -v log, the
+# minute's line and the ::error name the packages whose binaries are
+# running from it.
 
 WATCHDOG_RESERVE=90
 
@@ -88,6 +94,16 @@ _watchdog_running() {
     /^ *--- (PASS|FAIL|SKIP): / { delete run[$3] }
     END { for (i = 1; i <= n; i++) if (order[i] in run) { printf "%s%s", (k++ ? " " : ""), order[i] } }
   ' "${logs[@]}"
+}
+
+# _watchdog_packages: the packages RACE_PROGRESS has started and not ended.
+_watchdog_packages() {
+  [ -n "${RACE_PROGRESS:-}" ] && [ -r "$RACE_PROGRESS" ] || return 0
+  awk '
+    $1 == "start" { if (!($2 in run)) order[++n] = $2; run[$2] = 1 }
+    $1 == "end" { delete run[$2] }
+    END { for (i = 1; i <= n; i++) if (order[i] in run) { printf "%s%s", (k++ ? " " : ""), order[i] } }
+  ' "$RACE_PROGRESS"
 }
 
 # _watchdog_tree <root> <skip>: the PIDs under <root>, those under <skip>
@@ -172,7 +188,7 @@ _watchdog_procs() {
 
 # _watchdog_run <step shell PID> <deadline> <job start> <id> [log...]
 _watchdog_run() {
-  local step=$1 deadline=$2 start=$3 id=$4 self=$$ next now running elapsed tests p alive left frozen new
+  local step=$1 deadline=$2 start=$3 id=$4 self=$$ next now running elapsed tests p alive left frozen new pkgs
   shift 4
   next=$(( $(date +%s) + 60 ))
   while :; do
@@ -180,7 +196,9 @@ _watchdog_run() {
     now=$(date +%s)
     [ "$now" -lt "$deadline" ] || break
     if [ "$now" -ge "$next" ]; then
-      echo "watchdog: $(date -u +%T), $(( deadline - now )) s to the step's deadline; running: $(_watchdog_running "$@"); $(_watchdog_mem)" >&2
+      running=$(_watchdog_running "$@")
+      [ -n "$running" ] || running=$(_watchdog_packages)
+      echo "watchdog: $(date -u +%T), $(( deadline - now )) s to the step's deadline; running: $running; $(_watchdog_mem)" >&2
       next=$(( now + 60 ))
     fi
     sleep 1
@@ -196,7 +214,10 @@ _watchdog_run() {
   # A step with no -v log (ci.yml's unit and unit-cli, #3125) cannot name
   # its running tests, but its test binaries' stacks below do.
   if [ -z "$running" ]; then
-    if [ -n "$tests" ] && [ $# -eq 0 ]; then
+    pkgs=$(_watchdog_packages)
+    if [ -n "$tests" ] && [ $# -eq 0 ] && [ -n "$pkgs" ]; then
+      running="the tests of $pkgs (no -v log names them): see each test binary's goroutine stacks below"
+    elif [ -n "$tests" ] && [ $# -eq 0 ]; then
       running="the tests of the test binaries below (no -v log names them): see each one's goroutine stacks"
     else
       running="no test: the hang is outside the test binaries, see the processes below"
