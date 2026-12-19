@@ -16,6 +16,26 @@
 #                                           (test/repo) cli-<n> (repo-<n>)
 #                                           runs, of a -list output
 #
+#   race-shards.sh exec <test-binary> <arg>...
+#                                           go test's -exec: runs a test
+#                                           binary on RACE_DEADLINE
+#
+# RACE_DEADLINE (#3256), in seconds since the epoch, is the latest any of a
+# part's tests may run: ci.yml's unit and unit-cli steps set it to the job's
+# JOB_DEADLINE (.github/scripts/watchdog.sh). go test's -timeout counts from
+# each test binary's own start, after its compile and link, and one go test
+# runs a part's packages one binary after another (-p at a time), so a
+# -timeout of what was left at the step's start let a binary started
+# minutes in run past the job's 15 minutes: Go's timeout panic, which names
+# the running tests with every goroutine's stack, could fire only for the
+# first binaries. With RACE_DEADLINE set, run gives go test -exec
+# "race-shards.sh exec", which starts each binary with -test.timeout of
+# what is left to RACE_DEADLINE at that moment (at least 1 s), so every
+# binary's panic comes by the deadline; and, with RACE_PROGRESS set (a
+# file), writes "start <package>" when it starts and "end <package> <exit>
+# <seconds>" when it ends, which the watchdog reads to name the packages
+# still running each minute and at its deadline.
+#
 # The packages that run WebAssembly on wazero (the Makefile's WASM_PKGS)
 # run one package at a time (-p 1) under the wasm timeout, as test-race runs
 # them, each in a part of its own; internal/service/vertexai, the slowest
@@ -356,9 +376,35 @@ repo_tests() {
       }'
 }
 
+# deadline_timeout: the -test.timeout a test binary starting now gets,
+# what is left to RACE_DEADLINE, at least 1 s.
+deadline_timeout() {
+  case "$RACE_DEADLINE" in '' | *[!0-9]*) echo "race-shards.sh: RACE_DEADLINE=$RACE_DEADLINE is not seconds since the epoch" >&2; exit 2 ;; esac
+  s=$((RACE_DEADLINE - $(date +%s)))
+  [ "$s" -ge 1 ] || s=1
+  echo "${s}s"
+}
+
 cmd=${1:-}
 case "$cmd" in
   list) list ;;
+  exec)
+    [ $# -ge 2 ] || { echo "usage: race-shards.sh exec <test-binary> <arg>..." >&2; exit 2; }
+    shift
+    # Both physical paths (pwd -P): macOS's temporary and home directories
+    # are reached through symbolic links.
+    pkg=$(pwd -P)
+    pkg=${pkg#"${RACE_ROOT:-}"/}
+    # The last -test.timeout is the one the binary takes: go test passes
+    # its own -timeout's first.
+    [ -z "${RACE_DEADLINE:-}" ] || set -- "$@" "-test.timeout=$(deadline_timeout)"
+    [ -z "${RACE_PROGRESS:-}" ] || echo "start $pkg" >>"$RACE_PROGRESS"
+    began=$(date +%s)
+    rc=0
+    "$@" || rc=$?
+    [ -z "${RACE_PROGRESS:-}" ] || echo "end $pkg $rc $(($(date +%s) - began))" >>"$RACE_PROGRESS"
+    exit "$rc"
+    ;;
   cli-tests)
     [ $# -eq 3 ] || { echo "usage: race-shards.sh cli-tests <n> <list-file>" >&2; exit 2; }
     cli_tests "$2" "$3"
@@ -378,6 +424,17 @@ case "$cmd" in
     shift 4
     p=$(pkgs "$part" "$@")
     [ -n "$p" ] || { echo "race-shards.sh: part $part has no packages" >&2; exit 1; }
+    # On RACE_DEADLINE (#3256): each test binary through exec, above.
+    # go test splits -exec's value into words itself, so the quotes
+    # around the script's path are its, not the shell's.
+    gx=""
+    if [ -n "${RACE_DEADLINE:-}" ]; then
+      deadline_timeout >/dev/null
+      RACE_ROOT=$(pwd -P)
+      export RACE_ROOT RACE_DEADLINE
+      # shellcheck disable=SC2089
+      gx="-exec=sh '$RACE_ROOT/scripts/race-shards.sh' exec"
+    fi
     case "$part" in
       cli-*)
         n=${part#cli-}
@@ -393,9 +450,11 @@ case "$cmd" in
         rm -f "$tmp"
         if [ -n "${CLI_RACE_TEST:-}" ]; then
           cd cmd/cloudburrow
+          [ -z "${RACE_DEADLINE:-}" ] || exec sh "$RACE_ROOT/scripts/race-shards.sh" exec "$CLI_RACE_TEST" -test.timeout "$timeout" -test.run "$run"
           exec "$CLI_RACE_TEST" -test.timeout "$timeout" -test.run "$run"
         fi
-        exec go test -race -timeout "$timeout" -run "$run" ./cmd/cloudburrow/
+        # shellcheck disable=SC2090
+        exec go test -race ${gx:+"$gx"} -timeout "$timeout" -run "$run" ./cmd/cloudburrow/
         ;;
       repo-*)
         n=${part#repo-}
@@ -405,7 +464,8 @@ case "$cmd" in
         [ "$run" != '^()$' ] || { echo "race-shards.sh: $part has no tests" >&2; exit 1; }
         echo "== $part: $(repo_tests "$n" "$tmp" | wc -l | tr -d ' ') of test/repo's $(grep -c '^Test' "$tmp") tests"
         rm -f "$tmp"
-        exec go test -race -timeout "$timeout" -run "$run" ./test/repo/
+        # shellcheck disable=SC2090
+        exec go test -race ${gx:+"$gx"} -timeout "$timeout" -run "$run" ./test/repo/
         ;;
       vertexai-wasm-1) set -- -p 1 -timeout "$wasm_timeout" -run "^($VERTEXAI_WASM_1)\$" ;;
       vertexai-wasm-2) set -- -p 1 -timeout "$wasm_timeout" -run "^($VERTEXAI_WASM_2)\$" ;;
@@ -414,8 +474,8 @@ case "$cmd" in
       *) set -- -timeout "$timeout" ;;
     esac
     # The package list is the part's, one word a package.
-    # shellcheck disable=SC2086
-    exec go test -race "$@" $p
+    # shellcheck disable=SC2086,SC2090
+    exec go test -race ${gx:+"$gx"} "$@" $p
     ;;
-  *) echo "usage: race-shards.sh list|pkgs|run|cli-tests|repo-tests ..." >&2; exit 2 ;;
+  *) echo "usage: race-shards.sh list|pkgs|run|exec|cli-tests|repo-tests ..." >&2; exit 2 ;;
 esac
