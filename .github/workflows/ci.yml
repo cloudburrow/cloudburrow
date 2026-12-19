@@ -620,9 +620,15 @@ jobs:
         # (the Makefile's 10 and 20 minutes are for one process running
         # every package), and the watchdog (#2620) stops the step at
         # STEP_DEADLINE, so a hang is named inside the job's 15 minutes.
+        # go test's -timeout counts from each test binary's start, minutes
+        # into the step for a part's later packages, so RACE_DEADLINE
+        # gives each binary what is left to JOB_DEADLINE when it starts,
+        # and RACE_PROGRESS names the running packages to the watchdog
+        # (#3256, scripts/race-shards.sh).
         run: |
           # shellcheck source=.github/scripts/watchdog.sh
           . .github/scripts/watchdog.sh
+          export RACE_DEADLINE="$JOB_DEADLINE" RACE_PROGRESS="$RUNNER_TEMP/race-progress.txt"
           # No -v log to name the running tests: the stacks do.
           # shellcheck disable=SC2119
           watchdog_start
@@ -828,6 +834,8 @@ jobs:
           chmod +x "$RUNNER_TEMP/race/cloudburrow.test"
           # shellcheck source=.github/scripts/watchdog.sh
           . .github/scripts/watchdog.sh
+          # As the unit job's (#3256).
+          export RACE_DEADLINE="$JOB_DEADLINE" RACE_PROGRESS="$RUNNER_TEMP/race-progress.txt"
           # No -v log to name the running tests: the stacks do.
           # shellcheck disable=SC2119
           watchdog_start

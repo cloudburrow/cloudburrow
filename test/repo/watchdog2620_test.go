@@ -169,6 +169,17 @@ func TestTestStepsEndBeforeTheJobTimeout2620(t *testing.T) {
 				if literalTimeout.MatchString(step) {
 					t.Errorf("%s's %s job: %s gives a go test a fixed -timeout, not left's", file, id, firstLine(step))
 				}
+				// A race part's go test runs its packages' binaries one
+				// after another, each -timeout counted from its own start
+				// (#3256): RACE_DEADLINE ends them all by JOB_DEADLINE, and
+				// RACE_PROGRESS names the running packages to the watchdog,
+				// which must see it, so it is exported before the start.
+				if strings.Contains(step, "make test-race-part") {
+					e := strings.Index(step, "\n          export RACE_DEADLINE=\"$JOB_DEADLINE\" RACE_PROGRESS=\"$RUNNER_TEMP/race-progress.txt\"\n")
+					if e < 0 || e > w {
+						t.Errorf("%s's %s job: %s does not export RACE_DEADLINE=\"$JOB_DEADLINE\" and RACE_PROGRESS before it starts the watchdog (#3256)", file, id, firstLine(step))
+					}
+				}
 			}
 			if tested == 0 {
 				t.Errorf("%s's %s job runs no tests: take it out of watchdogJobs", file, id)
@@ -226,7 +237,7 @@ func TestHangs(t *testing.T) { select {} }
 		t.Helper()
 		pre := `set -e
 . "` + script + `"
-unset PART_DEADLINE
+unset PART_DEADLINE RACE_PROGRESS RACE_DEADLINE
 now=$(date +%s)
 JOB_START=$now STEP_DEADLINE=$(( now + 3 )) JOB_DEADLINE=$(( now + 1 ))
 `
@@ -327,6 +338,31 @@ echo reached
 		}
 		if took > 20*time.Second {
 			t.Errorf("the step took %s, past its deadline's 3 s and the watchdog's stop", took)
+		}
+	})
+	t.Run("a hung test binary of a named package", func(t *testing.T) {
+		// #3256: ci.yml's unit steps run their binaries through
+		// race-shards.sh exec, which writes each one's start and end to
+		// RACE_PROGRESS; the watchdog names the packages still running.
+		out, _ := step(t, `
+export RACE_PROGRESS="$PWD/progress.txt"
+printf 'start internal/done\nstart internal/hung\nend internal/done 0 3\n' > "$RACE_PROGRESS"
+watchdog_start
+./hang.test -test.timeout 1h
+echo reached
+`)
+		for _, want := range []string{
+			"::error title=step deadline (#2620)::",
+			"Running: the tests of internal/hung (no -v log names them)",
+			"SIGQUIT",
+			"hang.TestHangs(",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("the step's output has no %q:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "reached") || strings.Contains(out, "internal/done (") {
+			t.Errorf("the step went on, or named a package that had ended:\n%s", out)
 		}
 	})
 	t.Run("processes that leave the step's tree", func(t *testing.T) {

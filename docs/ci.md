@@ -393,6 +393,22 @@ not fit is split:
     in the eight main runs before, sat in its step until the job's 15 minutes cancelled it, its
     `go test -timeout 12m` not yet due, and no log was uploaded. With no `-v` log to name the
     running tests, the watchdog's `::error` points at the test binaries' goroutine stacks.
+    A race part's `go test` runs its packages' test binaries one after another (`-p` at a
+    time), and `-timeout` counts from each binary's own start, after its compile and link, so
+    `left`'s timeout bounded only the first binaries (#3256). The steps export
+    `RACE_DEADLINE="$JOB_DEADLINE"`: `scripts/race-shards.sh` then runs each binary through its
+    `exec` (`go test -exec`) on `-test.timeout` of what is left to `JOB_DEADLINE` when it starts,
+    so Go's timeout panic names a hung test by `JOB_DEADLINE` whichever binary hangs, and writes
+    each binary's start and end to `RACE_PROGRESS`, from which the watchdog's line each minute
+    and its `::error` name the packages still running (`TestRaceDeadlineEndsEveryTestBinary3256`).
+    None of this survives a runner that stops reporting: main run 50464044560's macOS `rest-2`
+    and 50141835589's `rest-6` both ended exactly 20 minutes after their start, five past
+    `timeout-minutes`, their race step never completed, their post steps never ran, no log was
+    kept (the logs API returns 404), and no `::error` of `rest-2`'s watchdog, which fires at 13.5
+    minutes, reached the run: its runner had stopped talking to GitHub before then (both jobs
+    carried GitHub's macOS arm64 capacity notice). A job that times out on a live runner
+    ends at its `timeout-minutes` with its log; one that ends five minutes later with its
+    step still in progress lost its runner, and only its steps' times are left.
   - The free-disk step removes the runner's unused toolchains only when under 60 GiB are free. The
     removal took 50 to 110 seconds, and runners have come with 81 GiB free.
   - Every test runs in exactly one part of its shard (`TestCompatPartsSplitEachShardOnce`).
