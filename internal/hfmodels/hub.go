@@ -451,21 +451,12 @@ func (m *Manager) CheckAccess(ctx context.Context, id, revision, file, token str
 	if !revisionPattern.MatchString(revision) || !safePath(file) {
 		return fmt.Errorf("%w: no file of %s to check access with", ErrNotFound, id)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead,
-		m.base()+"/"+id+"/resolve/"+revision+"/"+(&url.URL{Path: file}).EscapedPath(), nil)
-	if err != nil {
-		return err
-	}
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
 	// The Hub answers a resolve with a redirect to its CDN; whether the
 	// token opens the file is the Hub's first answer, so it is not followed.
-	c := *m.client()
-	c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	resp, err := c.Do(req)
+	resp, err := m.send(ctx, http.MethodHead,
+		m.base()+"/"+id+"/resolve/"+revision+"/"+(&url.URL{Path: file}).EscapedPath(), token, false)
 	if err != nil {
-		return fmt.Errorf("ask huggingface.co about %s: %s", id, Scrub(err.Error(), token))
+		return fmt.Errorf("ask huggingface.co about %s: %v", id, err)
 	}
 	resp.Body.Close()
 	switch {
@@ -485,17 +476,10 @@ func (m *Manager) ReadFile(ctx context.Context, id, revision, file, token string
 	if CheckID(id) != nil || !revisionPattern.MatchString(revision) || !safePath(file) {
 		return nil, fmt.Errorf("%w: %s/%s", ErrNotFound, id, file)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		m.base()+"/"+id+"/resolve/"+revision+"/"+(&url.URL{Path: file}).EscapedPath(), nil)
+	resp, err := m.send(ctx, http.MethodGet,
+		m.base()+"/"+id+"/resolve/"+revision+"/"+(&url.URL{Path: file}).EscapedPath(), token, true)
 	if err != nil {
-		return nil, err
-	}
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	resp, err := m.client().Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("read %s from huggingface.co: %s", file, Scrub(err.Error(), token))
+		return nil, fmt.Errorf("read %s from huggingface.co: %v", file, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
