@@ -59,6 +59,9 @@ type runService struct {
 	// stopCPU ends the adapter's CPU-target scaling (#1789) and its
 	// instance shutdown watch (#2945).
 	stopCPU context.CancelFunc
+	// watchCtx is the adapter's background lifetime, which stopCPU ends:
+	// runWatchers starts the cluster watchers under it.
+	watchCtx context.Context
 	// storage is the Cloud Storage tunnel SubmitBuild reads its source
 	// through (#1268); nil without Cloud Storage.
 	storage func() *netfwd.Forwarder
@@ -197,6 +200,39 @@ func (r *runService) useNodeRuntime(n *runadapter.NodeRuntime) {
 
 func (r *runService) Name() string { return "run" }
 
+// registerWatchers registers the component that starts the adapter's
+// cluster watchers. up registers it after Knative is ready (#3253): the
+// adapter itself starts before the cluster exists, and watchers started
+// with it failed their first passes on a fresh start (no cluster, then no
+// Knative Service type) and logged warnings a clean start must not have.
+func (r *runService) registerWatchers(coord *lifecycle.Coordinator) {
+	if r == nil {
+		return
+	}
+	coord.Register(runWatchers{r: r})
+}
+
+// runWatchers starts Cloud Run's CPU utilization driver, on
+// metrics-server's signal (#1789, #1800), and its instance shutdown watch
+// (#2945, #2955). Both run until the run service stops; a failure they
+// meet from here on is a real one and is still warned of, once.
+type runWatchers struct{ r *runService }
+
+func (runWatchers) Name() string { return "run-watchers" }
+
+func (w runWatchers) Start(context.Context) error {
+	a := w.r.adapter.Load()
+	if a == nil || w.r.watchCtx == nil {
+		return nil
+	}
+	a.StartCPUScaling(w.r.watchCtx)
+	a.StartInstanceShutdown(w.r.watchCtx)
+	return nil
+}
+
+// Stop does nothing: the run service's Stop ends the watchers.
+func (runWatchers) Stop(context.Context) error { return nil }
+
 // Addr returns the host address the Cloud Run API listens on.
 func (r *runService) Addr() string {
 	if r == nil || r.server == nil {
@@ -211,17 +247,17 @@ func (r *runService) Start(ctx context.Context) error {
 	kn := &runadapter.Knative{Kube: k8s.New(r.cfg.KubeconfigPath(), "", runadapter.WorkloadNamespace)}
 	adapter := runadapter.NewServer(kn, r.cfg.Name, time.Duration(r.cfg.ReadyTimeout))
 	adapter.CollectVolumesInTheBackground()
-	// Cloud Run's CPU utilization driver, on metrics-server's signal
-	// (#1789, #1800); it lives as long as the adapter, not this call.
+	// The adapter's background work lives as long as the adapter, not
+	// this call. Its cluster watchers (the CPU driver and the instance
+	// shutdown watch) start later, once Knative is ready (runWatchers).
 	cpuCtx, stopCPU := context.WithCancel(context.WithoutCancel(ctx))
 	r.stopCPU = stopCPU
-	adapter.StartCPUScaling(cpuCtx)
+	r.watchCtx = cpuCtx
 	// Cloud Run's 10 s from SIGTERM to SIGKILL for a revision's drained
 	// instances (#2945, #2955), for as long, read and ended on the node.
 	if r.nodeRuntime != nil {
 		adapter = adapter.WithNodeRuntime(r.nodeRuntime)
 	}
-	adapter.StartInstanceShutdown(cpuCtx)
 	if r.secrets != nil {
 		adapter = adapter.WithSecrets(r.secrets)
 	}

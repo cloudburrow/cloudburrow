@@ -30,6 +30,10 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ## [Unreleased]
 
+### Fixed
+
+- Cloud Run: a fresh `up` no longer logs `WARN Cloud Run could not watch its instances' shutdown` (before the cluster exists) or `WARN Cloud Run could not scale on CPU utilization ... the server doesn't have a resource type "ksvc"` (before Knative Serving is installed). The adapter starts early, and its CPU utilization driver and instance shutdown watch started with it; they now start from a new `run-watchers` component once Knative is ready. A failure they meet from then on, such as no metrics-server, is still warned of once (#3253).
+
 ## [1.0.0] - 2026-12-20
 
 CloudBurrow 1.0.0: the first stable release. From 1.0.0 on, versions follow Semantic Versioning

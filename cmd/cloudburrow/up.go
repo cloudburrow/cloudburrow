@@ -1345,6 +1345,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	coord.RegisterConcurrent(tunnels...)
 	// Ready only once Knative is, before anything that could deploy to it.
 	coord.Register(comps.KnativeReady())
+	// Cloud Run's cluster watchers, only now that the cluster and Knative
+	// are there to watch (#3253).
+	runSvc.registerWatchers(coord)
 	var storageRequests *storageRequestScraper
 	if f := forwarderFor(forwarders, "storage"); f != nil {
 		scraper := newStorageEventScraper(f, recorder, requestMetrics)
