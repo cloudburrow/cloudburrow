@@ -3,6 +3,7 @@ package redisadmin
 import (
 	"context"
 	"fmt"
+	"log"
 	"net"
 	"sort"
 	"strconv"
@@ -348,7 +349,11 @@ func (c *instances) wire(ctx context.Context, rs ReplicaSet, r *record, addrs ma
 		return fmt.Errorf("node-%d: REPLICAOF NO ONE: %w", primary, err)
 	}
 	host, port := r.clusterAddr(rs, nodeServer(r.Server, primary))
-	var reps []Replicator
+	type replica struct {
+		n  int
+		rp Replicator
+	}
+	var reps []replica
 	for _, n := range r.Nodes {
 		if n == primary {
 			continue
@@ -363,7 +368,7 @@ func (c *instances) wire(ctx context.Context, rs ReplicaSet, r *record, addrs ma
 			}
 			return fmt.Errorf("node-%d: REPLICAOF: %w", n, err)
 		}
-		reps = append(reps, rp)
+		reps = append(reps, replica{n, rp})
 	}
 	if err := rs.Route(ctx, r.Server, nodeServer(r.Server, primary), r.servicePort()); err != nil {
 		return fmt.Errorf("route the instance's Service: %w", err)
@@ -373,11 +378,21 @@ func (c *instances) wire(ctx context.Context, rs ReplicaSet, r *record, addrs ma
 	}
 	ctx, cancel := context.WithTimeout(ctx, haWait)
 	defer cancel()
-	for _, rp := range reps {
+	for _, rep := range reps {
+		asked := time.Now()
 		for {
-			st, err := rp.Replication(ctx)
+			st, err := rep.rp.Replication(ctx)
 			if err == nil && st.LinkUp {
 				break
+			}
+			if err == nil && stuckConnecting(st, time.Since(asked)) {
+				// A replica that has never synced is empty, so making it a
+				// primary for a moment loses nothing.
+				log.Printf("memorystore: %s: node-%d did not link to the primary within %s; connecting it again", r.Name, rep.n, relinkAfter)
+				if err := rep.rp.ReplicaOf(ctx, "", 0); err == nil {
+					_ = rep.rp.ReplicaOf(ctx, host, port)
+				}
+				asked = time.Now()
 			}
 			select {
 			case <-ctx.Done():
@@ -387,6 +402,31 @@ func (c *instances) wire(ctx context.Context, rs ReplicaSet, r *record, addrs ma
 		}
 	}
 	return nil
+}
+
+// relinkAfter is how long wire waits for a replica that has never synced
+// to start syncing with the primary before it asks it to connect again.
+//
+// A replica connects to the primary through the primary node's Service,
+// applied with its Deployment moments before. Until kube-proxy has written
+// that Service's rules on the node, nothing answers its cluster IP, and the
+// replica's connection attempt hangs until repl-timeout, 60 seconds,
+// before it tries again; REPLICAOF with the same address does not cut that
+// short ("Already connected to specified master"). Main run 50403128836
+// (#3240): both nodes' pods were Ready 7 seconds into the create, and the
+// replica asked the primary for its first sync a minute later, so the
+// create took over 70 seconds where it takes 12 to 14 (measured locally:
+// the nodes provisioned in 7 to 8 seconds, the replica linked 5 seconds
+// after REPLICAOF). The primary waits repl-diskless-sync-delay, 5 seconds,
+// before it answers a replica's first sync, which counts as not yet
+// syncing, so the bound leaves it three times that.
+var relinkAfter = 15 * time.Second
+
+// stuckConnecting is whether a replica, asked to replicate for asked, is
+// still not syncing and has never synced since it started: its first
+// connection to the primary is hanging.
+func stuckConnecting(st Replication, asked time.Duration) bool {
+	return !st.Primary && !st.LinkUp && !st.SyncInProgress && st.LinkDownSince < 0 && asked >= relinkAfter
 }
 
 // points points r's endpoints at its nodes: the primary endpoint at the

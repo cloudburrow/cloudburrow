@@ -30,6 +30,13 @@ type haNode struct {
 	down    bool // does not answer
 	// replicaOfs counts the REPLICAOF commands the node was sent.
 	replicaOfs int
+	// hangs is how many more of its connections to a primary hang, as a
+	// connection to a Service kube-proxy has no rules for yet does: the
+	// node does not link, and REPLICAOF with the same primary changes
+	// nothing ("Already connected to specified master").
+	hangs int
+	// hanging is a connection to primary hanging.
+	hanging bool
 }
 
 // haCluster runs the fake nodes, as a Provisioner and ReplicaSet.
@@ -121,10 +128,18 @@ func (d haData) ReplicaOf(_ context.Context, host string, _ int) error {
 	if n.down {
 		return errors.New("down")
 	}
+	n.replicaOfs++
+	if host != "" && host == n.primary && n.hanging {
+		return nil
+	}
 	n.primary = host
 	n.linkUp = host != ""
+	n.hanging = false
+	if n.linkUp && n.hangs > 0 {
+		n.hangs--
+		n.linkUp, n.hanging = false, true
+	}
 	n.offset = d.h.primaryOffset
-	n.replicaOfs++
 	return nil
 }
 
@@ -138,7 +153,11 @@ func (d haData) Replication(context.Context) (Replication, error) {
 	if n.primary == "" {
 		return Replication{Primary: true, Offset: d.h.primaryOffset}, nil
 	}
-	return Replication{Offset: n.offset, LinkUp: n.linkUp, PrimaryHost: n.primary, PrimaryPort: 6379}, nil
+	st := Replication{Offset: n.offset, LinkUp: n.linkUp, PrimaryHost: n.primary, PrimaryPort: 6379}
+	if n.hanging {
+		st.LinkDownSince = -1
+	}
+	return st, nil
 }
 
 func newHA(t *testing.T) (*Server, *haCluster) {
@@ -280,6 +299,74 @@ func TestStandardTierWithReadReplicasAndFailover(t *testing.T) {
 	defer h.mu.Unlock()
 	if len(h.nodes) != 0 {
 		t.Fatalf("nodes left after delete: %v", h.nodes)
+	}
+}
+
+// TestStandardTierCreateConnectsAHangingReplicaAgain (#3240): a replica
+// whose first connection to the primary hangs, as one to a Service that
+// kube-proxy has no rules for yet does until repl-timeout (60 s), is
+// connected again once it has not started syncing within relinkAfter: the
+// create completes, without waiting out the hang, and a replica that links
+// at once is asked nothing more.
+func TestStandardTierCreateConnectsAHangingReplicaAgain(t *testing.T) {
+	old := relinkAfter
+	relinkAfter = 50 * time.Millisecond
+	t.Cleanup(func() { relinkAfter = old })
+	s, h := newHA(t)
+	name := haParent + "/instances/hang"
+	srv := ServerName(name)
+	// The nodes run (Provision) before wire sends them REPLICAOF: make
+	// node 1's first two connections hang, and node 2's none.
+	for _, n := range []int{1, 2} {
+		if _, err := h.Provision(context.Background(), Spec{Server: nodeServer(srv, n)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.mu.Lock()
+	h.nodes[nodeServer(srv, 1)].hangs = 2
+	h.mu.Unlock()
+	start := time.Now()
+	inst := createHA(t, s, "hang", &redispb.Instance{Tier: redispb.Instance_STANDARD_HA, MemorySizeGb: 5,
+		ReadReplicasMode: redispb.Instance_READ_REPLICAS_ENABLED})
+	if inst.GetState() != redispb.Instance_READY {
+		t.Fatalf("state %s, want READY", inst.GetState())
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Fatalf("the create took %s", took)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n1, n2 := h.nodes[nodeServer(srv, 1)], h.nodes[nodeServer(srv, 2)]
+	if !n1.linkUp || n1.primary != nodeServer(srv, 0)+".svc" || n1.hangs != 0 {
+		t.Fatalf("node 1: link up %v, replicates %q, %d hangs left; want linked to node 0 after both hangs", n1.linkUp, n1.primary, n1.hangs)
+	}
+	// REPLICAOF from wire, then NO ONE and REPLICAOF for each of the two hangs.
+	if n1.replicaOfs != 5 {
+		t.Errorf("node 1 was sent %d REPLICAOFs, want 5", n1.replicaOfs)
+	}
+	if n2.replicaOfs != 1 || !n2.linkUp {
+		t.Errorf("node 2, which linked at once, was sent %d REPLICAOFs (link up %v), want 1", n2.replicaOfs, n2.linkUp)
+	}
+}
+
+func TestStuckConnecting(t *testing.T) {
+	hung := Replication{LinkDownSince: -1}
+	for _, tc := range []struct {
+		what  string
+		st    Replication
+		asked time.Duration
+		want  bool
+	}{
+		{"never synced, not syncing, past the bound", hung, relinkAfter, true},
+		{"within the bound", hung, relinkAfter - time.Second, false},
+		{"linked", Replication{LinkUp: true, LinkDownSince: -1}, time.Minute, false},
+		{"loading the primary's data", Replication{SyncInProgress: true, LinkDownSince: -1}, time.Minute, false},
+		{"synced before (data to keep)", Replication{LinkDownSince: 3}, time.Minute, false},
+		{"a primary", Replication{Primary: true, LinkDownSince: -1}, time.Minute, false},
+	} {
+		if got := stuckConnecting(tc.st, tc.asked); got != tc.want {
+			t.Errorf("%s: stuckConnecting = %v, want %v", tc.what, got, tc.want)
+		}
 	}
 }
 
