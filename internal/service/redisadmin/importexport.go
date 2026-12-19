@@ -32,8 +32,10 @@ import (
 // Shell runs a program in a created instance's server's container: the
 // file copies and server processes import and export need. A program given
 // stdin (not nil) must end by itself once it has read len(stdin) bytes: its
-// stdin may stay open until it ends, as the provisioner's exec holds it so
-// that the end of stdin cannot overtake the data (#3124).
+// stdin may stay open until it ends, as the provisioner's exec holds it
+// (#3124). It must also keep its stdout open while it reads: the container
+// runtime stops passing stdin on once the program's stdout has closed
+// (#3237, copyCommand).
 type Shell interface {
 	Exec(ctx context.Context, server string, stdin []byte, argv ...string) ([]byte, error)
 }
@@ -269,18 +271,17 @@ func bounded(ctx context.Context, d time.Duration, exec func(context.Context) ([
 // as a corrupt one (main run 38919188966), or not end at all (main run
 // 49234822310, #2620). A short or hung copy is made once more.
 //
-// The copy reads exactly len(data) bytes (copyCommand), not to the end of
-// stdin: the exec's stdin is held open until it ends (Shell), since an end
-// of stdin that overtook the data left the file empty, twice in a row, in
-// main run 50141835589 (#3124).
+// The copy reads exactly len(data) bytes and keeps the exec's stdout open
+// until it has (copyCommand), then answers the file's size on it.
 func copyWhole(ctx context.Context, sh Shell, server, file string, data []byte) error {
 	want := strconv.Itoa(len(data))
 	got := ""
 	var hung error
 	for range 2 {
-		if _, err := bounded(ctx, copyTimeout(len(data)), func(ctx context.Context) ([]byte, error) {
+		out, err := bounded(ctx, copyTimeout(len(data)), func(ctx context.Context) ([]byte, error) {
 			return sh.Exec(ctx, server, data, "sh", "-c", copyCommand(file, len(data)))
-		}); err != nil {
+		})
+		if err != nil {
 			if !errors.Is(err, errExecTimeout) {
 				return fmt.Errorf("copy the file to the server: %w", err)
 			}
@@ -288,12 +289,6 @@ func copyWhole(ctx context.Context, sh Shell, server, file string, data []byte) 
 			continue
 		}
 		hung = nil
-		out, err := bounded(ctx, loadExecTimeout, func(ctx context.Context) ([]byte, error) {
-			return sh.Exec(ctx, server, nil, "sh", "-c", "wc -c < "+file)
-		})
-		if err != nil {
-			return fmt.Errorf("size the file on the server: %w", err)
-		}
 		if got = strings.TrimSpace(string(out)); got == want {
 			return nil
 		}
@@ -305,9 +300,23 @@ func copyWhole(ctx context.Context, sh Shell, server, file string, data []byte) 
 }
 
 // copyCommand is the shell command that writes the n bytes of its stdin to
-// file and ends once it has read them, whether or not stdin ends.
+// file, ends once it has read them whether or not stdin ends, and then
+// writes the file's size to its stdout.
+//
+// The exec's stdout must stay open until the data has been read (#3237).
+// containerd's CRI exec (internal/cri/io ExecIO.Attach, containerd 2.3.4 in
+// kind's node) stops copying the exec stream's stdin into the process as
+// soon as the copy of its stdout ends, and then closes the process's stdin
+// (StdinOnce). `sh -c "head -c N > file"` runs head in the shell's place,
+// its stdout the file, so nothing holds the exec's stdout: its copy ends at
+// once, and whatever of stdin containerd had not yet passed on is lost. In
+// a kind cluster, 16 such copies at a time left 14 of 400 files empty, with
+// kubectl 1.36.4 and 1.37.1, over WebSocket and over SPDY, and with
+// crictl exec on the node; ctr task exec, which has no such coupling, lost
+// none. Here the shell stays the exec's process, holding its stdout, while
+// head reads (0 of 400 lost); kubectl and its protocol are not involved.
 func copyCommand(file string, n int) string {
-	return "head -c " + strconv.Itoa(n) + " > " + file
+	return "head -c " + strconv.Itoa(n) + " > " + file + " && wc -c < " + file
 }
 
 // rdbError is what check-rdb found wrong: the lines of its report between

@@ -14,6 +14,7 @@ import (
 // copyTarget is the file a copy's shell command (copyCommand) writes.
 func copyTarget(cmd string) string {
 	_, file, _ := strings.Cut(cmd, " > ")
+	file, _, _ = strings.Cut(file, " && ")
 	return file
 }
 

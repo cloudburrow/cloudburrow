@@ -790,8 +790,9 @@ func (p *memorystoreProvisioner) RemoveRoles(ctx context.Context, base string) e
 
 // Exec runs argv in the server's container, with stdin: the file copies
 // and server processes import and export run (#1384). stdin, when not nil,
-// is held open until argv ends (redisadmin.Shell): the end of an exec's
-// stdin can overtake its last bytes, and a copy arrived empty (#3124).
+// is held open until argv ends (redisadmin.Shell, #3124); argv keeps its
+// stdout open until it has read stdin, which containerd otherwise stops
+// passing on (#3237).
 func (p *memorystoreProvisioner) Exec(ctx context.Context, server string, stdin []byte, argv ...string) ([]byte, error) {
 	select {
 	case <-p.ready:
