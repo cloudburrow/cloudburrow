@@ -30,6 +30,13 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ## [Unreleased]
 
+### Fixed
+
+- Releases: a release whose `CHANGELOG.md` section is longer than a GitHub release body allows is
+  published with as many entries as fit and a link to `CHANGELOG.md` for the rest, instead of
+  failing after its binaries were built and signed. v1.0.0's 300-entry section stopped its first
+  release run at "body is too long" (#3259).
+
 ## [1.0.0] - 2026-12-20
 
 CloudBurrow 1.0.0: the first stable release. From 1.0.0 on, versions follow Semantic Versioning
