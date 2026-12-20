@@ -46,7 +46,9 @@ const InstanceLabel = "io.cloudburrow.instance"
 // stop and delete remove (removeWorkloadContainers): a node's must never
 // be one. Stop and delete remove the instance's move images by this label
 // like its other images, once no container uses them, and a move removes
-// those it no longer needs (CleanMoveImages).
+// those it no longer needs (CleanMoveImages). A node that internal/cluster
+// made again on this Docker with a new API server port, because another
+// process took its fixed one (#3273), runs from such an image too.
 const MoveLabel = "io.cloudburrow.move-instance"
 
 // legacyVolumeLabel is the label Cloud Build's host workspace volumes have

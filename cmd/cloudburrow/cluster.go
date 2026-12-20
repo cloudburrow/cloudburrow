@@ -27,6 +27,7 @@ func newCluster(cfg config.Config) (*cluster.Cluster, error) {
 		NodeImage:  cfg.Cluster.NodeImage,
 		Kubeconfig: cfg.KubeconfigPath(),
 		CLIVersion: version.Get().Version,
+		Instance:   cfg.Name,
 		Runner:     clusterRunner,
 	})
 }

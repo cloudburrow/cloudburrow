@@ -1469,7 +1469,12 @@ const SQLStandbyUser = "cloudsqlstandby"
 // initialisation script runs psql, which a MySQL image lacks, so every new
 // standby's initialisation failed once its temporary server had started,
 // and the container restarted on a data directory whose initialisation
-// had been cut off.
+// had been cut off. The entrypoint is the image's own (#3276): a Cloud SQL
+// for MySQL ML image's (IsCloudSQLMySQLMLImage) makes the Agent Platform
+// integration's and the vector functions at every start, out of the binary
+// log, so neither replication nor the standby's fill (which skips the
+// mysql schema) brings them; without it a standby promoted by a failover
+// had none, where Google's primary always has them.
 func CloudSQLMySQLStandbyBackend(b Backend, host string, epoch int, serverID uint32) Backend {
 	b.Env = copyEnv(b.Env)
 	b.Env["CLOUDSQL_PRIMARY_HOST"] = host
@@ -1485,13 +1490,17 @@ func CloudSQLMySQLStandbyBackend(b Backend, host string, epoch int, serverID uin
 		// cloudSQLMySQL57Command's limit, which this command replaces (#1524).
 		ulimit = "ulimit -n 1048576\n"
 	}
+	entrypoint := "docker-entrypoint.sh"
+	if IsCloudSQLMySQLMLImage(b.Image) {
+		entrypoint = CloudSQLMySQLMLEntrypoint
+	}
 	b.Command = []string{"sh", "-c", `set -e
 ` + ulimit + `marker=/var/lib/mysql/cloudsql-standby-epoch
 if [ "$(cat "$marker" 2>/dev/null)" != "$CLOUDSQL_STANDBY_EPOCH" ]; then
   rm -rf /var/lib/mysql/data
   echo "$CLOUDSQL_STANDBY_EPOCH" > "$marker"
 fi
-exec docker-entrypoint.sh ` + strings.Join(quoted, " ")}
+exec ` + entrypoint + ` ` + strings.Join(quoted, " ")}
 	b.Args = nil
 	return b
 }
