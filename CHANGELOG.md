@@ -40,6 +40,15 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   range's (#2376). A cluster whose fixed port is taken now fails with an error that names the
   port and how to recover (#3270).
 
+- `cloudburrow up` also restarts an instance whose cluster's API server port was fixed when the
+  cluster was made (an instance with a port range, or a cluster made before #3270) after another
+  program took that port. The kind node is made again with the same state: its filesystem is
+  committed, and the new node keeps the old one's `/var` volume, mounts, labels, privileges,
+  devices and network addresses. Its API server gets a new port from the instance's range, or,
+  with no range, a port Docker picks at each start. The kubeconfig is written again with the new
+  port. A taken port that a port mapping's setting fixes still fails with the error that says how
+  to recover (#3273).
+
 - AlloyDB AI: `ai.if` asks its model for greedy decoding (`generationConfig` temperature 0), as
   BigQuery's `AI.IF` already does, so the same statement gets the same answer. It sent no
   generationConfig, so the local Agent Platform model sampled at temperature 1.0 with a new random

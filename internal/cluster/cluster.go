@@ -85,6 +85,14 @@ type Options struct {
 	Kubeconfig string
 	// CLIVersion is recorded in the cluster's stamp by Reconcile (#601).
 	CLIVersion string
+	// Instance is the instance whose own cluster this is. With it set,
+	// Start makes a one-node cluster's node again on another API server
+	// port when another process took its fixed one (recreateNode, #3273),
+	// and labels the image that keeps the node's filesystem for the
+	// instance, so stop and delete remove it. A Kubernetes Engine
+	// cluster's, whose endpoint the instance's state records, leaves it
+	// empty: its node keeps its port, and Start says what to do.
+	Instance string
 	// Runner executes external commands. Nil uses the real one; tests inject.
 	Runner Runner
 	// LookPath resolves a binary on PATH. Nil uses exec.LookPath.
@@ -543,8 +551,20 @@ func (c *Cluster) Start(ctx context.Context) error {
 			if portrange.PublishTaken(err.Error()) {
 				// A port kind fixed at create: the API server's of a
 				// cluster made before #3270 or in a port range, or a
-				// mapping's. Docker cannot move it, so say what can.
-				return fmt.Errorf("start node %s: %w (free that port, or run `cloudburrow delete` and `cloudburrow up` to make the cluster again): %w", n, ErrHostPortTaken, err)
+				// mapping's. Docker cannot move it, but it can make the
+				// node again on another (#3273); else say what can.
+				why := "free that port, or run `cloudburrow delete` and `cloudburrow up` to make the cluster again"
+				if c.opts.Instance != "" && len(nodes) == 1 {
+					rerr := c.recreateNode(ctx, n, err)
+					if rerr == nil {
+						continue
+					}
+					if !errors.Is(rerr, errCannotRecreate) {
+						return fmt.Errorf("start node %s: %w, and making it again on another port failed (%v; it is left as it was: %s): %w", n, ErrHostPortTaken, rerr, why, err)
+					}
+					why = rerr.Error() + "; " + why
+				}
+				return fmt.Errorf("start node %s: %w (%s): %w", n, ErrHostPortTaken, why, err)
 			}
 			return fmt.Errorf("start node %s: %w", n, err)
 		}
