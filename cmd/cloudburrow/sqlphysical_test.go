@@ -83,7 +83,7 @@ func TestPhysicalSyncJobAndSetup(t *testing.T) {
 			t.Errorf("a backup script passes --no-server-version-check unconditionally:\n%s", s)
 		}
 	}
-	if st := physicalStart("MYSQL_5_7"); !strings.HasPrefix(st, "set -e\nulimit -n 1048576\n") || physicalStart("MYSQL_8_0") != physicalWrapper {
+	if st := physicalStart("MYSQL_5_7", components.CloudSQLVersionImages["MYSQL_5_7"]); !strings.HasPrefix(st, "set -e\nulimit -n 1048576\n") || physicalStart("MYSQL_8_0", components.CloudSQLVersionImages["MYSQL_8_0"]) != physicalWrapper {
 		t.Errorf("physicalStart(MYSQL_5_7):\n%s", st)
 	}
 	for _, v := range []string{"MYSQL_5_6", "MYSQL_8_4"} {
