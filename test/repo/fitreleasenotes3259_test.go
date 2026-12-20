@@ -12,31 +12,76 @@ import (
 
 // v1.0.0's release run built, signed and notarized everything, then GitHub
 // refused the release: "body is too long (maximum is 125000 characters)".
-// Its CHANGELOG.md section had 300 entries. release.yml now fits the section
-// with scripts/fit-release-notes.sh (#3259).
+// Its CHANGELOG.md section had 300 entries. release.yml's publish step now
+// fits the body under NOTES_BODY_MAX (#3259). These tests run that very
+// shell, cut out of release.yml, on a notes.md built the way the step
+// builds it.
 
-func fitNotes(t *testing.T, max int, in string) string {
+// fitShell is the publish step's fitting code: from NOTES_BODY_MAX=120000
+// to the end of its if, de-indented.
+func fitShell(t *testing.T) string {
 	t.Helper()
-	cmd := exec.Command("sh", filepath.Join(repoRoot(t), "scripts", "fit-release-notes.sh"),
-		fmt.Sprint(max), "https://example.test/CHANGELOG.md")
-	cmd.Stdin = strings.NewReader(in)
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	b, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "release.yml"))
 	if err != nil {
-		t.Fatalf("fit-release-notes.sh: %v\n%s", err, stderr.String())
+		t.Fatal(err)
 	}
-	return string(out)
+	y := string(b)
+	start := strings.Index(y, "          NOTES_BODY_MAX=120000\n")
+	if start < 0 {
+		t.Fatal("release.yml lost NOTES_BODY_MAX=120000, the bound under GitHub's 125,000 characters")
+	}
+	end := strings.Index(y[start:], "\n          fi\n")
+	if end < 0 {
+		t.Fatal("release.yml: no end to the notes fitting")
+	}
+	create := strings.Index(y, `-- gh release create "${VERSION}"`)
+	if create < start {
+		t.Fatal("release.yml creates the release before fitting the notes")
+	}
+	var out []string
+	for _, line := range strings.Split(y[start:start+end+len("\n          fi")], "\n") {
+		out = append(out, strings.TrimPrefix(line, "          "))
+	}
+	return strings.Join(out, "\n") + "\n"
 }
 
-func TestFitReleaseNotesCopiesNotesThatFit3259(t *testing.T) {
-	in := "### Added\n\n- one\n- two\n\n### Fixed\n\n- three\n"
-	if got := fitNotes(t, 1000, in); got != in {
-		t.Fatalf("notes within the budget changed:\n%q\nwant\n%q", got, in)
+const fitTail = "\nSee what works.\n\n### Install\n\nbrew install x\n"
+
+// runFit writes section.unwrapped.md and notes.md as the publish step does,
+// runs the fitting code with the given bound, and returns notes.md.
+func runFit(t *testing.T, max int, section string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "section.unwrapped.md"), []byte(section), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	notes := "## CloudBurrow v1.0.0\n\n" + section + fitTail
+	if err := os.WriteFile(filepath.Join(dir, "notes.md"), []byte(notes), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	script := strings.Replace(fitShell(t), "NOTES_BODY_MAX=120000", fmt.Sprintf("NOTES_BODY_MAX=%d", max), 1)
+	cmd := exec.Command("sh", "-eu", "-c", script)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "VERSION=v1.0.0", "GITHUB_REPOSITORY=cloudburrow/cloudburrow")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("fitting: %v\n%s", err, out)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "notes.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(got)
+}
+
+func TestReleaseNotesThatFitAreUnchanged3259(t *testing.T) {
+	section := "### Added\n\n- one\n- two\n\n### Fixed\n\n- three\n"
+	want := "## CloudBurrow v1.0.0\n\n" + section + fitTail
+	if got := runFit(t, 120000, section); got != want {
+		t.Fatalf("notes within the bound changed:\n%q\nwant\n%q", got, want)
 	}
 }
 
-func TestFitReleaseNotesKeepsEntriesInOrderAndCountsTheRest3259(t *testing.T) {
+func TestReleaseNotesKeepEntriesInOrderAndCountTheRest3259(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("### Added\n\n")
 	for i := 0; i < 50; i++ {
@@ -47,31 +92,33 @@ func TestFitReleaseNotesKeepsEntriesInOrderAndCountsTheRest3259(t *testing.T) {
 		fmt.Fprintf(&b, "- fixed entry %02d %s\n", i, strings.Repeat("y", 80))
 	}
 	const max = 3000
-	got := fitNotes(t, max, b.String())
+	got := runFit(t, max, b.String())
 	if len(got) > max {
-		t.Fatalf("fitted notes are %d bytes, over the budget %d", len(got), max)
+		t.Fatalf("fitted notes are %d bytes, over the bound %d", len(got), max)
+	}
+	if !strings.HasPrefix(got, "## CloudBurrow v1.0.0\n\n### Added\n\n- added entry 00 ") {
+		t.Fatalf("the title or the first entry was lost:\n%s", got)
+	}
+	if !strings.HasSuffix(got, fitTail) {
+		t.Fatalf("what follows the section was lost:\n%s", got)
 	}
 	kept := regexp.MustCompile(`(?m)^- added entry (\d\d) `).FindAllStringSubmatch(got, -1)
-	if len(kept) == 0 {
-		t.Fatalf("no entries kept:\n%s", got)
-	}
 	for i, m := range kept {
 		if m[1] != fmt.Sprintf("%02d", i) {
-			t.Fatalf("entry %d is %s: entries must be kept in order, from the first", i, m[1])
+			t.Fatalf("entry %d is %s: entries are kept in order, from the first", i, m[1])
 		}
 	}
 	if strings.Contains(got, "### Fixed") {
 		t.Fatalf("a heading with no entry under it was kept:\n%s", got)
 	}
-	want := fmt.Sprintf("This release has %d more entries than fit in a GitHub release's notes; [CHANGELOG.md](https://example.test/CHANGELOG.md) has them all.", 100-len(kept))
-	if !strings.HasSuffix(strings.TrimSpace(got), want) {
-		t.Fatalf("fitted notes do not end with %q:\n%s", want, got)
+	want := fmt.Sprintf("This release has %d more entries than fit in a GitHub release body; [CHANGELOG.md](https://github.com/cloudburrow/cloudburrow/blob/v1.0.0/CHANGELOG.md) has them all.\n", 100-len(kept))
+	if !strings.Contains(got, want) {
+		t.Fatalf("fitted notes do not say %q:\n%s", want, got)
 	}
 }
 
-// The real failure: v1.0.0's section, unwrapped, fitted into the budget
-// release.yml gives it, is within GitHub's limit.
-func TestFitReleaseNotesFitsTheOneZeroSection3259(t *testing.T) {
+// The real failure: v1.0.0's section, unwrapped, with release.yml's bound.
+func TestReleaseNotesFitTheOneZeroSection3259(t *testing.T) {
 	root := repoRoot(t)
 	cl, err := os.ReadFile(filepath.Join(root, "CHANGELOG.md"))
 	if err != nil {
@@ -92,31 +139,11 @@ func TestFitReleaseNotesFitsTheOneZeroSection3259(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// release.yml: NOTES_BODY_MAX 120000 less what it puts around the
-	// section, under 3 KB in every release so far; 5 KB here.
-	got := fitNotes(t, 115000, string(unwrapped))
-	if len(got)+5000 > 125000 {
-		t.Fatalf("fitted 1.0.0 notes are %d bytes; with the rest of the body over GitHub's 125,000", len(got))
+	got := runFit(t, 120000, string(unwrapped))
+	if len(got) > 120000 {
+		t.Fatalf("fitted 1.0.0 notes are %d bytes, over 120000", len(got))
 	}
-	if len(unwrapped) > 115000 && !strings.Contains(got, "more entries than fit") {
+	if len(unwrapped) > 120000 && !strings.Contains(got, "more entries than fit") {
 		t.Fatalf("1.0.0's %d-byte section was cut without saying so", len(unwrapped))
-	}
-}
-
-// release.yml must run the fit, from the workflow's commit, before creating
-// the release.
-func TestReleaseWorkflowFitsTheNotes3259(t *testing.T) {
-	b, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "release.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	y := string(b)
-	fit := strings.Index(y, `git show "${GITHUB_SHA}:scripts/fit-release-notes.sh"`)
-	create := strings.Index(y, `-- gh release create "${VERSION}"`)
-	if fit < 0 || create < 0 || fit > create {
-		t.Fatalf("release.yml must fit the notes with fit-release-notes.sh from GITHUB_SHA before gh release create (fit at %d, create at %d)", fit, create)
-	}
-	if !strings.Contains(y, "NOTES_BODY_MAX=120000") {
-		t.Fatal("release.yml lost NOTES_BODY_MAX=120000, the bound under GitHub's 125,000 characters")
 	}
 }
