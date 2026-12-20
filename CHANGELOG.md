@@ -40,6 +40,11 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   2026-12-12 pins, whose Debian snapshot OSV no longer served, so its release has no `osv-*`
   mirror and `cloudburrow prefetch --vulnerability-scanning` cannot fetch its pinned databases once
   the rest expire too (#3262).
+- Releases: the scheduled release no longer tags, or releases an unreleased tag again, at a commit
+  whose mirrored OSV database pins are no longer served by OSV or by any earlier release; it stops
+  before tagging and names each missing ecosystem and generation. v1.0.0 was tagged with a Debian
+  pin OSV had already dropped, and its vulnerability-scanner mirror failed after the release was
+  built (#3262).
 
 ## [1.0.0] - 2026-12-20
 

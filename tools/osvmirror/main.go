@@ -15,6 +15,18 @@
 //	    prefetch cache directory, without the rest of prefetch: CI's run
 //	    shard uses it.
 //
+//	osvmirror check [-pins FILE] [-mirror BASE,...] [-timeout DURATION]
+//	    whether stage could still stage every Mirrored ecosystem's pinned
+//	    snapshot, without downloading any: one ranged request (the first
+//	    byte, and the total size) to each source stage would try, upstream
+//	    first and then each mirror base, until one serves the pinned size.
+//	    -pins reads the pins from a pins.go other than this build's (a
+//	    release candidate's, from git show). It prints one line per
+//	    ecosystem and, when any is served by none, a last line
+//	    "missing: <Ecosystem> generation <G>, ..." and exits 1.
+//	    scripts/osv-mirror.sh check runs it, with stage's mirror bases, for
+//	    scheduled-release.sh's gate before a tag (#3262).
+//
 //	osvmirror bump [-min-age DAYS] [-date YYYY-MM-DD]
 //	    moves every snapshot pin to OSV's current generation: reads each
 //	    archive's generation and size from the bucket's metadata, downloads
@@ -65,6 +77,8 @@ func main() {
 	switch os.Args[1] {
 	case "stage":
 		err = runStage(ctx, os.Args[2:], os.Stdout)
+	case "check":
+		err = runCheck(ctx, os.Args[2:], os.Stdout)
 	case "fetch":
 		err = runFetch(ctx, os.Args[2:], os.Stdout)
 	case "bump":
@@ -79,7 +93,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: osvmirror stage -out DIR [-mirror BASE,...] | fetch -dir CACHE [-ecosystems E,...] [-mirror BASE,...] | bump [-min-age DAYS] [-date YYYY-MM-DD]")
+	fmt.Fprintln(os.Stderr, "usage: osvmirror stage -out DIR [-mirror BASE,...] | check [-pins FILE] [-mirror BASE,...] [-timeout D] | fetch -dir CACHE [-ecosystems E,...] [-mirror BASE,...] | bump [-min-age DAYS] [-date YYYY-MM-DD]")
 	os.Exit(2)
 }
 
