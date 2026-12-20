@@ -2034,6 +2034,26 @@ a week. For a last tag with no release, `scripts/scheduled-release.sh` now decid
 A dry run shows the decision without tagging: `gh workflow run scheduled-release.yml -R
 cloudburrow/cloudburrow -f dry_run=true`, then read the plan job's log and summary.
 
+**Dead OSV pins block the release** (#3262). v1.0.0 was tagged and built at a commit whose Debian
+pin of the OSV database (`internal/osvscan/pins.go`, generation 1797109413407479 of 2026-12-12) OSV
+no longer served, and no earlier release had mirrored it, so `release.yml`'s `osv-mirror` job failed
+after the release was published. Before it tags, and before it releases an unreleased tag again,
+`scripts/scheduled-release.sh` now checks the commit's own pins (`git show <sha>:internal/osvscan/pins.go`)
+with `scripts/osv-mirror.sh check`: for each mirrored ecosystem (`osvscan.Mirrored`; not Ubuntu),
+`tools/osvmirror check` asks the sources `osv-mirror.sh stage` would try for that tag, OSV's bucket at
+the pinned generation and then the asset of the five newest earlier releases, for the first byte
+only (`Range: bytes=0-0`, checking the size the answer gives against the pin), each request bounded
+to 30 seconds and the whole check to 5 minutes. The plan job builds the tool once (`OSVMIRROR`).
+When any pin is served by none, nothing is tagged or released again: the plan outputs `blocked`,
+its `reason`, its `::error` and the run's summary name each missing ecosystem and generation
+("Debian generation 1797109413407479"), and the plan job fails, a dry run and **force** included. A
+check that fails without an answer blocks too. The fix is fresher pins on `main`: land the newest
+`auto/osv-pins-*` branch from `osv-pins.yml` (below), or run `go run ./tools/osvmirror bump`, then
+run the release again. An unreleased tag with dead pins is skipped on the usual rule once it is 24
+hours old and a newer commit has passed `main`'s full CI run. To check a tree by hand: `go run
+./tools/osvmirror check` (this tree's pins, upstream only) or `GITHUB_REPOSITORY=cloudburrow/cloudburrow
+sh scripts/osv-mirror.sh check <next tag> internal/osvscan/pins.go`.
+
 **Notes that do not fit.** A GitHub release body holds at most 125,000 characters, and the tag job
 passes the notes in one environment variable, which Linux caps at 128 KiB. Notes over 115,000 bytes
 (`NOTES_MAX`) keep as many of the new entries, in order, as fit, and then say how many more there
@@ -2148,7 +2168,9 @@ the OSV database pinned by object generation and SHA-256 (`internal/osvscan/pins
   workflow's `GITHUB_TOKEN`. `cloudburrow prefetch --vulnerability-scanning` tries its own
   release's copy, then the latest release's, then upstream. It does not gate `promote`: a
   release without its mirror still prefetches from upstream while OSV serves its pins, and the
-  job failing means the pins are older than OSV's week and no earlier release has them.
+  job failing means the pins are older than OSV's week and no earlier release has them. The
+  scheduled release checks the same sources before it tags, so that no longer happens after a
+  release is built ([Releasing](#releasing), "Dead OSV pins block the release").
 - **Ubuntu is not mirrored**: 820 MB, more than twice the six above together, on a release
   every one to two days. [Install](install.md) says what prefetch does without it.
 - **The pins move every few days.** `.github/workflows/osv-pins.yml` runs daily; once the pins are

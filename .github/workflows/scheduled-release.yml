@@ -12,7 +12,9 @@ name: Scheduled release
 # in the annotated tag's message, which scripts/release-notes.sh reads when
 # CHANGELOG.md has no section for the tag. With no entries the plan job
 # fails with "CHANGELOG Unreleased is empty", a dry run included, and
-# nothing is tagged: write the entries on main, then run it again. A tag pushed with GITHUB_TOKEN starts no workflow, so this calls
+# nothing is tagged: write the entries on main, then run it again. So with
+# a commit whose mirrored OSV database pins are gone (#3262): the plan job
+# fails naming them, and release.yml is never started. A tag pushed with GITHUB_TOKEN starts no workflow, so this calls
 # release.yml with the tag (workflow_call): the same jobs, gate, signing,
 # smoke tests, promotion and tap update as a pushed tag. No secret beyond
 # the ones release.yml already reads.
@@ -82,10 +84,29 @@ jobs:
           fetch-depth: 0
       - name: Fetch every tag
         run: .github/scripts/bounded.sh -m 180 -t 3 "git fetch of every tag" -- git fetch --force --tags --quiet origin
+      # The OSV pin check (#3262): scheduled-release.sh refuses a commit
+      # whose mirrored OSV pins neither OSV nor an earlier release still
+      # serves, with tools/osvmirror check (scripts/osv-mirror.sh check),
+      # built here once from the run's ref.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.5"
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      - name: Build the OSV pin check
+        run: .github/scripts/bounded.sh -m 300 -t 2 "the build of tools/osvmirror" -- go build -o "${RUNNER_TEMP}/osvmirror" ./tools/osvmirror
       - name: Decide
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
+          OSVMIRROR: ${{ runner.temp }}/osvmirror
           FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force }}
           VERSION: ${{ inputs.version }}
         run: sh scripts/scheduled-release.sh "${RUNNER_TEMP}/notes.md"

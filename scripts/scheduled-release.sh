@@ -55,6 +55,17 @@
 # tag's entries (#3062). Never while a release run is still going. See
 # below.
 #
+# The OSV pins (#3262): nothing is tagged, nor released again, unless
+# every OSV database snapshot the commit pins that release.yml's osv-mirror
+# job mirrors (osvscan.Mirrored) is still served, by OSV at the pinned
+# generation or as an asset of one of the earlier releases that job falls
+# back to (scripts/osv-mirror.sh check, the same sources as its stage).
+# Otherwise `release` is false, `blocked` is true, `reason` names each
+# missing ecosystem and generation, and scheduled-release.yml fails. v1.0.0
+# was tagged with a Debian pin OSV had dropped, and its osv-mirror job
+# failed after the release was built. OSVMIRROR replaces the checker (see
+# osv-mirror.sh).
+#
 # NOW (seconds since the epoch) and MAIN_REF (origin/main) can be set for a
 # test. CANDIDATES (30) is how many of main's successful push runs are tried.
 # RETRY_AFTER (14400) and STALE_AFTER (86400) are in seconds.
@@ -104,6 +115,36 @@ skip() {
 	out release false
 	out reason "$1"
 	exit 0
+}
+
+# pins_gate <tag> <sha> <more>: returns when every mirrored OSV pin at
+# <sha> is still served (see above); otherwise blocks <tag>, naming the
+# missing pins, with <more> after the advice.
+pins_gate() {
+	pins_at="${notes}.pins.go"
+	pins_log="${notes}.pins.log"
+	if ! git show "$2:internal/osvscan/pins.go" > "${pins_at}" 2>/dev/null; then
+		rm -f "${pins_at}"
+		echo "scheduled-release.sh: no internal/osvscan/pins.go at $2, so its OSV pins cannot be checked" >&2
+		exit 1
+	fi
+	if sh "${here}/osv-mirror.sh" check "$1" "${pins_at}" > "${pins_log}" 2>&1; then
+		cat "${pins_log}"
+		rm -f "${pins_at}" "${pins_log}"
+		echo "the OSV pins at $2 are all served"
+		return 0
+	fi
+	cat "${pins_log}"
+	missing="$(sed -n 's/^missing: //p' "${pins_log}" | sed -n '$p')"
+	rm -f "${pins_at}" "${pins_log}"
+	if [ -n "${missing}" ]; then
+		why="OSV no longer serves the OSV database pins at $2 that release.yml's osv-mirror job mirrors, and no earlier release it falls back to holds them: ${missing}. Its release would fail in osv-mirror after it is built (#3262). Land fresher pins on main (osv-pins.yml's newest auto/osv-pins-* branch, or tools/osvmirror bump), then run the release again$3"
+	else
+		why="the OSV database pins at $2 could not be checked (scripts/osv-mirror.sh check failed without naming a missing pin; the plan's log has its output), so nothing is released until they are$3"
+	fi
+	out blocked true
+	echo "::error::${why}"
+	skip "${why}"
 }
 
 semver='^v[0-9]+\.[0-9]+\.[0-9]+$'
@@ -173,6 +214,7 @@ retry_last() {
 	out tag "${last_tag}"
 	out bump retry
 	out retry true
+	pins_gate "${last_tag}" "${last_commit}" "; ${last_tag} is skipped instead once it is $((stale_after / 3600)) hours old and a newer commit has passed main's full CI run"
 	if ! news="$(sh "${here}/release-notes.sh" "${last_tag}" 2>/dev/null)"; then
 		echo "scheduled-release.sh: ${last_tag} has no release notes to publish (scripts/release-notes.sh ${last_tag})" >&2
 		exit 1
@@ -297,6 +339,10 @@ if git rev-parse -q --verify "refs/tags/${next}" >/dev/null; then
 	echo "scheduled-release.sh: ${next} already exists" >&2
 	exit 1
 fi
+
+# The OSV pins, before anything is tagged (#3262).
+out tag "${next}"
+pins_gate "${next}" "${sha}" ""
 
 # The notes. What's in them is CHANGELOG.md at the commit: its section for
 # this version when one was written, else the entries added under

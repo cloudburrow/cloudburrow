@@ -5,6 +5,13 @@
 #                                  (tools/osvmirror stage), trying upstream
 #                                  and then the newest earlier releases, and
 #                                  check DIR against its SHA256SUMS
+#   osv-mirror.sh check TAG PINS   whether stage could still stage the
+#                                  mirrored pins in PINS (a pins.go, such as
+#                                  a release candidate's) from the same
+#                                  sources stage TAG would try, without
+#                                  downloading them (tools/osvmirror check):
+#                                  exits 1, its last line "missing: ...",
+#                                  when any is served by none (#3262)
 #   osv-mirror.sh upload TAG DIR   upload DIR's files to release TAG
 #   osv-mirror.sh propose LOG      after `tools/osvmirror bump` changed the
 #                                  pins: commit them to a new branch
@@ -14,7 +21,10 @@
 #
 # Everything uses gh with the workflow's own GITHUB_TOKEN (GH_TOKEN) and
 # GITHUB_REPOSITORY; nothing here needs another secret. OSV_MIRROR_EARLIER
-# is how many earlier releases stage falls back to (default 5).
+# is how many earlier releases stage and check fall back to (default 5).
+# OSVMIRROR is the command check runs tools/osvmirror with (default `go
+# run ./tools/osvmirror`, in this checkout; scheduled-release.yml passes a
+# binary it built, and the tests a fake).
 #
 # Every gh call goes through .github/scripts/bounded.sh: bounded, named in
 # an ::error when it fails, and a refusal by GitHub's rate limit waited out
@@ -54,6 +64,21 @@ stage)
   echo "falling back to: ${bases:-(no earlier release)}"
   go run ./tools/osvmirror stage -out "$dir" -mirror "$bases"
   (cd "$dir" && sha256_check osv-mirror-SHA256SUMS)
+  ;;
+check)
+  tag="${2:?usage: osv-mirror.sh check TAG PINS}"
+  pins="${3:?usage: osv-mirror.sh check TAG PINS}"
+  case "$pins" in /*) ;; *) pins="$(pwd)/$pins" ;; esac
+  [ -f "$pins" ] || { echo "osv-mirror.sh: no pins file $pins" >&2; exit 2; }
+  # The bases stage falls back to for the same TAG, so the gate and the
+  # mirror agree.
+  bases="$(earlier_bases "$tag")"
+  echo "checking the mirrored OSV pins upstream, then in: ${bases:-(no earlier release)}"
+  # -q: exit 1 (a pin served by none) is the answer, not a failure to retry.
+  # The tool bounds its own requests (5 minutes in all); this bounds the
+  # rest, `go run`'s build included.
+  # shellcheck disable=SC2086 # OSVMIRROR is a command and its arguments
+  cd "$root" && bounded -q -m "${OSV_CHECK_SECONDS:-480}" "the check of the OSV pins" -- ${OSVMIRROR:-go run ./tools/osvmirror} check -pins "$pins" -mirror "$bases"
   ;;
 upload)
   tag="${2:?usage: osv-mirror.sh upload TAG DIR}"
@@ -125,7 +150,7 @@ propose)
   fi
   ;;
 *)
-  echo "usage: osv-mirror.sh stage TAG DIR | upload TAG DIR | propose BUMP_LOG" >&2
+  echo "usage: osv-mirror.sh stage TAG DIR | check TAG PINS | upload TAG DIR | propose BUMP_LOG" >&2
   exit 2
   ;;
 esac
