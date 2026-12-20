@@ -32,6 +32,11 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- AlloyDB AI: `ai.if` asks its model for greedy decoding (`generationConfig` temperature 0), as
+  BigQuery's `AI.IF` already does, so the same statement gets the same answer. It sent no
+  generationConfig, so the local Agent Platform model sampled at temperature 1.0 with a new random
+  seed on every call, and `ai.if('The Moon is larger than the Earth.')` answered true on one main
+  run (#3265).
 - Releases: a release whose `CHANGELOG.md` section is longer than a GitHub release body allows is
   published with as many entries as fit and a link to `CHANGELOG.md` for the rest, instead of
   failing after its binaries were built and signed. v1.0.0's 300-entry section stopped its first

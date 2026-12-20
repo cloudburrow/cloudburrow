@@ -683,14 +683,35 @@ BEGIN
   RETURN m;
 END $$;
 
+-- The generationConfig a prediction function's generateContent request
+-- carries, NULL for none (the model's own defaults). ai.if (llm_if) asks
+-- for greedy decoding, temperature 0, so the same statement gets the same
+-- answer, as BigQuery's AI.IF does (internal/bigqueryfront
+-- aiGenerationConfig). #3265: without it the local endpoint sampled at its
+-- default temperature 1.0 with a fresh random seed per call (#2107, the
+-- Agent Platform default), and ai.if answered 'The Moon is larger than the
+-- Earth.' true on one main run and false on the others.
+-- UNVERIFIED (re-read 2026-12-20, docs.cloud.google.com/alloydb/docs/ai/
+-- evaluate-semantic-queries-ai-operators): Google names no generation
+-- setting for ai.if, only that it "returns false if the output isn't
+-- clearly detected".
+CREATE FUNCTION google_ml._generation_config(fn text) RETURNS json LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE fn WHEN 'llm_if' THEN json_build_object('temperature', 0) END $$;
+
 CREATE FUNCTION google_ml._generate(fn text, counted boolean, m google_ml.model_info_view, prompt text) RETURNS text
   LANGUAGE plpgsql VOLATILE AS $$
 DECLARE
+  body jsonb;
+  cfg json := google_ml._generation_config(fn);
   resp json;
   out text;
 BEGIN
-  resp := google_ml._call(fn, counted, m, json_build_object('contents', json_build_array(json_build_object('role', 'user',
-    'parts', json_build_array(json_build_object('text', prompt))))), google_ml._headers(m, json_build_object('prompt', prompt)));
+  body := jsonb_build_object('contents', jsonb_build_array(jsonb_build_object('role', 'user',
+    'parts', jsonb_build_array(jsonb_build_object('text', prompt)))));
+  IF cfg IS NOT NULL THEN
+    body := body || jsonb_build_object('generationConfig', cfg);
+  END IF;
+  resp := google_ml._call(fn, counted, m, body::json, google_ml._headers(m, json_build_object('prompt', prompt)));
   SELECT string_agg(p->>'text', '' ORDER BY o) INTO out FROM json_array_elements(resp->'candidates'->0->'content'->'parts') WITH ORDINALITY AS e(p, o);
   IF out IS NULL THEN
     RAISE EXCEPTION 'model "%" answered no text: %', m.model_id, left(resp::text, 2000) USING ERRCODE = 'external_routine_exception';
