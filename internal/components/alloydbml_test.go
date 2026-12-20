@@ -110,3 +110,49 @@ func TestAlloyDBGoogleExtensionsHash2317(t *testing.T) {
 		t.Errorf("the tag %s does not depend on alloydbgoogle's sources", tag)
 	}
 }
+
+// TestAlloyDBAIIfGreedy3265: ai.if's generateContent request asks for
+// greedy decoding (generationConfig temperature 0), so the same statement
+// gets the same answer; without it the local endpoint sampled at
+// temperature 1.0 with a random seed and main run 50607470846 answered
+// 'The Moon is larger than the Earth.' true. Every ai.if form, and the
+// optimized ai.if's baseline labels, call the model as llm_if through
+// google_ml._generate, which is what attaches the config; ai.generate
+// keeps the model's own defaults.
+func TestAlloyDBAIIfGreedy3265(t *testing.T) {
+	b, err := alloyDBMLFiles.ReadFile("alloydbml/google_ml_integration--1.6.5.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sql := string(b)
+	const cfg = `CREATE FUNCTION google_ml._generation_config(fn text) RETURNS json LANGUAGE sql IMMUTABLE AS $$
+  SELECT CASE fn WHEN 'llm_if' THEN json_build_object('temperature', 0) END $$;`
+	if !strings.Contains(sql, cfg) {
+		t.Errorf("google_ml._generation_config is not greedy for llm_if alone; want\n%s", cfg)
+	}
+	i := strings.Index(sql, "CREATE FUNCTION google_ml._generate(")
+	if i < 0 {
+		t.Fatal("no google_ml._generate")
+	}
+	gen := sql[i:]
+	gen = gen[:strings.Index(gen, "END $$;")]
+	for _, want := range []string{
+		"cfg json := google_ml._generation_config(fn);",
+		"body := body || jsonb_build_object('generationConfig', cfg);",
+		"resp := google_ml._call(fn, counted, m, body::json,",
+	} {
+		if !strings.Contains(gen, want) {
+			t.Errorf("google_ml._generate does not send its generationConfig: no %q in\n%s", want, gen)
+		}
+	}
+	// Every ai.if call reaches the model as llm_if through _generate.
+	if n := strings.Count(sql, "google_ml._generate('llm_if', "); n != 4 {
+		t.Errorf("%d ai.if model calls through google_ml._generate('llm_if', ...), want 4 (text, array, cursor, optimized baseline)", n)
+	}
+	if strings.Count(sql, "'llm_if'") != strings.Count(sql, "google_ml._generate('llm_if', ")+1 {
+		t.Error("an ai.if model call bypasses google_ml._generate and its generationConfig")
+	}
+	if strings.Contains(sql, "WHEN 'llm_generate'") {
+		t.Error("ai.generate must keep the model's own sampling defaults")
+	}
+}
