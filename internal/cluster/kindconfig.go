@@ -202,7 +202,24 @@ type ConfigOptions struct {
 	// it every GPU of a host whose NVIDIA runtime reads
 	// NVIDIA_VISIBLE_DEVICES from volume mounts (#2209 round 8, gpu.go).
 	GPUs bool
+	// APIPortEachStart is, for an instance with no port range (#2376),
+	// an API server host port Docker chooses each time the node starts
+	// (kind's apiServerPort -1), rather than one kind picks once, at
+	// create, and Docker then binds at every start. A stopped node's
+	// port is free, and any listener on the machine can take it before
+	// the node starts again: `docker start` then fails with "address
+	// already in use" and the instance cannot restart (main run
+	// 50653369764, emulators 1/14: 127.0.0.1:41181, #3270). Docker
+	// chooses a free port at each start, and the cluster's kubeconfig
+	// is exported again after every start (Ensure). With a range, the
+	// port is the range's, chosen once and claimed by each `up`
+	// (claimClusterAPIPort), so nothing of the instance takes it.
+	APIPortEachStart bool
 }
+
+// apiPortEachStart is kind's apiServerPort that leaves the choice of the
+// host port to Docker, at each start of the node.
+const apiPortEachStart = -1
 
 // WithGPUMount is a rendered configuration whose control-plane node
 // mounts /dev/null at GPUDevicesMount, as NVIDIA's nvkind does.
@@ -262,6 +279,9 @@ func WriteConfigOptions(dir string, o ConfigOptions) (string, error) {
 	if o.ServiceSubnet != "" && !strings.Contains(networking, "serviceSubnet:") {
 		// A single-stack cluster's Services' range (#2546).
 		networking += "  serviceSubnet: \"" + o.ServiceSubnet + "\"\n"
+	}
+	if apiPort == 0 && o.APIPortEachStart {
+		apiPort = apiPortEachStart
 	}
 	if apiPort != 0 {
 		networking += fmt.Sprintf("  apiServerAddress: \"127.0.0.1\"\n  apiServerPort: %d\n", apiPort)

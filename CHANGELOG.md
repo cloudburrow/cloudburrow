@@ -32,6 +32,14 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- `cloudburrow up` restarts a stopped instance even when another program took its cluster's API
+  server port while the instance was stopped. kind fixed that host port when it made the cluster,
+  so `docker start` failed with "address already in use" (main run 50653369764, emulators 1/14).
+  An instance with no port range now leaves the port to Docker, which picks a free one each time
+  the node starts, and the kubeconfig is written again with it; with a range the port stays the
+  range's (#2376). A cluster whose fixed port is taken now fails with an error that names the
+  port and how to recover (#3270).
+
 - AlloyDB AI: `ai.if` asks its model for greedy decoding (`generationConfig` temperature 0), as
   BigQuery's `AI.IF` already does, so the same statement gets the same answer. It sent no
   generationConfig, so the local Agent Platform model sampled at temperature 1.0 with a new random
