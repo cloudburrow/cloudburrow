@@ -316,7 +316,8 @@ const (
 // replica's server: a restored copy, when one is ready, replaces the data
 // directory first, and an --init-file, when the restore left one, is
 // passed to mysqld. The image's entrypoint then starts mysqld with the
-// backend's arguments.
+// backend's arguments: docker-entrypoint.sh here, which physicalStart
+// replaces with a Cloud SQL for MySQL ML image's own (#3278).
 const physicalWrapper = `set -e
 cd /var/lib/mysql
 if [ -f ` + physicalSwapMarker + ` ] && [ -d ` + physicalRestoredDir + ` ]; then
@@ -327,14 +328,27 @@ if [ -s ` + physicalInitFile + ` ]; then set -- "$@" --init-file=/var/lib/mysql/
 exec docker-entrypoint.sh "$@"
 `
 
-// physicalStart is physicalWrapper for a server of version: MySQL 5.7's
-// (#1524) starts under cloudSQLMySQL57Command's open-files limit, which
-// this command replaces, as mysqld 5.7 sizes its tables from it.
-func physicalStart(version string) string {
-	if sqladmin.IsLegacyMySQL(version) {
-		return strings.Replace(physicalWrapper, "set -e\n", "set -e\nulimit -n 1048576\n", 1)
+// physicalStart is physicalWrapper for a server of version on image:
+// MySQL 5.7's (#1524) starts under cloudSQLMySQL57Command's open-files
+// limit, which this command replaces, as mysqld 5.7 sizes its tables from
+// it. A Cloud SQL for MySQL ML image's server (IsCloudSQLMySQLMLImage,
+// every MySQL 8.0.36+ server's, #2732) runs that image's entrypoint
+// (#3278), which makes the Agent Platform integration's and the vector
+// functions at every start, out of the binary log, and merges the
+// restore's --init-file with its own: the restored copy is the source's
+// data directory, so a source without the functions (any server not
+// CloudBurrow's), or with cloudsql_vector set otherwise, left the replica
+// and the instance its promotion makes without them, where Google's have
+// them.
+func physicalStart(version, image string) string {
+	w := physicalWrapper
+	if components.IsCloudSQLMySQLMLImage(image) {
+		w = strings.Replace(w, `exec docker-entrypoint.sh "$@"`, `exec `+components.CloudSQLMySQLMLEntrypoint+` "$@"`, 1)
 	}
-	return physicalWrapper
+	if sqladmin.IsLegacyMySQL(version) {
+		return strings.Replace(w, "set -e\n", "set -e\nulimit -n 1048576\n", 1)
+	}
+	return w
 }
 
 // scratchPhysical is whether spec's server is an ephemeral instance's
