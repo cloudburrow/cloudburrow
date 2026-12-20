@@ -2040,6 +2040,13 @@ passes the notes in one environment variable, which Linux caps at 128 KiB. Notes
 are and link `CHANGELOG.md` at the release's commit; a skipped tag's entries are always kept. The
 entries added after v0.16.0 came to 152 KB.
 
+A hand-written `## [X.Y.Z]` section in `CHANGELOG.md` wins over the tag's notes
+(`scripts/release-notes.sh`), so release.yml's publish step fits the body again: over 120,000 bytes
+(`NOTES_BODY_MAX`), `scripts/fit-release-notes.sh` keeps as many of the section's entries, in
+order, as fit and links `CHANGELOG.md` at the tag for the rest. It runs the script from the
+workflow's commit, not the tag, so a tag cut before the script existed is fitted too. v1.0.0's
+300-entry section came to 197 KB, and GitHub refused the release (#3259).
+
 **Which version.** While CloudBurrow is before 1.0, a minor bump (`v0.3.0` to `v0.4.0`) when a
 feature branch landed since the last tag, else a patch bump (`v0.3.0` to `v0.3.1`). A feature
 branch landed when any merge commit in `<last tag>..<commit>` merged a branch named `feat/...`: a

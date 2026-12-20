@@ -1441,10 +1441,11 @@ jobs:
           # internal/statefmt, so it says what the release does.
           RELEASE_NOTES_LINK_BASE="https://github.com/${GITHUB_REPOSITORY}/blob/${VERSION}" \
             sh scripts/upgrade-policy.sh "${VERSION}" > upgrade.md
-          {
+          # compose <section-file>: the release body around that section.
+          compose() {
             echo "## CloudBurrow ${VERSION}"
             echo
-            cat section.unwrapped.md
+            cat "$1"
             echo
             echo "See [what actually works](https://github.com/${GITHUB_REPOSITORY}/blob/${VERSION}/docs/status.md) before installing — it is explicit about what does not."
             echo
@@ -1489,7 +1490,25 @@ jobs:
               gatekeeper="The darwin binaries in this release are **not** signed or notarized."
             fi
             echo "${gatekeeper} See [Gatekeeper](https://github.com/${GITHUB_REPOSITORY}/blob/${VERSION}/docs/install.md#gatekeeper) for how to check, and what to do with an unsigned binary."
-          } > notes.md
+          }
+          compose section.unwrapped.md > notes.md
+          # A release body holds at most 125,000 characters; v1.0.0's
+          # 300-entry section made 197 KB and GitHub refused it (#3259). Over
+          # NOTES_BODY_MAX bytes, keep as many entries as fit and link
+          # CHANGELOG.md at the tag for the rest. The script comes from this
+          # workflow's commit (GITHUB_SHA), not the tag: a tag made before
+          # the script existed is fitted too.
+          NOTES_BODY_MAX=120000
+          size="$(wc -c < notes.md | tr -d ' ')"
+          if [ "${size}" -gt "${NOTES_BODY_MAX}" ]; then
+            git show "${GITHUB_SHA}:scripts/fit-release-notes.sh" > "${RUNNER_TEMP}/fit-release-notes.sh"
+            rest=$((size - $(wc -c < section.unwrapped.md | tr -d ' ')))
+            sh "${RUNNER_TEMP}/fit-release-notes.sh" "$((NOTES_BODY_MAX - rest))" \
+              "https://github.com/${GITHUB_REPOSITORY}/blob/${VERSION}/CHANGELOG.md" \
+              < section.unwrapped.md > section.fitted.md
+            compose section.fitted.md > notes.md
+            echo "::notice::the notes came to ${size} bytes, over ${NOTES_BODY_MAX}; fitted to $(wc -c < notes.md | tr -d ' ') bytes with the rest linked to CHANGELOG.md"
+          fi
 
           # A prerelease, so it is not "latest" (what install.sh and the
           # action's `version: latest` install) until smoke has passed on
