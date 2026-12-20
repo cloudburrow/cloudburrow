@@ -47,6 +47,21 @@ var cloudSQLMySQLVectorOn []byte
 //go:embed cloudsqlmysqlml/vector-off.sql
 var cloudSQLMySQLVectorOff []byte
 
+// CloudSQLMySQLMLImageRepository is the repository of every image
+// CloudSQLMySQLMLBuild builds; CloudSQLMySQLMLEntrypoint is their
+// ENTRYPOINT (CloudSQLMySQLMLDockerfile's), which makes the functions and
+// then runs the official image's docker-entrypoint.sh.
+const (
+	CloudSQLMySQLMLImageRepository = "dev.local/cloudburrow-cloudsql-mysql"
+	CloudSQLMySQLMLEntrypoint      = "cloudsql-ml-entrypoint.sh"
+)
+
+// IsCloudSQLMySQLMLImage reports whether image is a build of
+// CloudSQLMySQLMLBuild's, whose entrypoint is CloudSQLMySQLMLEntrypoint.
+func IsCloudSQLMySQLMLImage(image string) bool {
+	return strings.HasPrefix(image, CloudSQLMySQLMLImageRepository+":")
+}
+
 // CloudSQLMySQLMLInitFile is where the image keeps init.sql.
 const CloudSQLMySQLMLInitFile = "/etc/cloudsql-ml/init.sql"
 
@@ -143,7 +158,7 @@ func CloudSQLMySQLMLBuildRelease(version, mv string) (tag string, args []string,
 		h.Write(b)
 		h.Write([]byte{0})
 	}
-	tag = "dev.local/cloudburrow-cloudsql-mysql:" + major + "-ml-" + hex.EncodeToString(h.Sum(nil))[:12]
+	tag = CloudSQLMySQLMLImageRepository + ":" + major + "-ml-" + hex.EncodeToString(h.Sum(nil))[:12]
 	return tag, []string{"BASE=" + base}, true
 }
 
