@@ -36,6 +36,10 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   published with as many entries as fit and a link to `CHANGELOG.md` for the rest, instead of
   failing after its binaries were built and signed. v1.0.0's 300-entry section stopped its first
   release run at "body is too long" (#3259).
+- Vulnerability scanning: the OSV database pins move to 2026-12-20. v1.0.0 shipped with the
+  2026-12-12 pins, whose Debian snapshot OSV no longer served, so its release has no `osv-*`
+  mirror and `cloudburrow prefetch --vulnerability-scanning` cannot fetch its pinned databases once
+  the rest expire too (#3262).
 
 ## [1.0.0] - 2026-12-20
 
