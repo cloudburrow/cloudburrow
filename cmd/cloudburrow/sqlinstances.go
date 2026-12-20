@@ -562,11 +562,17 @@ sro=$(mysql $MYSQL_LOCAL -N -e 'SELECT @@GLOBAL.super_read_only' 2>/dev/null || 
 
 // mysqlSystemAccounts runs mysqlSystemAccountsScript in deployment's
 // server, each time it starts: an instance made before #1993 gets the
-// account at its first start after it.
+// account at its first start after it. Its statements may run again, so
+// a run the server's restart killed runs again in the restarted server
+// (execAcrossRestarts, #3271).
 func (p *sqlProvisioner) mysqlSystemAccounts(ctx context.Context, deployment string, spec sqladmin.Spec) error {
 	var out strings.Builder
 	sql := sqladmin.MySQLSystemAccountsSQL(spec.DatabaseVersion, postgresAdminPassword(p.cfg))
-	if err := nodeExec(p.cfg, deployment)(ctx, strings.NewReader(sql), &out, "sh", "-c", mysqlSystemAccountsScript); err != nil {
+	err := execAcrossRestarts(ctx, p.restarts(deployment), "creating CloudBurrow's account on "+deployment, func() error {
+		out.Reset()
+		return nodeExec(p.cfg, deployment)(ctx, strings.NewReader(sql), &out, "sh", "-c", mysqlSystemAccountsScript)
+	})
+	if err != nil {
 		return fmt.Errorf("create CloudBurrow's account on %s: %w %s", deployment, err, strings.TrimSpace(out.String()))
 	}
 	return nil
