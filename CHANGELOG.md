@@ -39,7 +39,6 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   the node starts, and the kubeconfig is written again with it; with a range the port stays the
   range's (#2376). A cluster whose fixed port is taken now fails with an error that names the
   port and how to recover (#3270).
-
 - Cloud SQL for MySQL: a high-availability instance's standby no longer fails its first start.
   Its command ran PostgreSQL's password set-up script, which MySQL's entrypoint sourced as an
   initialisation script and which called `psql`, absent from MySQL's image, so every new standby's
@@ -49,6 +48,12 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   restart names the server's restarts and how its last run ended. A physical backup's restore into
   a REGIONAL MySQL instance failed on one main run with "create CloudBurrow's account on
   sqlha-...: command terminated with exit code 137" (#3271).
+- Console: a dialog keeps focus when a choice hides the field focus is on. Add trigger with Cloud
+  Audit Logs hides Cloud Pub/Sub's Event type and topic when Secret Manager is chosen; chosen while
+  focus was on one of them, focus fell to the page behind the dialog until the next key, and the
+  keyboard audit's Tab walk found it there at key 3 (#3272, after #2934's key 4). The dialog now
+  moves focus lost that way at once to the control in its place, and records where focus is on
+  each Tab and change, since Chrome sends no focus events to a page without the window's focus.
 - AlloyDB AI: `ai.if` asks its model for greedy decoding (`generationConfig` temperature 0), as
   BigQuery's `AI.IF` already does, so the same statement gets the same answer. It sent no
   generationConfig, so the local Agent Platform model sampled at temperature 1.0 with a new random

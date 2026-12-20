@@ -77,7 +77,13 @@ func (p *tab) dialogFailures(want bool) []string {
 		var ok bool
 		p.eval(inside, &ok)
 		if !ok {
-			out = append(out, fmt.Sprintf("key %d of a Tab walk took focus out of the dialog", i+1))
+			// Where focus went says what took it (#3272: the body, from a
+			// field hidden under it).
+			var where string
+			p.eval(`(() => { const a = document.activeElement;
+				return (a ? a.tagName.toLowerCase() + (a.id ? "#" + a.id : "") : "nothing") +
+					(document.querySelector(".modal.is-open") ? "" : ", with no dialog open"); })()`, &where)
+			out = append(out, fmt.Sprintf("key %d of a Tab walk took focus out of the dialog (focus on %s)", i+1, where))
 			return out
 		}
 	}
