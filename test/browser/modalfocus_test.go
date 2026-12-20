@@ -4,6 +4,7 @@ package browser
 
 import (
 	"context"
+	"encoding/json"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -158,6 +159,127 @@ func TestADialogKeepsFocusWhatItsContentDoes(t *testing.T) {
 				if !slices.Contains(stops, want) {
 					t.Errorf("%s, Shift=%v: the Tab walk never reached %s: %v", c.name, back, want, stops)
 				}
+			}
+		}
+	}
+}
+
+// TestADialogKeepsFocusWhenAChoiceHidesTheFocusedField (#3272, main run
+// 50653369764: "key 3 of a Tab walk took focus out of the dialog", the
+// same Add trigger with Cloud Audit Logs dialog a third time, after
+// #2934's key 4 and Landing 170's key 3): a choice made while focus is on
+// a field it hides, with no key pressed after it, leaves focus in the
+// dialog. The audit chooses the dialog's provider, event type and
+// resource as it opens; under load that landed during its Tab walk, after
+// focus had gone on to Cloud Pub/Sub's Event type (key 3) or topic (key
+// 4), which the choice of Secret Manager hides. Chrome moved focus from
+// the hidden field to the page's body, outside the dialog, and the trap,
+// which acted only on a key, left it there until the next one. Here the
+// dialog is an action form with Add trigger's ShowWhen fields, walked
+// both ways; each change is made between two keys, and focus is read
+// once Chrome has had time to move it, before the next key: it is on the
+// control now in the hidden one's place.
+func TestADialogKeepsFocusWhenAChoiceHidesTheFocusedField(t *testing.T) {
+	s := console.New("", func(context.Context) console.Status { return console.Status{} })
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	p := openAt(t, strings.TrimPrefix(srv.URL, "http://"))
+	t.Cleanup(p.forgive)
+	p.run(reducedMotion())
+	p.navigate("/")
+	p.waitFor(`typeof openActionForm === "function" && document.readyState === "complete"`)
+	// Add trigger's pane, cut down: two providers, each with its event
+	// type, Cloud Pub/Sub with its topic, Secret Manager's audit event with
+	// its Resource and the resource name a path pattern asks for.
+	const on = "triggerType=Google Sources&provider="
+	const sm = on + "secretmanager.googleapis.com&eventType.secretmanager.googleapis.com=google.cloud.audit.log.v1.written"
+	fields := []console.Field{
+		{Name: "name", Label: "Trigger name", Type: "text", Required: true},
+		{Name: "triggerType", Label: "Trigger type", Type: "select", Options: []string{"Google Sources", "Custom"}, Default: "Google Sources"},
+		{Name: "provider", Label: "Event provider", Type: "select", ShowWhen: "triggerType=Google Sources",
+			Options: []string{"pubsub.googleapis.com", "secretmanager.googleapis.com"}, Default: "pubsub.googleapis.com"},
+		{Name: "eventType.pubsub.googleapis.com", Label: "Event type", Type: "select", ShowWhen: on + "pubsub.googleapis.com",
+			Options: []string{"google.cloud.pubsub.topic.v1.messagePublished"}},
+		{Name: "topic", Label: "Select a Cloud Pub/Sub topic", Type: "select", ShowWhen: on + "pubsub.googleapis.com", Options: []string{"", "orders"}},
+		{Name: "eventType.secretmanager.googleapis.com", Label: "Event type", Type: "select", ShowWhen: on + "secretmanager.googleapis.com",
+			Options: []string{"google.cloud.audit.log.v1.written"}},
+		{Name: "resource.secretmanager.googleapis.com", Label: "Resource", Type: "select", ShowWhen: sm,
+			Options: []string{"Any resource", "Specific resource", "Path pattern"}, Default: "Any resource"},
+		{Name: "filter.secretmanager.googleapis.com.resourceName", Label: "Resource name or path pattern", Type: "text",
+			ShowWhen: sm + "&resource.secretmanager.googleapis.com=Specific resource|Path pattern"},
+		{Name: "region", Label: "Region", Type: "select", Options: []string{"us-central1"}},
+		{Name: "path", Label: "Service URL path", Type: "text"},
+	}
+	action, err := json.Marshal(console.Action{ID: "add-trigger", Label: "Add trigger", Submit: "Save trigger", Fields: fields})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// choose is the audit's choice of Secret Manager's audit event with a
+	// path pattern, as its dialog page makes it.
+	const choose = `const m = document.querySelector(".modal.is-open");
+		const set = (sel, v) => { const f = m.querySelector(sel); f.value = v; f.dispatchEvent(new Event("change", { bubbles: true })); };
+		set("#f-provider", "secretmanager.googleapis.com");
+		set("#f-eventType\\.secretmanager\\.googleapis\\.com", "google.cloud.audit.log.v1.written");
+		set("#f-resource\\.secretmanager\\.googleapis\\.com", "Path pattern");`
+	cases := []struct {
+		name string
+		// focus is the field focus is on when the change is made, as the
+		// walk reached it; back walks with Shift+Tab.
+		focus  string
+		back   bool
+		change string
+	}{
+		{"the provider chosen while focus is on Cloud Pub/Sub's Event type", "f-eventType.pubsub.googleapis.com", false, choose},
+		{"the provider chosen while focus is on Cloud Pub/Sub's topic", "f-topic", false, choose},
+		{"the provider chosen while Shift+Tab is on Cloud Pub/Sub's topic", "f-topic", true, choose},
+		{"the focused field removed", "f-topic", false, `document.activeElement.closest(".form-row").remove();`},
+		{"the form redrawn under the focused field", "f-provider", false,
+			`const m = document.querySelector(".modal.is-open"); m.querySelector("form").replaceWith(m.querySelector("form").cloneNode(true));`},
+	}
+	inside := `(() => { const m = document.querySelector(".modal.is-open"); const a = document.activeElement;
+		return m && m.contains(a) && a !== m ? a.id || a.tagName : "outside:" + (a ? a.tagName + "#" + a.id : "none"); })()`
+	for _, c := range cases {
+		p.eval(`(() => { for (const m of document.querySelectorAll(".modal")) m.remove(); OPEN_MODALS.length = 0;
+			document.getElementById("main").focus();
+			openActionForm({ service: "run" }, ["svc"], `+string(action)+`, () => {}); return true; })()`, nil)
+		p.waitFor(`document.querySelector(".modal.is-open #f-name") !== null && document.activeElement.id === "f-name"`)
+		var stops []string
+		key := func() string {
+			if c.back {
+				p.run(chromedp.KeyEvent(kb.Tab, chromedp.KeyModifiers(chromedp.ModifierShift)))
+			} else {
+				p.run(chromedp.KeyEvent(kb.Tab))
+			}
+			var id string
+			p.eval(inside, &id)
+			stops = append(stops, id)
+			return id
+		}
+		// The walk to the field the change is made on.
+		for i := 0; i < 12; i++ {
+			if id := key(); id == c.focus || strings.HasPrefix(id, "outside:") {
+				break
+			}
+		}
+		if len(stops) == 0 || stops[len(stops)-1] != c.focus {
+			t.Errorf("%s: the Tab walk never reached %s: %v", c.name, c.focus, stops)
+			continue
+		}
+		// The change, with no key pressed after it; then two frames and a
+		// moment, by which Chrome has moved focus off a hidden field.
+		p.eval(`(() => { `+c.change+` return true; })()`, nil)
+		p.eval(`new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => r(true), 100))))`, nil, awaitPromise)
+		var id string
+		p.eval(inside, &id)
+		if strings.HasPrefix(id, "outside:") {
+			t.Errorf("%s: focus left the dialog with no key pressed: %s, after %v", c.name, id, stops)
+			continue
+		}
+		// And the walk goes on inside it, both ways round its ends.
+		for i := 0; i < 10; i++ {
+			if got := key(); strings.HasPrefix(got, "outside:") {
+				t.Errorf("%s: key %d after the change took focus out of the dialog: %v", c.name, i+1, stops)
+				break
 			}
 		}
 	}
