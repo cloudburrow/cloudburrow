@@ -7989,17 +7989,22 @@ function openModal({ labelledBy, canClose = () => true }) {
   // the one it was on, or, when that is gone, the one now in its place.
   let lastInside = null;
   let lastIndex = -1;
+  // remember records where focus is in the dialog. Chrome sends no focus
+  // events to a page that lacks the window's focus (a headless browser's,
+  // a window behind another), so it is also recorded on each Tab and on
+  // each change of the dialog's content, not only on focusin.
+  const remember = (n) => {
+    if (!n || n === dialog || !dialog.contains(n) || n === lastInside) return;
+    lastInside = n;
+    lastIndex = focusable().indexOf(n);
+  };
   const topmost = () => {
     const open = OPEN_MODALS.filter((d) => d.isConnected && !d.inert);
     return open[open.length - 1] === dialog;
   };
   const onFocusIn = (e) => {
     if (!dialog.isConnected) { untrap(); return; }
-    if (dialog.contains(e.target)) {
-      lastInside = e.target;
-      lastIndex = focusable().indexOf(e.target);
-      return;
-    }
+    if (dialog.contains(e.target)) { remember(e.target); return; }
     if (!topmost() || OPEN_MODALS.some((d) => d !== dialog && d.contains(e.target))) return;
     const items = focusable();
     const back = lastInside && lastInside.isConnected && items.includes(lastInside) ? lastInside : items[0];
@@ -8023,17 +8028,47 @@ function openModal({ labelledBy, canClose = () => true }) {
   const known = () => (lastInside && lastInside.isConnected) || lastIndex >= 0;
   const onTabOutside = (e) => {
     if (e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey || !topmost()) return;
-    if (!lost(document.activeElement) || !known()) return;
+    if (!lost(document.activeElement)) { remember(document.activeElement); return; }
+    if (!known()) return;
     e.preventDefault();
     const next = placeLost(e.shiftKey);
     if (next) next.focus();
   };
   const onTabUp = (e) => {
-    if (e.key !== "Tab" || !topmost() || !lost(document.activeElement)) return;
+    if (e.key !== "Tab" || !topmost()) return;
+    if (!lost(document.activeElement)) { remember(document.activeElement); return; }
     const next = placeLost(e.shiftKey);
     if (next) next.focus();
   };
+  // The focused control hidden or removed with no key pressed (#3272,
+  // main run 50653369764: "key 3 of a Tab walk took focus out of the
+  // dialog"). Add trigger with Cloud Audit Logs shows and hides its fields
+  // by the provider and event type chosen: a choice made while focus was
+  // on a field it hides (Cloud Pub/Sub's Event type or topic, under the
+  // audit's Tab walk) left focus on that hidden field, which Chrome then
+  // moves to the page's body, outside the dialog, until the next key. The
+  // Tab traps above only act on a key, so between keys focus was out of
+  // the dialog. Whenever the dialog's content changes, focus that it lost
+  // goes on at once to the control now in its place: the next one after
+  // where it was, as the next Tab would have gone. Focus still on a drawn
+  // control of the dialog is only recorded.
+  const keep = new MutationObserver(() => {
+    if (!dialog.isConnected || !topmost()) return;
+    const a = document.activeElement;
+    if (!lost(a)) { remember(a); return; }
+    // Only focus the change took: on a control of the dialog no longer
+    // drawn, or dropped to the body from one hidden or removed. Focus on
+    // the body while the control it was on is still drawn is the browser
+    // between two stops of a Tab, or a click on the dialog's background.
+    const gone = !lastInside || !lastInside.isConnected || !isDrawn(lastInside);
+    if (!(dialog.contains(a) && a !== dialog) && !(a === document.body && known() && gone)) return;
+    const next = placeLost(false);
+    if (next) next.focus();
+  });
+  keep.observe(dialog, { subtree: true, childList: true, attributes: true,
+                         attributeFilter: ["hidden", "class", "style", "disabled", "inert", "open"] });
   const untrap = () => {
+    keep.disconnect();
     document.removeEventListener("focusin", onFocusIn, true);
     document.removeEventListener("keydown", onTabOutside, true);
     document.removeEventListener("keyup", onTabUp, true);

@@ -192,7 +192,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	clusterGPUs = clusterGPUsReader(cfg.KubeconfigPath())
 	runadapter.SetClusterGPUs(runGPUs(clusterGPUs))
 	clusterGPUDir = cfg.InstanceDir()
-	kindConfig, err := cluster.WriteConfigOptions(cfg.InstanceDir(), cluster.ConfigOptions{Mappings: ingressMappings(cfg), GPUs: gpuHost.Usable()})
+	kindConfig, err := cluster.WriteConfigOptions(cfg.InstanceDir(), cluster.ConfigOptions{Mappings: ingressMappings(cfg), GPUs: gpuHost.Usable(),
+		// A restart must not depend on a port fixed at create staying
+		// free while the node is stopped (#3270).
+		APIPortEachStart: true})
 	if err != nil {
 		return err
 	}

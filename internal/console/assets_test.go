@@ -1063,6 +1063,13 @@ func TestEveryDialogSharesOneModalShell(t *testing.T) {
 		strings.Contains(body, `"a[href], button`) {
 		t.Error("openModal does not take its Tab stops from tabStops")
 	}
+	// Focus a change of the dialog's content took (a field hidden or removed
+	// under it) goes on at once, not at the next key (#3272), and the trap's
+	// observer goes with the dialog.
+	if body := functionBody(t, src, "function openModal"); !strings.Contains(body, "new MutationObserver(") ||
+		!strings.Contains(body, "keep.disconnect();") {
+		t.Error("openModal does not keep focus its content's changes take")
+	}
 
 	// Both dialogs, and nothing else, build their overlay.
 	shells := strings.Count(src, `class: "modal", role: "dialog"`)

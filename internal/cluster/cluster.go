@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // Status describes what exists for an instance.
@@ -62,6 +63,11 @@ var (
 	ErrNotOwned = errors.New("cluster is not owned by cloudburrow")
 	// ErrAbsent means no cluster exists for this instance.
 	ErrAbsent = errors.New("cluster does not exist")
+
+	// ErrHostPortTaken is Start's error when Docker could not start a node
+	// because a host port it publishes, fixed when the cluster was made, is
+	// held by something else (#3270).
+	ErrHostPortTaken = errors.New("a host port the cluster's node publishes is held by another process")
 )
 
 // OwnerPrefix is required on every cluster name CloudBurrow manages. Anything
@@ -534,6 +540,12 @@ func (c *Cluster) Start(ctx context.Context) error {
 	}
 	for _, n := range nodes {
 		if _, err := c.runner.Run(ctx, "docker", "start", n); err != nil {
+			if portrange.PublishTaken(err.Error()) {
+				// A port kind fixed at create: the API server's of a
+				// cluster made before #3270 or in a port range, or a
+				// mapping's. Docker cannot move it, so say what can.
+				return fmt.Errorf("start node %s: %w (free that port, or run `cloudburrow delete` and `cloudburrow up` to make the cluster again): %w", n, ErrHostPortTaken, err)
+			}
 			return fmt.Errorf("start node %s: %w", n, err)
 		}
 	}

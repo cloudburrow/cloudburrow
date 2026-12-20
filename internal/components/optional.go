@@ -1464,7 +1464,12 @@ const SQLStandbyUser = "cloudsqlstandby"
 // image initialises a new one, which the provisioner fills from the
 // primary and starts replicating (cmd/cloudburrow's sqlha.go). It runs
 // with GTIDs and serverID; when the epoch is the recorded one, the data is
-// kept, as for a standby promoted since.
+// kept, as for a standby promoted since. Its command is the image's
+// entrypoint without PostgreSQL's pgAuthPrelude (#3271): the prelude's
+// initialisation script runs psql, which a MySQL image lacks, so every new
+// standby's initialisation failed once its temporary server had started,
+// and the container restarted on a data directory whose initialisation
+// had been cut off.
 func CloudSQLMySQLStandbyBackend(b Backend, host string, epoch int, serverID uint32) Backend {
 	b.Env = copyEnv(b.Env)
 	b.Env["CLOUDSQL_PRIMARY_HOST"] = host
@@ -1486,7 +1491,7 @@ if [ "$(cat "$marker" 2>/dev/null)" != "$CLOUDSQL_STANDBY_EPOCH" ]; then
   rm -rf /var/lib/mysql/data
   echo "$CLOUDSQL_STANDBY_EPOCH" > "$marker"
 fi
-` + pgAuthPrelude + `exec docker-entrypoint.sh ` + strings.Join(quoted, " ")}
+exec docker-entrypoint.sh ` + strings.Join(quoted, " ")}
 	b.Args = nil
 	return b
 }
