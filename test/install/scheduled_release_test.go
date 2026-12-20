@@ -132,10 +132,15 @@ func TestScheduledReleaseWorkflow(t *testing.T) {
 // jobs, release-runs.json and scheduled-runs.json for release.yml's and
 // scheduled-release.yml's runs, and empty.json for anything it has no file
 // for. A tag's release is published unless unreleased-<tag> exists (gh's
-// 404) or release-error-<tag> does (another failure).
+// 404) or release-error-<tag> does (another failure). `gh release list`
+// prints the file releases (tag names, one a line), if any.
 const fakeGHMain = `#!/bin/sh
 dir="$(dirname "$0")"
 echo "$*" >> "$dir/calls"
+if [ "$1" = release ] && [ "$2" = list ]; then
+	[ ! -f "$dir/releases" ] || cat "$dir/releases"
+	exit 0
+fi
 path=""; expr=""
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -159,6 +164,33 @@ case "$path" in
 esac
 [ -f "$f" ] || f="$dir/empty.json"
 jq -r "$expr" < "$f"
+`
+
+// fakeOSVMirror stands in for tools/osvmirror (OSVMIRROR) in
+// scripts/osv-mirror.sh check: it logs its arguments to osvmirror-calls and
+// copies the pins it was given to pins-checked; with a file osv-missing it
+// answers as the tool does when pins are served by none (its content on a
+// last "missing:" line, exit 1), with osv-broken it fails naming none, and
+// otherwise every pin is served.
+const fakeOSVMirror = `#!/bin/sh
+dir="$(dirname "$0")"
+echo "$*" >> "$dir/osvmirror-calls"
+while [ $# -gt 0 ]; do
+	case "$1" in
+	-pins) cp "$2" "$dir/pins-checked"; shift 2 ;;
+	*) shift ;;
+	esac
+done
+if [ -f "$dir/osv-broken" ]; then
+	echo "osvmirror: something broke" >&2
+	exit 3
+fi
+if [ -f "$dir/osv-missing" ]; then
+	echo "Debian generation 1797109413407479: NOT SERVED (osv-db-Debian-fa23ca39632300ed.zip, 91961741 bytes): 404 Not Found"
+	echo "missing: $(cat "$dir/osv-missing")"
+	exit 1
+fi
+echo "all 6 mirrored OSV pins are served"
 `
 
 // ciJobs is a main push run's jobs, all passed unless overridden by name.
@@ -219,10 +251,11 @@ func fakeAPI(t *testing.T, files map[string]string) string {
 	}
 	dir := t.TempDir()
 	files["gh"] = fakeGHMain
+	files["osvmirror"] = fakeOSVMirror
 	files["empty.json"] = `{"workflow_runs":[],"jobs":[]}`
 	for name, content := range files {
 		mode := os.FileMode(0o644)
-		if name == "gh" {
+		if name == "gh" || name == "osvmirror" {
 			mode = 0o755
 		}
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), mode); err != nil {
@@ -301,6 +334,9 @@ type schedRepo struct {
 	base, landing1, head string
 }
 
+// schedPins stands for internal/osvscan/pins.go at v0.3.0.
+const schedPins = "package osvscan // v0.3.0's pins\n"
+
 const schedChangelog = "# Changelog\n\n## [Unreleased]\n\n## [0.3.0] - 2026-11-18\n\n- old\n\n[Unreleased]: https://example.com\n"
 
 func gitIn(t *testing.T, dir string, env []string, args ...string) string {
@@ -341,6 +377,10 @@ func newSchedRepo(t *testing.T) schedRepo {
 	}
 	g("init", "-q", "-b", "main")
 	write("CHANGELOG.md", schedChangelog)
+	if err := os.MkdirAll(filepath.Join(r.dir, "internal", "osvscan"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write("internal/osvscan/pins.go", schedPins)
 	commit("base")
 	r.base = g("rev-parse", "HEAD")
 	gitIn(t, r.dir, []string{"GIT_COMMITTER_DATE=@" + strconv.FormatInt(r.t0, 10) + " +0000"}, "tag", "-a", "v0.3.0", "-m", "v0.3.0")
@@ -385,10 +425,18 @@ func newSchedRepo(t *testing.T) schedRepo {
 }
 
 // plan runs scripts/scheduled-release.sh in the repository, hours after
-// v0.3.0, against the fake API, and returns its outputs and the notes.
+// v0.3.0, against the fake API and OSV pin check, and returns its outputs
+// and the notes.
 func (r schedRepo) plan(t *testing.T, hours int, files map[string]string, env ...string) (map[string]string, string) {
 	t.Helper()
-	api := fakeAPI(t, files)
+	got, notes, _ := r.planIn(t, fakeAPI(t, files), hours, env...)
+	return got, notes
+}
+
+// planIn is plan with the fake API's directory given, and the script's
+// output returned too.
+func (r schedRepo) planIn(t *testing.T, api string, hours int, env ...string) (map[string]string, string, string) {
+	t.Helper()
 	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "scheduled-release.sh"))
 	if err != nil {
 		t.Fatal(err)
@@ -402,6 +450,7 @@ func (r schedRepo) plan(t *testing.T, hours int, files map[string]string, env ..
 		"HOME=" + t.TempDir(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
 		"GITHUB_REPOSITORY=o/r", "MAIN_REF=main", "GITHUB_OUTPUT=" + output,
 		"NOW=" + strconv.FormatInt(r.t0+int64(hours)*3600, 10),
+		"OSVMIRROR=" + filepath.Join(api, "osvmirror"),
 	}, env...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -415,7 +464,7 @@ func (r schedRepo) plan(t *testing.T, hours int, files map[string]string, env ..
 		}
 	}
 	n, _ := os.ReadFile(notes)
-	return got, string(n)
+	return got, string(n), string(out)
 }
 
 // green makes these commits' push runs pass in full, newest first.
@@ -951,5 +1000,158 @@ func TestScheduledReleaseWorkflowRetries(t *testing.T) {
 		if !strings.Contains(rel, want) {
 			t.Errorf("release job lacks %q", want)
 		}
+	}
+}
+
+// osvRepo is newSchedRepo with fresher OSV pins committed at main's head.
+func osvRepo(t *testing.T) (schedRepo, string) {
+	t.Helper()
+	r := newSchedRepo(t)
+	const fresh = "package osvscan // fresh pins\n"
+	if err := os.WriteFile(filepath.Join(r.dir, "internal", "osvscan", "pins.go"), []byte(fresh), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, r.dir, nil, "commit", "-q", "-am", "osvscan: move the pins")
+	r.head = gitIn(t, r.dir, nil, "rev-parse", "HEAD")
+	return r, fresh
+}
+
+func readIn(t *testing.T, dir, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	return string(b)
+}
+
+// TestScheduledReleaseChecksTheOSVPins (#3262): v1.0.0 was tagged and built
+// with a Debian pin OSV no longer served and no earlier release held, and
+// its osv-mirror job failed. The commit's own pins are checked, from the
+// sources osv-mirror.sh stage would try for the tag (upstream, then the
+// newest earlier releases), before anything is tagged; a pin served by
+// none blocks the release, naming it, forced or not.
+func TestScheduledReleaseChecksTheOSVPins(t *testing.T) {
+	r, fresh := osvRepo(t)
+	files := green(r.head)
+	files["releases"] = "v0.4.0\nv0.3.0\nspanner-emulator-1\nv0.2.0\n"
+	api := fakeAPI(t, files)
+	got, notes, out := r.planIn(t, api, 30)
+	if got["release"] != "true" || got["tag"] != "v0.4.0" || got["sha"] != r.head || got["blocked"] == "true" {
+		t.Fatalf("every pin served: want v0.4.0 at main's head, got %v\n%s", got, out)
+	}
+	if notes == "" {
+		t.Error("no notes")
+	}
+	if p := readIn(t, api, "pins-checked"); p != fresh {
+		t.Errorf("checked the pins %q, want the commit's %q", p, fresh)
+	}
+	calls := readIn(t, api, "osvmirror-calls")
+	if want := " -mirror https://github.com/o/r/releases/download/v0.3.0,https://github.com/o/r/releases/download/v0.2.0\n"; !strings.HasPrefix(calls, "check -pins ") || !strings.HasSuffix(calls, want) {
+		t.Errorf("the checker was run as %q, want check -pins ... with stage's bases%q", calls, want)
+	}
+
+	for name, env := range map[string][]string{"scheduled": nil, "forced": {"FORCE=true"}} {
+		t.Run("one pin gone, "+name, func(t *testing.T) {
+			files := green(r.head)
+			files["osv-missing"] = "Debian generation 1797109413407479"
+			got, notes, out := r.planIn(t, fakeAPI(t, files), 30, env...)
+			if got["release"] != "false" || got["blocked"] != "true" || got["tag"] != "v0.4.0" || got["sha"] != r.head {
+				t.Fatalf("want v0.4.0 blocked, got %v\n%s", got, out)
+			}
+			for _, want := range []string{"Debian generation 1797109413407479", "OSV no longer serves", "auto/osv-pins-", "#3262"} {
+				if !strings.Contains(got["reason"], want) {
+					t.Errorf("the reason lacks %q: %q", want, got["reason"])
+				}
+			}
+			if !strings.Contains(out, "::error::OSV no longer serves the OSV database pins at "+r.head) || !strings.Contains(out, "Debian generation 1797109413407479. ") {
+				t.Errorf("no ::error naming the pin:\n%s", out)
+			}
+			if notes != "" {
+				t.Errorf("notes were written for a blocked release:\n%s", notes)
+			}
+		})
+	}
+
+	t.Run("the check fails", func(t *testing.T) {
+		files := green(r.head)
+		files["osv-broken"] = ""
+		got, _, out := r.planIn(t, fakeAPI(t, files), 30)
+		if got["release"] != "false" || got["blocked"] != "true" || !strings.Contains(got["reason"], "could not be checked") {
+			t.Errorf("a check that failed without an answer did not block: %v\n%s", got, out)
+		}
+	})
+}
+
+// TestScheduledReleaseRefusesToRetryATagWithDeadPins (#3262): a tag that
+// was pushed but never released is not released again when its own pins
+// are gone (release.yml would build it for an hour and fail in
+// osv-mirror); once it is stale and a newer commit with served pins passed
+// main's full CI run, that commit is released and the tag skipped, as for
+// any stale tag.
+func TestScheduledReleaseRefusesToRetryATagWithDeadPins(t *testing.T) {
+	r, fresh := osvRepo(t)
+	files := green(r.head)
+	files["unreleased-v0.3.0"] = ""
+	files["osv-missing"] = "Debian generation 1797109413407479"
+	files["releases"] = "v0.2.0\n"
+	api := fakeAPI(t, files)
+	got, notes, out := r.planIn(t, api, 5)
+	if got["release"] != "false" || got["blocked"] != "true" || got["tag"] != "v0.3.0" || got["sha"] != r.base {
+		t.Fatalf("want the retry of v0.3.0 at %s blocked, got %v\n%s", r.base, got, out)
+	}
+	for _, want := range []string{"Debian generation 1797109413407479", "v0.3.0 is skipped instead once it is 24 hours old"} {
+		if !strings.Contains(got["reason"], want) {
+			t.Errorf("the reason lacks %q: %q", want, got["reason"])
+		}
+	}
+	if !strings.Contains(out, "::error::") {
+		t.Errorf("no ::error:\n%s", out)
+	}
+	if notes != "" {
+		t.Errorf("notes were written for a refused retry:\n%s", notes)
+	}
+	if p := readIn(t, api, "pins-checked"); p != schedPins {
+		t.Errorf("checked the pins %q, want the tag's %q", p, schedPins)
+	}
+	if calls := readIn(t, api, "osvmirror-calls"); !strings.HasSuffix(calls, " -mirror https://github.com/o/r/releases/download/v0.2.0\n") {
+		t.Errorf("the checker was run as %q", calls)
+	}
+
+	// Stale, with main's head green and its pins served: released instead.
+	files = green(r.head)
+	files["unreleased-v0.3.0"] = ""
+	r2 := skipRepoFrom(t, r)
+	api = fakeAPI(t, files)
+	got, _, out = r2.planIn(t, api, 50)
+	if got["release"] != "true" || got["skipped"] != "v0.3.0" || got["tag"] != "v0.4.0" || got["sha"] != r.head {
+		t.Fatalf("want v0.4.0 at main's head with v0.3.0 skipped, got %v\n%s", got, out)
+	}
+	if p := readIn(t, api, "pins-checked"); p != fresh {
+		t.Errorf("checked the pins %q, want main's head's %q", p, fresh)
+	}
+}
+
+// skipRepoFrom tags v0.2.0, published, before v0.3.0, as skipRepo does.
+func skipRepoFrom(t *testing.T, r schedRepo) schedRepo {
+	t.Helper()
+	gitIn(t, r.dir, []string{"GIT_COMMITTER_DATE=@" + strconv.FormatInt(r.t0-86400, 10) + " +0000"}, "tag", "-a", "v0.2.0", "-m", "v0.2.0", r.base)
+	return r
+}
+
+// TestScheduledReleaseWorkflowChecksTheOSVPins: the plan job builds the
+// checker before it decides, and passes it to scheduled-release.sh.
+func TestScheduledReleaseWorkflowChecksTheOSVPins(t *testing.T) {
+	plan := job(t, workflowJobs(t, filepath.Join("..", "..", ".github", "workflows", "scheduled-release.yml")), "plan")
+	build := strings.Index(plan, `go build -o "${RUNNER_TEMP}/osvmirror" ./tools/osvmirror`)
+	decide := strings.Index(plan, "run: sh scripts/scheduled-release.sh ")
+	if build < 0 || decide < 0 || build > decide {
+		t.Error("the plan job does not build tools/osvmirror before it decides")
+	}
+	if !strings.Contains(plan, "          OSVMIRROR: ${{ runner.temp }}/osvmirror\n") {
+		t.Error("the plan job does not pass the checker it built (OSVMIRROR)")
+	}
+	if !strings.Contains(plan, "actions/setup-go@") {
+		t.Error("the plan job sets up no Go to build the checker with")
 	}
 }
