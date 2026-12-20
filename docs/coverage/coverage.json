@@ -17940,6 +17940,7 @@
           "test/compat/cloudsqlswitchoverpg_test.go:35 TestCloudSQLSwitchoverPostgres",
           "test/compat/cloudsqlversions_test.go:118 TestCloudSQLDatabaseVersions",
           "test/compat/cloudsqlversions_test.go:301 TestCloudSQLCascadingAndCrossRegionReplicas",
+          "test/compat/datamigrationphysicalml3278_test.go:37 TestDataMigrationMySQLPhysicalML3278",
           "test/compat/sqlconnect2208_test.go:56 TestGcloudSQLConnectInContainer"
         ]
       },
@@ -17996,6 +17997,7 @@
           "test/compat/cloudsqlswitchoverpg_test.go:35 TestCloudSQLSwitchoverPostgres",
           "test/compat/cloudsqlversions_test.go:118 TestCloudSQLDatabaseVersions",
           "test/compat/cloudsqlversions_test.go:301 TestCloudSQLCascadingAndCrossRegionReplicas",
+          "test/compat/datamigrationphysicalml3278_test.go:37 TestDataMigrationMySQLPhysicalML3278",
           "test/compat/sqlconnect2208_test.go:56 TestGcloudSQLConnectInContainer"
         ]
       },
@@ -18478,6 +18480,7 @@
           "test/compat/cloudsqlversions_test.go:301 TestCloudSQLCascadingAndCrossRegionReplicas",
           "test/compat/cloudsqlversions_test.go:415 TestGcloudSQLDatabaseVersions",
           "test/compat/cloudsqlversions_test.go:452 TestTerraformSQLDatabaseVersion",
+          "test/compat/datamigrationphysicalml3278_test.go:37 TestDataMigrationMySQLPhysicalML3278",
           "test/compat/sqladmin_test.go:433 TestGcloudSQL",
           "test/compat/sqladmin_test.go:52 TestSQLAdminInstancesDescribeTheRunningServers",
           "test/compat/sqlconnect2208_test.go:56 TestGcloudSQLConnectInContainer",
@@ -32988,6 +32991,7 @@
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
           "test/compat/datamigrationhetero2257_test.go:70 TestDataMigrationSQLServerHeterogeneous",
           "test/compat/datamigrationphysical2257_test.go:85 TestDataMigrationMySQLPhysical",
+          "test/compat/datamigrationphysicalml3278_test.go:37 TestDataMigrationMySQLPhysicalML3278",
           "test/compat/datamigrationsqlserver2257_test.go:78 TestDataMigrationSQLServerProfiles"
         ]
       },
@@ -33026,6 +33030,7 @@
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
           "test/compat/datamigrationhetero2257_test.go:70 TestDataMigrationSQLServerHeterogeneous",
           "test/compat/datamigrationphysical2257_test.go:85 TestDataMigrationMySQLPhysical",
+          "test/compat/datamigrationphysicalml3278_test.go:37 TestDataMigrationMySQLPhysicalML3278",
           "test/compat/datamigrationsqlserver2257_test.go:184 TestDataMigrationSQLServerMigration"
         ]
       },
@@ -33240,6 +33245,7 @@
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
           "test/compat/datamigrationhetero2257_test.go:199 TestDataMigrationSQLServerToPostgres",
           "test/compat/datamigrationphysical2257_test.go:85 TestDataMigrationMySQLPhysical",
+          "test/compat/datamigrationphysicalml3278_test.go:37 TestDataMigrationMySQLPhysicalML3278",
           "test/compat/datamigrationsqlserver2257_test.go:184 TestDataMigrationSQLServerMigration"
         ]
       },
@@ -33300,6 +33306,7 @@
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
           "test/compat/datamigrationhetero2257_test.go:199 TestDataMigrationSQLServerToPostgres",
           "test/compat/datamigrationphysical2257_test.go:85 TestDataMigrationMySQLPhysical",
+          "test/compat/datamigrationphysicalml3278_test.go:37 TestDataMigrationMySQLPhysicalML3278",
           "test/compat/datamigrationsqlserver2257_test.go:184 TestDataMigrationSQLServerMigration"
         ]
       },
@@ -33345,6 +33352,7 @@
           "test/compat/datamigration_test.go:575 TestDataMigrationMySQLToCloudSQL",
           "test/compat/datamigrationhetero2257_test.go:199 TestDataMigrationSQLServerToPostgres",
           "test/compat/datamigrationphysical2257_test.go:85 TestDataMigrationMySQLPhysical",
+          "test/compat/datamigrationphysicalml3278_test.go:37 TestDataMigrationMySQLPhysicalML3278",
           "test/compat/datamigrationsqlserver2257_test.go:184 TestDataMigrationSQLServerMigration"
         ]
       }

@@ -48,6 +48,13 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   MySQL 8.0.36+ image's entrypoint that makes those functions at every start; they are made out of
   the binary log and the standby's fill skips the `mysql` schema, so after a failover the new
   primary had none of them (#3276).
+- Cloud SQL for MySQL: on an ephemeral instance, a physically synced replica (a Percona XtraBackup
+  migration through `startExternalSync` or Database Migration Service) runs its image's own
+  entrypoint, so the Agent Platform integration's functions (`mysql.ml_embedding`,
+  `mysql.ml_predict_row`), the vector functions and the vector plugin are on the replica and on the
+  instance its promotion makes, as on Google. Its start ran `docker-entrypoint.sh` itself, so a
+  replica restored from a source without those functions (any MySQL server not Cloud SQL's) had
+  none: "FUNCTION mysql.ml_embedding does not exist" (#3278).
 - AlloyDB AI: `ai.if` asks its model for greedy decoding (`generationConfig` temperature 0), as
   BigQuery's `AI.IF` already does, so the same statement gets the same answer. It sent no
   generationConfig, so the local Agent Platform model sampled at temperature 1.0 with a new random
