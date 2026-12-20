@@ -32,6 +32,15 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Cloud SQL for MySQL: a high-availability instance's standby no longer fails its first start.
+  Its command ran PostgreSQL's password set-up script, which MySQL's entrypoint sourced as an
+  initialisation script and which called `psql`, absent from MySQL's image, so every new standby's
+  initialisation stopped after its temporary server had started and the container restarted on a
+  half-initialised data directory. CloudBurrow's account creation on a server is also run again
+  when the server's container is replaced under it, once the new one is ready, and a kill with no
+  restart names the server's restarts and how its last run ended. A physical backup's restore into
+  a REGIONAL MySQL instance failed on one main run with "create CloudBurrow's account on
+  sqlha-...: command terminated with exit code 137" (#3271).
 - AlloyDB AI: `ai.if` asks its model for greedy decoding (`generationConfig` temperature 0), as
   BigQuery's `AI.IF` already does, so the same statement gets the same answer. It sent no
   generationConfig, so the local Agent Platform model sampled at temperature 1.0 with a new random
