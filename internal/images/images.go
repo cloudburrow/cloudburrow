@@ -257,7 +257,7 @@ func (l *Loader) LoadAs(ctx context.Context, source, ref, kubeconfig string) err
 // nodesHave reports whether every node of the cluster has ref.
 func (l *Loader) nodesHave(ctx context.Context, ref string) bool {
 	nodes, err := l.Nodes(ctx)
-	if err != nil {
+	if err != nil || len(nodes) == 0 {
 		return false
 	}
 	for _, n := range nodes {
