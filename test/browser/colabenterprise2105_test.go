@@ -135,6 +135,10 @@ func TestColabEnterpriseRuntimesThroughThePages(t *testing.T) {
 	p.waitFor(settled)
 	p.clickText("#view button", "Create")
 	p.waitFor(fmt.Sprintf(`[...document.querySelectorAll("#f-notebookRuntimeTemplate option")].some((o) => o.value === %q)`, id))
+	// openModal marks the dialog is-open on the next animation frame, and
+	// the template options can be in place before it (#3286, main run
+	// 50693673914): read the title once the dialog is open.
+	p.waitFor(`document.querySelector(".modal.is-open h2") !== null`)
 	var dialogTitle string
 	p.eval(`(document.querySelector(".modal.is-open h2") || {}).textContent || ""`, &dialogTitle)
 	if dialogTitle != "Create Agent Platform runtime" {
