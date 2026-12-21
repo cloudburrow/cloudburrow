@@ -380,6 +380,56 @@ func (p workbenchProvider) ActAt(ctx context.Context, project string, path []str
 	return wait(ctx)
 }
 
+// Starts names Start and Reset, which answer once their operation has
+// started, as Google's StartInstance and ResetInstance do and as Google's
+// Instances page shows them: the instance is then Provisioning until its
+// kernel container is up, and the operation goes on in the console's
+// notifications. Waiting for the kernel inside the request kept Reset's
+// confirm dialog open past the page's own wait (#3347, main run
+// 50903517782).
+func (workbenchProvider) Starts(action string) bool { return action == "start" || action == "reset" }
+
+// StartAt starts or resets an instance and returns the wait for its
+// operation.
+func (p workbenchProvider) StartAt(ctx context.Context, project string, path []string, action string, _ map[string]string) (func(context.Context) error, error) {
+	if len(path) != 1 {
+		return nil, errors.New("choose an instance")
+	}
+	if action != "start" && action != "reset" {
+		return nil, fmt.Errorf("unknown action %q", action)
+	}
+	in, err := p.find(ctx, project, path[0])
+	if err != nil {
+		return nil, err
+	}
+	c, err := p.api.workbench(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var wait func(context.Context) error
+	if action == "start" {
+		op, serr := c.StartInstance(ctx, &nbpb.StartInstanceRequest{Name: in.GetName()})
+		err = serr
+		if err == nil {
+			wait = func(ctx context.Context) error { _, err := op.Wait(ctx); return err }
+		}
+	} else {
+		op, rerr := c.ResetInstance(ctx, &nbpb.ResetInstanceRequest{Name: in.GetName()})
+		err = rerr
+		if err == nil {
+			wait = func(ctx context.Context) error { _, err := op.Wait(ctx); return err }
+		}
+	}
+	if err != nil {
+		_ = c.Close()
+		return nil, err
+	}
+	return func(ctx context.Context) error {
+		defer func() { _ = c.Close() }()
+		return wait(ctx)
+	}, nil
+}
+
 // workbenchLabs is console.JupyterLabs over the local Vertex AI endpoint
 // (#2198): a Workbench instance's or a Colab Enterprise runtime's
 // proxy_uri, and the JupyterLab behind a proxy host. A bearer token is

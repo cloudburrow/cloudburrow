@@ -78,6 +78,16 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   28 µs early. The exit's own stamp now wins a tie, and the kill is armed once, in elapsed time
   (#3346).
 
+- A Vertex AI Workbench instance's Reset and Start answer once their operation has started, as
+  Google's `ResetInstance` and `StartInstance` and its Instances page do: Reset's confirm dialog
+  closes on Reset, the instance shows Provisioning, and the kernel's start goes on in
+  Notifications. The console waited inside the request for the new kernel container to connect,
+  so the dialog stayed open with its button busy for as long as that took (main run 50903517782,
+  crossservice 9/38: `TestWorkbenchInstancesThroughThePages` timed out waiting for the dialog to
+  close, and the "Reset applied" toast appeared only afterwards). An action performed from a
+  row's menu that answers pending is now recorded running in Notifications and says it started,
+  as the same action from a form did; and a browser test's confirm that the dialog refuses now
+  fails with the dialog's error rather than a timeout (#3347).
 - A Compute Engine VM on a Managed Service for Apache Kafka cluster's subnet resolves the cluster's
   bootstrap and broker names to the subnet's Private Service Connect addresses again, as on Google.
   The instance's first cluster wrote the Kafka and Cloud SQL rewrite rules into CoreDNS's Corefile

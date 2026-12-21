@@ -58,11 +58,20 @@ func (p *tab) pressConfirm(button string) {
 	p.pressDelete()
 }
 
-// pressDelete presses the open confirm-only dialog's Delete.
+// pressDelete presses the open confirm-only dialog's Delete. The dialog
+// closes when what it confirms is done; refused, it stays open with the
+// error in its .form-error, which fails the test with that error rather
+// than a timeout (#3347).
 func (p *tab) pressDelete() {
 	p.t.Helper()
 	p.run(chromedp.Click(chromedp.CSS(`.modal.is-open .modal-actions button.danger`)))
-	p.waitFor(`document.querySelector(".modal.is-open") === null`)
+	p.waitFor(`document.querySelector(".modal.is-open") === null ||
+		[...document.querySelectorAll(".modal.is-open .form-error")].some((e) => !e.hidden && e.textContent.trim() !== "")`)
+	var refused string
+	p.eval(`[...document.querySelectorAll(".modal.is-open .form-error")].filter((e) => !e.hidden).map((e) => e.textContent.trim()).join(" ")`, &refused)
+	if refused != "" {
+		p.t.Fatalf("the dialog refused the confirm: %s", refused)
+	}
 }
 
 // TestDeleteConfirmFollowsGooglePerKind (#1931): a delete is confirmed as
