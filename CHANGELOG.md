@@ -43,6 +43,12 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   2972 MiB of an e2-medium node was reported as `2972Mi`, and the test failed on it with
   "allocatable memory = 2972Mi, want 2972 MiB". The assertion is unchanged, and the message now
   gives the parsed bytes (#3309).
+- The Agent Studio browser test for Thinking and Context caching waits for the usage line before it
+  reads it. The response's text streams in chunk by chunk, but its `usageMetadata` arrives with the
+  stream's last chunk and the console writes the usage line only when the stream ends, so a slow
+  runner read the line between the last text chunk and the final one and saw it empty (`usage with
+  the cache ""`, #3312, main run 50769867176). The console's behaviour is unchanged; the test's
+  assertions are the same.
 - The Cloud SQL ephemeral nightly's image prefetches store only the on-demand image groups CI uses
   (`CI_PREFETCH_ON_DEMAND`), as `ci.yml`'s do, and its Dataflow parts take the Cloud SQL versions'
   images and Compute Engine's VM images from the run's `node-images` and `vm-images` jobs. The
