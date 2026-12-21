@@ -3,16 +3,17 @@
 // (components.AlloyDBExtBuild, #2302), its PostGIS image over that
 // (components.AlloyDBPostGISBuild, #2310) and its plv8 and rdkit image over
 // that (components.AlloyDBPLV8RDKitBuild, #2315), built with RDKit's
-// libraries' image (components.AlloyDBRDKitBuild), one for every version,
-// with the tags, Dockerfiles and build arguments the CLI uses, so an
-// instance that finds one built loads it into its cluster instead of
-// building it.
+// libraries' image (components.AlloyDBRDKitBuild), and its pgAudit image
+// over that (components.AlloyDBPgAuditBuildFrom, #2278, #3331), one for
+// every version, with the tags, Dockerfiles and build arguments the CLI
+// uses, so an instance that finds one built loads it into its cluster
+// instead of building it.
 //
 //	go run ./tools/alloydbimages -versions POSTGRES_18 -save "$RUNNER_TEMP/alloydb-18.tar"
 //
 // -stage ext builds only the extensions images; -stage rdkit only RDKit's
 // libraries' image; -stage postgis only the PostGIS images and the plv8
-// and rdkit images over them, over extensions images and an RDKit
+// and rdkit and pgAudit images over them, over extensions images and an RDKit
 // libraries' image already built or loaded (it fails when one is
 // missing); -stage all, the default, builds them all. -save writes the
 // images the stage leaves: ext the extensions images, rdkit the libraries'
@@ -128,7 +129,17 @@ func main() {
 			fail("%s has no plv8 and rdkit image", v)
 		}
 		build(ctx, chem, args, components.AlloyDBPLV8RDKitDockerfile)
-		tags = append(tags, gis, chem)
+		// And its pgAudit image over that (#2278), which a server with
+		// alloydb.enable_pgaudit runs: an AlloyDB part, which builds
+		// nothing (CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES), loads it rather
+		// than fetch Alpine's packages and pgAudit's source at test time
+		// (#3331).
+		audit, _, args, ok := components.AlloyDBPgAuditBuildFrom(v, chem)
+		if !ok {
+			fail("%s has no pgAudit image", v)
+		}
+		build(ctx, audit, args, components.PgAuditDockerfile)
+		tags = append(tags, gis, chem, audit)
 	}
 	saveImages(ctx, *save, tags)
 }

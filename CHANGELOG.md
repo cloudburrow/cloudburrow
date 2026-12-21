@@ -32,6 +32,13 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- An AlloyDB operation whose server does not start says why: a pgAudit image that is not loaded
+  under `CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES` is `FAILED_PRECONDITION` naming the variable, a pgAudit
+  image build that fails is `UNAVAILABLE` with the build's output (the next start builds again), and
+  any other failure is `INTERNAL` with its cause, never a bare "internal error". The `alloydb-images`
+  CI job now builds each version's pgAudit image too, so CI's AlloyDB parts load it instead of
+  fetching Alpine's packages and pgAudit's source at test time, which failed main run
+  50855942941's `TestAlloyDBPgAudit2278` and `TestAlloyDBPgAudit18Default2291` (#3331).
 - A Compute Engine VM on a Managed Service for Apache Kafka cluster's subnet resolves the cluster's
   bootstrap and broker names to the subnet's Private Service Connect addresses again, as on Google.
   The instance's first cluster wrote the Kafka and Cloud SQL rewrite rules into CoreDNS's Corefile
