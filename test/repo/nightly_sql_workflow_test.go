@@ -150,7 +150,7 @@ func TestNightlySQLEphemeralIsPinnedAndReadOnly(t *testing.T) {
 		// modules' template builds with fetch-artifact.sh while the
 		// instance starts (#2276); the parts (sql-ephemeral, spark,
 		// dataflow) download the run's instance-images-<shard>, and the
-		// spark parts' kindblock watch node-images-dataprocgke; test-images
+		// spark parts' kindblock watch node-images-dataprocgke and -gke; test-images
 		// and instance-images fetch an earlier main run's Maven downloads
 		// and Kafka Connect plugins (fetch-artifact.sh --from-main, #2907),
 		// maven-fixtures the dataflow tests' poms' (#2918), and apache-downloads

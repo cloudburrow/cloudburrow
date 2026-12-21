@@ -853,7 +853,12 @@ jobs:
   # postgres and mysql groups), and the Apache Spark image a Dataproc on
   # GKE virtual cluster's driver runs on a Kubernetes Engine node (its
   # dataprocgke group: TestDataprocOnGKE and TestDataprocOnGKEThroughThePage,
-  # spark job), as ci.yml's node-images job: pulled once,
+  # spark job), and the Kubernetes Engine nodes' own kube-proxy, CoreDNS and
+  # pause images (the gke group), which the kindblock watch imports into
+  # every Kubernetes Engine node those tests start: without it nightly runs
+  # 49861502500 to 50627798866's spark parts logged "has no artifact
+  # node-images-gke" and their check failed (#3063). As ci.yml's
+  # node-images job: pulled once,
   # outside any egress block, and uploaded as node-images-<group>, which a
   # part's kindblock watch downloads the first time a node asks for one of
   # its images (#2390).
@@ -874,7 +879,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [postgres, mysql, dataprocgke]
+        group: [postgres, mysql, dataprocgke, gke]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -1525,7 +1530,8 @@ jobs:
     # part's tests are chosen.
     timeout-minutes: 15
     # And the on-demand node images (node-images: dataprocgke, the Spark
-    # image a Dataproc on GKE driver pod runs on a Kubernetes Engine node)
+    # image a Dataproc on GKE driver pod runs on a Kubernetes Engine node,
+    # and gke, the images every Kubernetes Engine node runs itself)
     # and the shard's instance images (instance-images), whatever their
     # results: a missing node-images artifact fails the kindblock check,
     # naming it, and a part without its instance images prefetches them
@@ -1537,7 +1543,7 @@ jobs:
       (needs.node-images.result == 'success' || needs.node-images.result == 'failure') &&
       (needs.instance-images.result == 'success' || needs.instance-images.result == 'failure')
     # actions: read, for the kindblock watch's download of the run's
-    # node-images-dataprocgke and fetch-artifact.sh's of its
+    # node-images-dataprocgke and node-images-gke, and fetch-artifact.sh's of its
     # instance-images-spark.
     permissions:
       contents: read
@@ -1712,7 +1718,9 @@ jobs:
           # watch when a Kubernetes Engine node asks for the Spark image
           # (TestDataprocOnGKE's and TestDataprocOnGKEThroughThePage's
           # driver pods; nightly run 47583681463, spark 13: the node's
-          # pulls of registry-1.docker.io BLOCKED).
+          # pulls of registry-1.docker.io BLOCKED), and its gke artifact,
+          # which the watch imports into every Kubernetes Engine node as it
+          # starts (#3063).
           KINDBLOCK_FETCH_NODE_IMAGES: "1"
           GH_TOKEN: ${{ github.token }}
         run: |
