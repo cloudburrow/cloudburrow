@@ -570,18 +570,12 @@ func FromKnative(k ksvc, parent string) *runpb.Service {
 	}
 
 	injected := injectedNames(tann)
-	built := map[string]string{}
-	readJSONAnnotation(tann, annBuiltImages, &built)
+	deployed := deployedImages(tann)
 	for _, c := range k.Spec.Template.Spec.Containers {
 		if isCloudSQLProxy(c.Name, c.Image) {
 			continue // the Cloud SQL volume's sidecar, not a caller's container
 		}
-		image := c.Image
-		if uri, ok := built[image]; ok {
-			image = uri // built locally: read back as the reference deployed
-		} else if uri, ok := localBuilds.original(image); ok {
-			image = uri // a service rendered before annBuiltImages
-		}
+		image := deployed(c.Image) // as the caller sent it, not as it runs (#3327)
 		container := &runpb.Container{Image: image, WorkingDir: c.WorkingDir,
 			StartupProbe: c.StartupProbe.toProbe(), LivenessProbe: c.LivenessProbe.toProbe(),
 			Command: c.Command, Args: c.Args}

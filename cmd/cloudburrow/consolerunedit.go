@@ -194,7 +194,7 @@ func runEditForm(service string, tmpl knTemplate, source string) *console.EditFo
 		"nfsVolumes":        runNFSDefault(pod.GetVolumes(), pod.GetContainers()[0].GetVolumeMounts()),
 		"gcsVolumes":        runGCSDefault(pod.GetVolumes(), pod.GetContainers()[0].GetVolumeMounts()),
 		"name":              service,
-		"image":             c.Image,
+		"image":             runadapter.DeployedImage(tmpl.Metadata.Annotations, c.Image), // as deployed (#3327)
 		"port":              port,
 		"useHttp2":          http2,
 		"command":           strings.Join(c.Command, " "),

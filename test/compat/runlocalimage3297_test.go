@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	run "cloud.google.com/go/run/apiv2"
 	runpb "cloud.google.com/go/run/apiv2/runpb"
 )
 
@@ -107,6 +108,27 @@ func TestRunServiceFromLocalImage3297(t *testing.T) {
 	}
 	if code, body := functionRequest(t, ingress(t), hostOf(t, svc.GetUri()), "", nil); code != http.StatusOK || !strings.Contains(body, "local-image-3297") {
 		t.Errorf("GET the service = %d %q, want 200 from the local image", code, body)
+	}
+	// The API reports the image as sent, not the dev.local reference the
+	// cluster runs (#3327), on the operation's service, Get and the
+	// serving revision.
+	if im := svc.GetTemplate().GetContainers()[0].GetImage(); im != ref {
+		t.Errorf("the operation's service image = %q, want %q as sent (#3327)", im, ref)
+	}
+	if got, err := c.GetService(ctx, &runpb.GetServiceRequest{Name: name}); err != nil {
+		t.Errorf("GetService: %v", err)
+	} else if im := got.GetTemplate().GetContainers()[0].GetImage(); im != ref {
+		t.Errorf("GetService image = %q, want %q as sent (#3327)", im, ref)
+	}
+	rc, err := run.NewRevisionsClient(ctx, runClientOptions(h)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = rc.Close() })
+	if rev, err := rc.GetRevision(ctx, &runpb.GetRevisionRequest{Name: svc.GetLatestReadyRevision()}); err != nil {
+		t.Errorf("GetRevision: %v", err)
+	} else if im := rev.GetContainers()[0].GetImage(); im != ref {
+		t.Errorf("revision image = %q, want %q as sent (#3327)", im, ref)
 	}
 
 	// An image neither the host nor the nodes have: the operation fails
