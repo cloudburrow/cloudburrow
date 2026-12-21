@@ -3,19 +3,21 @@
 // (components.AlloyDBExtBuild, #2302), its PostGIS image over that
 // (components.AlloyDBPostGISBuild, #2310) and its plv8 and rdkit image over
 // that (components.AlloyDBPLV8RDKitBuild, #2315), built with RDKit's
-// libraries' image (components.AlloyDBRDKitBuild), and its pgAudit image
-// over that (components.AlloyDBPgAuditBuildFrom, #2278, #3331), one for
-// every version, with the tags, Dockerfiles and build arguments the CLI
-// uses, so an instance that finds one built loads it into its cluster
-// instead of building it.
+// libraries' image (components.AlloyDBRDKitBuild), its pgAudit image
+// over that (components.AlloyDBPgAuditBuildFrom, #2278, #3331), and its
+// google_ml_integration images over the plv8 and rdkit image and over the
+// pgAudit image (components.AlloyDBMLBuild, #2285, #3335), one for every
+// version, with the tags, Dockerfiles and build arguments the CLI uses, so
+// an instance that finds one built loads it into its cluster instead of
+// building it.
 //
 //	go run ./tools/alloydbimages -versions POSTGRES_18 -save "$RUNNER_TEMP/alloydb-18.tar"
 //
 // -stage ext builds only the extensions images; -stage rdkit only RDKit's
 // libraries' image; -stage postgis only the PostGIS images and the plv8
-// and rdkit and pgAudit images over them, over extensions images and an RDKit
-// libraries' image already built or loaded (it fails when one is
-// missing); -stage all, the default, builds them all. -save writes the
+// and rdkit, pgAudit and google_ml_integration images over them, over
+// extensions images and an RDKit libraries' image already built or loaded
+// (it fails when one is missing); -stage all, the default, builds them all. -save writes the
 // images the stage leaves: ext the extensions images, rdkit the libraries'
 // image (or, when -budget ran out before it was built, the step image to
 // continue), postgis and all the versions' images.
@@ -33,7 +35,9 @@
 //
 // A version's extensions image takes about 1.5 minutes to build on an
 // M-series Mac (#2302's and #2311's extensions), its PostGIS image about
-// 2 and its plv8 and rdkit image about 1, several times that on a CI
+// 2 and its plv8 and rdkit image about 1, and each google_ml_integration
+// image about 10 seconds (8.2 s measured for #3335: 6 fetching Alpine's
+// packages, 2 compiling), several times that on a CI
 // runner, which an instance's first server of that version would otherwise
 // wait for. CI builds each version's extensions image in one job and its
 // PostGIS and plv8 and rdkit images in another that loads it, to keep each
@@ -45,6 +49,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"flag"
 	"fmt"
@@ -59,7 +64,7 @@ import (
 func main() {
 	versions := flag.String("versions", "POSTGRES_14,POSTGRES_15,POSTGRES_16,POSTGRES_17,POSTGRES_18", "comma-separated database versions")
 	save := flag.String("save", "", "write the built images to this file with docker save")
-	stage := flag.String("stage", "all", "ext (the extensions images), rdkit (RDKit's libraries' image), postgis (the PostGIS and plv8 and rdkit images over them) or all")
+	stage := flag.String("stage", "all", "ext (the extensions images), rdkit (RDKit's libraries' image), postgis (the PostGIS, plv8 and rdkit, pgAudit and google_ml_integration images over them) or all")
 	budget := flag.Duration("budget", 0, "with -stage rdkit: compile RDKit's libraries for at most this long, continuing the step image built or loaded (0: to the end)")
 	printTag := flag.Bool("print-rdkit-tag", false, "print RDKit's libraries' image's tag (CI's cache key) and build nothing")
 	flag.Parse()
@@ -140,6 +145,18 @@ func main() {
 		}
 		build(ctx, audit, args, components.PgAuditDockerfile)
 		tags = append(tags, gis, chem, audit)
+		// And its google_ml_integration images (#2285), over each of those
+		// two, which every server runs (the model gateway is always on): an
+		// AlloyDB part loads them rather than fetch Alpine's packages and
+		// compile the extensions at test time (#3335).
+		for _, base := range []string{chem, audit} {
+			ml, args, ok := components.AlloyDBMLBuild(v, base)
+			if !ok {
+				fail("%s has no google_ml_integration image over %s", v, base)
+			}
+			buildContext(ctx, ml, args, components.AlloyDBMLContext)
+			tags = append(tags, ml)
+		}
 	}
 	saveImages(ctx, *save, tags)
 }
@@ -217,6 +234,31 @@ func buildAlways(ctx context.Context, tag string, args []string, dockerfile stri
 	if err := cmd.Run(); err != nil {
 		fail("docker build %s: %v", tag, err)
 	}
+}
+
+// buildContext builds tag with args from the build context (a tar of
+// the Dockerfile and its files) tarball makes, unless it is built.
+func buildContext(ctx context.Context, tag string, args []string, tarball func() ([]byte, error)) {
+	if built(ctx, tag) {
+		fmt.Fprintf(os.Stderr, "%s is built\n", tag)
+		return
+	}
+	b, err := tarball()
+	if err != nil {
+		fail("the build context of %s: %v", tag, err)
+	}
+	a := []string{"build", "-t", tag}
+	for _, x := range args {
+		a = append(a, "--build-arg", x)
+	}
+	start := time.Now()
+	cmd := exec.CommandContext(ctx, "docker", append(a, "-")...)
+	cmd.Stdin = bytes.NewReader(b)
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	if err := cmd.Run(); err != nil {
+		fail("docker build %s: %v", tag, err)
+	}
+	fmt.Fprintf(os.Stderr, "%s built in %s\n", tag, time.Since(start).Round(time.Second))
 }
 
 func fail(format string, a ...any) {

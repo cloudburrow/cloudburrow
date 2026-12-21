@@ -887,7 +887,12 @@ On the Omni engine, Omni's own pgAudit is used.
 ## AlloyDB AI: google_ml_integration (#2285)
 
 On the PostgreSQL engine every server's image has CloudBurrow's `google_ml_integration` 1.6.5,
-built on this machine the first time a server of that version starts. It is PL/pgSQL over a small
+built on this machine the first time a server of that version starts. As Google ships it on every
+instance, a server never starts without it (#3335): a build that fails (Alpine's packages not
+fetched, say) fails the server's start, and the operation, with `UNAVAILABLE` and the build's
+output, and the next start builds again; with `CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES` set the image is
+never built (`go run ./tools/alloydbimages` builds it ahead, as CI does) and one not in Docker is
+`FAILED_PRECONDITION` naming the variable. It is PL/pgSQL over a small
 C function that posts with libcurl (curl licence), and the extension is trusted, so the `postgres`
 user can `CREATE EXTENSION google_ml_integration`. Its calls go to a model gateway in the
 CloudBurrow process, never to Google:
