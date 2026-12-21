@@ -32,6 +32,18 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- A Cloud Run service, job execution, worker pool or instance created or updated through the API
+  with a locally built image that names no registry (`myapp:v1`) now runs it. CloudBurrow rewrote
+  the reference to `dev.local/myapp:v1` with `imagePullPolicy: Never` but never loaded the image
+  into the cluster, so the pod waited in `ErrImageNeverPull` and the operation never completed. The
+  image is now tagged and loaded with `kind load` before the workload is applied, after checking
+  that it has an explicit tag, exists locally (or is already on the nodes) and matches the node
+  architecture; a missing image fails the operation with "Image '...' not found", and a
+  wrong-architecture image with the `--platform` flag to rebuild with, and `up.log` records each
+  load. `cloudburrow env` now exports gcloud's `run` override, and the other overrides
+  `gcloud-setup` writes, at this instance: it exported the local refusal for them, which gcloud
+  reads over its configuration, so `gcloud run` was refused as "not served" with `run` enabled
+  (#3297).
 - The Valkey drained-node TLS compatibility test checks the size of each file it copies into its
   client pod and copies it again when it differs: `kubectl exec -i` could leave the CA file empty
   and the test failed before its first check (#3288, main run 50705439865).

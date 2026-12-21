@@ -517,6 +517,12 @@ CloudBurrow's marker, and running it twice is harmless. A same-named configurati
 yourself is refused, never overwritten or deleted. `TestGcloudSetupConfiguration` runs the real
 gcloud against the CI instance, and is skipped where gcloud is not installed.
 
+`cloudburrow env` exports each override written here for a served service too, at the same address
+(`CLOUDSDK_API_ENDPOINT_OVERRIDES_RUN="http://run.localhost:<port>/"` with `run`): gcloud reads the
+variable over the configuration's property, and before #3297 `env` exported the local refusal for
+`run` and the other families it did not name, so `gcloud run` answered that `run` was not served by
+an instance serving it.
+
 ### `gcloud` ignores the emulator variables
 
 **A finding worth knowing.** `STORAGE_EMULATOR_HOST` and `PUBSUB_EMULATOR_HOST` are read by

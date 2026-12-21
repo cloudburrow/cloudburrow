@@ -611,6 +611,16 @@ digest**, and **matches the node architecture**. An `amd64` image on `arm64` nod
 reported as an architecture mismatch with the `--platform` flag to fix it, rather than
 surfacing later as an opaque `ImagePullBackOff`.
 
+This happens on every path that deploys a container (#3297): Cloud Run v2's `CreateService` and
+`UpdateService` (and v1's, which `gcloud run deploy --image` uses), `RunJob`, and worker pools and
+instances. The image is tagged `dev.local/<name>:<tag>` in the host's Docker and loaded before the
+workload is applied, so its pods never wait in `ErrImageNeverPull`. An image the host does not have
+but every node already has under the `dev.local/` name is used as it is. When the load fails, a
+service's create or update operation fails, as Cloud Run's deployment of an image it cannot fetch
+does, with `FAILED_PRECONDITION` and the reason (`Image 'myapp:v1' not found. ...`, or the
+architecture mismatch), and nothing is applied: a failed update leaves the serving revision as it
+was. v1 and `RunJob` refuse the request with the same error. `up.log` records each load and failure.
+
 ## Docker images and volumes
 
 `up` builds images into the host's Docker: the builtin Cloud Storage server's and the BigQuery

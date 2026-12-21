@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/url"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -967,6 +968,24 @@ func envVars(cfg config.Config, project, adcPath string) []envVar {
 		})
 	}
 
+	// Every other family gcloud-setup writes, at the address it writes
+	// (#3297): the policy above is that each is exported, and one left out
+	// was given the local refusal (gcloudRefusalVars), which gcloud reads
+	// over the configuration's own override, so `gcloud run` was refused as
+	// "not served" by an instance serving Cloud Run.
+	set := map[string]bool{}
+	for _, v := range vars {
+		set[v.Name] = true
+	}
+	ports := gcloudPorts(cfg)
+	for _, v := range gcloudVerified {
+		name := gcloudOverridePrefix + strings.ToUpper(v.property)
+		if u, ok := gcloudOverrideURL(cfg, ports, v); ok && !set[name] {
+			vars = append(vars, envVar{name, u, "read by gcloud; gcloud " + v.property + " at this instance, as gcloud-setup writes it"})
+			set[name] = true
+		}
+	}
+
 	sort.SliceStable(vars, func(i, j int) bool { return vars[i].Name < vars[j].Name })
 	return vars
 }
@@ -1208,5 +1227,11 @@ func toContainerHost(v string) string {
 			v = composeHost + v[len(lo):]
 		}
 	}
-	return v
+	// A regional gcloud override's {property}.localhost (gcloudOverrideURL,
+	// #3297) is loopback too.
+	return loopbackSubdomain.ReplaceAllString(v, "//"+composeHost+":")
 }
+
+// loopbackSubdomain is a URL's host under localhost (RFC 6761), such as
+// run.localhost, with its port.
+var loopbackSubdomain = regexp.MustCompile(`//[a-z0-9-]+\.localhost:`)

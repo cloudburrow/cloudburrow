@@ -429,9 +429,23 @@ func gcloudOverrideOn(cfg config.Config, v gcloudEndpoint) bool {
 	return on
 }
 
+// gcloudOverrideURL is the api_endpoint_overrides value of a served row
+// of gcloudVerified, as gcloud-setup writes it and `env` exports it
+// (#3297); false when this instance does not serve it.
+func gcloudOverrideURL(cfg config.Config, ports map[config.Service]int, v gcloudEndpoint) (string, bool) {
+	port := ports[v.service]
+	if !gcloudOverrideOn(cfg, v) || port == 0 {
+		return "", false
+	}
+	addr := net.JoinHostPort(cfg.BindAddress, strconv.Itoa(port))
+	if ip := net.ParseIP(cfg.BindAddress); v.regional && ip != nil && ip.IsLoopback() {
+		addr = net.JoinHostPort(v.property+".localhost", strconv.Itoa(port))
+	}
+	return "http://" + addr + v.path, true
+}
+
 // gcloudConfiguration renders the configuration file.
 func gcloudConfiguration(cfg config.Config, credPath string) string {
-	host := func(port int) string { return net.JoinHostPort(cfg.BindAddress, strconv.Itoa(port)) }
 	ports := gcloudPorts(cfg)
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s\n# Instance %q.\n", gcloudMarker, cfg.Name)
@@ -451,13 +465,8 @@ func gcloudConfiguration(cfg config.Config, credPath string) string {
 	b.WriteString("\n[api_endpoint_overrides]\n")
 	written := map[string]bool{}
 	for _, v := range gcloudVerified {
-		on := gcloudOverrideOn(cfg, v)
-		if on && ports[v.service] != 0 {
-			addr := host(ports[v.service])
-			if ip := net.ParseIP(cfg.BindAddress); v.regional && ip != nil && ip.IsLoopback() {
-				addr = net.JoinHostPort(v.property+".localhost", strconv.Itoa(ports[v.service]))
-			}
-			fmt.Fprintf(&b, "%s = http://%s%s\n", v.property, addr, v.path)
+		if u, ok := gcloudOverrideURL(cfg, ports, v); ok {
+			fmt.Fprintf(&b, "%s = %s\n", v.property, u)
 			written[v.property] = true
 		}
 	}
