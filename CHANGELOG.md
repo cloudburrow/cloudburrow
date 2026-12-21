@@ -37,6 +37,12 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   schema opened right after the tree appeared closed again and its objects left the tab order
   (main run 50741630034's keyboard subtest). A node's open state now changes only when the search
   term changes, and a browser subtest holds the saved queries back to open sch1 in between (#3305).
+- `TestGKEMetricPackagesAndManagedPrometheus` reads a node's allocatable memory as a Kubernetes
+  quantity in any unit. It had read only `Ki`, but the kubelet writes the canonical form, which is
+  `Mi` when the host's `MemTotal` is a whole number of MiB. On such a CI runner the correct
+  2972 MiB of an e2-medium node was reported as `2972Mi`, and the test failed on it with
+  "allocatable memory = 2972Mi, want 2972 MiB". The assertion is unchanged, and the message now
+  gives the parsed bytes (#3309).
 - The Cloud SQL ephemeral nightly's image prefetches store only the on-demand image groups CI uses
   (`CI_PREFETCH_ON_DEMAND`), as `ci.yml`'s do, and its Dataflow parts take the Cloud SQL versions'
   images and Compute Engine's VM images from the run's `node-images` and `vm-images` jobs. The
