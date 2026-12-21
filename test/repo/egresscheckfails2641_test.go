@@ -146,7 +146,7 @@ func TestNightlyBrowserOnlySparkPartsArePrefetched2641(t *testing.T) {
 	// The compat step's prefetch, the last before the browser step, runs
 	// for every part, or under a condition that names the part's browser
 	// tests.
-	i := strings.LastIndex(wf[:b], `./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }`)
+	i := strings.LastIndex(wf[:b], `./bin/cloudburrow prefetch "${CB[@]}" "$CI_PREFETCH_ON_DEMAND" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }`)
 	if i < 0 {
 		t.Fatal("nightly-sql-ephemeral.yml's spark compat step no longer prefetches before its browser step; update this test")
 	}

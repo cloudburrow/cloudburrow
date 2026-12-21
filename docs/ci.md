@@ -1624,6 +1624,14 @@ and sets `CLOUDBURROW_VM_IMAGES`, and `prefetch` loads a family's tar rather tha
 Linux mirror serving 3 to 10 kB/s, ran out both 6-minute tries, and failed `ci-green`. The
 `rocky-linux-9` build itself now reads one fixed minor release (`ROCKY_RELEASE`, the base's) from
 dl.rockylinux.org, `pub/rocky/<release>` and then `vault/rocky/<release>`, instead of the mirror list.
+The Cloud SQL ephemeral nightly (`nightly-sql-ephemeral.yml`) does the same since #3290: its
+`instance-images` job and its sql-ephemeral, spark and dataflow parts' prefetches store only
+`CI_PREFETCH_ON_DEMAND`'s groups, and its dataflow parts, like its sql-ephemeral parts, take the
+mysql and postgres images from `node-images` and the VM images from `vm-images`. Before, its
+prefetches stored every default group: the dataflow shard's plan was 70 artifacts, 8.2 GB, and
+its `instance-images` job's 6-minute tries were stopped by `timeout` mid-pull on four of five
+nights (nightly run 50627798866: `ctr images pull` of the emulators' Cloud SDK image, `signal:
+killed`), after which every dataflow part prefetched all of it itself and ran out of time.
 
 What the block costs a part, measured on main run 47766943133 (bffe38b85, 317 compat parts of
 24 shards; remotehosts' did not run in it): restoring the shard's `instance-images` copy takes a

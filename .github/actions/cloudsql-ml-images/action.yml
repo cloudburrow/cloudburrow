@@ -7,9 +7,9 @@ description: >-
   image (#2428), which every MySQL 8.0.36+ server runs (#2732, 9.7 #3027), and uploads it as the
   cloudsql-ml-images-<major> artifact, which the parts whose instance
   serves Cloud SQL load (.github/actions/load-cloudsql-ml-images) instead
-  of building it on their first server of that version. ci.yml's
-  cloudsql-ml-images job runs it, a job a version, after checking out the
-  repository.
+  of building it on their first server of that version. ci.yml's and
+  nightly-sql-ephemeral.yml's cloudsql-ml-images jobs run it, a job a
+  version, after checking out the repository.
 inputs:
   major:
     description: >-
