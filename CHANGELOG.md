@@ -32,6 +32,12 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- The Agent Studio browser test for Thinking and Context caching waits for the usage line before it
+  reads it. The response's text streams in chunk by chunk, but its `usageMetadata` arrives with the
+  stream's last chunk and the console writes the usage line only when the stream ends, so a slow
+  runner read the line between the last text chunk and the final one and saw it empty (`usage with
+  the cache ""`, #3312, main run 50769867176). The console's behaviour is unchanged; the test's
+  assertions are the same.
 - The Cloud SQL ephemeral nightly's image prefetches store only the on-demand image groups CI uses
   (`CI_PREFETCH_ON_DEMAND`), as `ci.yml`'s do, and its Dataflow parts take the Cloud SQL versions'
   images and Compute Engine's VM images from the run's `node-images` and `vm-images` jobs. The
