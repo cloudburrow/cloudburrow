@@ -73,6 +73,14 @@ func TestAgentStudioResponsesThinkingAndContextCaching(t *testing.T) {
 		p.eval(`(document.querySelector(`+jsq(id)+`) || {}).textContent || ""`, &s)
 		return s
 	}
+	// The response's text streams in chunk by chunk, but its usageMetadata
+	// comes with the stream's last chunk, and the console writes the usage
+	// line only once the stream has ended (#3312: a runner read it between
+	// the "!" chunk and the last one, and saw ""). Run starts by emptying
+	// the line, so a written one is this response's.
+	waitUsage := func() {
+		p.waitFor(`document.querySelector("#pg-usage").textContent.endsWith("(usageMetadata)")`)
+	}
 
 	// Number of responses.
 	set("#pg-opt-candidateCount", "3")
@@ -103,6 +111,7 @@ func TestAgentStudioResponsesThinkingAndContextCaching(t *testing.T) {
 	set("#pg-prompt", "which colour?")
 	click("#pg-submit")
 	p.waitFor(`document.querySelector("#pg-output").textContent === "Blue."`)
+	waitUsage()
 	if got := text("#pg-thoughts"); got != "Weighing it." {
 		t.Errorf("thoughts shown as %q", got)
 	}
@@ -143,6 +152,7 @@ func TestAgentStudioResponsesThinkingAndContextCaching(t *testing.T) {
 	set("#pg-prompt", "and the total?")
 	click("#pg-submit")
 	p.waitFor(`document.querySelector("#pg-output").textContent === "Hi!"`)
+	waitUsage()
 	if u := text("#pg-usage"); !strings.Contains(u, "cached "+tokens+" ") {
 		t.Errorf("usage with the cache %q", u)
 	}
