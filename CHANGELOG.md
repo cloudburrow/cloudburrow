@@ -32,6 +32,9 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- The Colab Enterprise runtimes browser test waits for the Create runtime dialog to open before it
+  reads the dialog title; it could read the title before the dialog was marked open (#3286, main run
+  50693673914).
 - `cloudburrow up` restarts a stopped instance even when another program took its cluster's API
   server port while the instance was stopped. kind fixed that host port when it made the cluster,
   so `docker start` failed with "address already in use" (main run 50653369764, emulators 1/14).
