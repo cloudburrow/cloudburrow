@@ -21,7 +21,7 @@ func physicalML3278(t *testing.T) (components.Backend, string) {
 		t.Fatal("MYSQL_8_0 has no ML image")
 	}
 	old := sqlML
-	sqlML = &cloudSQLML{servers: map[string]bool{}, images: map[string]string{"MYSQL_8_0": img}, failed: map[string]bool{}, url: "http://gw/tok"}
+	sqlML = &cloudSQLML{servers: map[string]bool{}, images: map[string]string{"MYSQL_8_0": img}, url: "http://gw/tok"}
 	t.Cleanup(func() { sqlML = old })
 	spec := sqladmin.Spec{Name: "rep", Project: "p", DatabaseVersion: "MYSQL_8_0", MasterInstanceName: "src-rep", RootPassword: "pw",
 		ExternalSyncStarted: true, Flags: []sqladmin.Flag{{Name: "cloudsql_vector", Value: "on"}},

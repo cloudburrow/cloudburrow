@@ -1484,8 +1484,10 @@ jobs:
   # PostgreSQL 12+ Cloud SQL server runs its version's (#2556), and every
   # MySQL 8.0.36+ server its (#2732), which an instance otherwise builds on
   # its first server of that version, about a minute on a cold runner. The parts whose instance serves Cloud SQL load
-  # their versions' ("Load Cloud SQL's google_ml_integration images"); a
-  # failed build here costs those parts the build, not the run.
+  # their versions' ("Load Cloud SQL's google_ml_integration images") and
+  # build none (CLOUDBURROW_CLOUDSQL_ML_PREBUILT_IMAGES, #3342): a failed
+  # build here fails those parts' load step, naming the version, rather
+  # than leave their servers without the extension.
   cloudsql-ml-images:
     name: Cloud SQL ML image (${{ matrix.major }})
     runs-on: ubuntu-latest
@@ -2630,6 +2632,9 @@ jobs:
     # And the compat tests' own images (test-images), whatever its result:
     # only the parts that run a test of one load it, and without it they
     # fail ("Load the compat test images"); ci-green needs it.
+    # And Cloud SQL's ML images (cloudsql-ml-images), whatever its result:
+    # a part whose version's image is missing fails its load step, naming
+    # it, and its instance builds none (#3342).
     needs: [changes, build, build-onnx, test-binaries, vm-images, localai-models, alloydb-images, remotehosts-binaries, node-images, instance-images, tools-image, cloudsql-ml-images, test-images]
     if: &compat-if >-
       !cancelled() && needs.changes.result == 'success' && needs.build.result == 'success' &&
@@ -2638,6 +2643,7 @@ jobs:
       (needs.node-images.result == 'success' || needs.node-images.result == 'failure') &&
       (needs.instance-images.result == 'success' || needs.instance-images.result == 'failure') &&
       (needs.alloydb-images.result == 'success' || needs.alloydb-images.result == 'failure') &&
+      (needs.cloudsql-ml-images.result == 'success' || needs.cloudsql-ml-images.result == 'failure') &&
       (needs.remotehosts-binaries.result == 'success' || needs.remotehosts-binaries.result == 'failure') &&
       (needs.tools-image.result == 'success' || needs.tools-image.result == 'failure') &&
       (needs.test-images.result == 'success' || needs.test-images.result == 'failure') &&
@@ -3239,10 +3245,11 @@ jobs:
       # built (#2556), in every part whose instance serves Cloud SQL: the
       # versions its tests start servers of (compat_part_cloudsql_majors),
       # MySQL's (#2732) where it serves cloudsql-mysql too.
-      # The instance finds them in Docker and builds none of them; one
-      # missing is built on its first server, as a developer's instance
-      # does. Whatever that job's result: compat's condition does not name
-      # it.
+      # The instance finds them in Docker and builds none of them
+      # (CLOUDBURROW_CLOUDSQL_ML_PREBUILT_IMAGES, #3342): a version's
+      # artifact missing fails the step, and a test that starts a server of
+      # a version compat_part_cloudsql_majors does not give the part fails
+      # its start with FAILED_PRECONDITION naming the variable.
       - name: Choose this part's Cloud SQL ML image versions
         id: cloudsqlml
         run: |

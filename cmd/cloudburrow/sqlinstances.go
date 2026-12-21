@@ -612,7 +612,9 @@ func (p *sqlProvisioner) Start(ctx context.Context, spec sqladmin.Spec) error {
 	if err := p.ensureThreadPoolImage(ctx, spec); err != nil {
 		return err
 	}
-	sqlML.ensure(ctx, spec)
+	if err := sqlML.ensure(ctx, spec); err != nil {
+		return err
+	}
 	primary := spec.PrimaryNode()
 	p.mu.Lock()
 	p.primaries[spec.ServerName()] = primary

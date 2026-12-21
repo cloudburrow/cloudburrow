@@ -296,6 +296,20 @@ not fit is split:
   libraries and every version's images) before its first shard that serves AlloyDB, as each
   shard's instance deleted what it built and the next built them again. A developer's instance
   still builds the images it does not find.
+- **Cloud SQL's ML images, prebuilt (#3342).** The `cloudsql-ml-images` job builds each PostgreSQL
+  12 to 18 major's `google_ml_integration` image and MySQL 8.0's, 8.4's and 9.7's Agent Platform
+  integration image (`go run ./tools/cloudsqlmlimages`, about one to two minutes a version on a
+  runner: 48 to 117 s in main runs 50835980866 and 50785244229), one job a version. A part whose
+  instance serves Cloud SQL loads the versions `compat_part_cloudsql_majors` gives it
+  (`.github/actions/load-cloudsql-ml-images`), which then sets `CLOUDBURROW_CLOUDSQL_ML_PREBUILT_IMAGES`:
+  its instance builds none, and a server of a version not loaded fails its start with
+  `FAILED_PRECONDITION` naming the variable. A version's artifact missing fails the load step,
+  naming it. Before, a missing artifact was a warning, the instance built the image at test time,
+  and a build that failed was only logged, so the server ran without the extension and `CREATE
+  EXTENSION google_ml_integration` failed naming no cause. An older maintenance version's image
+  (#2432), which the job does not build, is still built at test time; a developer's instance
+  builds what it does not find, and a build that fails fails the server's start with `UNAVAILABLE`
+  and the build's output (the next start builds again).
 - **The check job, in four.** `check` keeps `fmt-check`, `vet`, `docs-check`, the coverage check
   and shellcheck. `unit` runs `make test-race` in parts (`make test-race-part RACE_PART=...`,
   `scripts/race-shards.sh`), on the same platforms:

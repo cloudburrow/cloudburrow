@@ -7,9 +7,14 @@ description: >-
   the instance finds them (cloudsqlMLImage) and loads them into its
   cluster rather than building them (#2556: every PostgreSQL 12+ server
   runs its version's image; #2732: every MySQL 8.0.36+ server runs its,
-  mysql-8.0, mysql-8.4 and mysql-9.7). A missing artifact is a warning, not a
-  failure: the instance then builds that version's image on its first
-  server of it, as a developer's does.
+  mysql-8.0, mysql-8.4 and mysql-9.7). A part does not build one itself:
+  each named version's artifact must be there, and the step fails naming
+  the one that is not. It then sets CLOUDBURROW_CLOUDSQL_ML_PREBUILT_IMAGES
+  for the rest of the job, so the instance builds none and a server of a
+  version this part did not load fails its start with FAILED_PRECONDITION
+  naming that variable, rather than build the image at test time or run
+  without the extension (#3342; an older maintenance version's image,
+  #2432, which the job does not build, is still built).
 inputs:
   majors:
     description: >-
@@ -31,30 +36,35 @@ runs:
       # of docker load), and up to 122 s on a slower runner, of a part's
       # setup that its tests then lacked (it ended in go test's timeout).
       # Docker loads several archives at once, and each download already
-      # fetches its own chunks in parallel. A missing artifact is still a
-      # warning, a failed load still fails the step.
+      # fetches its own chunks in parallel. A missing artifact, an unknown
+      # version and a failed load each fail the step (#3342: a missing one
+      # was a warning, and the instance built the image at test time).
       run: |
+        # The versions the instance may start servers of only as loaded
+        # here, never built (cmd/cloudburrow's cloudSQLMLPrebuiltEnv).
+        echo "CLOUDBURROW_CLOUDSQL_ML_PREBUILT_IMAGES=1" >> "$GITHUB_ENV"
         dir="$RUNNER_TEMP/cloudsql-ml-images"
         mkdir -p "$dir"
         one() {
           local major=$1
           case "$major" in
             12|13|14|15|16|17|18|mysql-8.0|mysql-8.4|mysql-9.7) ;;
-            *) echo "::warning title=cloudsql-ml-images::the part asked for $major, which the cloudsql-ml-images job does not build (PostgreSQL 12 to 18, mysql-8.0, mysql-8.4, mysql-9.7)"; return 0 ;;
+            *) echo "::error title=cloudsql-ml-images::the part asked for $major, which the cloudsql-ml-images job does not build (PostgreSQL 12 to 18, mysql-8.0, mysql-8.4, mysql-9.7)"; return 1 ;;
           esac
           # Each its own directory: fetch-artifact.sh extracts into it.
           mkdir -p "$dir/$major"
           if ! .github/scripts/fetch-artifact.sh "$dir/$major" "cloudsql-ml-images-$major" || [ ! -s "$dir/$major/cloudsql-ml-$major.tar" ]; then
-            echo "::warning title=cloudsql-ml-images::no cloudsql-ml-$major.tar from the cloudsql-ml-images job; the instance builds $major's ML image on its first server of it"
-            return 0
+            echo "::error title=cloudsql-ml-images::no cloudsql-ml-$major.tar in the cloudsql-ml-images-$major artifact from the cloudsql-ml-images job (Cloud SQL ML image ($major)); this part does not build the image itself (CLOUDBURROW_CLOUDSQL_ML_PREBUILT_IMAGES)"
+            return 1
           fi
           docker load -q -i "$dir/$major/cloudsql-ml-$major.tar" || { echo "::error title=cloudsql-ml-images::docker load of cloudsql-ml-$major.tar failed"; return 1; }
           rm "$dir/$major/cloudsql-ml-$major.tar"
         }
         export -f one
         export dir
-        # xargs exits non-zero when any one() did: a failed load fails the
-        # step, as it did when they ran in turn. MAJORS is a list, split on
+        # xargs exits non-zero when any one() did: a missing artifact or a
+        # failed load fails the step, as a failed load did when they ran in
+        # turn. MAJORS is a list, split on
         # purpose; one's $1 is the child shell's.
         read -ra versions <<<"$MAJORS"
         # shellcheck disable=SC2016

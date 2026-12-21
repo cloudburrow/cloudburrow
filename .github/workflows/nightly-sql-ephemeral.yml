@@ -797,8 +797,8 @@ jobs:
   # them: MySQL 8.0's and 8.4's took about a minute each, which ran
   # TestCloudSQLPasswordAuthentication's MYSQL_8_0 and MYSQL_8_4 out of
   # their minute (#3291; nightly runs 50304808949, 50489361596 and
-  # 50627798866, sqlreplicas 1/27). A failed build here costs the parts the
-  # build, not the run.
+  # 50627798866, sqlreplicas 1/27). A failed build here fails the parts
+  # that need its version at their load step (#3342).
   cloudsql-ml-images:
     name: Cloud SQL ML image (${{ matrix.major }})
     runs-on: ubuntu-latest
@@ -1167,8 +1167,9 @@ jobs:
     # only the parts that run a test of one load it, and without it they
     # fail ("Load the compat test images").
     # And Cloud SQL's google_ml_integration images (cloudsql-ml-images),
-    # whatever its result: a part without one builds it on its first
-    # server of that version (#3291).
+    # whatever its result: a part whose version's image is missing fails
+    # its load step, naming it (#3342; before, it built the image on its
+    # first server of that version, #3291).
     needs: [matrix, build, test-binaries, alloydb-images, node-images, vm-images, instance-images, test-images, cloudsql-ml-images]
     if: >-
       !cancelled() && needs.matrix.result == 'success' && needs.build.result == 'success' &&
@@ -1318,7 +1319,8 @@ jobs:
       # built, the part's versions (ci.yml's compat parts run the same
       # action): the instance finds them in Docker and loads them into its
       # cluster rather than building them on its first server of each
-      # version (#3291). One missing is a warning, and built as before.
+      # version (#3291). One missing fails the step, and the instance builds
+      # none (CLOUDBURROW_CLOUDSQL_ML_PREBUILT_IMAGES, #3342).
       - name: Load Cloud SQL's google_ml_integration images
         if: steps.part.outputs.cloudsql_majors != ''
         uses: ./.github/actions/load-cloudsql-ml-images

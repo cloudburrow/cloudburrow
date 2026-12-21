@@ -2863,18 +2863,26 @@ export SPANNER_DISABLE_BUILTIN_METRICS=true
 # image): mysql-8.4, the version the suites' MySQL helpers start, and
 # mysql-8.0 when those functions name MYSQL_8_0 or MYSQL_8_0_36 and later,
 # and mysql-9.7 when they name MYSQL_9_7 (#3027).
-# Ascending, space-separated. A version a test reaches through a helper
-# alone is built by the instance on its first server, about a minute on a
-# runner, not missed.
+# Ascending, space-separated. The part's instance builds no other
+# (CLOUDBURROW_CLOUDSQL_ML_PREBUILT_IMAGES, #3342): a server of a version a
+# test reaches through a helper alone fails its start naming the variable,
+# so a helper that starts another version must be named here. A raw
+# string's own column-0 "}" (a Terraform module's) does not end the
+# function: until #3342 it did, and TestTerraformSQLDatabaseVersion's
+# POSTGRES_14 and POSTGRES_15 were missed.
 compat_part_cloudsql_majors() {
   local items=$1 services=${2-} root mysql=0
   case ",$services," in *,cloudsql-mysql,*) mysql=1 ;; esac
   root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
   LC_ALL=C awk -F '\t' -v mysql="$mysql" '
     FNR == NR { if (($1 == "c" || $1 == "b") && NF >= 2) want["func " $2 "("] = 1; next }
+    FNR == 1 { raw = 0 }
+    # A line with an odd number of backquotes opens or closes a raw string.
+    { n = gsub(/`/, "`"); if (n % 2) raw = !raw; if (raw || n % 2) { if (in_) body(); next } }
     /^func Test/ { name = $0; sub(/\(.*/, "(", name); in_ = (name in want); next }
     /^}/ { in_ = 0 }
-    in_ {
+    in_ { body() }
+    function body(  s, v) {
       s = $0
       while (match(s, /POSTGRES_1[2-8]/)) { m[substr(s, RSTART + 9, 2)] = 1; s = substr(s, RSTART + RLENGTH) }
       s = $0
