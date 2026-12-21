@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/url"
 	"os/exec"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +20,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
+	"k8s.io/apimachinery/pkg/api/resource"
 )
 
 // TestGKEMetricPackagesAndManagedPrometheus (#2100): GKE's metric
@@ -94,8 +94,10 @@ func TestGKEMetricPackagesAndManagedPrometheus(t *testing.T) {
 	f := strings.Fields(alloc)
 	if len(f) != 2 || f[0] != "940m" {
 		t.Errorf("an e2-medium node's allocatable = %q, want 940m of CPU", alloc)
-	} else if ki, err := strconv.ParseInt(strings.TrimSuffix(f[1], "Ki"), 10, 64); err != nil || ki/1024 != 4096-1024-100 {
-		t.Errorf("an e2-medium node's allocatable memory = %s, want %d MiB", f[1], 4096-1024-100)
+	} else if q, err := resource.ParseQuantity(f[1]); err != nil || q.Value()>>20 != 4096-1024-100 {
+		// The kubelet's allocatable is a canonical quantity: Ki, or Mi
+		// when the host's MemTotal is a whole number of MiB (#3309).
+		t.Errorf("an e2-medium node's allocatable memory = %s (%d bytes, %v), want %d MiB", f[1], q.Value(), err, 4096-1024-100)
 	}
 	limits := gkeKubectl(t, kc, "", "get", "nodes", "-l", "cloud.google.com/gke-nodepool=default-pool", "-o", "jsonpath={.items[0].metadata.name}")
 	if out, err := exec.Command("docker", "inspect", "-f", "{{.HostConfig.NanoCpus}} {{.HostConfig.Memory}}", strings.TrimSpace(limits)).CombinedOutput(); err != nil ||
