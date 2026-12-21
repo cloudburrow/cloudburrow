@@ -81,7 +81,9 @@ func TestAlloyDBBackendExtensions2302(t *testing.T) {
 	if err := e.ensurePgAudit(context.Background(), spec); err != nil {
 		t.Fatal(err)
 	}
-	e.ensureML(context.Background(), spec)
+	if err := e.ensureML(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
 	b = e.backend(spec)
 	args = alloyDBPreloads(b.Args)
 	if bases["pgaudit"] != ext18 || !strings.Contains(bases["ml"], ":18-pgaudit18.0-") || !strings.Contains(b.Image, "-pgaudit-ml") ||
@@ -91,7 +93,9 @@ func TestAlloyDBBackendExtensions2302(t *testing.T) {
 
 	spec16 := alloydb.ServerSpec{Server: "alloydb-b", Version: "POSTGRES_16", Flags: map[string]string{"alloydb.enable_pg_hint_plan": "on"}}
 	e.ensureExt(context.Background(), spec16)
-	e.ensureML(context.Background(), spec16)
+	if err := e.ensureML(context.Background(), spec16); err != nil {
+		t.Fatal(err)
+	}
 	ext16, _, _ := components.AlloyDBExtBuild("POSTGRES_16")
 	b = e.backend(spec16)
 	if bases["ml"] != ext16 || !strings.Contains(b.Image, ":16-ext-ml") ||
@@ -183,7 +187,9 @@ func TestAlloyDBBackendPostGIS2310(t *testing.T) {
 	if b := e.backend(spec); b.Image != gis17 || b.PullPolicy != "Never" || alloyDBPreloads(b.Args) != "pg_stat_statements,pg_textsearch,alloydb_extensions,pg_squeeze,alloydb_tqf,pg_prewarm,alloydb_insights_explain" {
 		t.Errorf("POSTGRES_17: %s %v", b.Image, b.Args)
 	}
-	e.ensureML(context.Background(), spec)
+	if err := e.ensureML(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
 	if b := e.backend(spec); bases["ml"] != gis17 || !strings.Contains(b.Image, ":17-ext-ml") {
 		t.Errorf("google_ml_integration over PostGIS: %s %v", b.Image, bases)
 	}
@@ -277,7 +283,9 @@ func TestAlloyDBBackendPLV8RDKit2315(t *testing.T) {
 	if chem["POSTGRES_18"] != gis18 {
 		t.Errorf("plv8 and rdkit over %s, want the PostGIS image %s", chem["POSTGRES_18"], gis18)
 	}
-	e.ensureML(context.Background(), spec)
+	if err := e.ensureML(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
 	if b := e.backend(spec); mlBase != chem18 || !strings.Contains(b.Image, ":18-ext-ml") {
 		t.Errorf("google_ml_integration over plv8 and rdkit: %s over %s", b.Image, mlBase)
 	}

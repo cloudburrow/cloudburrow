@@ -535,11 +535,11 @@ type alloyDBEngine struct {
 	buildPgAudit  func(ctx context.Context, version string) (string, error)
 	prebuiltImage func(ctx context.Context, tag string) error
 	// ml are the google_ml_integration images built (#2285), by version
-	// (alloyDBMLKey), and mlFailed the versions whose build failed;
-	// buildML builds one (nil: alloyDBMLImage); pgauditMu guards them.
+	// (alloyDBMLKey); buildML builds one (nil: alloyDBMLImage, or with
+	// prebuilt the one in Docker, #3335); pgauditMu guards them. A build
+	// that fails is not remembered: the next start tries again.
 	// mlGateway is the model gateway's URL the servers are given.
 	ml        map[string]string
-	mlFailed  map[string]bool
 	buildML   func(ctx context.Context, version, base string) (string, error)
 	mlGateway string
 	// mlKey makes (or reads) a server's service account key, which the
@@ -918,7 +918,9 @@ func (e *alloyDBEngine) Start(ctx context.Context, spec alloydb.ServerSpec) erro
 		return err
 	}
 	if e.mlGateway != "" {
-		e.ensureML(ctx, spec)
+		if err := e.ensureML(ctx, spec); err != nil {
+			return err
+		}
 	}
 	e.ensureOracleFDW(ctx, spec)
 	// A server of a cluster with a customer-managed key runs on its

@@ -277,6 +277,13 @@ not fit is split:
   the server's start with `FAILED_PRECONDITION` naming the variable. Until then each part built it
   at test time from Alpine's packages and pgAudit's GitHub release, and main run 50855942941's
   `alloydbmetrics 7/8` failed both pgAudit tests when `apk add` found no packages.
+  It builds each version's two `google_ml_integration` images as well (#3335), over the plv8 and
+  rdkit image and over the pgAudit image, which every server runs (the model gateway is always
+  on): with the variable set one not loaded fails the start with `FAILED_PRECONDITION` naming it.
+  Before, every part built them at test time from Alpine's packages, and a failed build was only
+  logged, so the ML tests failed "not available" naming no cause. The two builds take about
+  10 s each on an M-series Mac (8.2 s measured: 6 fetching packages, 2 compiling), about a minute
+  or two more on a job whose longest run was 7.8 minutes (main runs 50835980866, 50855942941).
   The jobs' and the parts' steps are composite actions, `.github/actions/alloydb-ext-images`,
   `alloydb-rdkit`, `alloydb-images` and `load-alloydb-images`, which `nightly-sql-ephemeral.yml`
   runs too: its `sql`, `sqlreplicas` and `alloydb` parts serve AlloyDB and built the images inline

@@ -15,6 +15,9 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/grpc/codes"
+
+	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
@@ -111,14 +114,25 @@ func alloyDBMLKey(version string, pgaudit bool) string {
 
 // ensureML builds and loads spec's google_ml_integration image when it
 // runs PostgreSQL: once per version (and pgAudit's image of it, which it
-// is built over when the server runs that). A build that fails leaves the
-// server on its image without the extension, and says why: the instance
-// works, and CREATE EXTENSION google_ml_integration answers that it is
-// not available.
-func (e *alloyDBEngine) ensureML(ctx context.Context, spec alloydb.ServerSpec) {
+// is built over when the server runs that).
+//
+// Google ships the extension on every AlloyDB instance (#2285), so a
+// server never starts without it: an image that cannot be had fails the
+// server's start, and the operation that started it, with a status that
+// says why (#3335). Until #3335 a failed build was only logged and the
+// server started on its image without the extension, whose CREATE
+// EXTENSION then answered "not available", naming no cause. With
+// e.prebuilt (alloyDBPrebuiltEnv) it is never built: the image must be in
+// this machine's Docker already, as CI's AlloyDB parts load it from the
+// alloydb-images job's artifacts (tools/alloydbimages), so a part never
+// fetches Alpine's packages at test time (#3331's failure, which the
+// pgAudit image had); one not there is FailedPrecondition naming the
+// variable. Without it, a build that fails (its packages not fetched) is
+// Unavailable with the build's output, and the next start builds again.
+func (e *alloyDBEngine) ensureML(ctx context.Context, spec alloydb.ServerSpec) error {
 	if spec.Omni.Accepted() && components.AlloyDBOmniImage(spec.Version) != "" {
 		// AlloyDB Omni's image has Google's own extension.
-		return
+		return nil
 	}
 	_, pgaudit := spec.Flags["alloydb.enable_pgaudit"]
 	base := e.baseImage(spec.Version)
@@ -126,33 +140,62 @@ func (e *alloyDBEngine) ensureML(ctx context.Context, spec alloydb.ServerSpec) {
 		base = e.pgauditImage(spec.Version)
 	}
 	if base == "" {
-		return
+		return nil
 	}
 	key := alloyDBMLKey(spec.Version, pgaudit)
 	e.pgauditMu.Lock()
 	defer e.pgauditMu.Unlock()
-	if e.ml[key] != "" || e.mlFailed[key] {
-		return
+	if e.ml[key] != "" {
+		return nil
 	}
 	build := e.buildML
 	if build == nil {
 		build = func(ctx context.Context, version, base string) (string, error) {
+			if e.prebuilt {
+				return e.mlPrebuilt(ctx, version, base)
+			}
 			return alloyDBMLImage(ctx, e.cfg, version, base)
 		}
 	}
 	img, err := build(ctx, spec.Version, base)
 	if err != nil {
-		e.logf("AlloyDB: google_ml_integration is not available on %s servers: its image: %v", spec.Version, err)
-		if e.mlFailed == nil {
-			e.mlFailed = map[string]bool{}
+		if e.prebuilt {
+			return apierror.FailedPrecondition("google_ml_integration: the image of %s: %v", spec.Version, err)
 		}
-		e.mlFailed[key] = true
-		return
+		return &apierror.Error{Code: codes.Unavailable, Reason: "backendError",
+			Message: fmt.Sprintf("google_ml_integration: the image of %s could not be built: %v", spec.Version, err)}
 	}
 	if e.ml == nil {
 		e.ml = map[string]string{}
 	}
 	e.ml[key] = img
+	return nil
+}
+
+// mlPrebuilt is version's google_ml_integration image over base, as
+// tools/alloydbimages builds it, when it is in this machine's Docker,
+// loaded into the cluster; an image not there is an error naming
+// alloyDBPrebuiltEnv, never a build (#3335).
+func (e *alloyDBEngine) mlPrebuilt(ctx context.Context, version, base string) (string, error) {
+	tag, _, ok := components.AlloyDBMLBuild(version, base)
+	if !ok {
+		return "", fmt.Errorf("no google_ml_integration image for %s", version)
+	}
+	there := e.prebuiltImage
+	if there == nil {
+		there = func(ctx context.Context, tag string) error { return alloyDBPrebuilt(ctx, e.cfg, tag) }
+	}
+	if err := there(ctx, tag); err != nil {
+		return "", err
+	}
+	load := e.loadImage
+	if load == nil {
+		load = func(ctx context.Context, tag string) error { return alloyDBLoad(ctx, e.cfg, tag) }
+	}
+	if err := load(ctx, tag); err != nil {
+		return "", fmt.Errorf("loading %s into the cluster: %w", tag, err)
+	}
+	return tag, nil
 }
 
 // alloyDBMLImage builds version's google_ml_integration image over base
@@ -195,7 +238,8 @@ func alloyDBMLImage(ctx context.Context, cfg config.Config, version, base string
 }
 
 // withML runs b, spec's server, from its google_ml_integration image
-// with the gateway's settings, when the image is built.
+// with the gateway's settings, when the image is built (ensureML fails a
+// start without it, but for an Omni server, which has its own).
 func (e *alloyDBEngine) withML(b components.Backend, spec alloydb.ServerSpec) components.Backend {
 	if spec.Omni.Accepted() && b.Image != components.CloudSQLVersionImages[spec.Version] && !strings.HasPrefix(b.Image, images.LocalPrefix) {
 		return b
