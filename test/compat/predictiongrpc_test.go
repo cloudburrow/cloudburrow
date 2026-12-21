@@ -65,7 +65,7 @@ func TestPredictionClientReachesACustomEndpoint(t *testing.T) {
 	scaleShardEndpoint(h, envScaleRun, EnvRun) // the scale shard only (#1821)
 	pc := predictionClientAt(t, h, EnvPrediction)
 	c := runClient(t, h)
-	buildPredictor(t, h.Context())
+	buildPredictor(t)
 
 	id := "compat-grpc-predictor"
 	routes := prediction.Routes{Port: 8080, Health: "/healthz", Predict: "/v1/predict"}
@@ -217,7 +217,7 @@ func TestConsoleExplainMatchesThePredictionClient(t *testing.T) {
 	pc := predictionClientAt(t, h, EnvPrediction)
 	addr := consoleAddr(t, h)
 	c := runClient(t, h)
-	buildPredictor(t, h.Context())
+	buildPredictor(t)
 
 	id := "compat-console-explainer"
 	routes := prediction.Routes{Port: 8080, Health: "/healthz", Predict: "/v1/predict"}

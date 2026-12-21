@@ -470,6 +470,11 @@ matrix entry an image, once a run, in up to three tries of 220 s, and uploads it
 | `xtrabackup80` | Percona XtraBackup 8.0 (`components.XtraBackup80Image`), likewise | `TestDataMigrationMySQLPhysical`, `TestDataMigrationPhysicalThroughThePage` (#3207) |
 | `solr` | Apache Solr 9.8.1 (slim), likewise | `TestAlloyDBExtensionsPostgres14` to `18` (#3207) |
 | `curl` | curlimages/curl, likewise | `TestAContainerListsBucketsFromPlainEnvFile` (#3207) |
+| `predictor` | the Vertex custom prediction container (Go on distroless), tagged `dev.local/cloudburrow-predictor:test` and loaded into the instance's cluster by `buildPredictor` | the prediction tests on custom containers, `TestCloudRunPredictorAnswersOnlinePredictionInTheBrowser` (#3333) |
+
+`predictor` was built by each prediction test under `Harness.Context`'s minute, build and load
+together: main run 50855942941's scale 6/9 killed it at 60 s on a slow runner (`WORKDIR` alone took
+34.6 s) and failed `TestConsoleOnlinePredictionThroughTheConsoleAPI` (#3333).
 
 `dmsmysql` and `dmspostgres` build nothing. The tests ran those two Docker Hub images by their
 references, which no step loads into the runner's Docker, so each `docker run` or `docker create`

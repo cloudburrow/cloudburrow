@@ -38,11 +38,23 @@ const predictorImage = "dev.local/cloudburrow-predictor:test"
 // host-side caller reaches a service through a port-forward.
 const envKubeconfig = "CLOUDBURROW_TEST_KUBECONFIG"
 
-// buildPredictor builds the fixture and loads it into the owned cluster.
+// predictorLoadBudget bounds tagging the prebuilt fixture and loading it
+// into the owned cluster (kind load docker-image of a few megabytes).
+const predictorLoadBudget = 5 * time.Minute
+
+// buildPredictor makes the fixture, testdata/predictor, a prebuilt test
+// image (prebuiltTestImage), and loads it into the owned cluster as
+// predictorImage, never into a shared Docker context; nothing is pruned.
 //
-// The image is built once per run and loaded into CloudBurrow's own cluster —
-// never into a shared Docker context, and nothing is pruned globally.
-func buildPredictor(t *testing.T, ctx context.Context) {
+// CI builds the image once a run, in the test-images job, and the parts
+// that run a prediction test load it (compat_part_test_images); a part
+// without it fails here at once. Each test built it itself before, with
+// Harness.Context's minute for the build and the load together, and main
+// run 50855942941's scale 6/9 killed the build at 60 s on a slow runner
+// (WORKDIR alone took 34.6 s) in TestConsoleOnlinePredictionThroughTheConsoleAPI
+// (#3333). A developer's run still builds it, under buildTestImage's
+// budget, failing with the build's own log.
+func buildPredictor(t *testing.T) {
 	t.Helper()
 	for _, bin := range []string{"docker", "kind"} {
 		if _, err := exec.LookPath(bin); err != nil {
@@ -54,11 +66,12 @@ func buildPredictor(t *testing.T, ctx context.Context) {
 		t.Skip("CLOUDBURROW_TEST_CLUSTER is not set; the fixture must be loaded into the owned cluster")
 	}
 
-	root := moduleRoot(t)
-	build := exec.CommandContext(ctx, "docker", "build", "-t", predictorImage, "testdata/predictor")
-	build.Dir = root
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build the prediction fixture in %s: %v\n%s", root, err, out)
+	ctx := context.Background()
+	image, _ := prebuiltTestImage(ctx, t, "predictor")
+	ctx, cancel := context.WithTimeout(ctx, predictorLoadBudget)
+	defer cancel()
+	if out, err := exec.CommandContext(ctx, "docker", "tag", image, predictorImage).CombinedOutput(); err != nil {
+		t.Fatalf("tag the prediction fixture %s as %s: %v\n%s", image, predictorImage, err, out)
 	}
 	load := exec.CommandContext(ctx, "kind", "load", "docker-image", predictorImage, "--name", cluster)
 	if out, err := load.CombinedOutput(); err != nil {
@@ -144,7 +157,7 @@ func TestPredictionEndpointServesTheVertexContract(t *testing.T) {
 	h := New(t)
 	scaleShardEndpoint(h, envScaleRun, EnvRun) // the scale shard only (#1821)
 	c := runClient(t, h)
-	buildPredictor(t, h.Context())
+	buildPredictor(t)
 
 	routes := prediction.Routes{Port: 8080, Health: "/healthz", Predict: "/v1/predict"}
 	svc := deployPredictor(t, c, h, "compat-predictor", routes, nil)
@@ -234,7 +247,7 @@ func TestPredictionDeadlineBoundsASlowPrediction(t *testing.T) {
 	h := New(t)
 	scaleShardEndpoint(h, envScaleRun, EnvRun) // the scale shard only (#1821)
 	c := runClient(t, h)
-	buildPredictor(t, h.Context())
+	buildPredictor(t)
 
 	routes := prediction.DefaultRoutes()
 	svc := deployPredictor(t, c, h, "compat-predictor-slow", routes, nil)
@@ -279,7 +292,7 @@ func TestPredictionStartupFailureIsReported(t *testing.T) {
 	h := New(t)
 	scaleShardEndpoint(h, envScaleRun, EnvRun) // the scale shard only (#1821)
 	c := runClient(t, h)
-	buildPredictor(t, h.Context())
+	buildPredictor(t)
 
 	id := "compat-predictor-broken"
 	name := runParent(h) + "/services/" + id
@@ -356,7 +369,7 @@ func TestPredictionEndpointDeletionIsComplete(t *testing.T) {
 	h := New(t)
 	scaleShardEndpoint(h, envScaleRun, EnvRun) // the scale shard only (#1821)
 	c := runClient(t, h)
-	buildPredictor(t, h.Context())
+	buildPredictor(t)
 
 	id := "compat-predictor-ephemeral"
 	name := runParent(h) + "/services/" + id
