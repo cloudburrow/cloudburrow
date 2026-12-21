@@ -201,3 +201,110 @@ func TestLoadReportsMissingImage(t *testing.T) {
 		t.Fatalf("Load() = %v, want ErrNotPresent", err)
 	}
 }
+
+// A deployed bare name (#3297) is tagged with the dev.local name the
+// workload runs and loaded under it, after its checks.
+func TestLoadAsTagsAndLoadsBareName3297(t *testing.T) {
+	t.Parallel()
+	r := &fakeRunner{out: map[string]string{
+		"docker image inspect": "arm64\n",
+		"kubectl":              "arm64",
+	}}
+	l := &Loader{ClusterName: "cloudburrow-t", Runner: r, Kube: kubectl{r}}
+	if err := l.LoadAs(context.Background(), "myapp:v1", "dev.local/myapp:v1", "/tmp/kubeconfig"); err != nil {
+		t.Fatalf("LoadAs() = %v", err)
+	}
+	for _, want := range []string{
+		"docker image inspect myapp:v1",
+		"docker tag myapp:v1 dev.local/myapp:v1",
+		"kind load docker-image dev.local/myapp:v1 --name cloudburrow-t",
+	} {
+		if !r.ran(want) {
+			t.Errorf("expected %q, got: %v", want, r.calls)
+		}
+	}
+}
+
+// A reference that already carries a local prefix is loaded as it is.
+func TestLoadAsLocalReference3297(t *testing.T) {
+	t.Parallel()
+	r := &fakeRunner{out: map[string]string{"docker image inspect": "amd64\n", "kubectl": "amd64"}}
+	l := &Loader{ClusterName: "cloudburrow-t", Runner: r, Kube: kubectl{r}}
+	if err := l.LoadAs(context.Background(), "dev.local/app:v1", "dev.local/app:v1", "/tmp/kubeconfig"); err != nil {
+		t.Fatalf("LoadAs() = %v", err)
+	}
+	if r.ran("docker tag") {
+		t.Errorf("LoadAs() retagged a local reference: %v", r.calls)
+	}
+	if !r.ran("kind load docker-image dev.local/app:v1 --name cloudburrow-t") {
+		t.Errorf("expected a kind load, got: %v", r.calls)
+	}
+}
+
+// A wrong-architecture image is refused before it is tagged or loaded,
+// with the --platform fix.
+func TestLoadAsArchMismatch3297(t *testing.T) {
+	t.Parallel()
+	r := &fakeRunner{out: map[string]string{"docker image inspect": "amd64\n", "kubectl": "arm64"}}
+	l := &Loader{ClusterName: "cloudburrow-t", Runner: r, Kube: kubectl{r}}
+	err := l.LoadAs(context.Background(), "myapp:v1", "dev.local/myapp:v1", "/tmp/kubeconfig")
+	if !errors.Is(err, ErrArchMismatch) {
+		t.Fatalf("LoadAs() = %v, want ErrArchMismatch", err)
+	}
+	if !strings.Contains(err.Error(), "--platform linux/arm64") {
+		t.Errorf("error should give the --platform fix, got: %v", err)
+	}
+	if r.ran("docker tag") || r.ran("kind load") {
+		t.Errorf("LoadAs() tagged or loaded a mismatched image: %v", r.calls)
+	}
+}
+
+// An image the host lacks, and the nodes lack too, is reported missing.
+func TestLoadAsMissing3297(t *testing.T) {
+	t.Parallel()
+	r := &fakeRunner{
+		out: map[string]string{"kind get nodes": "cloudburrow-t-control-plane\n"},
+		err: map[string]error{"docker image inspect": errors.New("No such image"), "crictl inspecti": errors.New("not found")},
+	}
+	l := &Loader{ClusterName: "cloudburrow-t", Runner: r}
+	err := l.LoadAs(context.Background(), "myapp:v1", "dev.local/myapp:v1", "")
+	if !errors.Is(err, ErrNotPresent) {
+		t.Fatalf("LoadAs() = %v, want ErrNotPresent", err)
+	}
+	if r.ran("kind load") || r.ran("docker tag") {
+		t.Errorf("LoadAs() loaded a missing image: %v", r.calls)
+	}
+}
+
+// An image every node already has under the workload's name is used as
+// it is, though the host no longer has it.
+func TestLoadAsAlreadyOnNodes3297(t *testing.T) {
+	t.Parallel()
+	r := &fakeRunner{
+		out: map[string]string{"kind get nodes": "cloudburrow-t-control-plane\n"},
+		err: map[string]error{"docker image inspect": errors.New("No such image")},
+	}
+	l := &Loader{ClusterName: "cloudburrow-t", Runner: r}
+	if err := l.LoadAs(context.Background(), "myapp:v1", "dev.local/myapp:v1", ""); err != nil {
+		t.Fatalf("LoadAs() = %v", err)
+	}
+	if !r.ran("docker exec cloudburrow-t-control-plane crictl inspecti -q dev.local/myapp:v1") {
+		t.Errorf("expected the node checked, got: %v", r.calls)
+	}
+	if r.ran("kind load") {
+		t.Errorf("LoadAs() loaded an image the nodes have: %v", r.calls)
+	}
+}
+
+// An untagged reference is refused before anything runs.
+func TestLoadAsUntagged3297(t *testing.T) {
+	t.Parallel()
+	r := &fakeRunner{}
+	l := &Loader{ClusterName: "cloudburrow-t", Runner: r}
+	if err := l.LoadAs(context.Background(), "myapp", "dev.local/myapp", ""); err == nil {
+		t.Fatal("LoadAs() accepted an untagged reference")
+	}
+	if len(r.calls) != 0 {
+		t.Errorf("LoadAs() ran commands for an untagged reference: %v", r.calls)
+	}
+}

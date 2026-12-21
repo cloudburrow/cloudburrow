@@ -362,8 +362,11 @@ func (s *Server) v1CreateService(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	validateOnly := r.URL.Query().Get("dryRun") == "all"
-	if _, err := v1Call(r.Context(), s.CreateService, &runpb.CreateServiceRequest{Parent: parent, ServiceId: id, Service: svc,
-		ValidateOnly: validateOnly}); err != nil {
+	if op, err := v1Call(r.Context(), s.CreateService, &runpb.CreateServiceRequest{Parent: parent, ServiceId: id, Service: svc,
+		ValidateOnly: validateOnly}); err != nil || failedAtOnce(op) != nil {
+		if err == nil {
+			err = failedAtOnce(op)
+		}
 		v1Write(w, err, nil)
 		return
 	}
@@ -444,7 +447,10 @@ func (s *Server) v1ReplaceService(w http.ResponseWriter, r *http.Request) {
 	keepCloudSQLLayout(svc.GetTemplate(), existing.GetTemplate())
 	svc.Etag = in.Metadata.ResourceVersion
 	validateOnly := r.URL.Query().Get("dryRun") == "all"
-	if _, err := v1Call(r.Context(), s.UpdateService, &runpb.UpdateServiceRequest{Service: svc, ValidateOnly: validateOnly}); err != nil {
+	if op, err := v1Call(r.Context(), s.UpdateService, &runpb.UpdateServiceRequest{Service: svc, ValidateOnly: validateOnly}); err != nil || failedAtOnce(op) != nil {
+		if err == nil {
+			err = failedAtOnce(op)
+		}
 		v1Write(w, err, nil)
 		return
 	}

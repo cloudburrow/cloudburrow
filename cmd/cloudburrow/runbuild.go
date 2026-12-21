@@ -152,6 +152,23 @@ type localImageBuilder struct {
 	metadataHost func() string
 }
 
+// nodeImageLoader loads a Cloud Run workload's local container image from
+// the host's Docker into the instance's kind nodes (#3297), with
+// images.Loader's checks: an explicit tag, present, the nodes' architecture.
+type nodeImageLoader struct {
+	loader     *images.Loader
+	kubeconfig string
+}
+
+func newNodeImageLoader(cfg config.Config) nodeImageLoader {
+	return nodeImageLoader{loader: &images.Loader{ClusterName: cfg.ClusterName(), Runner: images.ExecRunner{}},
+		kubeconfig: cfg.KubeconfigPath()}
+}
+
+func (l nodeImageLoader) LoadImage(ctx context.Context, source, local string) error {
+	return l.loader.LoadAs(ctx, source, local, l.kubeconfig)
+}
+
 func newLocalImageBuilder(cfg config.Config) *localImageBuilder {
 	return &localImageBuilder{cfg: cfg, loader: &images.Loader{ClusterName: cfg.ClusterName(), Runner: images.ExecRunner{}}}
 }

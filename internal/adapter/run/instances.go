@@ -140,6 +140,9 @@ func (s *Server) writeInstance(ctx context.Context, w workload, spec *runpb.Inst
 	}
 	// A volume an update dropped goes once nothing uses it (#1476).
 	defer s.collectVolumesAfter(ctx)
+	if err := s.loadLocalImages(ctx, w.name, spec.GetContainers()); err != nil {
+		return err
+	}
 	if err := s.writeWorkload(ctx, w, cm, dep, verb, spec.GetServiceAccount()); err != nil {
 		return err
 	}

@@ -247,6 +247,9 @@ func (r *runService) Start(ctx context.Context) error {
 	kn := &runadapter.Knative{Kube: k8s.New(r.cfg.KubeconfigPath(), "", runadapter.WorkloadNamespace)}
 	adapter := runadapter.NewServer(kn, r.cfg.Name, time.Duration(r.cfg.ReadyTimeout))
 	adapter.CollectVolumesInTheBackground()
+	// A container image that names no registry runs from the nodes' own
+	// store, loaded there from the host's Docker as it is deployed (#3297).
+	adapter = adapter.WithImageLoader(newNodeImageLoader(r.cfg))
 	// The adapter's background work lives as long as the adapter, not
 	// this call. Its cluster watchers (the CPU driver and the instance
 	// shutdown watch) start later, once Knative is ready (runWatchers).
