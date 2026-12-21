@@ -12866,9 +12866,13 @@ async function runAction(route, target, action, onDone, row = NO_ROW, title = nu
       const res = await send(
         `/api/actions/${route.service}?project=${encodeURIComponent(currentProject())}`,
         "POST", body);
-      op.succeeded("", res.operation);
+      // An action that answers once its operation has started (a
+      // StartingActor's: Workbench's Start and Reset, #3347) is recorded
+      // pending, its progress in Notifications, as the form's is.
+      settleOperation(op, res);
       row.end();
-      notify(`${action.label} applied to ${name}`);
+      notify(res.pending ? `${action.label} started for ${name}: its progress is in Notifications`
+        : `${action.label} applied to ${name}`);
       onDone();
       // An action performed on click can answer with rows too: Storage
       // shrink config's minimal size (#1592). They were dropped; they are
