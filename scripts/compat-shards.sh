@@ -1114,9 +1114,22 @@ COMPAT_SHARD_PARTS="storage:13 served:30 gke:39 gkeupgrade:8 computevms:12 vpcvm
 # leaves a part about 2 minutes of its 13 for a slow runner. A shard whose
 # setup and `up` take longer has a lower figure in COMPAT_SHARD_PART_SECONDS
 # ("shard:seconds"). test/repo's TestCompatPartsFitTheirShardsTime holds
-# every ci.yml shard's parts to it, which the landings had checked by hand.
+# every ci.yml shard's parts to it, which the landings had checked by hand,
+# and nightly-sql-ephemeral.yml's (COMPAT_NIGHTLY_SHARDS).
+# spark 380 s (#3295): a spark part's setup, from its job's start to its
+# first test, took 284 to 459 s (median 367, 90th percentile 427) over the
+# 120 parts of nightly runs 50068212017, 50304808949, 50489361596 and
+# 50627798866, against the 310 s that 470 s plans left of 780, and 12
+# to 16 parts a night reached their 13 minutes mid-test (50627798866: spark
+# 15/31's TestDataprocSecondaryWorkerNames, its cluster still creating).
+# The Spark images' pulls (median 79 s) now run behind the part's other
+# setup and kindblock comes prebuilt (median 34 s), which leaves a part's
+# tests about 460 s of its 780 at that 90th percentile: 380 s planned, the
+# rest for the browser step's start and a slow runner's tests.
+# dataflow 420 s: its parts' setup is about 5.5 minutes
+# (COMPAT_NIGHTLY_SHARD_PARTS).
 COMPAT_PART_SECONDS=480
-COMPAT_SHARD_PART_SECONDS="run:360 crossservice:360 sql:380 localai:360 sqlreplicas:365"
+COMPAT_SHARD_PART_SECONDS="run:360 crossservice:360 sql:380 localai:360 sqlreplicas:365 spark:380 dataflow:420"
 # COMPAT_WALK_PHASE_SECONDS: what a walk-through phase (an own-instance
 # browser test, w; scripts/remote-compute-shard.sh walkthrough) takes
 # beside its test, which compat_part_seconds plans with the test's row:
@@ -1152,7 +1165,16 @@ COMPAT_NIGHTLY_SHARDS="spark dataflow"
 # fetched alongside: at 50 every part but the two that hold
 # TestGcloudDataflowYAMLRun or TestGcloudDataflowYAMLRunJavaProvider (480
 # s each, alone) plans at most 420 s.
-COMPAT_NIGHTLY_SHARD_PARTS="spark:31 dataflow:50"
+# spark from 31 parts to 40 (#3295): with its rows raised to their longest
+# in the four nightly runs above (35 rows; a test stopped by the deadline
+# counted at its time when stopped where that is more), 31 parts planned
+# up to 495 s; 38 plan 388 s, and 40 at most 367 s, within spark's 380 s
+# (compat_part_budget), but for the tests over it, each in a part alone,
+# which no count splits (TestDataprocHDFSHAStoppedMasters 450,
+# TestDataprocHDFSHighAvailability 425, TestDataprocHDFSLifecycle 422,
+# TestDataprocRangerComponentHDFS, Hive and YARN 420,
+# TestDataprocHadoopHivePigJobs 403, TestDataprocWorkflowTemplates 390).
+COMPAT_NIGHTLY_SHARD_PARTS="spark:40 dataflow:50"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
 # w a browser test on an instance of its own, x a step of the shard's), that
 # compat_part_items balances the parts by; scripts/compat-durations.sh
