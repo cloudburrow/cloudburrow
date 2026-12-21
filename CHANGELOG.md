@@ -32,6 +32,15 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- The Cloud SQL ephemeral nightly's Spark parts fit their 13 minutes again. A part's setup, from its
+  job's start to its first test, took 284 to 459 s (median 367) over four nights, which left less
+  than its 470 s of planned tests, and 10 to 16 parts a night stopped mid-test (nightly run
+  50627798866: spark 15/31's `TestDataprocSecondaryWorkerNames` while its cluster was still being
+  created, and nine others the same way). The pinned Spark images are now pulled in the background
+  from the job's start, `kindblock` comes prebuilt from the test-binaries job rather than compiled in
+  each part, the Spark tests' planned times are raised to their longest in those runs, and the shard
+  goes from 31 parts to 40, each planning at most 380 s of tests, which the repository tests now
+  check for the nightly shards as for `ci.yml`'s (#3295).
 - The Valkey drained-node TLS compatibility test checks the size of each file it copies into its
   client pod and copies it again when it differs: `kubectl exec -i` could leave the CA file empty
   and the test failed before its first check (#3288, main run 50705439865).

@@ -10,7 +10,8 @@
 #   scripts/kind-egress-block.sh check <dir> <kind cluster>
 #   scripts/kind-egress-block.sh stop  <dir> <kind cluster>
 #
-# start builds test/tools/kindblock into <dir>, runs `kindblock watch` in
+# start builds test/tools/kindblock into <dir> (or copies KINDBLOCK_PREBUILT,
+# a build of it, there), runs `kindblock watch` in
 # the background (it outlives this script, and a CI step: it blocks every
 # node of <kind cluster> and of its Kubernetes Engine clusters as Docker
 # starts it) and returns once the nodes already running are blocked. The
@@ -51,7 +52,15 @@ case $cmd in
 start)
   mkdir -p "$dir"
   rm -f "$dir/ready"
-  go build -o "$bin" ./test/tools/kindblock
+  if [ -n "${KINDBLOCK_PREBUILT:-}" ]; then
+    # test/tools/kindblock built once for a CI run (nightly-sql-ephemeral.yml's
+    # test-binaries): compiled here with no build cache, it took 24 to 58 s
+    # of each nightly spark part's setup (#3295). A missing file fails.
+    cp "$KINDBLOCK_PREBUILT" "$bin"
+    chmod +x "$bin"
+  else
+    go build -o "$bin" ./test/tools/kindblock
+  fi
   fetch=()
   if [ "${KINDBLOCK_FETCH_NODE_IMAGES:-}" = 1 ]; then
     fetch=(-fetch-artifacts)
