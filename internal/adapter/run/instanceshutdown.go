@@ -164,7 +164,12 @@ func (p *shutdownPod) stopBegan() time.Time {
 // (no queue-proxy runs) and when it ended. That is queue-proxy's exit (the
 // last, should it have restarted), seen for one whose exit the runtime does
 // not give, and never before the stop began: a pod whose queue-proxy
-// exited earlier, or never ran, had nothing to drain.
+// exited earlier, or never ran, had nothing to drain. An exit at the very
+// time the stop began is the drain's end as the exit's own stamp (#3346):
+// began is read back from the pod's JSON, a wall-clock time only, while
+// the exit may carry a monotonic reading; on a tie (common where the wall
+// clock ticks in microseconds, as on macOS) began would put the kill on
+// the wall clock, which drifts from elapsed time.
 func drainEnd(cs []NodeContainer, began, seen time.Time) (time.Time, bool) {
 	end := began
 	for _, c := range cs {
@@ -178,7 +183,7 @@ func drainEnd(cs []NodeContainer, began, seen time.Time) (time.Time, bool) {
 		if at.IsZero() {
 			at = seen
 		}
-		if at.After(end) {
+		if !at.Before(end) {
 			end = at
 		}
 	}
@@ -272,7 +277,9 @@ func (s *Server) followStops(ctx context.Context, pods io.Reader, tm shutdownTim
 func (s *Server) killAfterDrain(ctx context.Context, p shutdownPod, tm shutdownTimes) {
 	node, uid, name := p.Spec.NodeName, p.Metadata.UID, p.Metadata.Name
 	began, until := p.stopBegan(), p.Metadata.DeletionTimestamp.Add(tm.slack)
-	var seen time.Time
+	// seen is when the drain was first seen over; deadline is when what
+	// still runs is killed, armed for the drain that ended at armed.
+	var seen, armed, deadline time.Time
 	warned := false
 	for ctx.Err() == nil && time.Now().Before(until) {
 		cctx, cancel := context.WithTimeout(ctx, tm.call)
@@ -293,7 +300,6 @@ func (s *Server) killAfterDrain(ctx context.Context, p shutdownPod, tm shutdownT
 		case len(running) == 0:
 			return
 		default:
-			// seen is when the drain was first seen over.
 			now, at := time.Now(), seen
 			if at.IsZero() {
 				at = now
@@ -303,7 +309,15 @@ func (s *Server) killAfterDrain(ctx context.Context, p shutdownPod, tm shutdownT
 				break
 			}
 			seen = at
-			if now.Before(end.Add(tm.kill)) {
+			if armed.IsZero() || !end.Equal(armed) {
+				// Armed on the monotonic clock (#3346): what is left of
+				// shutdownKill after end is measured once, and the kill
+				// waits it out in elapsed time, so a wall clock that
+				// slews or steps meanwhile cannot bring Cloud Run's
+				// SIGKILL in before its grace after the SIGTERM.
+				armed, deadline = end, now.Add(end.Add(tm.kill).Sub(now))
+			}
+			if now.Before(deadline) {
 				break
 			}
 			kctx, cancel := context.WithTimeout(ctx, tm.call)
