@@ -175,12 +175,29 @@ func TestValkeyDrainedNodeTLSVerifies3138(t *testing.T) {
 	if _, err := kubectl("wait", "--for=condition=Ready", "pod/"+pod, "--timeout=180s"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := kubectlIn(probeBin, "exec", "-i", pod, "--", "sh", "-c", "cat > /tmp/tlsprobe && chmod 755 /tmp/tlsprobe"); err != nil {
-		t.Fatal(err)
+	// putFile copies data to path in the pod. kubectl exec -i can close the
+	// stream before the piped stdin reaches the container and still exit 0,
+	// leaving the file empty or short (#3288, main run 50705439865): the
+	// copy is checked by its size in the pod and made again when it differs.
+	putFile := func(path string, data []byte, mode string) {
+		t.Helper()
+		got := ""
+		for try := 1; try <= 3; try++ {
+			if _, err := kubectlIn(data, "exec", "-i", pod, "--", "sh", "-c", "cat > "+path+" && chmod "+mode+" "+path); err != nil {
+				t.Fatal(err)
+			}
+			out, err := kubectl("exec", pod, "--", "sh", "-c", "wc -c < "+path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got = strings.TrimSpace(out); got == strconv.Itoa(len(data)) {
+				return
+			}
+		}
+		t.Fatalf("copying %s into pod %s: %s bytes arrived of %d, 3 times", path, pod, got, len(data))
 	}
-	if _, err := kubectlIn([]byte(caPEM), "exec", "-i", pod, "--", "sh", "-c", "cat > /tmp/ca.pem"); err != nil {
-		t.Fatal(err)
-	}
+	putFile("/tmp/tlsprobe", probeBin, "755")
+	putFile("/tmp/ca.pem", []byte(caPEM), "644")
 	// podMyID is CLUSTER MYID from the pod, through s, verified against
 	// serverName (s's cluster IP when "").
 	podMyID := func(s service, serverName string) (string, error) {
