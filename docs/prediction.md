@@ -462,7 +462,7 @@ own kind cluster** with `kind load docker-image`. Endpoints are deleted through
 | `gcr.io/distroless/static-debian12` | `sha256:d75cdd72…43f2` | Apache-2.0 | Pull-only base; not redistributed |
 | `registry.k8s.io/e2e-test-images/agnhost` | 2.53, `sha256:99c6b4bb…1a85` | Apache-2.0 | Pulled by the cluster for the gRPC model tests (#1477); not redistributed |
 
-Both base images are pinned by digest in `testdata/predictor/Dockerfile`, so the fixture that
+Both base images are pinned by digest in `test/compat/testdata/predictor/Dockerfile`, so the fixture that
 proved the contract is the fixture a later run rebuilds. Both digests are multi-arch manifest
 lists and resolve on amd64 and arm64.
 
