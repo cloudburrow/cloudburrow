@@ -32,6 +32,9 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- The Valkey drained-node TLS compatibility test checks the size of each file it copies into its
+  client pod and copies it again when it differs: `kubectl exec -i` could leave the CA file empty
+  and the test failed before its first check (#3288, main run 50705439865).
 - The Colab Enterprise runtimes browser test waits for the Create runtime dialog to open before it
   reads the dialog title; it could read the title before the dialog was marked open (#3286, main run
   50693673914).
