@@ -32,6 +32,13 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- The Cloud SQL ephemeral nightly's image prefetches store only the on-demand image groups CI uses
+  (`CI_PREFETCH_ON_DEMAND`), as `ci.yml`'s do, and its Dataflow parts take the Cloud SQL versions'
+  images and Compute Engine's VM images from the run's `node-images` and `vm-images` jobs. The
+  Dataflow shard's prefetch had stored every default group, 70 images and 8.2 GB, and ran past its
+  6-minute limit, which stopped it mid-pull ("signal: killed" on the emulators' Cloud SDK image);
+  each of the 50 Dataflow parts then prefetched it all itself and ran out of time (#3290, nightly
+  run 50627798866).
 - The Valkey drained-node TLS compatibility test checks the size of each file it copies into its
   client pod and copies it again when it differs: `kubectl exec -i` could leave the CA file empty
   and the test failed before its first check (#3288, main run 50705439865).

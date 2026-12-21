@@ -960,7 +960,17 @@ jobs:
   # (this job failed) prefetches what is missing itself. The flags are the
   # parts' own, so the plan is theirs: sql-ephemeral's (--mode ephemeral)
   # for sql, sqlreplicas and alloydb, the spark and dataflow jobs' for
-  # theirs.
+  # theirs. And, as ci.yml's, only CI_PREFETCH_ON_DEMAND's on-demand
+  # groups (scripts/compat-shards.sh, #3290): mysql and postgres come to
+  # the parts from node-images (kindblock) and compute's VM images from
+  # vm-images. With every default group the dataflow shard's plan was 70
+  # artifacts, 8.2 GB (the PostgreSQL and MySQL versions' images and
+  # Compute Engine's three VM images built from the distributions'
+  # mirrors), more than a 6-minute try holds: the try was stopped by
+  # `timeout` mid-pull, whatever image it was on (nightly run 50627798866:
+  # the emulators' Cloud SDK image, "signal: killed"), on four of five
+  # nights from 2026-12-16, and each of the 50 dataflow parts then
+  # prefetched it all itself and ran out of time.
   instance-images:
     name: instance images (${{ matrix.shard }})
     runs-on: ubuntu-latest
@@ -1029,7 +1039,7 @@ jobs:
           # Once more on a failure, as ci.yml's: a registry's stream cut
           # short now and then; what the first try stored is kept.
           for _ in 1 2; do
-            if timeout 6m ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1; then
+            if timeout 6m ./bin/cloudburrow prefetch "${CB[@]}" "$CI_PREFETCH_ON_DEMAND" > prefetch.log 2>&1; then
               tail -25 prefetch.log
               exit 0
             fi
@@ -1404,7 +1414,7 @@ jobs:
           # Every image the instance runs, into its state directory's cache, which
           # `up` imports: behind the egress block, a node's containerd pulls
           # nothing from outside the machine (#2390, as in ci.yml's compat job).
-          ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }
+          ./bin/cloudburrow prefetch "${CB[@]}" "$CI_PREFETCH_ON_DEMAND" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }
           ./bin/cloudburrow up --detach --detach-timeout 10m "${CB[@]}"
           ./bin/cloudburrow wait --timeout 1m "${CB[@]}"
           # The running instance's own banner, a timestamp then "mode:", names its mode; `wait` can
@@ -1788,7 +1798,7 @@ jobs:
           # 47539155241, spark 12: Pub/Sub's emulator image asked of gcr.io
           # behind the block 832 times; nightly run 49036253171, spark 28: 798
           # gcr.io lookups), so every part prefetches.
-          ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }
+          ./bin/cloudburrow prefetch "${CB[@]}" "$CI_PREFETCH_ON_DEMAND" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }
           # The tools image while the instance starts, as in sql-ephemeral.
           tools_build=""
           if [ -s "$PART_DIR/c" ]; then
@@ -1978,10 +1988,19 @@ jobs:
       actions: read
     # And the shard's instance images (instance-images), whatever its
     # result: a part without them prefetches them itself.
-    needs: [matrix, build, test-binaries, dataflow-templates, instance-images]
+    # And, as sql-ephemeral's parts, the Cloud SQL versions' images
+    # (node-images), whatever its result: a missing artifact fails the
+    # part's kindblock check, naming it; and Compute Engine's VM images
+    # (vm-images): a failed vm-images job stops the parts ("Require
+    # Compute Engine's VM images"), naming it. Neither is in
+    # instance-images-dataflow, which stores CI_PREFETCH_ON_DEMAND's
+    # groups (#3290).
+    needs: [matrix, build, test-binaries, dataflow-templates, node-images, vm-images, instance-images]
     if: >-
       !cancelled() && needs.matrix.result == 'success' && needs.build.result == 'success' &&
       needs.test-binaries.result == 'success' && needs.dataflow-templates.result == 'success' &&
+      (needs.node-images.result == 'success' || needs.node-images.result == 'failure') &&
+      (needs.vm-images.result == 'success' || needs.vm-images.result == 'failure') &&
       (needs.instance-images.result == 'success' || needs.instance-images.result == 'failure')
     strategy:
       fail-fast: false
@@ -2067,6 +2086,11 @@ jobs:
           echo "maven_fixtures=$(compat_part_maven_fixtures "$d/items")" | tee -a "$GITHUB_OUTPUT"
           # Whether its tests download an Apache release (#2922).
           echo "apache_downloads=$(compat_part_apache_downloads "$d/items")" | tee -a "$GITHUB_OUTPUT"
+          # And whether it serves Compute Engine, whose VMs run on the
+          # vm-images job's images, as sql-ephemeral's part step decides it.
+          vm=false
+          if compat_shard "$SHARD" >/dev/null && case ",$SERVICES," in *,compute,*) true ;; *) false ;; esac; then vm=true; fi
+          echo "vm=$vm" | tee -a "$GITHUB_OUTPUT"
           {
             echo "PART_DIR=$d"
             d=$(( $(date +%s) + 13 * 60 ))
@@ -2123,6 +2147,39 @@ jobs:
       # (80 to 150 s of a spark part in run 46214741398).
       - name: Show the free disk
         run: df -h /
+
+      # Compute Engine's VM images the vm-images job built, one tar a
+      # family, which the instance loads when a VM first needs one
+      # (CLOUDBURROW_VM_IMAGES, internal/vmimages; Google's Kafka templates'
+      # broker VM) rather than build it in the part's 13 minutes, as
+      # sql-ephemeral's parts and ci.yml's compat job: instance-images
+      # stores no compute group (#3290).
+      - name: Require Compute Engine's VM images
+        if: steps.part.outputs.vm == 'true' && needs.vm-images.result != 'success'
+        env:
+          RESULT: ${{ needs.vm-images.result }}
+        run: |
+          echo "::error title=vm-images::the vm-images job ($RESULT) built no Compute Engine VM images, which the $SHARD parts load instead of building them; re-run vm-images (Compute Engine VM images (FAMILY)) and this part"
+          exit 1
+      - name: Download Compute Engine's VM images
+        if: steps.part.outputs.vm == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # By name: the glob pages through the run's whole artifact list
+        # (ci.yml's compat parts met GitHub's rate limit that way).
+        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/vm-images" vm-image-debian-12 vm-image-ubuntu-2404-lts vm-image-rocky-linux-9
+      - name: Point the instance at Compute Engine's VM images
+        if: steps.part.outputs.vm == 'true'
+        run: |
+          # The vm-images job's matrix.family, a tar each.
+          for f in debian-12 ubuntu-2404-lts rocky-linux-9; do
+            if [ ! -s "$RUNNER_TEMP/vm-images/$f.tar" ]; then
+              echo "::error title=vm-images::no vm-image-$f artifact ($f.tar) from the vm-images job (Compute Engine VM images ($f)); this part does not build the image itself"
+              exit 1
+            fi
+          done
+          ls -l "$RUNNER_TEMP/vm-images"
+          echo "CLOUDBURROW_VM_IMAGES=$RUNNER_TEMP/vm-images" >> "$GITHUB_ENV"
 
       - name: Install kubectl
         run: |
@@ -2219,7 +2276,7 @@ jobs:
           # Every image the instance runs, into its state directory's cache, which
           # `up` imports: behind the egress block, a node's containerd pulls
           # nothing from outside the machine (#2390, as in ci.yml's compat job).
-          ./bin/cloudburrow prefetch "${CB[@]}" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }
+          ./bin/cloudburrow prefetch "${CB[@]}" "$CI_PREFETCH_ON_DEMAND" > prefetch.log 2>&1 || { tail -40 prefetch.log; exit 1; }
           ./bin/cloudburrow up --detach --detach-timeout 10m "${CB[@]}"
           ./bin/cloudburrow wait --timeout 1m "${CB[@]}"
           ./bin/cloudburrow env "${CB[@]}" --format json > env.json
