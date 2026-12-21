@@ -42,6 +42,14 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   (main run 50801867341, managedkafka 8/12: "resolves to 10.96.52.121 on the VM"). The rules are
   now written through the same serialized CoreDNS change as every other writer (#2998), so each
   edit reads the one before it and both are kept (#3320).
+- `TestCustomMetricsBalancingMode` now waits until both backends are healthy and the balancer holds
+  the busy backend's ORCA report before it counts requests. It had stopped waiting as soon as either
+  backend answered. Each endpoint becomes healthy on its own first probe, so on a slow runner the
+  busy backend could be the only healthy one. A load balancer sends traffic to its only healthy
+  backend even when that backend is over its `maxUtilization`, which is a best-effort target and
+  not a cap, so the busy backend got 2 of the 50 counted requests (main run 50817405202). The
+  balancer itself was correct: it applies a report before the response reaches the client, and once
+  both backends can serve, the backend over its maxUtilization gets no traffic (#3322).
 - Spanner Studio's Explorer no longer closes a node the user opened while the saved queries were
   still loading: drawing the Queries section re-applied every node's default open state, so a named
   schema opened right after the tree appeared closed again and its objects left the tab order

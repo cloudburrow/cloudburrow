@@ -109,8 +109,14 @@ func TestCustomMetricsBalancingMode(t *testing.T) {
 	u := lbFront(t, s, "cm")
 	c := &http.Client{}
 	var busy int
+	// Each endpoint turns healthy on its own first probe (#3322): while
+	// only one backend is healthy it takes every request however full it
+	// is, and a backend that has not reported yet counts as empty. So wait
+	// until idle has answered (healthy) and the balancer holds busy's
+	// report (it records a report before the response reaches the client,
+	// and busy keeps getting requests while it has none).
+	seen := map[string]bool{}
 	waitFor(t, "both backends healthy and reporting", func() bool {
-		seen := map[string]bool{}
 		for i := 0; i < 20; i++ {
 			resp, err := c.Get(u + "/")
 			if err != nil {
@@ -120,7 +126,7 @@ func TestCustomMetricsBalancingMode(t *testing.T) {
 			resp.Body.Close()
 			seen[string(body)] = true
 		}
-		return seen["busy"] || seen["idle"]
+		return seen["idle"] && seen["busy"] && hasORCAReport(s, "orders", 0.9)
 	})
 	for i := 0; i < 50; i++ {
 		_, body, _ := get(t, c, u+"/")
@@ -131,6 +137,20 @@ func TestCustomMetricsBalancingMode(t *testing.T) {
 	if busy > 0 {
 		t.Fatalf("the backend over maxUtilization got %d of 50 requests", busy)
 	}
+}
+
+// hasORCAReport is whether the balancer holds an endpoint's report of
+// metric at value v.
+func hasORCAReport(s *Server, metric string, v float64) bool {
+	o := &s.lb.bal.orca
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for _, r := range o.by {
+		if got, ok := r.value(metric); ok && got == v {
+			return true
+		}
+	}
+	return false
 }
 
 // TestWeightedRoundRobinByORCA: endpoints are weighed by rps over
