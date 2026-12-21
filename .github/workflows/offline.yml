@@ -319,7 +319,12 @@ jobs:
     runs-on: ubuntu-latest
     # The test took 10.7 minutes of the old job's 22 to 26 (run
     # 46459807515), the guarded CLI's build, now egress-cli's, among them;
-    # -test.timeout 12m fires first, with the test's stack.
+    # -test.timeout 12m fires first, with the test's stack. Its prefetch
+    # stores no on-demand images (--on-demand=none): with them it took
+    # over 11 of the 12 minutes and timed out (runs 49400319161 to
+    # 50613369299, #3063). Each of its steps ends 2.75 minutes before the
+    # timeout, which leaves its bounded stop and cluster deletion time to
+    # finish and its log to show which step overran.
     timeout-minutes: 15
     needs: [test-binary, egress-cli]
     steps:

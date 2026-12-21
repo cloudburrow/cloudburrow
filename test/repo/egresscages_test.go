@@ -77,8 +77,10 @@ func TestImageBuildsReachTheCagesRelay(t *testing.T) {
 //
 //   - the node-images job's matrix is exactly the groups the parts need
 //     (every group in ci.yml but dataprocgke, whose Dataproc on GKE tests
-//     only the nightly's spark job runs; the Cloud SQL groups and
-//     dataprocgke in the nightly);
+//     only the nightly's spark job runs; the Cloud SQL groups,
+//     dataprocgke and gke in the nightly: the watch imports gke into
+//     every Kubernetes Engine node, which the spark job's Dataproc on GKE
+//     tests start, #3063);
 //   - every job that starts the block (in the nightly, sql-ephemeral's
 //     and spark's) needs node-images (tolerating its failure, as
 //     vm-images), may read the run's artifacts (actions: read) and starts
@@ -136,8 +138,11 @@ func TestBlockedNodesGetTheOnDemandImages(t *testing.T) {
 		// which `cloudburrow prefetch` stores; a node that asked for any
 		// other would be named UNPREFETCHED by the check.
 		// The spark job's TestDataprocOnGKEThroughThePage runs a driver pod
-		// on a Kubernetes Engine node (dataprocgke).
-		{"nightly-sql-ephemeral.yml", []string{"dataprocgke", "mysql", "postgres"}, []string{"sql-ephemeral", "spark"}},
+		// on a Kubernetes Engine node (dataprocgke), and the watch imports
+		// the gke group into every Kubernetes Engine node as it starts
+		// (importWorkloads): without node-images-gke the spark parts'
+		// check failed (nightly runs 49861502500 to 50627798866, #3063).
+		{"nightly-sql-ephemeral.yml", []string{"dataprocgke", "gke", "mysql", "postgres"}, []string{"sql-ephemeral", "spark"}},
 	} {
 		var wf struct {
 			Jobs map[string]job `yaml:"jobs"`

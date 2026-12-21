@@ -45,6 +45,13 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   checks failed with "context deadline exceeded" before they reached the server. The Cloud SQL
   ephemeral nightly now builds the Cloud SQL ML images once a run and loads them, as `ci.yml` does
   (#3291, nightly run 50627798866).
+- The nightly offline egress test (`TestNoGoogleEgress`) no longer times out: its prefetch stores no
+  on-demand images (`--on-demand=none`), which had taken it from 6.5 to over 11 of its 12 minutes,
+  and each of its steps now ends before the test's timeout, so its stop and cluster deletion finish
+  and the log names the step that overran (#3063, Offline run 50613369299).
+- The nightly SQL workflow pulls the Kubernetes Engine nodes' on-demand images (the `gke` group),
+  which its Dataproc on GKE parts' nodes import; without them the parts' egress-block check failed
+  with "has no artifact node-images-gke" (#3063, nightly run 50627798866).
 - The Valkey drained-node TLS compatibility test checks the size of each file it copies into its
   client pod and copies it again when it differs: `kubectl exec -i` could leave the CA file empty
   and the test failed before its first check (#3288, main run 50705439865).

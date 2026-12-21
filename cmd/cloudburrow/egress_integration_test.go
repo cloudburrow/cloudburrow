@@ -196,33 +196,63 @@ func TestNoGoogleEgress(t *testing.T) {
 	}
 	env = append(env, "CLOUDBURROW_EGRESS_LOG="+logPath)
 
-	run := func(timeout time.Duration, args ...string) string {
+	// Every step ends before the test binary's -test.timeout would, with
+	// egressCleanupReserve left for the cleanup: offline.yml's 12 minutes
+	// panicked mid-step (runs 49400319161 to 50613369299, #3063), with no
+	// output of the CLI's, no t.Log and the cluster's stop cut short.
+	deadline := time.Now().Add(time.Hour)
+	if d, ok := t.Deadline(); ok {
+		deadline = d.Add(-egressCleanupReserve)
+	}
+	cli := func(timeout time.Duration, env []string, args ...string) (string, error) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, bin, append(args, flags...)...)
-		cmd.Env = env
+		ctx, cancelStep := context.WithDeadline(ctx, deadline)
+		defer cancelStep()
+		cmd := egressCommand(ctx, env, bin, append(args, flags...)...)
+		start := time.Now()
 		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("cloudburrow %s: %v\n%s\n%s", strings.Join(args, " "), err, tailLines(string(out), 40), egressReport(logPath))
+		if err != nil && ctx.Err() != nil {
+			err = fmt.Errorf("%w (killed after %s: %w)", err, time.Since(start).Round(time.Second), ctx.Err())
 		}
-		return string(out)
+		t.Logf("cloudburrow %s: %s", args[0], time.Since(start).Round(time.Second))
+		return string(out), err
+	}
+	run := func(timeout time.Duration, args ...string) string {
+		t.Helper()
+		out, err := cli(timeout, env, args...)
+		if err != nil {
+			t.Fatalf("cloudburrow %s: %v\n%s\n%s", strings.Join(args, " "), err, tailLines(out, 40), egressReport(logPath))
+		}
+		return out
 	}
 	t.Cleanup(func() {
-		cmd := exec.Command(bin, append([]string{"stop"}, flags...)...)
-		cmd.Env = env
-		_ = cmd.Run()
-		_ = exec.Command("kind", "delete", "cluster", "--name", "cloudburrow-"+name).Run()
+		// Bounded, as the steps are: neither may outlast the reserve.
+		ctx, cancel := context.WithTimeout(context.Background(), egressStopTimeout)
+		defer cancel()
+		if out, err := egressCommand(ctx, env, bin, append([]string{"stop"}, flags...)...).CombinedOutput(); err != nil {
+			t.Logf("cloudburrow stop: %v\n%s", err, tailLines(string(out), 20))
+		}
+		ctx, cancel = context.WithTimeout(context.Background(), egressKindDeleteTimeout)
+		defer cancel()
+		if out, err := egressCommand(ctx, nil, "kind", "delete", "cluster", "--name", "cloudburrow-"+name).CombinedOutput(); err != nil {
+			t.Logf("kind delete cluster: %v\n%s", err, tailLines(string(out), 20))
+		}
 	})
 
 	// What `up` downloads (Knative's manifests, images, binaries) is
 	// prefetched first, unguarded: those downloads are the product's
 	// deliberate egress, which --offline then rules out, so the guard sees
-	// only what nobody asked for.
-	prefetch := exec.Command(bin, append([]string{"prefetch"}, flags...)...)
-	prefetch.Env = env[:len(env)-1]
-	if out, err := prefetch.CombinedOutput(); err != nil {
-		t.Fatalf("cloudburrow prefetch: %v\n%s", err, tailLines(string(out), 40))
+	// only what nobody asked for. --on-demand=none: the optional images a
+	// resource asks for (#2696: every Cloud SQL version, Dataflow's Beam
+	// harnesses, Compute Engine's built VM images, about 10 GB) are
+	// pulled and built by prefetch alone, unguarded, and `up --offline`
+	// starts without them; storing them took this test from 6.5 to over
+	// 11 minutes of its 12 (runs 49020882319 and 49153993532), and
+	// prefetch alone past 11 in run 50613369299 (#3063).
+	if out, err := cli(20*time.Minute, env[:len(env)-1], "prefetch", "--on-demand=none"); err != nil {
+		t.Fatalf("cloudburrow prefetch: %v\n%s", err, tailLines(out, 40))
 	}
 	t.Logf("up: %s", tailLines(run(40*time.Minute, "up", "--offline", "--detach", "--detach-timeout", "35m"), 5))
 
@@ -239,6 +269,8 @@ func TestNoGoogleEgress(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
+	ctx, cancelSteps := context.WithDeadline(ctx, deadline)
+	defer cancelSteps()
 	seedSpannerAndBigtable(t, ctx, vars, project)
 
 	// The console, through the clients it builds for each screen.
@@ -276,6 +308,28 @@ func TestNoGoogleEgress(t *testing.T) {
 	if r := egressReport(logPath); r != "" {
 		t.Errorf("CloudBurrow's process connected, or tried to, off the machine:\n%s", r)
 	}
+}
+
+// TestNoGoogleEgress's cleanup bounds: the stop and the cluster's
+// deletion each have their own, and the steps end egressCleanupReserve
+// before the test's deadline (with time for the guard's last look, 10
+// seconds, and the report), so the cleanup runs whole (#3063).
+const (
+	egressStopTimeout       = 90 * time.Second
+	egressKindDeleteTimeout = 45 * time.Second
+	egressCleanupReserve    = egressStopTimeout + egressKindDeleteTimeout + 30*time.Second
+)
+
+// egressCommand is name with args under ctx, in env (nil: this process's).
+// Its output is waited for at most 10 seconds after it exits or ctx kills
+// it: a kind or docker the CLI started can outlive it holding its output
+// pipe (run 50613369299 left a kind and a docker of prefetch's behind,
+// #3063), and CombinedOutput would otherwise wait for them too.
+func egressCommand(ctx context.Context, env []string, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = env
+	cmd.WaitDelay = 10 * time.Second
+	return cmd
 }
 
 // buildEgressGuarded builds this package with egressGuardFile in its net
