@@ -23,9 +23,11 @@ import (
 	"google.golang.org/genproto/googleapis/api/monitoredres"
 	ltype "google.golang.org/genproto/googleapis/logging/type"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/cmek"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
@@ -525,10 +527,13 @@ type alloyDBEngine struct {
 	// then by port, while their server pools connections.
 	pools map[string]map[int]*netfwd.Forwarder
 	// pgaudit are the pgAudit images built (#2278), by database version;
-	// buildPgAudit builds one (nil: alloyDBPgAuditImage).
-	pgaudit      map[string]string
-	pgauditMu    sync.Mutex
-	buildPgAudit func(ctx context.Context, version string) (string, error)
+	// buildPgAudit builds one (nil: alloyDBPgAuditImage, or with prebuilt
+	// the one in Docker, #3331); prebuiltImage is nil when a tag is in
+	// this machine's Docker (nil: alloyDBPrebuilt).
+	pgaudit       map[string]string
+	pgauditMu     sync.Mutex
+	buildPgAudit  func(ctx context.Context, version string) (string, error)
+	prebuiltImage func(ctx context.Context, tag string) error
 	// ml are the google_ml_integration images built (#2285), by version
 	// (alloyDBMLKey), and mlFailed the versions whose build failed;
 	// buildML builds one (nil: alloyDBMLImage); pgauditMu guards them.
@@ -711,6 +716,17 @@ func (e *alloyDBEngine) pgauditImage(version string) string {
 // when it sets the alloydb.enable_pgaudit flag (components.AlloyDBPgAuditSet)
 // and runs PostgreSQL (#2278): built once per version, from the version's
 // pinned image and pgAudit release (components.AlloyDBPgAuditBuild).
+//
+// With e.prebuilt (alloyDBPrebuiltEnv) it is never built: the image must
+// be in this machine's Docker already, as CI's AlloyDB parts load it from
+// the alloydb-images job's artifacts (tools/alloydbimages), so a part
+// never fetches Alpine's packages and pgAudit's source at test time
+// (#3331: main run 50855942941's alloydbmetrics 7/8 failed both pgAudit
+// tests when apk add found no packages). A failure fails the server's
+// start, and the operation that started it, with a status that says
+// what failed: FailedPrecondition for an image not loaded, Unavailable
+// for a build that failed (its packages or source not fetched), which a
+// retry builds again; never a bare "internal error".
 func (e *alloyDBEngine) ensurePgAudit(ctx context.Context, spec alloydb.ServerSpec) error {
 	if _, set := spec.Flags["alloydb.enable_pgaudit"]; !set {
 		return nil
@@ -726,18 +742,51 @@ func (e *alloyDBEngine) ensurePgAudit(ctx context.Context, spec alloydb.ServerSp
 	build := e.buildPgAudit
 	if build == nil {
 		build = func(ctx context.Context, version string) (string, error) {
+			if e.prebuilt {
+				return e.pgauditPrebuilt(ctx, version)
+			}
 			return alloyDBPgAuditImage(ctx, e.cfg, version, e.baseImage(version))
 		}
 	}
 	img, err := build(ctx, spec.Version)
 	if err != nil {
-		return fmt.Errorf("alloydb.enable_pgaudit: the pgAudit image of %s: %w", spec.Version, err)
+		if e.prebuilt {
+			return apierror.FailedPrecondition("alloydb.enable_pgaudit: the pgAudit image of %s: %v", spec.Version, err)
+		}
+		return &apierror.Error{Code: codes.Unavailable, Reason: "backendError",
+			Message: fmt.Sprintf("alloydb.enable_pgaudit: the pgAudit image of %s could not be built: %v", spec.Version, err)}
 	}
 	if e.pgaudit == nil {
 		e.pgaudit = map[string]string{}
 	}
 	e.pgaudit[spec.Version] = img
 	return nil
+}
+
+// pgauditPrebuilt is version's pgAudit image over the image its servers
+// run (e.baseImage), as tools/alloydbimages builds it, when it is in this
+// machine's Docker, loaded into the cluster; an image not there is an
+// error naming alloyDBPrebuiltEnv, never a build (#3331).
+func (e *alloyDBEngine) pgauditPrebuilt(ctx context.Context, version string) (string, error) {
+	tag, _, _, ok := components.AlloyDBPgAuditBuildFrom(version, e.baseImage(version))
+	if !ok {
+		return "", fmt.Errorf("no pgAudit release for %s", version)
+	}
+	there := e.prebuiltImage
+	if there == nil {
+		there = func(ctx context.Context, tag string) error { return alloyDBPrebuilt(ctx, e.cfg, tag) }
+	}
+	if err := there(ctx, tag); err != nil {
+		return "", err
+	}
+	load := e.loadImage
+	if load == nil {
+		load = func(ctx context.Context, tag string) error { return alloyDBLoad(ctx, e.cfg, tag) }
+	}
+	if err := load(ctx, tag); err != nil {
+		return "", fmt.Errorf("loading %s into the cluster: %w", tag, err)
+	}
+	return tag, nil
 }
 
 // alloyDBPgAuditImage builds version's pgAudit image over base (the

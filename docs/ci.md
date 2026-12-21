@@ -271,6 +271,12 @@ not fit is split:
   `alloydb-images` needs all three, loads it, and fails at once, naming them, when none built it.
   `ci-green` needs them too. The AlloyDB parts load only the server images: an instance that finds
   a version's plv8 and rdkit image does not look for the libraries.
+  `alloydb-images` also builds each version's pgAudit image over its plv8 and rdkit image (#3331),
+  which a server with `alloydb.enable_pgaudit` runs: an instance with
+  `CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES` builds it no more than the others, and one not loaded fails
+  the server's start with `FAILED_PRECONDITION` naming the variable. Until then each part built it
+  at test time from Alpine's packages and pgAudit's GitHub release, and main run 50855942941's
+  `alloydbmetrics 7/8` failed both pgAudit tests when `apk add` found no packages.
   The jobs' and the parts' steps are composite actions, `.github/actions/alloydb-ext-images`,
   `alloydb-rdkit`, `alloydb-images` and `load-alloydb-images`, which `nightly-sql-ephemeral.yml`
   runs too: its `sql`, `sqlreplicas` and `alloydb` parts serve AlloyDB and built the images inline
