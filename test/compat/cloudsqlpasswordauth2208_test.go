@@ -150,7 +150,6 @@ func TestCloudSQLPasswordAuthentication(t *testing.T) {
 		for _, v := range versions {
 			t.Run(v.name, func(t *testing.T) {
 				h := h.For(t)
-				ctx := h.Context()
 				e := sqlEngine{mysql: strings.HasPrefix(v.name, "MYSQL_")}
 				name := "pw-" + strings.ToLower(strings.ReplaceAll(v.name, "_", "")) + "-" + suffix
 				ins := &sqladmin.DatabaseInstance{Name: name, DatabaseVersion: v.name, RootPassword: "Root-pass1",
@@ -189,6 +188,16 @@ func TestCloudSQLPasswordAuthentication(t *testing.T) {
 				if !strings.HasPrefix(stored, v.stored) {
 					t.Errorf("the root user's password is stored as %.20q, want %s", stored, v.stored)
 				}
+				// The sign-ins' minute starts once the server is up (#3291):
+				// Context bounds the whole test, and an instance's creation
+				// (waitSQLOpDone's, and the right password's eventually) is
+				// no part of it. A MySQL 8 server's first instance builds its
+				// version's ML image (cloudsqlml.go, about a minute on a cold
+				// runner), and the minute had run out before the wrong
+				// password was tried: every later call failed at once with
+				// "context deadline exceeded" (Cloud SQL ephemeral nightly
+				// run 50627798866, MYSQL_8_0 and MYSQL_8_4).
+				ctx := h.Context()
 				// A wrong one, refused by the server.
 				wrong := e.open(t, h, in.ConnectionName, user, "Wrong-pass1", db)
 				err = wrong.PingContext(ctx)

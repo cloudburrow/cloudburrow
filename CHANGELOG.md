@@ -39,6 +39,12 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   6-minute limit, which stopped it mid-pull ("signal: killed" on the emulators' Cloud SDK image);
   each of the 50 Dataflow parts then prefetched it all itself and ran out of time (#3290, nightly
   run 50627798866).
+- The Cloud SQL password compatibility test starts its one-minute limit for sign-ins once the
+  instance is up, not when it asks for the instance. A MySQL 8.0 or 8.4 instance's first server
+  builds that version's ML image, which takes about a minute on a cold runner, so the wrong-password
+  checks failed with "context deadline exceeded" before they reached the server. The Cloud SQL
+  ephemeral nightly now builds the Cloud SQL ML images once a run and loads them, as `ci.yml` does
+  (#3291, nightly run 50627798866).
 - The Valkey drained-node TLS compatibility test checks the size of each file it copies into its
   client pod and copies it again when it differs: `kubectl exec -i` could leave the CA file empty
   and the test failed before its first check (#3288, main run 50705439865).

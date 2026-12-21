@@ -555,3 +555,49 @@ func TestNightlyPartsRestoreTheInstanceImages(t *testing.T) {
 		}
 	}
 }
+
+// TestNightlySQLPartsLoadTheCloudSQLMLImages (#3291): the Cloud SQL
+// ephemeral nightly builds Cloud SQL's google_ml_integration images once a
+// run, the versions ci.yml's cloudsql-ml-images job builds, and its parts
+// load their versions' before `up`, as ci.yml's compat parts do. Without
+// them each part's instance built MySQL 8.0's and 8.4's on its first
+// server of each, about a minute apiece, and
+// TestCloudSQLPasswordAuthentication's MYSQL_8_0 and MYSQL_8_4 ran out of
+// their minute (nightly runs 50304808949, 50489361596 and 50627798866).
+func TestNightlySQLPartsLoadTheCloudSQLMLImages(t *testing.T) {
+	_, ci := workflowJobs(t, "ci.yml")
+	_, jobs := workflowJobs(t, nightlySQLWorkflow)
+	job, ok := jobs["cloudsql-ml-images"]
+	if !ok {
+		t.Fatalf("%s has no cloudsql-ml-images job", nightlySQLWorkflow)
+	}
+	majorsRE := regexp.MustCompile(`major: (\[[^\]]*\])`)
+	ciM, nM := majorsRE.FindStringSubmatch(ci["cloudsql-ml-images"]), majorsRE.FindStringSubmatch(job)
+	if ciM == nil || nM == nil || ciM[1] != nM[1] {
+		t.Errorf("%s's cloudsql-ml-images builds %v, ci.yml's %v", nightlySQLWorkflow, nM, ciM)
+	}
+	if !regexp.MustCompile(`- uses: \./\.github/actions/cloudsql-ml-images\n\s+with:\n\s+major: \$\{\{ matrix\.major \}\}\n`).MatchString(job) {
+		t.Errorf("%s's cloudsql-ml-images does not run .github/actions/cloudsql-ml-images for its matrix.major", nightlySQLWorkflow)
+	}
+	sql := jobs["sql-ephemeral"]
+	for _, want := range []string{
+		"needs.cloudsql-ml-images.result == 'success' || needs.cloudsql-ml-images.result == 'failure'",
+		`cloudsql_majors=$(compat_part_cloudsql_majors "$d/items" "$SERVICES")`,
+		"uses: ./.github/actions/load-cloudsql-ml-images",
+		"majors: ${{ steps.part.outputs.cloudsql_majors }}",
+	} {
+		if !strings.Contains(sql, want) {
+			t.Errorf("%s's sql-ephemeral job has no %q", nightlySQLWorkflow, want)
+		}
+	}
+	if !regexp.MustCompile(`needs: \[[^\]]*\bcloudsql-ml-images\b`).MatchString(sql) {
+		t.Errorf("%s's sql-ephemeral job does not need cloudsql-ml-images", nightlySQLWorkflow)
+	}
+	load, up := strings.Index(sql, "- name: Load Cloud SQL's google_ml_integration images"), strings.Index(sql, "./bin/cloudburrow up ")
+	if load < 0 || up < 0 || load > up {
+		t.Errorf("%s's sql-ephemeral parts do not load the ML images before `up`", nightlySQLWorkflow)
+	}
+	if !regexp.MustCompile(`needs: \[[^\]]*\bcloudsql-ml-images\b`).MatchString(jobs["job-durations"]) {
+		t.Errorf("%s's job-durations does not wait for cloudsql-ml-images", nightlySQLWorkflow)
+	}
+}
