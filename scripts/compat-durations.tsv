@@ -2728,30 +2728,37 @@ sql	c	TestCloudSQLIAMGroupDatabaseRoles1524	110
 sql	c	TestGcloudSQLConnectorEnforcement1524	60
 sql	c	TestTerraformSQLConnectorEnforcement1524	93
 sql	c	TestCloudSQLCrossProjectPointInTimeRestore1524	122
+# #3313 (2026-12-21): 22 sqlreplicas rows raised to each test's longest passing time (its own line or a subtest's) in
+# the 270 sqlreplicas parts' job logs of main runs 50631739099, 50634794938, 50675110713, 50684457734, 50693673914,
+# 50705439865, 50717664237, 50741630034, 50754768052 and 50769867176, or to the time a test had run when its part's
+# timeout stopped it where that is more (TestCloudSQLReadPoolPrivateServiceConnect 138, 50769867176's 22/27):
+# TestCloudSQLHighAvailabilityBeforePostgres13 173 to 199, TestCloudSQLReadPoolConnectorPSCPostgres 152 to 192,
+# TestCloudSQLPasswordAuthentication 365 to 379, TestGcloudSQLReadPools 68 to 85, TestCloudSQLCrossProjectReplica1524
+# 34 to 44 among them; TestCloudSQLMySQLHighAvailabilityML3276 (#3276) had no row, 125 (97 to 125 s in seven of them).
 sqlreplicas	c	TestBackupDRComputeCMEKVaultRoundTrip	267
-sqlreplicas	c	TestBackupDRComputeVMAndDiskRoundTrip	265
+sqlreplicas	c	TestBackupDRComputeVMAndDiskRoundTrip	272
 sqlreplicas	c	TestBackupDRRegionalDiskRoundTrip	213
 sqlreplicas	c	TestCloudSQLBlueGreenDeployment	151
-sqlreplicas	c	TestCloudSQLBlueGreenDeploymentHA	176
-sqlreplicas	c	TestCloudSQLCascadingAndCrossRegionReplicas	81
-sqlreplicas	c	TestCloudSQLConnectionPoolingMetrics	133
+sqlreplicas	c	TestCloudSQLBlueGreenDeploymentHA	178
+sqlreplicas	c	TestCloudSQLCascadingAndCrossRegionReplicas	83
+sqlreplicas	c	TestCloudSQLConnectionPoolingMetrics	134
 sqlreplicas	c	TestCloudSQLDemote	115
 sqlreplicas	c	TestCloudSQLDemotePostgres	81
-sqlreplicas	c	TestCloudSQLDemoteSkipReplicationSetup	79
+sqlreplicas	c	TestCloudSQLDemoteSkipReplicationSetup	89
 sqlreplicas	c	TestCloudSQLExternalMySQL57Physical	307
 sqlreplicas	c	TestCloudSQLExternalMySQLDumpFileAndOffline	82
-sqlreplicas	c	TestCloudSQLExternalMySQLPhysical	312
+sqlreplicas	c	TestCloudSQLExternalMySQLPhysical	326
 sqlreplicas	c	TestCloudSQLExternalPostgresPrimary	92
 sqlreplicas	c	TestCloudSQLExternalPrimaryReplica	84
 sqlreplicas	c	TestCloudSQLExternalReplicaRegionalByPatch1524	350
 sqlreplicas	c	TestCloudSQLHighAvailability	185
-sqlreplicas	c	TestCloudSQLHighAvailabilityBeforePostgres13	173
+sqlreplicas	c	TestCloudSQLHighAvailabilityBeforePostgres13	199
 sqlreplicas	c	TestCloudSQLManagedConnectionPooling	67
 sqlreplicas	c	TestCloudSQLMySQLManagedConnectionPooling	40
 sqlreplicas	c	TestCloudSQLMySQLReplicaUpgradedOnItsOwn	191
 sqlreplicas	c	TestCloudSQLMySQLRootDeletedReplica	80
-sqlreplicas	c	TestCloudSQLPSCAutoConnections	11
-sqlreplicas	c	TestCloudSQLPasswordAuthentication	365
+sqlreplicas	c	TestCloudSQLPSCAutoConnections	16
+sqlreplicas	c	TestCloudSQLPasswordAuthentication	379
 sqlreplicas	c	TestCloudSQLPSCAutoConnectionStatuses2348	60
 sqlreplicas	c	TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348	180
 sqlreplicas	c	TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348	180
@@ -2760,39 +2767,40 @@ sqlreplicas	c	TestCloudSQLPhysicalRestoreReplica2445	176
 sqlreplicas	c	TestCloudSQLPrivateIPAndPSCReachableFromAVM	200
 sqlreplicas	c	TestCloudSQLReadPoolAutoscaling	130
 sqlreplicas	c	TestCloudSQLReadPoolConnectorPSCMySQL	238
-sqlreplicas	c	TestCloudSQLReadPoolConnectorPSCPostgres	152
+sqlreplicas	c	TestCloudSQLReadPoolConnectorPSCPostgres	192
 sqlreplicas	c	TestCloudSQLReadPoolManagedConnectionPooling	78
 sqlreplicas	c	TestCloudSQLReadPoolMaintenance	45
-sqlreplicas	c	TestCloudSQLReadPoolPrivateServiceConnect	127
-sqlreplicas	c	TestCloudSQLReadPoolRepair	154
-sqlreplicas	c	TestCloudSQLReadPoolSwitchover	76
+sqlreplicas	c	TestCloudSQLReadPoolPrivateServiceConnect	138
+sqlreplicas	c	TestCloudSQLReadPoolRepair	160
+sqlreplicas	c	TestCloudSQLReadPoolSwitchover	77
 sqlreplicas	c	TestCloudSQLResetDuringAReadPoolReshape	70
-sqlreplicas	c	TestCloudSQLReadPools	249
+sqlreplicas	c	TestCloudSQLReadPools	267
 sqlreplicas	c	TestCloudSQLReadReplicas	93
-sqlreplicas	c	TestCloudSQLReadReplicasBeforePostgres12	76
+sqlreplicas	c	TestCloudSQLReadReplicasBeforePostgres12	79
 sqlreplicas	c	TestCloudSQLReplicaOfReplicaOfUpsServer1524	142
-sqlreplicas	c	TestCloudSQLReplicaOfUpsServer	32
+sqlreplicas	c	TestCloudSQLReplicaOfUpsServer	39
 sqlreplicas	c	TestCloudSQLSwitchover	81
 sqlreplicas	c	TestCloudSQLSwitchoverPostgres	68
 sqlreplicas	c	TestCloudSQLUpgradeWithReplicas	178
 sqlreplicas	c	TestCloudSQLZonesPrivateIPAndPSCEndpoints	49
-sqlreplicas	c	TestConsoleCloudSQLHighAvailabilityPostgres11	75
+sqlreplicas	c	TestConsoleCloudSQLHighAvailabilityPostgres11	79
 sqlreplicas	c	TestConsoleCloudSQLReadReplica	26
-sqlreplicas	c	TestConsoleCloudSQLReadReplicaPostgres96	73
+sqlreplicas	c	TestConsoleCloudSQLReadReplicaPostgres96	79
 sqlreplicas	c	TestGcloudSQLExternalPostgresOffline	87
 sqlreplicas	c	TestGcloudSQLHighAvailability	91
-sqlreplicas	c	TestGcloudSQLReadPools	68
+sqlreplicas	c	TestGcloudSQLReadPools	85
 sqlreplicas	c	TestGcloudSQLReadReplica	88
 sqlreplicas	c	TestGcloudSQLSwitchover	109
 sqlreplicas	c	TestTerraformSQLHighAvailability	130
 sqlreplicas	c	TestTerraformSQLSSLCertAndReplica	96
-sqlreplicas	c	TestCloudSQLConnectorEnforcementAndReplica1524	172
-sqlreplicas	c	TestCloudSQLCrossProjectReplica1524	34
+sqlreplicas	c	TestCloudSQLConnectorEnforcementAndReplica1524	180
+sqlreplicas	c	TestCloudSQLCrossProjectReplica1524	44
 sqlreplicas	c	TestCloudSQLRegionalReadReplicaFailover1524	223
 sqlreplicas	c	TestCloudSQLSwitchoverRegionalPrimary1524	176
 sqlreplicas	c	TestGcloudSQLRegionalReplica1524	98
 sqlreplicas	c	TestTerraformSQLRegionalReplica1524	132
 sqlreplicas	c	TestTerraformSQLReadPool2345	95
+sqlreplicas	c	TestCloudSQLMySQLHighAvailabilityML3276	125
 storage	b	TestAPIKeysCreateACopyAndServiceAccount	9
 storage	b	TestAPIKeysThroughTheCredentialsPage	10
 storage	b	TestAPIsConsole2030ScreensMeetWCAG	46
@@ -3467,7 +3475,7 @@ sql	c	TestCloudSQLPITRFromStoreLegacy2550	178
 # (its dialog's WCAG audit included, no cluster); 20 allows for CI's runners.
 # #2737 (2026-12-12): TestCloudSQLMySQLReplicaRestart2737 took 135 s locally (its
 # MYSQL_8_0 and MYSQL_8_4 subtests in parallel, three restarts each); planned at 160.
-sqlreplicas	c	TestCloudSQLMySQLReplicaRestart2737	166
+sqlreplicas	c	TestCloudSQLMySQLReplicaRestart2737	168
 # Main run 49075073682 (Landing 203), sql 32/32: TestCloudSQLIAMDatabaseAuthentication 40 to 70, TestCloudSQLPhysicalBackups2418 60 to 117 and
 # TestTerraformSQLDatabaseVersion 92 to 104, as measured (the part ran out of its time); sql's 32 parts then plan at most 469 s.
 # #2689 (2026-12-13, a local instance with run, storage, pubsub and gke behind the kind egress block):

@@ -396,12 +396,17 @@ func startTools(ctx context.Context, mounts []string) (*toolsStack, error) {
 	if b, err := exec.CommandContext(ctx, "docker", "network", "connect", "--alias", "relay", network, relay).CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("connect the relay: %v\n%s", err, b)
 	}
+	// Each stage's time, so a slow start names its stage: main run
+	// 50769867176's sqlreplicas 22/27 took 1m9.3s here (about 10 s in its
+	// other parts), with nothing to say where (#3313).
+	setupLogf("the tools network %s and relay %s in %s", network, relay, setupSince(began))
 
 	container := "cb-tools-" + suffix
 	if err := s.runToolContainer(ctx, container, image, mounts); err != nil {
 		return nil, err
 	}
 	s.container = container
+	setupLogf("the tools container %s started in %s; waiting for its init.sh", container, setupSince(began))
 	deadline := time.Now().Add(2 * time.Minute)
 	for {
 		if _, err := os.Stat(filepath.Join(s.logDir, "ready")); err == nil {

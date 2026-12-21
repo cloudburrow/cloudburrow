@@ -326,7 +326,7 @@ not fit is split:
   of `make build` still runs there. Every package is in exactly one part
   (`TestRaceShardsRunEveryPackageOnce`). Each `go test` has `-timeout 12m`.
 - **Each compat shard, in parts.** `COMPAT_SHARD_PARTS` in `scripts/compat-shards.sh` gives each
-  shard its number of parts, 398 in all. Each part is a job named
+  shard its number of parts, 401 in all. Each part is a job named
   `official SDK compatibility (<shard> <part>/<parts>)`.
   - GitHub makes no job at all of a matrix over 256 (Landing 181's run 47111099326, with 265 parts
     in one matrix, ran no compat part). So the parts are three jobs with the same steps, `compat`,
@@ -334,7 +334,7 @@ not fit is split:
     environment and steps by YAML alias, and only their matrices are their own. The `changes` job
     writes the matrices with `compat_matrix`, each with whole shards in `COMPAT_SHARDS`' order:
     `compat-matrix` (storage to crossservice, 192 parts), `compat-matrix-b` (scale to
-    alloydbmetrics, 150; scale moved there with #2838's 21st vpcvms part) and `compat-matrix-c`
+    alloydbmetrics, 153; scale moved there with #2838's 21st vpcvms part) and `compat-matrix-c`
     (acceptance to remotehosts, 56; split from `compat-b` when #3147's 27 sqlreplicas parts took
     it to 206, with no whole shard that fitted in `compat`). It fails, naming the matrix, if any
     is over 256.
