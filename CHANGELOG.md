@@ -46,7 +46,7 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   50855942941's scale 6/9 killed the build at 60 s on a slow runner in
   `TestConsoleOnlinePredictionThroughTheConsoleAPI`. A developer's run still builds it, under the
   test images' 6-minute budget, and a failed build fails the test with its log (#3333).
-- A Cloud SQL server never starts without its Vertex AI integration image (`google_ml_integration`
+- A Cloud SQL server never starts without its Agent Platform integration image (`google_ml_integration`
   on PostgreSQL 12+, `mysql.ml_embedding` and `mysql.ml_predict_row` on MySQL 8.0.36+): a build of
   the image that fails fails the server's start, and the operation, with `UNAVAILABLE` and the
   build's output (the next start builds again), where it was only logged and the server started

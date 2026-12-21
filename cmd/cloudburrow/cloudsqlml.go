@@ -253,7 +253,7 @@ func (g *cloudSQLML) ensure(ctx context.Context, spec sqladmin.Spec) error {
 func (g *cloudSQLML) prebuiltImage(ctx context.Context, version string) (string, error) {
 	tag, _, _, ok := cloudSQLMLBuildOf(version, "")
 	if !ok {
-		return "", fmt.Errorf("no Vertex AI integration image for %s", version)
+		return "", fmt.Errorf("no Agent Platform integration image for %s", version)
 	}
 	there := g.there
 	if there == nil {
@@ -382,7 +382,7 @@ func mlKey(spec sqladmin.Spec) string {
 func cloudSQLMLImage(ctx context.Context, cfg config.Config, version, mv string) (string, error) {
 	tag, args, buildContext, ok := cloudSQLMLBuildOf(version, mv)
 	if !ok {
-		return "", fmt.Errorf("no Vertex AI integration image for %s", version)
+		return "", fmt.Errorf("no Agent Platform integration image for %s", version)
 	}
 	loader := &images.Loader{ClusterName: cfg.ClusterName(), Runner: images.ExecRunner{}}
 	// The instance references the image, built or not, so another
