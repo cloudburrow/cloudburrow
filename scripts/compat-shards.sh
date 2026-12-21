@@ -1107,7 +1107,25 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # worst). The six parts took compat-b to 206, past its 200 with compat at
 # 192: ci.yml's compat-c takes acceptance to remotehosts.
 # compat_part_items and compat_part_seconds, each part checked.
-COMPAT_SHARD_PARTS="storage:13 served:30 gke:39 gkeupgrade:8 computevms:12 vpcvms:21 run:31 crossservice:38 scale:9 emulators:14 memorystore:22 sql:48 sqlreplicas:27 alloydb:24 alloydbmetrics:8 acceptance:1 iam:3 localai:13 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
+# sqlreplicas from 27 parts to 28 (#3313, 2026-12-21): main run
+# 50769867176's sqlreplicas 22/27 ran out of its time in
+# TestCloudSQLReadPoolPrivateServiceConnect, its last test but one. Its
+# runner was slow throughout: setup took 184 s (102 s in 50754768052's
+# 22/27), prefetch and `up` 158 s (79), the tools container 69 s (about 10
+# in the shard's other parts), so its tests started 417 s into the job,
+# where the 270 sqlreplicas parts of main runs 50631739099 to 50769867176
+# (ten runs) started theirs at 195 s at the median and 263 s at most
+# otherwise; and TestCloudSQLHighAvailabilityBeforePostgres13's POSTGRES_9_6
+# took 125 s (60 to 83 in the nine other runs). The plan had less room for
+# such a runner than it showed: 22 of the shard's rows were under their
+# longest passing time in those runs (TestCloudSQLCrossProjectReplica1524
+# 34 against 44 s, TestCloudSQLReadPoolPrivateServiceConnect 127 against
+# 134, and 138 s when the timeout stopped it; scripts/compat-durations.tsv)
+# and TestCloudSQLMySQLHighAvailabilityML3276 (#3276, 97 to 125 s) had no
+# row, so its part planned it at nothing. With the rows raised to those
+# times, 27 parts plan up to 370 s; 28 plan at most 361 s, within the 365,
+# but for TestCloudSQLPasswordAuthentication's part (379 s, alone).
+COMPAT_SHARD_PARTS="storage:13 served:30 gke:39 gkeupgrade:8 computevms:12 vpcvms:21 run:31 crossservice:38 scale:9 emulators:14 memorystore:22 sql:48 sqlreplicas:28 alloydb:24 alloydbmetrics:8 acceptance:1 iam:3 localai:13 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
 # COMPAT_PART_SECONDS: the most seconds of tests (compat_part_seconds) a
 # part may plan, unless one test alone plans more (it cannot be split):
 # 480 s, which with a median setup (about 110 s) and `up` (about 60 s)

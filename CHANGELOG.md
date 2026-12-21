@@ -49,6 +49,17 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   runner read the line between the last text chunk and the final one and saw it empty (`usage with
   the cache ""`, #3312, main run 50769867176). The console's behaviour is unchanged; the test's
   assertions are the same.
+- CI: the sqlreplicas compat shard is planned by its tests' measured times again, so a slow runner no
+  longer pushes a part past its time. Main run 50769867176's sqlreplicas 22/27 timed out in
+  `TestCloudSQLReadPoolPrivateServiceConnect` (and never ran `TestCloudSQLServerReadPool`) on a runner
+  slow at every step: its tests started 417 s into the job, against 195 s at the median and 263 s at
+  most in the shard's other 269 parts over ten main runs. 22 of the shard's rows in
+  `scripts/compat-durations.tsv` were under their tests' longest passing times in those runs
+  (`TestCloudSQLHighAvailabilityBeforePostgres13` 173 against 199 s, `TestCloudSQLReadPoolConnectorPSCPostgres`
+  152 against 192), and `TestCloudSQLMySQLHighAvailabilityML3276` (about 2 minutes) had no row, so its part
+  planned it at nothing. The rows are raised and added, and sqlreplicas goes from 27 parts to 28, each
+  planned within its 365 s. The compat suite's tools container start now logs each stage's time, so a
+  slow one says which stage (#3313).
 - The Cloud SQL ephemeral nightly's image prefetches store only the on-demand image groups CI uses
   (`CI_PREFETCH_ON_DEMAND`), as `ci.yml`'s do, and its Dataflow parts take the Cloud SQL versions'
   images and Compute Engine's VM images from the run's `node-images` and `vm-images` jobs. The
