@@ -357,7 +357,7 @@ func TestNightlyPrebuildsAreCachedAndShared(t *testing.T) {
 	if strings.Contains(dt, "-for ") {
 		t.Errorf("%s's dataflow-templates job stops early; as the last stage it must finish the build", nightlySQLWorkflow)
 	}
-	if !strings.Contains(jobs["dataflow"], "needs: [matrix, build, test-binaries, dataflow-templates, instance-images]") ||
+	if !strings.Contains(jobs["dataflow"], "needs: [matrix, build, test-binaries, dataflow-templates, node-images, vm-images, instance-images]") ||
 		!strings.Contains(jobs["dataflow"], `compat_dataflow_modules "$d/c"`) ||
 		!strings.Contains(jobs["dataflow"], "bash .github/scripts/dataflow-part-templates.sh") {
 		t.Errorf("%s's dataflow parts are not given the dataflow-templates jobs' builds", nightlySQLWorkflow)
