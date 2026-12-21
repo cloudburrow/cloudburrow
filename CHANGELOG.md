@@ -32,6 +32,11 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Spanner Studio's Explorer no longer closes a node the user opened while the saved queries were
+  still loading: drawing the Queries section re-applied every node's default open state, so a named
+  schema opened right after the tree appeared closed again and its objects left the tab order
+  (main run 50741630034's keyboard subtest). A node's open state now changes only when the search
+  term changes, and a browser subtest holds the saved queries back to open sch1 in between (#3305).
 - The Cloud SQL ephemeral nightly's image prefetches store only the on-demand image groups CI uses
   (`CI_PREFETCH_ON_DEMAND`), as `ci.yml`'s do, and its Dataflow parts take the Cloud SQL versions'
   images and Compute Engine's VM images from the run's `node-images` and `vm-images` jobs. The

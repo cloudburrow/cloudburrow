@@ -15,6 +15,7 @@ import (
 	"cloud.google.com/go/spanner/admin/database/apiv1/databasepb"
 	instance "cloud.google.com/go/spanner/admin/instance/apiv1"
 	"cloud.google.com/go/spanner/admin/instance/apiv1/instancepb"
+	cdppage "github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 	"google.golang.org/api/option"
@@ -257,6 +258,41 @@ func TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient(t *testing.T) {
 		if sql != "SELECT * FROM `sch1`.`Singers` LIMIT 100;" {
 			t.Errorf("Preview data on sch1.Singers by the keyboard wrote %q; want SELECT * FROM `sch1`.`Singers` LIMIT 100;", sql)
 		}
+	})
+
+	// The Explorer draws its tree, then loads the saved queries into its
+	// Queries section: a node the user opens in between stays open when
+	// they arrive (#3305: main run 50741630034 found sch1 closed again, so
+	// its View actions was out of the tab order). The saved queries are
+	// held back two seconds so that the node is opened before they arrive.
+	t.Run("keyboard/explorer-open-while-saved-queries-load", func(t *testing.T) {
+		k := open(t)
+		k.run(cmd(cdppage.AddScriptToEvaluateOnNewDocument, cdppage.AddScriptToEvaluateOnNewDocumentParams{Source: `(() => {
+			const fetch0 = window.fetch;
+			window.fetch = (...args) => {
+				const url = String(args[0] && args[0].url || args[0]);
+				if (!url.includes("call=savedqueries")) return fetch0(...args);
+				return new Promise((r) => setTimeout(r, 2000)).then(() => fetch0(...args))
+					.then((res) => { setTimeout(() => { window.cbSavedQueriesLoaded = true; }, 500); return res; });
+			};
+		})()`}))
+		k.navigate(studio)
+		k.waitFor(ready)
+		k.tabTo(`a.tagName === "SUMMARY" && a.parentElement.dataset.schema === "sch1"`)
+		k.run(chromedp.KeyEvent(kb.Enter))
+		k.waitFor(`document.querySelector("` + sch1 + `").open`)
+		var loadedFirst bool
+		k.eval(`window.cbSavedQueriesLoaded === true`, &loadedFirst)
+		if loadedFirst {
+			t.Fatal("the saved queries arrived before sch1 was opened: the test did not open it in between")
+		}
+		k.waitFor(`window.cbSavedQueriesLoaded === true && document.querySelector("#spanner-explorer-queries") !== null`)
+		var stillOpen bool
+		k.eval(`document.querySelector("`+sch1+`").open`, &stillOpen)
+		if !stillOpen {
+			t.Fatal("sch1, opened by the keyboard while the saved queries loaded, closed again when they arrived")
+		}
+		k.tabTo(`a.getAttribute("aria-label") === "View actions for sch1.Singers"`)
 	})
 
 	auditScreens(t, []a11yPage{
