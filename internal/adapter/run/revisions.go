@@ -54,6 +54,13 @@ type krev struct {
 	Status struct {
 		ObservedGeneration int64           `json:"observedGeneration"`
 		Conditions         []ksvcCondition `json:"conditions"`
+		// ContainerStatuses are the digests Knative resolved each
+		// container's image to; a dev.local image, which Knative does not
+		// resolve, has its reference here instead of a digest.
+		ContainerStatuses []struct {
+			Name        string `json:"name"`
+			ImageDigest string `json:"imageDigest"`
+		} `json:"containerStatuses"`
 	} `json:"status"`
 }
 
@@ -153,11 +160,15 @@ func FromKnativeRevision(r krev, serviceName string) *runpb.Revision {
 	// A revision carries its template's annotations, so the injected
 	// variables are left out here as they are from the service (#576).
 	injected := injectedNames(r.Metadata.Annotations)
+	deployed := deployedImages(r.Metadata.Annotations)
 	for _, c := range r.Spec.Containers {
 		if isCloudSQLProxy(c.Name, c.Image) {
 			continue // the Cloud SQL volume's sidecar, not a caller's container
 		}
-		container := &runpb.Container{Image: c.Image}
+		// The image as the caller deployed it, as on the service (#3327);
+		// what it resolved to is v1's output-only imageDigest
+		// (v1RevisionDigests), never the image.
+		container := &runpb.Container{Image: deployed(c.Image)}
 		for _, e := range c.Env {
 			if injected[e.Name] {
 				continue
@@ -196,6 +207,21 @@ func FromKnativeRevision(r krev, serviceName string) *runpb.Revision {
 	}
 	out.Reconciling = reconciling
 	return out
+}
+
+// revisionImageDigest is a container's v1 containerStatuses[].imageDigest:
+// Cloud Run reports the image the revision runs by digest, in the
+// repository the caller named (us-docker.pkg.dev/p/r/app@sha256:...). A
+// digest Knative resolved, or the one a by-digest reference carries
+// (deployed or as it runs), is that; a dev.local image that Knative left
+// unresolved has none to report.
+func revisionImageDigest(deployed, running, resolved string) string {
+	for _, ref := range []string{resolved, running, deployed} {
+		if _, d, ok := strings.Cut(ref, "@sha256:"); ok && d != "" {
+			return untagged(strings.SplitN(deployed, "@", 2)[0]) + "@sha256:" + d
+		}
+	}
+	return ""
 }
 
 // RevisionsServer serves google.cloud.run.v2.Revisions.

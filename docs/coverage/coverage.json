@@ -753,7 +753,7 @@
           "test/compat/rungcsfuse_test.go:49 TestRunCloudStorageFUSEVolumes",
           "test/compat/rungcsfuseprojects2677_test.go:45 TestRunCloudStorageFUSETelemetryStaysInEachProject2677",
           "test/compat/runh2c_test.go:32 TestRunH2CPortServesGRPC",
-          "test/compat/runlocalimage3297_test.go:81 TestRunServiceFromLocalImage3297",
+          "test/compat/runlocalimage3297_test.go:82 TestRunServiceFromLocalImage3297",
           "test/compat/runnames_test.go:36 TestRunNamesPerProject",
           "test/compat/runnfsenv_test.go:289 TestRunNFSVolumesAndCloudRunEnv",
           "test/compat/runnfstools_test.go:107 TestConsoleRunNFSVolume",

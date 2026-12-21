@@ -32,6 +32,16 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Cloud Run reports a container's image exactly as the client sent it. A service deployed with a
+  bare local name (`myapp:v1`) read back as `dev.local/myapp:v1`, the reference the cluster runs it
+  as, while one built through Cloud Build read back as sent, so `terraform plan` on
+  `google_cloud_run_v2_service` showed an image diff. An untagged Artifact Registry image read back
+  with `:latest`, and a revision's image (v2 and v1) showed the cluster's reference even for a built
+  image. Every rewrite the cluster runs (dev.local, `:latest`, this instance's registry by digest,
+  a build's local image) is now recorded on the revision template, and services, revisions, the v1
+  API and the console's service page and edit form read the image back as deployed, so an update
+  that sends the same image changes nothing. A v1 revision reports the digest Knative resolved in
+  its output-only `imageDigest` and `containerStatuses`, in the repository the client named (#3327).
 - Spanner Studio's Explorer no longer closes a node the user opened while the saved queries were
   still loading: drawing the Queries section re-applied every node's default open state, so a named
   schema opened right after the tree appeared closed again and its objects left the tab order
