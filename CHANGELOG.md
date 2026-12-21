@@ -32,6 +32,16 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- A Compute Engine VM on a Managed Service for Apache Kafka cluster's subnet resolves the cluster's
+  bootstrap and broker names to the subnet's Private Service Connect addresses again, as on Google.
+  The instance's first cluster wrote the Kafka and Cloud SQL rewrite rules into CoreDNS's Corefile
+  with its own `kubectl get` and `patch`. Cloud DNS gives the same Corefile that cluster's endpoint
+  names' server blocks at about the same moment. When its write came between the other's read and
+  write, the blocks were lost, and Cloud DNS took them as written and did not write them again. The
+  main block's rewrite then answered the VM with the `cloudburrow-host` Service's cluster IP
+  (main run 50801867341, managedkafka 8/12: "resolves to 10.96.52.121 on the VM"). The rules are
+  now written through the same serialized CoreDNS change as every other writer (#2998), so each
+  edit reads the one before it and both are kept (#3320).
 - Spanner Studio's Explorer no longer closes a node the user opened while the saved queries were
   still loading: drawing the Queries section re-applied every node's default open state, so a named
   schema opened right after the tree appeared closed again and its objects left the tab order

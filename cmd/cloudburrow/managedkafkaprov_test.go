@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/metadata"
 )
 
@@ -19,18 +20,18 @@ func TestManagedKafkaDNSRule(t *testing.T) {
 	if !strings.HasPrefix(rule, "rewrite stop name regex ") || !strings.Contains(rule, " cloudburrow-host.cloudburrow.svc.cluster.local answer auto") {
 		t.Fatalf("rule = %q", rule)
 	}
-	next, changed := withDNSRule(corefile, rule)
+	next, changed := cluster.CorefileWithRule(corefile, rule)
 	if !changed || !strings.Contains(next, "    health\n    "+rule+"\n    kubernetes cluster.local") {
-		t.Fatalf("withDNSRule = %v:\n%s", changed, next)
+		t.Fatalf("CorefileWithRule = %v:\n%s", changed, next)
 	}
-	if again, changed := withDNSRule(next, rule); changed || again != next {
-		t.Errorf("a second withDNSRule changed the Corefile:\n%s", again)
+	if again, changed := cluster.CorefileWithRule(next, rule); changed || again != next {
+		t.Errorf("a second CorefileWithRule changed the Corefile:\n%s", again)
 	}
 	var patch struct{ Data struct{ Corefile string } }
 	if err := json.Unmarshal([]byte(`{"data":{"Corefile":`+strconv.Quote(next)+`}}`), &patch); err != nil || patch.Data.Corefile != next {
 		t.Errorf("the patch does not round-trip: %v", err)
 	}
-	if _, changed := withDNSRule(".:53 {\n    forward . /etc/resolv.conf\n}\n", rule); changed {
+	if _, changed := cluster.CorefileWithRule(".:53 {\n    forward . /etc/resolv.conf\n}\n", rule); changed {
 		t.Error("a Corefile with no kubernetes plugin was changed")
 	}
 }
@@ -40,8 +41,8 @@ func TestManagedKafkaDNSRule(t *testing.T) {
 // connectSettings' dnsName.
 func TestCloudSQLDNSRule(t *testing.T) {
 	corefile := ".:53 {\n    errors\n    kubernetes cluster.local in-addr.arpa ip6.arpa {\n       pods insecure\n    }\n    reload\n}\n"
-	next, _ := withDNSRule(corefile, managedKafkaDNSRule("cloudburrow"))
-	next, changed := withDNSRule(next, cloudSQLDNSRule("cloudburrow"))
+	next, _ := cluster.CorefileWithRule(corefile, managedKafkaDNSRule("cloudburrow"))
+	next, changed := cluster.CorefileWithRule(next, cloudSQLDNSRule("cloudburrow"))
 	if !changed || !strings.Contains(next, managedKafkaDNSRule("cloudburrow")) || !strings.Contains(next, cloudSQLDNSRule("cloudburrow")) {
 		t.Fatalf("Corefile:\n%s", next)
 	}

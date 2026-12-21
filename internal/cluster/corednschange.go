@@ -177,3 +177,57 @@ func restartCoreDNS(ctx context.Context, r Runner, kubeconfig, digest, wait stri
 	}
 	return nil
 }
+
+// AddCoreDNSRules puts each of rules in the first server block of the
+// Corefile of the cluster of kubeconfig's CoreDNS, before its kubernetes
+// plugin (CorefileWithRule), and restarts CoreDNS when that changed the
+// Corefile, so its pods answer by the rules at once rather than once the
+// kubelet has synced the ConfigMap, up to a minute or more. It reports
+// whether the Corefile changed.
+//
+// It goes through changeCoreDNS like every other writer (#2998): Managed
+// Service for Apache Kafka's rules used to be written with a kubectl get
+// and patch of their own as its first cluster was provisioned, the
+// moment Cloud DNS's loop gave the instance's CoreDNS that cluster's
+// endpoint names' blocks (InstanceDNSForward, #2989). The later write
+// dropped the other's lines: without the blocks, which Cloud DNS's loop
+// took as written and never wrote again, the main block's Kafka rule
+// answered a VM on the cluster's subnet the cloudburrow-host Service's
+// cluster IP for the bootstrap name (#3320, main run 50801867341:
+// "resolves to 10.96.52.121 on the VM").
+func AddCoreDNSRules(ctx context.Context, r Runner, kubeconfig string, rules ...string) (bool, error) {
+	cur, next, err := changeCoreDNS(ctx, r, kubeconfig, coreDNSChange{
+		edit: func(cur string) (string, error) {
+			for _, rule := range rules {
+				cur, _ = CorefileWithRule(cur, rule)
+			}
+			return cur, nil
+		},
+		restart: func(cur, next string) bool { return next != cur },
+		wait:    coreDNSRulesRollout,
+	})
+	return next != cur, err
+}
+
+// coreDNSRulesRollout bounds AddCoreDNSRules' wait for CoreDNS's restart.
+const coreDNSRulesRollout = "2m"
+
+// CorefileWithRule is corefile with rule in its first server block that
+// has the kubernetes plugin, just before it and indented as it is, and
+// whether it changed: a Corefile that already has the rule, or has no
+// kubernetes plugin, is returned unchanged.
+func CorefileWithRule(corefile, rule string) (string, bool) {
+	if strings.Contains(corefile, rule) {
+		return corefile, false
+	}
+	lines := strings.Split(corefile, "\n")
+	for i, l := range lines {
+		t := strings.TrimSpace(l)
+		if strings.HasPrefix(t, "kubernetes ") {
+			indent := l[:len(l)-len(strings.TrimLeft(l, " \t"))]
+			out := append(append(append([]string{}, lines[:i]...), indent+rule), lines[i:]...)
+			return strings.Join(out, "\n"), true
+		}
+	}
+	return corefile, false
+}
