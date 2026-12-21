@@ -74,6 +74,9 @@ type Server struct {
 	// warn reports a background watcher's failure (the CPU driver's, the
 	// instance shutdown watch's); nil is slog.Warn. Tests replace it.
 	warn func(msg string, args ...any)
+	// images loads local container images into the nodes (#3297,
+	// localimages.go); nil leaves them to be there already.
+	images ImageLoader
 }
 
 // warnf is s.warn, or slog.Warn without one.
@@ -169,6 +172,12 @@ func (s *Server) CreateService(ctx context.Context, req *runpb.CreateServiceRequ
 		_ = s.ops.Succeed(op.Name, svc)
 		return s.toProtoOperation(op.Name)
 	}
+	// Local images go into the nodes before the revision that runs them
+	// exists (#3297). One that cannot fails the operation, as Cloud Run's
+	// deployment of an image it cannot fetch fails, and nothing is applied.
+	if err := s.loadLocalImages(ctx, name, svc.GetTemplate().GetContainers()); err != nil {
+		return s.failedOperation(req.GetParent(), name, err)
+	}
 	if err := s.ensureWorkloadMetadata(ctx, projectOf(svc.GetName()), svc.GetTemplate().GetServiceAccount()); err != nil {
 		return nil, err
 	}
@@ -257,6 +266,10 @@ func (s *Server) UpdateService(ctx context.Context, req *runpb.UpdateServiceRequ
 		op := s.ops.Create(parent, svc.GetName())
 		_ = s.ops.Succeed(op.Name, FromKnative(existing, parent))
 		return s.toProtoOperation(op.Name)
+	}
+	// As on create (#3297): the serving revision is left as it is.
+	if err := s.loadLocalImages(ctx, svc.GetName(), svc.GetTemplate().GetContainers()); err != nil {
+		return s.failedOperation(parent, svc.GetName(), err)
 	}
 	if err := s.ensureWorkloadMetadata(ctx, projectOf(svc.GetName()), svc.GetTemplate().GetServiceAccount()); err != nil {
 		return nil, err

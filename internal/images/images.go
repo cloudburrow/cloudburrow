@@ -193,18 +193,79 @@ func (l *Loader) Load(ctx context.Context, ref, kubeconfig string) error {
 	if err != nil {
 		return err
 	}
-	if kubeconfig != "" {
-		nodeArch, err := l.NodeArchitecture(ctx, kubeconfig)
-		if err == nil && nodeArch != "" && imageArch != "" && imageArch != nodeArch {
-			return fmt.Errorf("%w: image %s is %s but the cluster nodes are %s; rebuild with --platform linux/%s",
-				ErrArchMismatch, ref, imageArch, nodeArch, nodeArch)
-		}
+	if err := l.checkArch(ctx, ref, imageArch, kubeconfig); err != nil {
+		return err
 	}
 
 	if _, err := l.Runner.Run(ctx, "kind", "load", "docker-image", ref, "--name", l.ClusterName); err != nil {
 		return fmt.Errorf("load image %s into cluster %s: %w", ref, l.ClusterName, err)
 	}
 	return nil
+}
+
+// checkArch refuses an image whose architecture is not the nodes'.
+func (l *Loader) checkArch(ctx context.Context, ref, imageArch, kubeconfig string) error {
+	if kubeconfig == "" {
+		return nil
+	}
+	nodeArch, err := l.NodeArchitecture(ctx, kubeconfig)
+	if err == nil && nodeArch != "" && imageArch != "" && imageArch != nodeArch {
+		return fmt.Errorf("%w: image %s is %s but the cluster nodes are %s; rebuild with --platform linux/%s",
+			ErrArchMismatch, ref, imageArch, nodeArch, nodeArch)
+	}
+	return nil
+}
+
+// LoadAs makes the local image source available to the cluster as ref,
+// the reference a workload runs (Localise(source), #3297): a deployed
+// bare name such as myapp:v1 runs as dev.local/myapp:v1, so the host's
+// image is tagged with that name and loaded under it. source and ref may
+// be the same, a reference that already carries a local prefix.
+//
+// It makes Load's checks first: an explicit tag or digest, the image
+// present in the host's Docker, and the node architecture. An image the
+// host does not have, but every node already does under ref (loaded by
+// hand or by an earlier deploy whose host image has since gone), is used
+// as it is.
+func (l *Loader) LoadAs(ctx context.Context, source, ref, kubeconfig string) error {
+	if err := RequireTagged(source); err != nil {
+		return err
+	}
+	if !IsLocal(ref) {
+		return fmt.Errorf("%w: %s lacks a prefix Knative accepts without a registry (use %s)",
+			ErrNotLocal, ref, LocalPrefix)
+	}
+	arch, err := l.Architecture(ctx, source)
+	if err != nil {
+		if l.nodesHave(ctx, ref) {
+			return nil
+		}
+		return err
+	}
+	// Checked before the tag, so a refused image leaves no new name.
+	if err := l.checkArch(ctx, source, arch, kubeconfig); err != nil {
+		return err
+	}
+	if source != ref {
+		if _, err := l.Runner.Run(ctx, "docker", "tag", source, ref); err != nil {
+			return fmt.Errorf("tag %s as %s: %w", source, ref, err)
+		}
+	}
+	return l.Load(ctx, ref, kubeconfig)
+}
+
+// nodesHave reports whether every node of the cluster has ref.
+func (l *Loader) nodesHave(ctx context.Context, ref string) bool {
+	nodes, err := l.Nodes(ctx)
+	if err != nil || len(nodes) == 0 {
+		return false
+	}
+	for _, n := range nodes {
+		if !l.NodeHas(ctx, n, ref) {
+			return false
+		}
+	}
+	return true
 }
 
 // Nodes returns the cluster's node containers.

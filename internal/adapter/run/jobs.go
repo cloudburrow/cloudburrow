@@ -608,6 +608,10 @@ func (j *JobsServer) RunJob(ctx context.Context, req *runpb.RunJobRequest) (*lon
 		return nil, err
 	}
 	if !req.GetValidateOnly() {
+		// The tasks' local images, into the nodes first (#3297).
+		if err := s.loadLocalImages(ctx, req.GetName(), tmpl.GetContainers()); err != nil {
+			return nil, err
+		}
 		if err := s.ensureWorkloadMetadata(ctx, projectOf(spec.GetName()), tmpl.GetServiceAccount()); err != nil {
 			return nil, err
 		}
