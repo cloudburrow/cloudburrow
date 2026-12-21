@@ -418,14 +418,17 @@ func browserTestNames(t *testing.T) map[string]bool {
 	return names
 }
 
-// Every part of a ci.yml compat shard plans (compat_part_seconds, over
+// Every part of a ci.yml compat shard, and of a nightly-sql-ephemeral.yml
+// shard (COMPAT_NIGHTLY_SHARDS), plans (compat_part_seconds, over
 // scripts/compat-durations.tsv) at most its shard's compat_part_budget,
 // unless a single timed test makes up its plan, which no split can
 // shorten. The part's tests must fit in what setup and `up` leave of its
 // 13 minutes: the run shard, whose setup and `up` take about twice
 // another's, planned 469 s at 22 parts, and run 4/22 and 10/22 timed out
 // in main runs 49123174743 and 49135698956 (#2620). The landings had
-// checked the 480 s by hand.
+// checked the 480 s by hand. The nightly spark shard's 31 parts planned up
+// to 470 s, and 12 to 16 of them a night ran out of their 13 minutes
+// mid-test (#3295, nightly run 50627798866).
 func TestCompatPartsFitTheirShardsTime(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {
@@ -444,7 +447,7 @@ func TestCompatPartsFitTheirShardsTime(t *testing.T) {
 	}
 	prog := `set -eu; . "$1"
 echo "walkphase $COMPAT_WALK_PHASE_SECONDS"
-for s in $COMPAT_SHARDS; do
+for s in $COMPAT_SHARDS $COMPAT_NIGHTLY_SHARDS; do
   n=$(compat_parts "$s")
   for p in $(seq 1 "$n"); do
     echo "== $s $p $n $(compat_part_budget "$s")"
@@ -527,7 +530,7 @@ done`
 			t.Errorf("%s %d/%d: compat_part_seconds %d s, the rows %d s", p.shard, p.part, p.parts, p.seconds, p.sum)
 		}
 		if p.sum > p.budget && len(p.timed) > 1 {
-			t.Errorf("%s %d/%d plans %d s of tests, over the shard's %d s (compat_part_budget): give %s more parts in COMPAT_SHARD_PARTS", p.shard, p.part, p.parts, p.sum, p.budget, p.shard)
+			t.Errorf("%s %d/%d plans %d s of tests, over the shard's %d s (compat_part_budget): give %s more parts in COMPAT_SHARD_PARTS or COMPAT_NIGHTLY_SHARD_PARTS", p.shard, p.part, p.parts, p.sum, p.budget, p.shard)
 		}
 	}
 	// The run shard's setup and `up` are the slowest: its parts plan less
@@ -538,6 +541,12 @@ done`
 	}
 	if budgets["run"] == 0 || budgets["run"] >= budgets["storage"] {
 		t.Errorf("compat_part_budget: run %d s, storage %d s: run's parts must plan less", budgets["run"], budgets["storage"])
+	}
+	// A spark part's setup (the Spark images, the instance images' 5 GB,
+	// an instance serving Dataproc) took a median 367 s of its 780 in four
+	// nightly runs (#3295): its parts plan less than an ordinary shard's.
+	if budgets["spark"] == 0 || budgets["spark"] >= budgets["storage"] {
+		t.Errorf("compat_part_budget: spark %d s, storage %d s: spark's parts must plan less", budgets["spark"], budgets["storage"])
 	}
 	// crossservice starts the run shard's instance again (Knative and
 	// all), so its parts plan no more than run's: at 480 s its part 18/27

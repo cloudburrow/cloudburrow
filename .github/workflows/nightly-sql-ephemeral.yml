@@ -229,6 +229,11 @@ jobs:
           # The cage every test binary runs in (test/tools/gocage, #2389):
           # test_bin runs compat.test and browser.test behind its block.
           CGO_ENABLED=0 go build -o "$RUNNER_TEMP/test-binaries/gocage" ./test/tools/gocage
+          # The egress block's watch (test/tools/kindblock), which
+          # scripts/kind-egress-block.sh start otherwise compiles in every
+          # spark part (KINDBLOCK_PREBUILT): its 490 packages with no build
+          # cache took 24 to 58 s of each part's setup (#3295).
+          go build -o "$RUNNER_TEMP/test-binaries/kindblock" ./test/tools/kindblock
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-binaries
@@ -1627,6 +1632,30 @@ jobs:
             echo "JOB_DEADLINE=$(( $(date +%s) + 780 ))"
           } >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Every runtime version's pinned apache/spark image (about 1.5 GB
+      # each), by the digest the CLI runs, pulled in the background from
+      # here on, beside the part's downloads, kind's install, the instance
+      # images' fetch and the egress block's start; "Wait for the Spark
+      # images" waits for them before the instance starts. In a step of
+      # their own, between the inotify limits and kind, they took 46 to
+      # 138 s (median 79) of each spark part's setup, which took 284 to
+      # 459 s in all over nightly runs 50068212017 to 50627798866, and 12 to
+      # 16 parts a night reached their 13 minutes mid-test (#3295).
+      - name: Start pulling the pinned Spark images
+        run: |
+          # Runtime 2.2's Spark 3.5 image is components.DataprocGKESparkImage
+          # (internal/components/nodeimages.go), which spark35Runtime runs.
+          images=$(grep -ohE 'apache/spark@sha256:[0-9a-f]{64}' cmd/cloudburrow/sparkrunner.go internal/components/nodeimages.go | sort -u)
+          [ -n "$images" ] || { echo "no apache/spark pin in cmd/cloudburrow/sparkrunner.go or internal/components/nodeimages.go"; exit 1; }
+          d=$RUNNER_TEMP/spark-pulls
+          mkdir -p "$d"
+          echo "$images" > "$d/images"
+          # At once: one at a time took 75 to 105 s of a part. Their status
+          # lands in <d>/rc once every pull has ended.
+          # shellcheck disable=SC2016 # the inner shell expands $1 and $?
+          nohup bash -c 'xargs -P 6 -I{} .github/scripts/bounded.sh -m 300 -t 2 "docker pull {}" -- docker pull --quiet {} < "$1/images"; echo "$?" > "$1/rc.tmp"; mv "$1/rc.tmp" "$1/rc"' \
+            _ "$d" > "$d/log" 2>&1 < /dev/null &
+          echo "pulling $(wc -l < "$d/images") Spark images in the background (pid $!)"
       # The run's artifacts through the Actions results service, as
       # actions/download-artifact gets them, not the REST API, whose
       # 1,000 GITHUB_TOKEN requests an hour a run's parts spent (main run
@@ -1655,10 +1684,13 @@ jobs:
           path: ${{ runner.temp }}/test-binaries
       - name: Put the binaries in place
         run: |
-          chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test "$RUNNER_TEMP/test-binaries/gocage" "$RUNNER_TEMP/test-binaries/sink"
+          chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test "$RUNNER_TEMP/test-binaries/gocage" "$RUNNER_TEMP/test-binaries/sink" "$RUNNER_TEMP/test-binaries/kindblock"
           ./bin/cloudburrow version
           {
             echo "COMPAT_TEST=$RUNNER_TEMP/test-binaries/compat.test"
+            # The egress block's watch, built once a run by test-binaries,
+            # which kind-egress-block.sh start runs rather than compile it.
+            echo "KINDBLOCK_PREBUILT=$RUNNER_TEMP/test-binaries/kindblock"
             # test_bin runs the test binaries only behind the cage's block
             # (test/tools/gocage, #2389): a cgroup whose sockets reach the
             # loopback and the private ranges and nothing else.
@@ -1727,16 +1759,6 @@ jobs:
           .github/scripts/fetch-url.sh -m 180 "kubectl v1.36.4" "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl" kubectl
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
 
-      # Every runtime version's pinned image, by the digest the CLI runs.
-      - name: Pull the pinned Spark images
-        run: |
-          # Runtime 2.2's Spark 3.5 image is components.DataprocGKESparkImage
-          # (internal/components/nodeimages.go), which spark35Runtime runs.
-          images=$(grep -ohE 'apache/spark@sha256:[0-9a-f]{64}' cmd/cloudburrow/sparkrunner.go internal/components/nodeimages.go | sort -u)
-          [ -n "$images" ] || { echo "no apache/spark pin in cmd/cloudburrow/sparkrunner.go or internal/components/nodeimages.go"; exit 1; }
-          # At once: one at a time took 75 to 105 s of a part.
-          echo "$images" | xargs -P 6 -I{} .github/scripts/bounded.sh -m 300 -t 2 "docker pull {}" -- docker pull --quiet {}
-
       # The Ranger Admin image ranger-image built (or kept), for a part that
       # runs a Ranger test: the CLI finds it by its tag and builds nothing.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -1801,6 +1823,25 @@ jobs:
           rmdir "$RUNNER_TEMP/.results-token" 2>/dev/null || true
           printf '%s\n' FETCH_RESULTS_TOKEN_FILE= FETCH_RESULTS_URL= FETCH_RESULTS_RUN= FETCH_RESULTS_JOB= >> "$GITHUB_ENV"
           [ ! -e "$RUNNER_TEMP/.results-token" ]
+
+      # The pulls "Start pulling the pinned Spark images" began, before the
+      # instance starts: each try is bounded (bounded.sh), and a pull that
+      # failed fails the part, naming its image.
+      - name: Wait for the Spark images
+        run: |
+          d=$RUNNER_TEMP/spark-pulls
+          start=$(date +%s)
+          until [ -e "$d/rc" ]; do
+            if [ "$(date +%s)" -ge "$STEP_DEADLINE" ]; then
+              cat "$d/log"
+              echo "::error title=spark images::the Spark images' pulls had not ended by the job's deadline"
+              exit 1
+            fi
+            sleep 2
+          done
+          cat "$d/log"
+          echo "waited $(( $(date +%s) - start )) s for the Spark images' pulls"
+          [ "$(cat "$d/rc")" = 0 ] || { echo "::error title=spark images::a Spark image's pull failed (bounded.sh above)"; exit 1; }
 
       - name: Start an instance and run the part's Spark tests
         env:
