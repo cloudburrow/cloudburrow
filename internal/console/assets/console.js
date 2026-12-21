@@ -32613,7 +32613,11 @@ function renderSpannerStudio(panel, route, segments, project) {
   // applySearch shows the objects whose name holds the search field's text
   // (case-insensitive), everything inside them, and the objects that
   // contain one, opened to show it. Every object carries its name in
-  // data-object; a kind's group with nothing to show is hidden.
+  // data-object; a kind's group with nothing to show is hidden. A node's
+  // open state is set only when the term it was last drawn for changes
+  // (#3305): redrawing one part (the Queries section after the saved
+  // queries load) must not close a node the user has opened since.
+  const searchedFor = new WeakMap();
   const applySearch = () => {
     const term = search.value.trim().toLowerCase();
     const objects = [...explorer.querySelectorAll("[data-object]")];
@@ -32638,13 +32642,15 @@ function renderSpannerStudio(panel, route, segments, project) {
       if (term && !o.hidden && self(o)) shown++;
     }
     for (const d of explorer.querySelectorAll("details[data-open-default]")) {
+      const termChanged = searchedFor.get(d) !== term;
+      searchedFor.set(d, term);
       if (!term) {
-        d.open = d.dataset.openDefault === "1";
+        if (termChanged) d.open = d.dataset.openDefault === "1";
         if (!d.hasAttribute("data-object")) d.hidden = false;
         continue;
       }
       const revealing = [...d.querySelectorAll("[data-object]")].some((o) => !o.hidden && self(o));
-      d.open = revealing || d.dataset.openDefault === "1";
+      if (termChanged) d.open = revealing || d.dataset.openDefault === "1";
       if (!d.hasAttribute("data-object")) {
         const owner = parentOf(d);
         d.hidden = !revealing && !(owner && whole.has(owner)) && ![...d.querySelectorAll("[data-object]")].some((o) => !o.hidden);
