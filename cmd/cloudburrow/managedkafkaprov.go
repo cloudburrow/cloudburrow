@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/httpfetch"
@@ -49,6 +50,8 @@ type managedKafkaProvisioner struct {
 	machine *managedkafka.Machine
 	image   string
 	dnsDone bool
+	// dnsRunner runs ensureDNS's kubectl calls; nil is kubectl itself.
+	dnsRunner cluster.Runner
 	// agents are the service agents' metadata hosts' first labels, and
 	// their emails (agentMetadataHost).
 	agents map[string]string
@@ -476,8 +479,15 @@ func cloudSQLDNSRule(namespace string) string {
 		ClusterHostService, namespace)
 }
 
-// ensureDNS adds managedKafkaDNSRule and cloudSQLDNSRule to the cluster's CoreDNS Corefile,
-// once; CoreDNS's reload plugin applies it within its interval.
+// ensureDNS adds managedKafkaDNSRule and cloudSQLDNSRule to the cluster's
+// CoreDNS Corefile, once, and restarts CoreDNS when that changed it: the
+// reload plugin sees a change only once the kubelet has synced the
+// ConfigMap into CoreDNS's pods, up to a minute or more, and a Connect
+// worker started meanwhile cannot resolve its Cloud SQL instance (#2358
+// round 4). It writes through cluster.AddCoreDNSRules, in turn with Cloud
+// DNS's loop, which gives the same Corefile the first cluster's endpoint
+// names' blocks at about the same moment (#3320). dnsRunner, when set,
+// runs its kubectl calls (tests).
 func (p *managedKafkaProvisioner) ensureDNS(ctx context.Context) {
 	p.mu.Lock()
 	done := p.dnsDone
@@ -485,23 +495,9 @@ func (p *managedKafkaProvisioner) ensureDNS(ctx context.Context) {
 	if done {
 		return
 	}
-	out, err := p.installer.Kubectl(ctx, "-n", "kube-system", "get", "configmap", "coredns", "-o", "jsonpath={.data.Corefile}")
-	if err != nil {
+	ns := p.cfg.Cluster.Namespace
+	if _, err := cluster.AddCoreDNSRules(ctx, p.dnsRunner, p.cfg.KubeconfigPath(), managedKafkaDNSRule(ns), cloudSQLDNSRule(ns)); err != nil {
 		return
-	}
-	next, changed := withDNSRule(out, managedKafkaDNSRule(p.cfg.Cluster.Namespace))
-	next, changedSQL := withDNSRule(next, cloudSQLDNSRule(p.cfg.Cluster.Namespace))
-	changed = changed || changedSQL
-	if changed {
-		patch := fmt.Sprintf(`{"data":{"Corefile":%s}}`, strconv.Quote(next))
-		if _, err := p.installer.Kubectl(ctx, "-n", "kube-system", "patch", "configmap", "coredns", "--type", "merge", "-p", patch); err != nil {
-			return
-		}
-		// The reload plugin sees the change only once the kubelet has
-		// synced the ConfigMap into CoreDNS's pods, up to a minute or
-		// more; a Connect worker started meanwhile cannot resolve its
-		// Cloud SQL instance (#2358 round 4). New pods read it at once.
-		_ = p.installer.RestartClusterDNS(ctx, 2*time.Minute)
 	}
 	p.mu.Lock()
 	p.dnsDone = true
@@ -513,24 +509,6 @@ func (p *managedKafkaProvisioner) dnsReady() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.dnsDone
-}
-
-// withDNSRule is a Corefile with rule in its first server block, before
-// the kubernetes plugin, and whether it changed.
-func withDNSRule(corefile, rule string) (string, bool) {
-	if strings.Contains(corefile, rule) {
-		return corefile, false
-	}
-	lines := strings.Split(corefile, "\n")
-	for i, l := range lines {
-		t := strings.TrimSpace(l)
-		if strings.HasPrefix(t, "kubernetes ") {
-			indent := l[:len(l)-len(strings.TrimLeft(l, " \t"))]
-			out := append(append(append([]string{}, lines[:i]...), indent+rule), lines[i:]...)
-			return strings.Join(out, "\n"), true
-		}
-	}
-	return corefile, false
 }
 
 // labelManagedKafkaAgent marks a service agent's metadata alias Service;
