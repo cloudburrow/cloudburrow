@@ -32,6 +32,13 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- The Colab Enterprise browser test no longer reads a runtime's state before the console's Stop has
+  reached it (#3332). Stop asks for no confirmation, as on Google's runtimes page, so the test's wait
+  for a dialog to close passed at once and the console API read the runtime still `Running` while the
+  stop was on its way (main run 50855942941). The test now waits for the Runtimes list to redraw the
+  row as `Stopped` (or for the error the page reports) before it checks the API, which must still say
+  `Stopped`.
+
 - A Compute Engine VM on a Managed Service for Apache Kafka cluster's subnet resolves the cluster's
   bootstrap and broker names to the subnet's Private Service Connect addresses again, as on Google.
   The instance's first cluster wrote the Kafka and Cloud SQL rewrite rules into CoreDNS's Corefile
