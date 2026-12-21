@@ -12,7 +12,7 @@ import (
 const kafkaRule2989 = `    rewrite stop name regex (.+)\.managedkafka\.([^.]+)\.cloud\.goog cloudburrow-host.cloudburrow.svc.cluster.local answer auto`
 
 // withKafkaRule2989 is corefile with kafkaRule2989 before its main block's
-// kubernetes plugin, as cmd/cloudburrow's withDNSRule puts it.
+// kubernetes plugin, as CorefileWithRule puts it.
 func withKafkaRule2989(t *testing.T, corefile string) string {
 	t.Helper()
 	i := strings.Index(corefile, "    kubernetes cluster.local")
