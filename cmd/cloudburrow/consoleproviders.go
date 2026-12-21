@@ -927,7 +927,9 @@ func runConfiguration(svc *ksvcStatus, project string) console.Section {
 		if c.Name != "" {
 			heading += " " + c.Name
 		}
-		props := []console.Property{{Label: "Image", Value: c.Image}}
+		// As the service was deployed, not the dev.local reference the
+		// cluster runs it as (#3327).
+		props := []console.Property{{Label: "Image", Value: runadapter.DeployedImage(annotations, c.Image)}}
 		if len(c.Command) > 0 {
 			props = append(props, console.Property{
 				Label: "Entrypoint", Value: strings.Join(c.Command, " ")})
@@ -1277,7 +1279,8 @@ func (s ksvcStatus) image() string {
 	if len(cs) == 0 {
 		return ""
 	}
-	return cs[0].Image
+	// The reference deployed, as Cloud Run's API reports it (#3327).
+	return runadapter.DeployedImage(s.Spec.Template.Metadata.Annotations, cs[0].Image)
 }
 
 func (s ksvcStatus) resource() console.Resource {

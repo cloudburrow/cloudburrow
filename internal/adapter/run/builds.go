@@ -2,6 +2,7 @@ package run
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -139,20 +140,55 @@ func (b *builtImages) original(local string) (string, bool) {
 	return best, best != ""
 }
 
-// builtImagesOf maps each container's locally built image to the
-// reference the caller deployed, for annBuiltImages.
+// builtImagesOf maps each container image the cluster runs under another
+// reference to the reference the caller deployed, for annBuiltImages: a
+// SubmitBuild or CreateBuild image, the placeholder, an image pulled by
+// digest from this instance's registry (#1383), a bare local name run as
+// dev.local/... (#3297) and an untagged Artifact Registry image run as
+// :latest. Cloud Run's API reports a container's image exactly as it was
+// sent (#3327), so every rewrite is recorded, not only a build's.
 func builtImagesOf(containers []*runpb.Container) map[string]string {
 	out := map[string]string{}
 	for _, c := range containers {
-		if p := placeholderRef(); p != "" && c.GetImage() == PlaceholderImage {
-			out[p] = PlaceholderImage
-		} else if l, ok := localBuilds.resolve(c.GetImage()); ok {
-			out[l] = c.GetImage()
-		} else if r, ok := RegistryImage(c.GetImage()); ok && r != c.GetImage() {
-			out[r] = c.GetImage() // pulled by digest from the registry (#1383)
+		ref := c.GetImage()
+		if ref == "" {
+			continue
+		}
+		if run := containerImage(ref); run != ref {
+			out[run] = ref
 		}
 	}
 	return out
+}
+
+// DeployedImage is the reference the caller deployed for image, a
+// container's image as a Knative Service or Revision whose template
+// annotations are ann runs it (#3327): CloudBurrow's dev.local and
+// registry rewrites are the cluster's, never the API's.
+func DeployedImage(ann map[string]string, image string) string {
+	return deployedImages(ann)(image)
+}
+
+// deployedImages reads a template's annBuiltImages once, for each of its
+// containers. A template rendered before the record existed has none; its
+// built images are looked up in this process's builds.
+func deployedImages(ann map[string]string) func(string) string {
+	raw, recorded := ann[annBuiltImages]
+	built := map[string]string{}
+	if recorded {
+		_ = json.Unmarshal([]byte(raw), &built)
+	}
+	return func(image string) string {
+		if uri, ok := built[image]; ok {
+			return uri // rewritten for the cluster: read back as deployed
+		}
+		if !recorded {
+			if uri, ok := localBuilds.original(image); ok {
+				return uri // a service rendered before annBuiltImages
+			}
+		}
+		return image
+	}
 }
 
 // containerImage is the reference a container runs: the locally built image

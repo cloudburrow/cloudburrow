@@ -891,9 +891,40 @@ func toV1Revision(rev *runpb.Revision, kr krev) *runv1.Revision {
 		Spec: &runv1.RevisionSpec{ContainerConcurrency: int64(rev.GetMaxInstanceRequestConcurrency()),
 			Containers: toV1Containers(rev.GetContainers(), rev.GetVolumes()), ServiceAccountName: rev.GetServiceAccount(),
 			Volumes: toV1Volumes(rev.GetVolumes())},
-		Status: &runv1.RevisionStatus{ObservedGeneration: rev.GetObservedGeneration(), ServiceName: id,
-			Conditions: v1Conditions(kr.Status.Conditions)},
+		Status: v1RevisionDigests(&runv1.RevisionStatus{ObservedGeneration: rev.GetObservedGeneration(), ServiceName: id,
+			Conditions: v1Conditions(kr.Status.Conditions)}, kr),
 	}
+}
+
+// v1RevisionDigests sets a v1 Revision's output-only imageDigest and
+// containerStatuses: each of the caller's containers' image by digest, in
+// the repository the caller named (#3327). The container's image itself
+// stays the reference deployed.
+func v1RevisionDigests(st *runv1.RevisionStatus, kr krev) *runv1.RevisionStatus {
+	deployed := deployedImages(kr.Metadata.Annotations)
+	resolved := map[string]string{}
+	for _, cs := range kr.Status.ContainerStatuses {
+		resolved[cs.Name] = cs.ImageDigest
+	}
+	for i, c := range kr.Spec.Containers {
+		if isCloudSQLProxy(c.Name, c.Image) {
+			continue
+		}
+		r, ok := resolved[c.Name]
+		if !ok && len(kr.Status.ContainerStatuses) == len(kr.Spec.Containers) {
+			// An unnamed container is Knative's user-container.
+			r = kr.Status.ContainerStatuses[i].ImageDigest
+		}
+		d := revisionImageDigest(deployed(c.Image), c.Image, r)
+		if d == "" {
+			continue
+		}
+		if st.ImageDigest == "" {
+			st.ImageDigest = d // the first container's, as Cloud Run reports it
+		}
+		st.ContainerStatuses = append(st.ContainerStatuses, &runv1.ContainerStatus{Name: c.Name, ImageDigest: d})
+	}
+	return st
 }
 
 // fromV1Service reads a v1 Service as the v2 Service it describes, for v2's
