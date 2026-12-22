@@ -37,6 +37,12 @@ type haNode struct {
 	hangs int
 	// hanging is a connection to primary hanging.
 	hanging bool
+	// hangState is ROLE's state of a hanging connection: "connecting",
+	// unless set.
+	hangState string
+	// failReplicaOfAt fails the node's REPLICAOF of that number (1 the
+	// first), which then changes nothing.
+	failReplicaOfAt int
 }
 
 // haCluster runs the fake nodes, as a Provisioner and ReplicaSet.
@@ -129,6 +135,9 @@ func (d haData) ReplicaOf(_ context.Context, host string, _ int) error {
 		return errors.New("down")
 	}
 	n.replicaOfs++
+	if n.replicaOfs == n.failReplicaOfAt {
+		return errors.New("i/o timeout")
+	}
 	if host != "" && host == n.primary && n.hanging {
 		return nil
 	}
@@ -158,6 +167,25 @@ func (d haData) Replication(context.Context) (Replication, error) {
 		st.LinkDownSince = -1
 	}
 	return st, nil
+}
+
+// LinkState is ROLE's replica state: connecting (or hangState) while a
+// connection hangs.
+func (d haData) LinkState(context.Context) (string, error) {
+	n := d.node()
+	d.h.mu.Lock()
+	defer d.h.mu.Unlock()
+	switch {
+	case n.down:
+		return "", errors.New("down")
+	case n.primary == "":
+		return "", nil
+	case n.linkUp:
+		return "connected", nil
+	case n.hanging && n.hangState != "":
+		return n.hangState, nil
+	}
+	return "connecting", nil
 }
 
 func newHA(t *testing.T) (*Server, *haCluster) {
@@ -349,23 +377,111 @@ func TestStandardTierCreateConnectsAHangingReplicaAgain(t *testing.T) {
 	}
 }
 
-func TestStuckConnecting(t *testing.T) {
+// TestStandardTierCreateConnectsAConnectingReplicaAgainSoon (#3355): a
+// replica whose connection to the primary is unanswered (ROLE says
+// connecting) is connected again after connectAfter, not relinkAfter: a
+// create whose first connection hung took about 30 seconds on CI's main
+// run 50936363148, and the Go client's backed-off polling saw it only
+// after the test's minute.
+func TestStandardTierCreateConnectsAConnectingReplicaAgainSoon(t *testing.T) {
+	oldRelink, oldConnect := relinkAfter, connectAfter
+	relinkAfter, connectAfter = time.Hour, 50*time.Millisecond
+	t.Cleanup(func() { relinkAfter, connectAfter = oldRelink, oldConnect })
+	s, h := newHA(t)
+	srv := ServerName(haParent + "/instances/conn")
+	if _, err := h.Provision(context.Background(), Spec{Server: nodeServer(srv, 1)}); err != nil {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	h.nodes[nodeServer(srv, 1)].hangs = 1
+	h.mu.Unlock()
+	start := time.Now()
+	inst := createHA(t, s, "conn", &redispb.Instance{Tier: redispb.Instance_STANDARD_HA, MemorySizeGb: 1})
+	if inst.GetState() != redispb.Instance_READY {
+		t.Fatalf("state %s, want READY", inst.GetState())
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Fatalf("the create took %s", took)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n1 := h.nodes[nodeServer(srv, 1)]
+	if !n1.linkUp || n1.replicaOfs != 3 {
+		t.Fatalf("node 1: link up %v after %d REPLICAOFs; want linked after 3 (wire's, then NO ONE and REPLICAOF)", n1.linkUp, n1.replicaOfs)
+	}
+}
+
+// TestStandardTierCreateRepointsAReplicaLeftAPrimary (#3355): a relink
+// whose REPLICAOF NO ONE landed and whose REPLICAOF failed leaves the
+// node a primary; the wait asks it to replicate the primary again instead
+// of waiting out haWait.
+func TestStandardTierCreateRepointsAReplicaLeftAPrimary(t *testing.T) {
+	oldRelink, oldConnect := relinkAfter, connectAfter
+	relinkAfter, connectAfter = time.Hour, 50*time.Millisecond
+	t.Cleanup(func() { relinkAfter, connectAfter = oldRelink, oldConnect })
+	s, h := newHA(t)
+	srv := ServerName(haParent + "/instances/left")
+	if _, err := h.Provision(context.Background(), Spec{Server: nodeServer(srv, 1)}); err != nil {
+		t.Fatal(err)
+	}
+	h.mu.Lock()
+	// 1 is wire's REPLICAOF, which hangs; 2 and 3 the relink's NO ONE and
+	// REPLICAOF, which fails.
+	h.nodes[nodeServer(srv, 1)].hangs = 1
+	h.nodes[nodeServer(srv, 1)].failReplicaOfAt = 3
+	h.mu.Unlock()
+	inst := createHA(t, s, "left", &redispb.Instance{Tier: redispb.Instance_STANDARD_HA, MemorySizeGb: 1})
+	if inst.GetState() != redispb.Instance_READY {
+		t.Fatalf("state %s, want READY", inst.GetState())
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	n1 := h.nodes[nodeServer(srv, 1)]
+	if !n1.linkUp || n1.primary != nodeServer(srv, 0)+".svc" || n1.replicaOfs != 4 {
+		t.Fatalf("node 1: link up %v, replicates %q, %d REPLICAOFs; want linked to node 0 after 4", n1.linkUp, n1.primary, n1.replicaOfs)
+	}
+}
+
+func TestRelinkDue(t *testing.T) {
 	hung := Replication{LinkDownSince: -1}
+	connecting := Replication{LinkDownSince: -1, LinkState: "connecting"}
+	handshake := Replication{LinkDownSince: -1, LinkState: "handshake"}
 	for _, tc := range []struct {
-		what  string
-		st    Replication
-		asked time.Duration
-		want  bool
+		what              string
+		st                Replication
+		asked, connecting time.Duration
+		want              bool
 	}{
-		{"never synced, not syncing, past the bound", hung, relinkAfter, true},
-		{"within the bound", hung, relinkAfter - time.Second, false},
-		{"linked", Replication{LinkUp: true, LinkDownSince: -1}, time.Minute, false},
-		{"loading the primary's data", Replication{SyncInProgress: true, LinkDownSince: -1}, time.Minute, false},
-		{"synced before (data to keep)", Replication{LinkDownSince: 3}, time.Minute, false},
-		{"a primary", Replication{Primary: true, LinkDownSince: -1}, time.Minute, false},
+		{"never synced, not syncing, past the bound", hung, relinkAfter, 0, true},
+		{"within the bound", hung, relinkAfter - time.Second, 0, false},
+		{"connecting past connectAfter", connecting, connectAfter, connectAfter, true},
+		{"connecting, but not for connectAfter", connecting, 10 * time.Second, connectAfter - time.Millisecond, false},
+		{"in the handshake (the primary's sync delay)", handshake, 10 * time.Second, 0, false},
+		{"in the handshake past the bound", handshake, relinkAfter, 0, true},
+		{"linked", Replication{LinkUp: true, LinkDownSince: -1}, time.Minute, 0, false},
+		{"loading the primary's data", Replication{SyncInProgress: true, LinkDownSince: -1, LinkState: "sync"}, time.Minute, 0, false},
+		{"synced before (data to keep)", Replication{LinkDownSince: 3, LinkState: "connecting"}, time.Minute, time.Minute, false},
+		{"a primary", Replication{Primary: true, LinkDownSince: -1}, time.Minute, 0, false},
 	} {
-		if got := stuckConnecting(tc.st, tc.asked); got != tc.want {
-			t.Errorf("%s: stuckConnecting = %v, want %v", tc.what, got, tc.want)
+		if got := relinkDue(tc.st, tc.asked, tc.connecting); got != tc.want {
+			t.Errorf("%s: relinkDue = %v, want %v", tc.what, got, tc.want)
+		}
+	}
+}
+
+func TestRoleLinkState(t *testing.T) {
+	for _, tc := range []struct {
+		reply []any
+		want  string
+	}{
+		{[]any{"slave", "redis-x-n0.cloudburrow.svc.cluster.local", int64(6379), "connecting", int64(-1)}, "connecting"},
+		{[]any{"slave", "h", int64(6379), "handshake", int64(-1)}, "handshake"},
+		{[]any{"slave", "h", int64(6379), "connected", int64(14)}, "connected"},
+		{[]any{"master", int64(0), []any{}}, ""},
+		{nil, ""},
+	} {
+		if got := roleLinkState(tc.reply); got != tc.want {
+			t.Errorf("roleLinkState(%v) = %q, want %q", tc.reply, got, tc.want)
 		}
 	}
 }

@@ -258,6 +258,35 @@ func (v Valkey) Replication(ctx context.Context) (Replication, error) {
 	return parseReplication(raw), nil
 }
 
+// LinkState reads ROLE's replica state (linkStater): connecting while
+// its connection to the primary is unanswered, which INFO replication does
+// not tell from the handshake that follows (#3355).
+func (v Valkey) LinkState(ctx context.Context) (string, error) {
+	c, err := v.client()
+	if err != nil {
+		return "", err
+	}
+	defer c.Close()
+	reply, err := c.Do(ctx, "ROLE").Slice()
+	if err != nil {
+		return "", err
+	}
+	return roleLinkState(reply), nil
+}
+
+// roleLinkState is a ROLE reply's replica state: its fourth element, as
+// in [slave host port connecting -1]; "" for a primary's reply.
+func roleLinkState(reply []any) string {
+	if len(reply) < 4 {
+		return ""
+	}
+	if role, _ := reply[0].(string); role != "slave" && role != "replica" {
+		return ""
+	}
+	state, _ := reply[3].(string)
+	return state
+}
+
 func parseReplication(raw string) Replication {
 	f := map[string]string{}
 	for _, line := range strings.Split(raw, "\n") {
