@@ -32,7 +32,7 @@ func TestTerraformAuthWithoutEnforcementIsUnchanged(t *testing.T) {
 	for _, override := range []bool{false, true} {
 		a := terraformProviderBlock(cfg, "google", override, set)
 		b := terraformProviderBlockAuth(cfg, "google", override, set, terraformOwnerAuth)
-		if a != b || !strings.Contains(a, `access_token = "owner"`) {
+		if a != b || !strings.Contains(unaligned(a), `access_token = "owner"`) {
 			t.Fatalf("override=%v: block changed or lost the owner token:\n%s", override, a)
 		}
 	}
@@ -63,8 +63,8 @@ func TestTerraformEnforcedAuth(t *testing.T) {
 	}
 	done()
 	set, _ := terraformSettings(cfg)
-	block := terraformProviderBlockAuth(cfg, "google", true, set, a)
-	if !strings.Contains(block, `credentials  = "`+keyPath+`"`) || !strings.Contains(block, "access_token = null") || strings.Contains(block, `"owner"`) {
+	block := unaligned(terraformProviderBlockAuth(cfg, "google", true, set, a))
+	if !strings.Contains(block, `credentials = "`+keyPath+`"`) || !strings.Contains(block, "access_token = null") || strings.Contains(block, `"owner"`) {
 		t.Fatalf("override block with a key:\n%s", block)
 	}
 

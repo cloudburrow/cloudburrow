@@ -38,7 +38,7 @@ func TestTheWrapperUsesTheServicesARunningInstanceServes(t *testing.T) {
 	if err := runTerraform([]string{"--name", "only-bq", "--state-dir", dir, "--", "plan"}, &out, &strings.Builder{}); err != nil {
 		t.Fatalf("runTerraform = %v\n%s", err, out.String())
 	}
-	if !strings.Contains(out.String(), `big_query_custom_endpoint = "http://127.0.0.1:9744/bigquery/v2/"`) {
+	if !strings.Contains(unaligned(out.String()), `big_query_custom_endpoint = "http://127.0.0.1:9744/bigquery/v2/"`) {
 		t.Errorf("the provider file has no BigQuery endpoint at the instance's port:\n%s", out.String())
 	}
 	for _, attr := range []string{"pubsub_custom_endpoint", "cloud_tasks_custom_endpoint", "secret_manager_custom_endpoint"} {

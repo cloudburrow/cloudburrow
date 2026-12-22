@@ -18,6 +18,7 @@ func TestTerraformSetsSchedulerAndLogging(t *testing.T) {
 	cfg := config.Default()
 	cfg.Services = []config.Service{config.ServiceScheduler, config.ServiceLogging}
 	body, skipped := terraformProvider(cfg, false)
+	body = unaligned(body)
 	if slices.Contains(skipped, config.ServiceScheduler) {
 		t.Errorf("scheduler is named as left out: %v", skipped)
 	}

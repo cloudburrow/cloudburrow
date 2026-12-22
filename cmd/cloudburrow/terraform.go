@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/unserved"
@@ -588,21 +589,19 @@ func terraformProviderBlockAuth(cfg config.Config, name string, override bool, s
 	for _, a := range unserved.TerraformEndpoints(name == "google-beta") {
 		has[a] = true
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "provider %q {\n", name)
-	fmt.Fprintf(&b, "  project      = %q\n", cfg.DefaultProject())
+	attrs := []hclAttr{{name: "project", value: strconv.Quote(cfg.DefaultProject())}}
 	if auth.credentials != "" {
-		fmt.Fprintf(&b, "  credentials  = %q\n", auth.credentials)
+		attrs = append(attrs, hclAttr{name: "credentials", value: strconv.Quote(auth.credentials)})
 		if override {
 			// The provider refuses access_token alongside credentials.
-			b.WriteString("  access_token = null\n")
+			attrs = append(attrs, hclAttr{name: "access_token", value: "null"})
 		}
 	} else {
-		fmt.Fprintf(&b, "  access_token = %q\n", auth.accessToken)
+		attrs = append(attrs, hclAttr{name: "access_token", value: strconv.Quote(auth.accessToken)})
 		if override {
 			// An override merges into the module's own block, and the provider
 			// refuses credentials alongside access_token.
-			b.WriteString("  credentials  = null\n")
+			attrs = append(attrs, hclAttr{name: "credentials", value: "null"})
 		}
 	}
 	for _, e := range set {
@@ -611,16 +610,54 @@ func terraformProviderBlockAuth(cfg config.Config, name string, override bool, s
 			if beta, ok := terraformBetaPaths[e.attr]; ok && name == "google-beta" {
 				url = strings.TrimSuffix(url, beta[0]) + beta[1]
 			}
-			fmt.Fprintf(&b, "  %s = %q\n", e.attr, url)
+			attrs = append(attrs, hclAttr{name: e.attr, value: strconv.Quote(url)})
 		}
 	}
 	for _, r := range terraformRefusals(cfg, set) {
 		if has[r.attr] && unserved.TerraformNoEnv[r.attr] {
-			fmt.Fprintf(&b, "  %s = %q # not served here: refused locally (#1975)\n", r.attr, r.url)
+			attrs = append(attrs, hclAttr{name: r.attr, value: strconv.Quote(r.url), comment: "not served here: refused locally (#1975)"})
 		}
 	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "provider %q {\n", name)
+	writeHCLAttrs(&b, attrs)
 	b.WriteString("}\n")
 	return b.String()
+}
+
+// hclAttr is one `name = value # comment` line of a generated block.
+type hclAttr struct{ name, value, comment string }
+
+// writeHCLAttrs writes attrs, one run of consecutive lines in a block, in
+// `terraform fmt`'s canonical form (#3326), so `terraform fmt -check` never
+// reports a file the wrapper wrote: two-space indent, every "=" one column
+// past the longest name, and the trailing comments of each run of commented
+// lines aligned one column past the longest of those lines.
+func writeHCLAttrs(b *strings.Builder, attrs []hclAttr) {
+	width := 0
+	for _, a := range attrs {
+		width = max(width, utf8.RuneCountInString(a.name))
+	}
+	lines := make([]string, len(attrs))
+	for i, a := range attrs {
+		lines[i] = "  " + a.name + strings.Repeat(" ", width-utf8.RuneCountInString(a.name)) + " = " + a.value
+	}
+	for i := 0; i < len(attrs); {
+		if attrs[i].comment == "" {
+			i++
+			continue
+		}
+		j, col := i, 0
+		for ; j < len(attrs) && attrs[j].comment != ""; j++ {
+			col = max(col, utf8.RuneCountInString(lines[j]))
+		}
+		for ; i < j; i++ {
+			lines[i] += strings.Repeat(" ", col-utf8.RuneCountInString(lines[i])) + " # " + attrs[i].comment
+		}
+	}
+	for _, l := range lines {
+		b.WriteString(l + "\n")
+	}
 }
 
 // terraformRefusals are the local refusals (#1975) for every endpoint
@@ -829,6 +866,12 @@ func unpointed(dir string, families []unpointedPrefix) []string {
 // unpointed resource may still run them.
 var offlineSubcommands = map[string]bool{"init": true, "fmt": true, "validate": true, "version": true, "providers": true, "get": true}
 
+// providerlessSubcommands load no provider, so the wrapper writes no
+// provider file for them (#3326): `fmt` would report the wrapper's own file
+// (and, with -write, reformat it), and none of them reads one. Terraform
+// with no subcommand (`-version`, `-help`) is the same.
+var providerlessSubcommands = map[string]bool{"": true, "fmt": true, "version": true, "get": true, "login": true, "logout": true, "metadata": true}
+
 // subcommand is the first argument that is not a global flag.
 func subcommand(theirs []string) string {
 	for _, a := range theirs {
@@ -990,7 +1033,11 @@ func runTerraform(args []string, stdout, stderr io.Writer) error {
 		defer cleanup()
 		auth = a
 	}
-	files, skipped := terraformProviderFilesAuth(cfg, dir, auth)
+	var files map[string]string
+	var skipped []config.Service
+	if !providerlessSubcommands[subcommand(theirs)] {
+		files, skipped = terraformProviderFilesAuth(cfg, dir, auth)
+	}
 	for name := range files {
 		path := filepath.Join(dir, name)
 		if b, err := os.ReadFile(path); err == nil && !strings.HasPrefix(string(b), generatedMarker) {

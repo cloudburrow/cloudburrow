@@ -31,6 +31,7 @@ func TestTheTerraformProviderNeverPointsAtGoogle(t *testing.T) {
 			cfg := config.Default()
 			cfg.Services = services
 			body, skipped := terraformProvider(cfg, override)
+			body = unaligned(body)
 			if strings.Contains(body, "googleapis.com") || strings.Contains(body, "google.com") {
 				t.Fatalf("%v: a Google endpoint in\n%s", services, body)
 			}
@@ -54,7 +55,7 @@ func TestTheTerraformProviderNeverPointsAtGoogle(t *testing.T) {
 			if set+len(skipped) != rows+22 {
 				t.Errorf("%v: %d set and %d named as skipped, want every enabled service accounted for", services, set, len(skipped))
 			}
-			if override != strings.Contains(body, "credentials  = null") {
+			if override != strings.Contains(body, "credentials = null") {
 				t.Errorf("credentials is cleared only in an override (override=%v):\n%s", override, body)
 			}
 		}
@@ -62,10 +63,11 @@ func TestTheTerraformProviderNeverPointsAtGoogle(t *testing.T) {
 	cfg := config.Default()
 	cfg.Services = []config.Service{config.ServiceStorage, config.ServicePubSub}
 	body, _ := terraformProvider(cfg, false)
+	body = unaligned(body)
 	for _, want := range []string{
 		`storage_custom_endpoint = "http://127.0.0.1:9001/storage/v1/"`,
 		`pubsub_custom_endpoint = "http://127.0.0.1:9002/v1/"`,
-		`project      = "` + cfg.DefaultProject() + `"`,
+		`project = "` + cfg.DefaultProject() + `"`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("provider lacks %s:\n%s", want, body)
@@ -81,6 +83,7 @@ func TestTerraformGetsTheKubernetesEngineAPI(t *testing.T) {
 	cfg := config.Default()
 	cfg.Services = []config.Service{config.ServiceGKE}
 	body, skipped := terraformProvider(cfg, false)
+	body = unaligned(body)
 	if want := `container_custom_endpoint = "http://127.0.0.1:9030/v1/"`; !strings.Contains(body, want) {
 		t.Errorf("provider lacks %s:\n%s", want, body)
 	}
@@ -104,6 +107,7 @@ func TestTerraformComputeEndpointFollowsTheComputeService(t *testing.T) {
 		cfg := config.Default()
 		cfg.Services = tc.services
 		body, _ := terraformProvider(cfg, false)
+		body = unaligned(body)
 		if !strings.Contains(body, tc.want) || strings.Count(body, "compute_custom_endpoint") != 1 {
 			t.Errorf("%v: want %s once:\n%s", tc.services, tc.want, body)
 		}
@@ -291,6 +295,7 @@ resource "google_storage_bucket" "b" {}
 		t.Errorf("bigtableHost = %q", h)
 	}
 	body, _ := terraformProvider(all, false)
+	body = unaligned(body)
 	if !strings.Contains(body, `firestore_custom_endpoint = "http://127.0.0.1:9010/v1/"`) {
 		t.Errorf("provider lacks the Firestore endpoint:\n%s", body)
 	}
@@ -319,6 +324,7 @@ func TestTerraformGetsDocumentAI(t *testing.T) {
 	cfg.Services = []config.Service{config.ServiceRun}
 	cfg.Endpoints.LocalAI = 29650
 	body, _ := terraformProvider(cfg, false)
+	body = unaligned(body)
 	if !strings.Contains(body, `document_ai_custom_endpoint = "http://127.0.0.1:29650/v1/"`) {
 		t.Errorf("provider lacks Document AI:\n%s", body)
 	}
