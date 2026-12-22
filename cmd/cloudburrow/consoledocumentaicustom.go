@@ -859,7 +859,7 @@ func (p docAIProcessorsProvider) customAct(ctx context.Context, project string, 
 			if err != nil {
 				return err
 			}
-			_, err = op.Wait(ctx)
+			_, err = waitDocAI(ctx, op)
 			return err
 		})
 	case "import-documents":
@@ -897,7 +897,7 @@ func (p docAIProcessorsProvider) customAct(ctx context.Context, project string, 
 			if err != nil {
 				return err
 			}
-			_, err = op.Wait(ctx)
+			_, err = waitDocAI(ctx, op)
 			return err
 		})
 	case "add-field", "delete-fields", "edit-prompt":
@@ -932,7 +932,7 @@ func (p docAIProcessorsProvider) importDocuments(ctx context.Context, ds string,
 		if err != nil {
 			return err
 		}
-		_, werr := op.Wait(ctx)
+		_, werr := waitDocAI(ctx, op)
 		meta, _ := op.Metadata()
 		for _, st := range meta.GetIndividualImportStatuses() {
 			state := "Imported"
@@ -1088,7 +1088,7 @@ func (p docAIProcessorsProvider) trainVersion(ctx context.Context, project strin
 		if err != nil {
 			return err
 		}
-		r, err := op.Wait(ctx)
+		r, err := waitDocAI(ctx, op)
 		if err != nil {
 			return err
 		}
@@ -1132,7 +1132,7 @@ func (p docAIProcessorsProvider) evaluateVersion(ctx context.Context, project st
 		if err != nil {
 			return err
 		}
-		r, err := op.Wait(ctx)
+		r, err := waitDocAI(ctx, op)
 		ev = r.GetEvaluation()
 		return err
 	})
