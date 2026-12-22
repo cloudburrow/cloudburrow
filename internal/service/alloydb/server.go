@@ -52,6 +52,8 @@ import (
 
 	alloydbpb "cloud.google.com/go/alloydb/apiv1/alloydbpb"
 	longrunningpb "cloud.google.com/go/longrunning/autogen/longrunningpb"
+	spb "google.golang.org/genproto/googleapis/rpc/status"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/anypb"
@@ -513,14 +515,14 @@ func (s *Server) finishOp(name string, resp proto.Message, err error) {
 	}
 	op.Done = true
 	if err != nil {
-		op.Result = &longrunningpb.Operation_Error{Error: apierror.From(err).GRPCStatus().Proto()}
+		op.Result = &longrunningpb.Operation_Error{Error: opStatus(err)}
 	} else {
 		if resp == nil {
 			resp = &alloydbpb.OperationMetadata{}
 		}
 		a, e := anypb.New(resp)
 		if e != nil {
-			op.Result = &longrunningpb.Operation_Error{Error: apierror.From(e).GRPCStatus().Proto()}
+			op.Result = &longrunningpb.Operation_Error{Error: opStatus(e)}
 		} else {
 			op.Result = &longrunningpb.Operation_Response{Response: a}
 		}
@@ -529,6 +531,27 @@ func (s *Server) finishOp(name string, resp proto.Message, err error) {
 		s.logf("alloydb: saving the state: %v", e)
 	}
 }
+
+// opStatus is err as an operation's google.rpc.Status. A failure with no
+// status of its own (a server that did not start, a dump that failed) is
+// Internal, and says what failed, as Google's operation errors do, rather
+// than a bare "internal error" (#3331, as Database Migration Service's
+// jobs do since #2257); every other code keeps its message and details.
+func opStatus(err error) *spb.Status {
+	e := apierror.From(err)
+	st := e.GRPCStatus().Proto()
+	if e.Code == codes.Internal && e.Cause != nil {
+		if st.Message == internalMessage {
+			st.Message = e.Cause.Error()
+		} else {
+			st.Message += ": " + e.Cause.Error()
+		}
+	}
+	return st
+}
+
+// internalMessage is apierror.From's message for an error with no status.
+const internalMessage = "internal error"
 
 // replay is the operation an earlier request with requestID returned, so a
 // retried request is not applied twice (AIP-155); the caller holds mu.

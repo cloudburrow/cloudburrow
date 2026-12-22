@@ -4,8 +4,9 @@ description: >-
   alloydb-ext-images-<major> artifact the alloydb-ext-images action
   uploaded) and RDKit's libraries' image (the alloydb-rdkit artifact the
   alloydb-rdkit action uploaded, #2315), builds its PostGIS image over the
-  extensions image (#2310) and its plv8 and rdkit image over that (go run
-  ./tools/alloydbimages -stage postgis) and uploads them as the
+  extensions image (#2310), its plv8 and rdkit image over that and its
+  pgAudit image over that (#3331) (go run ./tools/alloydbimages -stage
+  postgis) and uploads them as the
   alloydb-images-<major> artifact, which the load-alloydb-images action
   loads in every part whose instance serves AlloyDB. The alloydb-images job
   of ci.yml and nightly-sql-ephemeral.yml runs it, a job a version, after

@@ -2,9 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
+	"google.golang.org/grpc/codes"
+
+	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
@@ -66,5 +70,78 @@ func TestAlloyDBPgAuditReleases2278(t *testing.T) {
 	}
 	if _, _, _, ok := components.AlloyDBPgAuditBuild("POSTGRES_9_6"); ok {
 		t.Error("POSTGRES_9_6 has no AlloyDB pgAudit")
+	}
+}
+
+// TestAlloyDBPgAuditPrebuilt3331: with CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES
+// (CI's AlloyDB parts) a server with alloydb.enable_pgaudit runs the
+// pgAudit image tools/alloydbimages builds over its version's plv8 and
+// rdkit image, loaded, never built at test time (#3331: main run
+// 50855942941's alloydbmetrics 7/8 built it, apk add found no packages,
+// and both pgAudit tests got a bare "internal error"); one not in Docker
+// fails the start with FailedPrecondition naming the variable, and each
+// start looks again. Without the variable a build that fails is
+// Unavailable, saying why, and the next start builds again.
+func TestAlloyDBPgAuditPrebuilt3331(t *testing.T) {
+	ext, _, _ := components.AlloyDBExtBuild("POSTGRES_16")
+	gis, _, _ := components.AlloyDBPostGISBuild("POSTGRES_16", ext)
+	rdkit, _ := components.AlloyDBRDKitBuild("")
+	chem, _, _ := components.AlloyDBPLV8RDKitBuild("POSTGRES_16", gis, rdkit)
+	want, _, _, _ := components.AlloyDBPgAuditBuildFrom("POSTGRES_16", chem)
+	spec := alloydb.ServerSpec{Server: "alloydb-a", Version: "POSTGRES_16", Flags: map[string]string{"alloydb.enable_pgaudit": "on"}}
+
+	e := newAlloyDBEngine(config.Config{}, nil)
+	e.prebuilt = true
+	e.ext = map[string]string{"POSTGRES_16": chem}
+	there := false
+	looked, loaded := []string{}, []string{}
+	e.prebuiltImage = func(_ context.Context, tag string) error {
+		looked = append(looked, tag)
+		if !there {
+			return alloyDBNotPrebuilt(tag)
+		}
+		return nil
+	}
+	e.loadImage = func(_ context.Context, tag string) error {
+		loaded = append(loaded, tag)
+		return nil
+	}
+	for i := 0; i < 2; i++ {
+		err := e.ensurePgAudit(context.Background(), spec)
+		if e := apierror.From(err); err == nil || e.Code != codes.FailedPrecondition || !strings.Contains(e.Message, alloyDBPrebuiltEnv) ||
+			!strings.Contains(e.Message, want) || !strings.Contains(e.Message, "POSTGRES_16") {
+			t.Errorf("not loaded, start %d: %v, want FailedPrecondition naming %s, the image and the version", i+1, err, alloyDBPrebuiltEnv)
+		}
+	}
+	if len(looked) != 2 || len(loaded) != 0 || e.pgauditImage("POSTGRES_16") != "" {
+		t.Errorf("not loaded: looked for %v, loaded %v, the server runs %q", looked, loaded, e.pgauditImage("POSTGRES_16"))
+	}
+	there = true
+	if err := e.ensurePgAudit(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	if looked[len(looked)-1] != want || len(loaded) != 1 || loaded[0] != want || e.pgauditImage("POSTGRES_16") != want {
+		t.Errorf("loaded: looked for %v, loaded %v, the server runs %q; want %s", looked, loaded, e.pgauditImage("POSTGRES_16"), want)
+	}
+	if b := e.backend(spec); b.Image != want || b.PullPolicy != "Never" {
+		t.Errorf("the server's image %s (%s), want %s", b.Image, b.PullPolicy, want)
+	}
+
+	// A developer's instance builds it; a build that fails is Unavailable.
+	e = newAlloyDBEngine(config.Config{}, nil)
+	builds := 0
+	e.buildPgAudit = func(context.Context, string) (string, error) {
+		builds++
+		return "", errors.New("docker build: exit status 1\nbuild-base (no such package)")
+	}
+	for i := 0; i < 2; i++ {
+		err := e.ensurePgAudit(context.Background(), spec)
+		if e := apierror.From(err); err == nil || e.Code != codes.Unavailable || !strings.Contains(e.Message, "POSTGRES_16") ||
+			!strings.Contains(e.Message, "build-base (no such package)") {
+			t.Errorf("a failed build, start %d: %v, want Unavailable saying why", i+1, err)
+		}
+	}
+	if builds != 2 {
+		t.Errorf("%d builds, want one a start", builds)
 	}
 }

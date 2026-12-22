@@ -417,3 +417,41 @@ func TestEveryAlloyDBWorkflowLoadsTheImages(t *testing.T) {
 		t.Error("scripts/verify-local.sh does not stop when AlloyDB's server images fail to build")
 	}
 }
+
+// TestAlloyDBImagesBuildPgAudit3331: tools/alloydbimages builds each
+// version's pgAudit image over its plv8 and rdkit image, as the CLI does
+// over the image its servers run, and saves it with the others, so CI's
+// AlloyDB parts (CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES) load it rather than
+// build it from Alpine's packages and pgAudit's GitHub release at test
+// time (#3331: main run 50855942941's alloydbmetrics 7/8 failed both
+// pgAudit tests when apk add found no packages); and the CLI, with the
+// variable set, looks for it in Docker instead of building it.
+func TestAlloyDBImagesBuildPgAudit3331(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "tools", "alloydbimages", "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool := string(raw)
+	for _, want := range []string{
+		"components.AlloyDBPgAuditBuildFrom(v, chem)",
+		"build(ctx, audit, args, components.PgAuditDockerfile)",
+		"tags = append(tags, gis, chem, audit)",
+	} {
+		if !strings.Contains(tool, want) {
+			t.Errorf("tools/alloydbimages does not contain %q: CI's AlloyDB parts would build the pgAudit image at test time", want)
+		}
+	}
+	raw, err = os.ReadFile(filepath.Join("..", "..", "cmd", "cloudburrow", "alloydb.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli := string(raw)
+	for _, want := range []string{
+		"if e.prebuilt {\n\t\t\t\treturn e.pgauditPrebuilt(ctx, version)",
+		"components.AlloyDBPgAuditBuildFrom(version, e.baseImage(version))",
+	} {
+		if !strings.Contains(cli, want) {
+			t.Errorf("cmd/cloudburrow/alloydb.go does not contain %q: with %s the CLI would build the pgAudit image", want, "CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES")
+		}
+	}
+}
