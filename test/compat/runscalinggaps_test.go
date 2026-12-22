@@ -31,7 +31,8 @@ func helloService(target string) *runpb.RevisionTemplate {
 }
 
 // twoRevisions creates id with a first revision, then a second one, and
-// returns their names and the service as it stands.
+// returns their revision IDs (a service names its latest revisions in full,
+// #3350; traffic names a revision by its ID).
 func twoRevisions(ctx context.Context, t *testing.T, h *Harness, c *run.ServicesClient, id string) (string, string) {
 	t.Helper()
 	name := runParent(h) + "/services/" + id
@@ -53,7 +54,7 @@ func twoRevisions(ctx context.Context, t *testing.T, h *Harness, c *run.Services
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
-	return first.GetLatestReadyRevision(), second.GetLatestReadyRevision()
+	return lastSegment(first.GetLatestReadyRevision()), lastSegment(second.GetLatestReadyRevision())
 }
 
 // updateScalingAndTraffic sets the service's scaling and traffic, masked.

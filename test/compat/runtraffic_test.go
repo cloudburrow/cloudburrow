@@ -48,7 +48,7 @@ func TestRunTrafficSplitAndTags(t *testing.T) {
 	if err != nil {
 		t.Fatalf("waiting for the service: %v", err)
 	}
-	firstRev := first.GetLatestReadyRevision()
+	firstRev := lastSegment(first.GetLatestReadyRevision()) // traffic names a revision by its ID (#3350)
 	if tr := first.GetTraffic(); len(tr) != 1 || tr[0].GetType() != runpb.TrafficTargetAllocationType_TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST || tr[0].GetPercent() != 100 {
 		t.Errorf("a new service's traffic = %v, want 100%% to LATEST", tr)
 	}
@@ -61,7 +61,7 @@ func TestRunTrafficSplitAndTags(t *testing.T) {
 	if err != nil {
 		t.Fatalf("waiting for the update: %v", err)
 	}
-	secondRev := second.GetLatestReadyRevision()
+	secondRev := lastSegment(second.GetLatestReadyRevision())
 	if firstRev == "" || secondRev == "" || firstRev == secondRev {
 		t.Fatalf("revisions %q and %q; want two distinct ready revisions", firstRev, secondRev)
 	}

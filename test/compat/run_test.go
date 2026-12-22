@@ -192,7 +192,7 @@ func TestRunRevisions(t *testing.T) {
 	if r.GetService() != name || r.GetGeneration() != 1 {
 		t.Errorf("revision service = %q, generation = %d; want %q, 1", r.GetService(), r.GetGeneration(), name)
 	}
-	if latest := svc.GetLatestReadyRevision(); latest != "" && !strings.HasSuffix(r.GetName(), "/revisions/"+latest) {
+	if latest := svc.GetLatestReadyRevision(); latest != "" && r.GetName() != latest {
 		t.Errorf("revision %s is not the service's latest ready revision %s", r.GetName(), latest)
 	}
 	if len(r.GetContainers()) != 1 || !strings.Contains(r.GetContainers()[0].GetImage(), "helloworld-go") {

@@ -246,13 +246,13 @@ func TestRunNamesPerProject(t *testing.T) {
 		t.Helper()
 		name := parents[side] + "/services/" + id
 		got, err := sc.GetService(ctx, &runpb.GetServiceRequest{Name: name})
-		if err != nil || got.GetName() != name || got.GetLabels()["side"] != side || !revRE.MatchString(got.GetLatestReadyRevision()) {
+		if err != nil || got.GetName() != name || got.GetLabels()["side"] != side || got.GetLatestReadyRevision() != name+"/revisions/"+lastSegment(got.GetLatestReadyRevision()) || !revRE.MatchString(lastSegment(got.GetLatestReadyRevision())) {
 			t.Fatalf("GetService in %s = %v, %v; want its own, revision %s-00001-xxx", parents[side], got, err, id)
 		}
 		if body, code := secretEnvGet(t, ingress(t), hostOf(t, got.GetUri())); code != http.StatusOK || !strings.Contains(body, "Hello service "+side) {
 			t.Errorf("GET %s = %d %q; want Hello service %s", got.GetUri(), code, body, side)
 		}
-		rev, err := rc.GetRevision(ctx, &runpb.GetRevisionRequest{Name: name + "/revisions/" + got.GetLatestReadyRevision()})
+		rev, err := rc.GetRevision(ctx, &runpb.GetRevisionRequest{Name: got.GetLatestReadyRevision()})
 		if err != nil || rev.GetService() != name || rev.GetGeneration() != 1 {
 			t.Errorf("GetRevision %s = %v, %v", got.GetLatestReadyRevision(), rev, err)
 		}

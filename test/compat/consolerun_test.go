@@ -162,8 +162,8 @@ func TestConsoleRunEditAndDeployNewRevision(t *testing.T) {
 		}
 		time.Sleep(3 * time.Second)
 	}
-	serving := got.GetLatestReadyRevision()
-	if serving == "" || serving == first.GetLatestReadyRevision() {
+	serving := lastSegment(got.GetLatestReadyRevision()) // the revision ID (#3350)
+	if serving == "" || serving == lastSegment(first.GetLatestReadyRevision()) {
 		t.Fatalf("serving revision after the edit = %q, before = %q: no new revision is serving",
 			serving, first.GetLatestReadyRevision())
 	}
@@ -236,7 +236,7 @@ func TestConsoleRunEditAndDeployNewRevision(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetService: %v", err)
 	}
-	if after.GetLatestReadyRevision() != serving {
+	if lastSegment(after.GetLatestReadyRevision()) != serving {
 		t.Errorf("serving revision after a failed rollout = %q, want %q still serving",
 			after.GetLatestReadyRevision(), serving)
 	}
@@ -244,7 +244,7 @@ func TestConsoleRunEditAndDeployNewRevision(t *testing.T) {
 	// Delete revision (#785): the first revision serves nothing now, so its
 	// row and its page offer the delete; the serving one offers none. The
 	// console's delete is NOT_FOUND through the official RevisionsClient.
-	old := first.GetLatestReadyRevision()
+	old := lastSegment(first.GetLatestReadyRevision())
 	svcPage := consoleDetailOf(t, addr, "run", project, id)
 	rowOffers := map[string]bool{}
 	for _, sec := range svcPage.Sections {

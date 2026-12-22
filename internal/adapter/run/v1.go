@@ -832,7 +832,7 @@ func toV1Service(svc *runpb.Service, k ksvc) *runv1.Service {
 		Spec:     &runv1.ServiceSpec{Template: toV1Template(svc), Traffic: toV1Traffic(svc.GetTraffic())},
 		Status: &runv1.ServiceStatus{
 			ObservedGeneration: svc.GetObservedGeneration(), Url: svc.GetUri(), Address: &runv1.Addressable{Url: svc.GetUri()},
-			LatestReadyRevisionName: svc.GetLatestReadyRevision(), LatestCreatedRevisionName: svc.GetLatestCreatedRevision(),
+			LatestReadyRevisionName: lastSegment(svc.GetLatestReadyRevision()), LatestCreatedRevisionName: lastSegment(svc.GetLatestCreatedRevision()),
 			Conditions: v1Conditions(k.Status.Conditions), Traffic: toV1TrafficStatus(svc),
 		},
 	}
@@ -855,7 +855,7 @@ func toV1Configuration(svc *runpb.Service, k ksvc) *runv1.Configuration {
 		Metadata: v1Meta(svc, k, "configurations"),
 		Spec:     &runv1.ConfigurationSpec{Template: toV1Template(svc)},
 		Status: &runv1.ConfigurationStatus{ObservedGeneration: svc.GetObservedGeneration(),
-			LatestReadyRevisionName: svc.GetLatestReadyRevision(), LatestCreatedRevisionName: svc.GetLatestCreatedRevision(),
+			LatestReadyRevisionName: lastSegment(svc.GetLatestReadyRevision()), LatestCreatedRevisionName: lastSegment(svc.GetLatestCreatedRevision()),
 			Conditions: v1Conditions(pick(k.Status.Conditions, "Ready", "ConfigurationsReady"))},
 	}
 }
