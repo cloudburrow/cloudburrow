@@ -156,6 +156,21 @@ func TestDrainEnd(t *testing.T) {
 	}
 }
 
+// TestDrainEndKeepsTheExitsClock (#3346): a queue-proxy exit at the very
+// time the stop began (the pod's JSON gives began as a wall-clock time
+// only; on macOS the wall clock ticks in microseconds, so the two often
+// tie) is the drain's end as the exit's own stamp, monotonic reading and
+// all, so the kill is timed on the clock that measures elapsed time.
+func TestDrainEndKeepsTheExitsClock(t *testing.T) {
+	exit := time.Now()
+	began := exit.Round(0) // the same instant, without a monotonic reading
+	cs := []NodeContainer{{ID: "q", Name: queueProxy, FinishedAt: exit}}
+	got, drained := drainEnd(cs, began, exit.Add(time.Minute))
+	if !drained || got != exit {
+		t.Errorf("drainEnd = %v, %v; want queue-proxy's exit %v, true", got, drained, exit)
+	}
+}
+
 // TestShutdownPodStopping: a pod is followed once it is being deleted on a
 // node; its stop began at its deletionTimestamp less its grace.
 func TestShutdownPodStopping(t *testing.T) {
@@ -194,8 +209,11 @@ func TestShutdownPodStopping(t *testing.T) {
 // twice killed twice.
 func TestInstanceShutdownKillsTenSecondsAfterTheDrain(t *testing.T) {
 	fastShutdown(t)
-	asked := time.Now()
+	// queue-proxy exits at the very time the stop began, as it often does
+	// on macOS's microsecond wall clock (#3346): the kill must still come
+	// shutdownKill after the exit in elapsed time.
 	drainedAt := time.Now()
+	asked := drainedAt
 	node := &fakeNode{pods: map[string][]NodeContainer{
 		"uid-live":      {{ID: "l1", Name: "user-container", Running: true}, {ID: "l2", Name: queueProxy, Running: true}},
 		"uid-in-flight": {{ID: "f1", Name: "user-container", Running: true}, {ID: "f2", Name: queueProxy, Running: true}},
