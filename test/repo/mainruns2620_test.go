@@ -62,8 +62,10 @@ func TestEgressCheckRunsOnlyAfterTheBlockStarted2620(t *testing.T) {
 // action's script, as a composite step runs it, with fetch-artifact.sh and
 // docker stubbed: the versions are fetched and loaded several at once (one
 // at a time took up to 122 s of a part's setup, #2620), every one is
-// loaded, one without an artifact is a warning, an unknown one a warning,
-// and a failed docker load fails the step.
+// loaded, and the step sets CLOUDBURROW_CLOUDSQL_ML_PREBUILT_IMAGES for the
+// rest of the job; one without an artifact, an unknown one and a failed
+// docker load each fail the step (#3342: the first two were warnings, and
+// the instance built the image at test time).
 func TestCloudSQLMLImagesLoadSideBySide2620(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("no bash")
@@ -134,6 +136,7 @@ fi
 		cmd.Env = append(os.Environ(),
 			"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 			"RUNNER_TEMP="+filepath.Join(work, "tmp"),
+			"GITHUB_ENV="+filepath.Join(work, "github-env"),
 			"STUB="+work,
 			"MAJORS="+majors,
 			"FAIL_LOAD="+failLoad,
@@ -141,10 +144,11 @@ fi
 		out, err := cmd.CombinedOutput()
 		loads, _ := os.ReadFile(filepath.Join(work, "loads"))
 		widths, _ := os.ReadFile(filepath.Join(work, "widths"))
-		return string(out) + "\nLOADS:\n" + string(loads) + "\nWIDTHS:\n" + string(widths), err
+		env, _ := os.ReadFile(filepath.Join(work, "github-env"))
+		return string(out) + "\nLOADS:\n" + string(loads) + "\nENV:\n" + string(env) + "\nWIDTHS:\n" + string(widths), err
 	}
 
-	out, err := run(t, "12 13 14 15 16 17 18 mysql-8.0 mysql-8.4 mysql-9.7 11", "")
+	out, err := run(t, "12 14 15 16 17 18 mysql-8.0 mysql-8.4 mysql-9.7", "")
 	if err != nil {
 		t.Fatalf("the step failed: %v\n%s", err, out)
 	}
@@ -153,11 +157,11 @@ fi
 			t.Errorf("%s was not loaded:\n%s", v, out)
 		}
 	}
-	if strings.Contains(out, "loaded tar of 13") || !strings.Contains(out, "::warning title=cloudsql-ml-images::no cloudsql-ml-13.tar") {
-		t.Errorf("13, which has no artifact, is not a warning:\n%s", out)
+	if !strings.Contains(out, "\nENV:\nCLOUDBURROW_CLOUDSQL_ML_PREBUILT_IMAGES=1\n") {
+		t.Errorf("the step does not set CLOUDBURROW_CLOUDSQL_ML_PREBUILT_IMAGES for the job (#3342):\n%s", out)
 	}
-	if !strings.Contains(out, "::warning title=cloudsql-ml-images::the part asked for 11") {
-		t.Errorf("11, which the job does not build, is not a warning:\n%s", out)
+	if strings.Contains(out, "::warning") {
+		t.Errorf("a warning:\n%s", out)
 	}
 	_, widths, _ := strings.Cut(out, "\nWIDTHS:\n")
 	most := 0
@@ -173,5 +177,14 @@ fi
 	out, err = run(t, "16 17 18", "17")
 	if err == nil || !strings.Contains(out, "docker load of cloudsql-ml-17.tar failed") {
 		t.Errorf("a failed docker load did not fail the step (%v):\n%s", err, out)
+	}
+	out, err = run(t, "12 13 14", "")
+	if err == nil || strings.Contains(out, "loaded tar of 13") ||
+		!strings.Contains(out, "::error title=cloudsql-ml-images::no cloudsql-ml-13.tar") || !strings.Contains(out, "CLOUDBURROW_CLOUDSQL_ML_PREBUILT_IMAGES") {
+		t.Errorf("13, which has no artifact, did not fail the step naming the variable (%v):\n%s", err, out)
+	}
+	out, err = run(t, "17 11", "")
+	if err == nil || !strings.Contains(out, "::error title=cloudsql-ml-images::the part asked for 11") {
+		t.Errorf("11, which the job does not build, did not fail the step (%v):\n%s", err, out)
 	}
 }

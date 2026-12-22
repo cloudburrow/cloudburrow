@@ -46,6 +46,16 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   50855942941's scale 6/9 killed the build at 60 s on a slow runner in
   `TestConsoleOnlinePredictionThroughTheConsoleAPI`. A developer's run still builds it, under the
   test images' 6-minute budget, and a failed build fails the test with its log (#3333).
+- A Cloud SQL server never starts without its Agent Platform integration image (`google_ml_integration`
+  on PostgreSQL 12+, `mysql.ml_embedding` and `mysql.ml_predict_row` on MySQL 8.0.36+): a build of
+  the image that fails fails the server's start, and the operation, with `UNAVAILABLE` and the
+  build's output (the next start builds again), where it was only logged and the server started
+  without the extension, whose `CREATE EXTENSION` then answered "not available"; under the new
+  `CLOUDBURROW_CLOUDSQL_ML_PREBUILT_IMAGES` an image not loaded is `FAILED_PRECONDITION` naming the
+  variable. CI's Cloud SQL parts set it when they load the `cloudsql-ml-images` job's images, and a
+  version's artifact missing now fails the load step instead of a warning and a build at test time;
+  `compat_part_cloudsql_majors` no longer misses the versions a test names after a raw string's
+  column-0 `}` (#3342).
 - An AlloyDB server never starts without `google_ml_integration`, which Google ships on every
   instance: a build of its image that fails fails the server's start, and the operation, with
   `UNAVAILABLE` and the build's output (the next start builds again), where it was only logged and the

@@ -57,13 +57,21 @@ type cloudSQLML struct {
 	// after the gateway starts; nil serves neither.
 	localAI func() string
 	secrets *secretsService
-	// images and failed are keyed by mlKey: a version's, or one of its
-	// older releases' (#2432).
+	// images is keyed by mlKey: a version's, or one of its older
+	// releases' (#2432). An image that could not be had is not
+	// remembered: the next start tries again (#3342).
 	images map[string]string
-	failed map[string]bool
 	// build makes the image of a version's maintenance version mv ("" for
 	// its newest) (cloudSQLMLImage); tests replace it.
 	build func(ctx context.Context, version, mv string) (string, error)
+	// prebuilt (cloudSQLMLPrebuiltEnv, #3342) makes the instance use each
+	// version's newest release's image as tools/cloudsqlmlimages built it,
+	// never building it; there reports whether such an image is in this
+	// machine's Docker and load loads it into the cluster (nil: Docker
+	// and the cluster's; tests replace them).
+	prebuilt bool
+	there    func(ctx context.Context, tag string) error
+	load     func(ctx context.Context, tag string) error
 
 	srv  *http.Server
 	addr string
@@ -83,7 +91,7 @@ func cloudSQLMLToken(cfg config.Config) string {
 // had before when it is free, so a server's arguments do not change from
 // one `up` to the next.
 func startCloudSQLML(cfg config.Config, logw io.Writer) (*cloudSQLML, error) {
-	g := &cloudSQLML{cfg: cfg, logw: logw, servers: map[string]bool{}, images: map[string]string{}, failed: map[string]bool{}}
+	g := &cloudSQLML{cfg: cfg, logw: logw, servers: map[string]bool{}, images: map[string]string{}, prebuilt: cloudSQLMLPrebuiltFromEnv()}
 	portFile := filepath.Join(cfg.InstanceDir(), "cloudsql-ml-port")
 	var lis net.Listener
 	if b, err := os.ReadFile(portFile); err == nil {
@@ -169,50 +177,131 @@ func (g *cloudSQLML) known(server string) bool {
 // ensure builds and loads spec's image when spec runs it (wants), once
 // per version: every PostgreSQL 12+ server (#2556) and every MySQL
 // 8.0.36+ server (#2732), with the setting or without, whose image is
-// used already built when the instance finds it in Docker (a CI part
-// loads the cloudsql-ml-images job's). A build that
-// fails leaves the server on its image without the extension, and says
-// why: the instance works, and CREATE EXTENSION google_ml_integration
-// answers that it is not available.
-func (g *cloudSQLML) ensure(ctx context.Context, spec sqladmin.Spec) {
+// used already built when the instance finds it in Docker.
+//
+// Google's extensions page lists google_ml_integration on every PostgreSQL
+// 12+ instance, and mysql.ml_embedding and mysql.ml_predict_row are on
+// every MySQL 8.0.36+ one (#2429, #2454),
+// so a server never starts without them: an image that cannot be had
+// fails the server's start, and the operation that started it, with a
+// status that says why (#3342). Until #3342 a failed build was only
+// logged and the server started on its image without the extension,
+// whose CREATE EXTENSION then answered "not available", naming no cause.
+// With g.prebuilt (cloudSQLMLPrebuiltEnv) a version's newest release's
+// image is never built: it must be in this machine's Docker already, as
+// CI's Cloud SQL parts load it from the cloudsql-ml-images job's
+// artifacts (tools/cloudsqlmlimages), and one not there is
+// FAILED_PRECONDITION naming the variable. Otherwise (and for an older
+// release's image, #2432, which CI does not build ahead) a build that
+// fails is UNAVAILABLE with the build's output, and the next start
+// builds again.
+func (g *cloudSQLML) ensure(ctx context.Context, spec sqladmin.Spec) error {
 	if g == nil || !g.wants(spec) {
-		return
+		return nil
 	}
 	g.buildMu.Lock()
 	defer g.buildMu.Unlock()
 	v, mv := spec.DatabaseVersion, mlRelease(spec)
 	key := mlKey(spec)
 	g.mu.Lock()
-	done := g.images[key] != "" || g.failed[key]
+	done := g.images[key] != ""
 	g.mu.Unlock()
 	if done {
-		return
+		return nil
 	}
-	build := g.build
-	if build == nil {
-		build = func(ctx context.Context, version, mv string) (string, error) {
-			return cloudSQLMLImage(ctx, g.cfg, version, mv)
+	what := "google_ml_integration"
+	if spec.MySQL() {
+		what = "the Agent Platform integration (mysql.ml_embedding, mysql.ml_predict_row)"
+	}
+	var img string
+	var err error
+	prebuilt := g.prebuilt && mv == ""
+	if prebuilt {
+		img, err = g.prebuiltImage(ctx, v)
+	} else {
+		build := g.build
+		if build == nil {
+			build = func(ctx context.Context, version, mv string) (string, error) {
+				return cloudSQLMLImage(ctx, g.cfg, version, mv)
+			}
 		}
+		img, err = build(ctx, v, mv)
 	}
-	img, err := build(ctx, v, mv)
 	if err != nil {
 		if g.logw != nil {
-			fmt.Fprintf(g.logw, "cloudsql: google_ml_integration is not available on %s servers: its image: %v\n", v, err)
+			fmt.Fprintf(g.logw, "cloudsql: %s: the image of %s: %v\n", what, v, err)
 		}
-		if ctx.Err() != nil {
-			// The build was cut off with the call that started it (an
-			// operation's deadline, #2545): the next server of the
-			// version builds it again, not without its image for good.
-			return
+		if prebuilt {
+			return sqladmin.Errorf(http.StatusPreconditionFailed, "%s: the image of %s: %v", what, v, err)
 		}
-		g.mu.Lock()
-		g.failed[key] = true
-		g.mu.Unlock()
-		return
+		// Not remembered: the next start builds it again, as one cut off
+		// with the call that started it (an operation's deadline, #2545)
+		// always was.
+		return sqladmin.Errorf(http.StatusServiceUnavailable,
+			"%s: the image of %s could not be built (the next start builds it again): %v", what, v, err)
 	}
 	g.mu.Lock()
 	g.images[key] = img
 	g.mu.Unlock()
+	return nil
+}
+
+// prebuiltImage is version's newest release's image, as
+// tools/cloudsqlmlimages builds it, when it is in this machine's Docker,
+// loaded into the cluster; an image not there is an error naming
+// cloudSQLMLPrebuiltEnv, never a build (#3342).
+func (g *cloudSQLML) prebuiltImage(ctx context.Context, version string) (string, error) {
+	tag, _, _, ok := cloudSQLMLBuildOf(version, "")
+	if !ok {
+		return "", fmt.Errorf("no Agent Platform integration image for %s", version)
+	}
+	there := g.there
+	if there == nil {
+		there = func(ctx context.Context, tag string) error {
+			err := dockergc.Reference(ctx, vmDocker, g.cfg.Name, tag)
+			if errors.Is(err, dockergc.ErrNoImage) {
+				return cloudSQLMLNotPrebuilt(tag)
+			}
+			return err
+		}
+	}
+	if err := there(ctx, tag); err != nil {
+		return "", err
+	}
+	load := g.load
+	if load == nil {
+		load = func(ctx context.Context, tag string) error {
+			loader := &images.Loader{ClusterName: g.cfg.ClusterName(), Runner: images.ExecRunner{}}
+			return loader.Load(ctx, tag, g.cfg.KubeconfigPath())
+		}
+	}
+	if err := load(ctx, tag); err != nil {
+		return "", fmt.Errorf("loading %s into the cluster: %w", tag, err)
+	}
+	return tag, nil
+}
+
+// cloudSQLMLPrebuiltEnv, set to anything but "" or "0", makes an instance
+// use the Cloud SQL ML images (each version's newest release's) already
+// in this machine's Docker and never build one: a server whose image is
+// not there fails its start with FAILED_PRECONDITION naming the variable
+// (#3342). CI's Cloud SQL parts set it when they load the cloudsql-ml-images
+// job's images (.github/actions/load-cloudsql-ml-images), so no part
+// fetches the images' packages and compiles them at test time.
+const cloudSQLMLPrebuiltEnv = "CLOUDBURROW_CLOUDSQL_ML_PREBUILT_IMAGES"
+
+// cloudSQLMLPrebuiltFromEnv reports whether cloudSQLMLPrebuiltEnv is set.
+func cloudSQLMLPrebuiltFromEnv() bool {
+	v := strings.TrimSpace(os.Getenv(cloudSQLMLPrebuiltEnv))
+	return v != "" && v != "0"
+}
+
+// cloudSQLMLNotPrebuilt is the error for tag, a prebuilt image not in
+// this machine's Docker.
+func cloudSQLMLNotPrebuilt(tag string) error {
+	return fmt.Errorf("%s is not in this machine's Docker, and %s is set, so it is not built: load it first "+
+		"(CI's Cloud SQL parts load the versions scripts/compat-shards.sh's compat_part_cloudsql_majors names for their tests)",
+		tag, cloudSQLMLPrebuiltEnv)
 }
 
 // with runs b, spec's server, from its google_ml_integration image with
@@ -277,7 +366,7 @@ func mlRelease(spec sqladmin.Spec) string {
 	return mv
 }
 
-// mlKey is spec's image's key in images and failed: its version, with
+// mlKey is spec's image's key in images: its version, with
 // its release when that is an older one (mlRelease).
 func mlKey(spec sqladmin.Spec) string {
 	if mv := mlRelease(spec); mv != "" {
@@ -291,15 +380,9 @@ func mlKey(spec sqladmin.Spec) string {
 // the instance (whose stop or delete removes it, #2152), unless it is
 // built, and loads it.
 func cloudSQLMLImage(ctx context.Context, cfg config.Config, version, mv string) (string, error) {
-	tag, args, ok := components.CloudSQLMLBuildRelease(version, mv)
-	buildContext := components.CloudSQLMLContext
+	tag, args, buildContext, ok := cloudSQLMLBuildOf(version, mv)
 	if !ok {
-		// MySQL's (#2428).
-		tag, args, ok = components.CloudSQLMySQLMLBuildRelease(version, mv)
-		buildContext = components.CloudSQLMySQLMLContext
-	}
-	if !ok {
-		return "", fmt.Errorf("no Vertex AI integration image for %s", version)
+		return "", fmt.Errorf("no Agent Platform integration image for %s", version)
 	}
 	loader := &images.Loader{ClusterName: cfg.ClusterName(), Runner: images.ExecRunner{}}
 	// The instance references the image, built or not, so another
@@ -330,6 +413,19 @@ func cloudSQLMLImage(ctx context.Context, cfg config.Config, version, mv string)
 		return "", err
 	}
 	return tag, nil
+}
+
+// cloudSQLMLBuildOf is the tag, build arguments and build context of the
+// image of version's maintenance version mv ("" for its newest):
+// PostgreSQL's google_ml_integration image, or MySQL's (#2428).
+func cloudSQLMLBuildOf(version, mv string) (tag string, args []string, buildContext func() ([]byte, error), ok bool) {
+	if tag, args, ok = components.CloudSQLMLBuildRelease(version, mv); ok {
+		return tag, args, components.CloudSQLMLContext, true
+	}
+	if tag, args, ok = components.CloudSQLMySQLMLBuildRelease(version, mv); ok {
+		return tag, args, components.CloudSQLMySQLMLContext, true
+	}
+	return "", nil, nil, false
 }
 
 // wants reports whether spec's server runs the integration's image: with
