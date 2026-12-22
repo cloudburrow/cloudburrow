@@ -278,7 +278,7 @@ func checkAlloyDBImagesWorkflow(t *testing.T, file, consumer string, loadMajors 
 	if !regexp.MustCompile(`alloydb_majors=\$\(compat_part_alloydb_majors "\$d/[a-z-]+"\)`).MatchString(compat) || !strings.Contains(compat, `echo "alloydb_majors=$alloydb_majors"`) {
 		t.Errorf("%s's %s part step does not set steps.part.outputs.alloydb_majors from compat_part_alloydb_majors over the part's items", file, consumer)
 	}
-	if !regexp.MustCompile(`- name: Load AlloyDB's server images\n\s+if: steps\.part\.outputs\.alloydb == 'true'\n\s+uses: \./\.github/actions/load-alloydb-images\n\s+with:\n\s+majors: \$\{\{ steps\.part\.outputs\.alloydb_majors \}\}\n`).MatchString(compat) {
+	if !regexp.MustCompile(`- name: Load AlloyDB's server images\n\s+if: steps\.part\.outputs\.alloydb == 'true'(?: && env\.COMPAT_REFUSED != '1')?\n\s+uses: \./\.github/actions/load-alloydb-images\n\s+with:\n\s+majors: \$\{\{ steps\.part\.outputs\.alloydb_majors \}\}\n`).MatchString(compat) {
 		t.Errorf("%s's %s parts do not load the AlloyDB images (.github/actions/load-alloydb-images) of the part's versions (steps.part.outputs.alloydb_majors), gated on steps.part.outputs.alloydb (every part whose instance serves AlloyDB)", file, consumer)
 	}
 	if regexp.MustCompile(`(?s)- name: Load AlloyDB's server images\n(?:\s+[a-z-]+: [^\n]*\n)*?\s+continue-on-error`).MatchString(compat) {

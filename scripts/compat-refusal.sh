@@ -6,8 +6,12 @@
 # its tests less time than they are planned at refuses to start them ("setup
 # ran long"). A slow runner's network and disk did that, not the code under
 # test, so a part refused before any test of its job started is run once
-# more, on a new runner, by the compat-retry job. Nothing else is retried: a
-# part in which any test started, or the retry itself, still fails.
+# more, on a new runner, by the compat-retry job. So is one whose setup
+# could not download an artifact of the run (download-failed, #3364: main
+# run 51009628246's run 4/31 lost a range of compat-tools-image to setup's
+# deadline, failed its setup, and was not retried, so its 92 tests ran
+# nowhere). Nothing else is retried: a part in which any test started, or
+# the retry itself, still fails.
 #
 #   compat-refusal.sh refuse <message>
 #       At a "setup ran long" gate, in the part's workspace (SHARD, PART,
@@ -18,6 +22,16 @@
 #       later test steps skip, and its compat-refused-<shard>-<part>
 #       artifact asks for the retry. Otherwise it prints the ::error and
 #       fails.
+#   compat-refusal.sh download-failed
+#       In a setup step whose artifact download failed (#3364): when
+#       .github/scripts/fetch-artifact.sh noted, in FETCH_ARTIFACT_FAILED,
+#       an artifact it could not list or download (an API call, a range or
+#       a digest that failed, or setup's deadline that ran out: a new
+#       runner's network may well get it), refuses as refuse does, naming
+#       them, and succeeds when the part is to be retried, so the step
+#       passes and the part's later steps skip. Otherwise (no such note: the
+#       step failed on something else, or an artifact that does not exist)
+#       it fails, and so does the step.
 #   compat-refusal.sh tests-ran <dir> [<maxdepth>]
 #       Prints the first *.log under <dir> with a test's start or result
 #       line, and succeeds only if there is one.
@@ -69,6 +83,18 @@ refuse() {
   echo "::warning title=setup ran long; part retried::$msg No test had started in this job, so the compat-retry job runs this part once more on a new runner, as \"official SDK compatibility retry ($SHARD $PART/$PARTS)\" (#2902)."
 }
 
+download_failed() {
+  f=${FETCH_ARTIFACT_FAILED:-}
+  if [ -z "$f" ] || [ ! -s "$f" ]; then
+    echo "compat-refusal.sh: the step failed, and fetch-artifact.sh noted no download it could not finish (FETCH_ARTIFACT_FAILED${f:+ $f} has none), so the part is not refused and retried: the lines above say why it failed"
+    return 1
+  fi
+  # Each artifact once, with its first reason.
+  what=$(awk -F '\t' 'NF >= 1 && $1 != "" && !seen[$1]++ { printf "%s%s (%s)", (n++ ? ", " : ""), $1, $2 }' "$f")
+  now=$(date +%s)
+  refuse "setup took $((now - ${JOB_START:-$now})) s and a download failed: $what (the fetch-artifact.sh lines above). The tests were not started."
+}
+
 matrix() {
   dir=$1 out=$2
   rows=$(mktemp)
@@ -113,13 +139,17 @@ retried() {
   return 0
 }
 
-[ $# -ge 1 ] || { echo "usage: compat-refusal.sh refuse|tests-ran|matrix|retried ..." >&2; exit 2; }
+[ $# -ge 1 ] || { echo "usage: compat-refusal.sh refuse|download-failed|tests-ran|matrix|retried ..." >&2; exit 2; }
 cmd=$1
 shift
 case "$cmd" in
   refuse)
     [ $# -eq 1 ] || { echo "usage: compat-refusal.sh refuse <message>" >&2; exit 2; }
     refuse "$1"
+    ;;
+  download-failed)
+    [ $# -eq 0 ] || { echo "usage: compat-refusal.sh download-failed" >&2; exit 2; }
+    download_failed
     ;;
   tests-ran)
     [ $# -ge 1 ] && [ $# -le 2 ] || { echo "usage: compat-refusal.sh tests-ran <dir> [<maxdepth>]" >&2; exit 2; }

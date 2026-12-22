@@ -36,10 +36,19 @@
 # GH_TOKEN (actions: read); and curl, jq, unzip and sha256sum. An artifact comes in chunks of
 # FETCH_CHUNK_MB (32) MB, FETCH_STREAMS (16) at once; a chunk on its way
 # over FETCH_HEDGE_SECONDS (20) when no stream has another to take is
-# requested again, and the first whole copy wins (fetch, worker). With
+# requested again, on a new connection, and again each FETCH_HEDGE_SECONDS
+# its newest copy has been on its way, up to FETCH_HEDGES (5) more copies,
+# and the first whole copy wins (fetch, worker). With
 # FETCH_ARTIFACT_LOG, a line
 # "<artifact>\t<seconds>" is appended there for each artifact, which the
-# compat job's setup check names when setup ran long.
+# compat job's setup check names when setup ran long. With
+# FETCH_ARTIFACT_FAILED, a line "<artifact>\t<why>" is appended there for
+# each artifact of this run that could not be listed or downloaded (an
+# API call that failed, a range that failed, a digest that did not match:
+# what a new runner may well get), never for one that does not exist; the
+# compat job's setup refuses its tests on it, and the part is retried
+# (scripts/compat-refusal.sh download-failed, #3364). Not with --from-main,
+# whose artifacts are optional.
 #
 # In a job that ran .github/actions/results-token first
 # (FETCH_RESULTS_TOKEN_FILE set), the run's artifacts are listed, and their
@@ -107,6 +116,7 @@ api=${GITHUB_API_URL:-https://api.github.com}/repos/$GITHUB_REPOSITORY
 api_secs=${FETCH_API_SECONDS:-30}
 stall=${FETCH_STALL_SECONDS:-60}
 hedge=${FETCH_HEDGE_SECONDS:-20}
+hedges=${FETCH_HEDGES:-5}
 # The API calls, and the waits for GitHub's rate limit, are gh-api.sh's.
 # shellcheck source=.github/scripts/gh-api.sh
 . "$(dirname "${BASH_SOURCE[0]}")/gh-api.sh"
@@ -123,6 +133,16 @@ trap 'for w in $works; do [ ! -d "$w" ] || { stop "$w"; clean "$w"; }; done' EXI
 
 # left: the seconds left of the invocation's bound.
 left() { gh_api_left; }
+
+# failed <artifact> <why>: notes, in FETCH_ARTIFACT_FAILED, that an
+# artifact of this run could not be listed or downloaded (#3364): the
+# compat job's setup then refuses its tests and its part is retried on a
+# new runner (scripts/compat-refusal.sh download-failed). One short line,
+# appended at once, so parallel invocations' lines do not mix.
+failed() {
+  [ -n "${FETCH_ARTIFACT_FAILED:-}" ] && [ "$from_main" = 0 ] || return 0
+  printf '%s\t%s\n' "$1" "$(printf '%s' "$2" | tr '\t\n' '  ')" >>"$FETCH_ARTIFACT_FAILED" || true
+}
 
 # call <what> <curl args>...: one bounded API call's output, tried 4 times,
 # and up to 10 when it is GitHub's rate limit, each after the wait the
@@ -403,14 +423,20 @@ claim() { (set -C && date +%s >"$1") 2>/dev/null; }
 
 # worker <work> <url> <size> <chunk> <n> <name> <number>: takes the next
 # chunk no other worker has taken (claim) until none is left, then
-# re-requests the chunk that has been on its way longest, when that is
-# over FETCH_HEDGE_SECONDS (20): one copy of each chunk is enough, so a
-# chunk whose connection crawls ends with the faster copy (main run
-# 49089741994's instance-images-memorystore had 1482 of its 1836 MB at
-# 96 s, and the last 350 MB took 327 s more). A re-request is one try, and
-# its failure fails nothing while the first copy goes on.
+# re-requests the chunk that has been on its way longest, when its newest
+# copy has been on its way over FETCH_HEDGE_SECONDS (20): one copy of each
+# chunk is enough, so a chunk whose connection crawls ends with the faster
+# copy (main run 49089741994's instance-images-memorystore had 1482 of its
+# 1836 MB at 96 s, and the last 350 MB took 327 s more). A re-request is
+# one try on a new connection, and its failure fails nothing while the
+# other copies go on. A chunk is requested again each FETCH_HEDGE_SECONDS
+# until it is whole, up to FETCH_HEDGES (5) times (kh<chunk>.<n>, each
+# holding the time it was claimed): one re-request was all there was
+# before, and main run 51009628246's run 4/31 (#3364) had both copies of
+# compat-tools-image's first range crawl at 250 KB/s, over the 1 KB/s a
+# stall is, until setup's deadline, 416 of its 450 MB there in 31 s.
 worker() {
-  local work=$1 url=$2 size=$3 chunk=$4 n=$5 name=$6 me=$7 i first last f t now pick age best due
+  local work=$1 url=$2 size=$3 chunk=$4 n=$5 name=$6 me=$7 i k first last f t now pick pickk age best due newest copies
   for ((i = 0; i < n; i++)); do
     [ ! -e "$work/failed" ] || return 1
     claim "$work/k$i" || continue
@@ -420,10 +446,10 @@ worker() {
     range "$url" "$first" "$last" "$work/c$i" "$name" 6 "p$me" || { : >"$work/failed"; return 1; }
   done
   while [ ! -e "$work/failed" ]; do
-    now=$(date +%s) pick="" best=-1 due=0
+    now=$(date +%s) pick="" pickk="" best=-1 due=0
     for ((i = 0; i < n; i++)); do
       f=$work/c$i
-      [ ! -f "$f" ] && [ ! -e "$work/kh$i" ] || continue
+      [ ! -f "$f" ] || continue
       # On its way: the worker that claimed it may not have stamped its
       # start yet (between the claim's open and its date), and it is due,
       # or this worker would return and never request it again.
@@ -431,15 +457,28 @@ worker() {
       t=""
       [ ! -f "$work/k$i" ] || read -r t <"$work/k$i" || true
       case $t in '' | *[!0-9]*) continue ;; esac
+      # Its newest copy's start: a re-request claimed but not yet stamped
+      # is new.
+      newest=$t copies=0
+      for ((k = 1; k <= hedges; k++)); do
+        [ -f "$work/kh$i.$k" ] || break
+        copies=$k
+        f=""
+        read -r f <"$work/kh$i.$k" || true
+        case $f in '' | *[!0-9]*) newest=$now ;; *) [ "$f" -le "$newest" ] || newest=$f ;; esac
+      done
+      [ "$copies" -lt "$hedges" ] || continue
       age=$((now - t))
-      if [ "$age" -ge "$hedge" ] && [ "$age" -gt "$best" ]; then pick=$i best=$age; fi
+      if [ $((now - newest)) -ge "$hedge" ] && [ "$age" -gt "$best" ]; then pick=$i pickk=$((copies + 1)) best=$age; fi
     done
+    # Nothing on its way: done. Every chunk on its way already has all its
+    # re-requests: the copies running end it.
     [ "$due" = 1 ] || return 0
-    if [ -n "$pick" ] && claim "$work/kh$pick"; then
+    if [ -n "$pick" ] && claim "$work/kh$pick.$pickk"; then
       first=$((pick * chunk))
       last=$((first + chunk - 1))
       [ "$last" -lt "$size" ] || last=$((size - 1))
-      echo "fetch-artifact.sh: $name: range $first-$last: on its way for $best s; requesting it again" >&2
+      echo "fetch-artifact.sh: $name: range $first-$last: on its way for $best s; requesting it again ($pickk of $hedges)" >&2
       range "$url" "$first" "$last" "$work/c$pick" "$name" 1 "h$me" || true
       continue
     fi
@@ -458,10 +497,10 @@ fetch() {
     # asks for it.
     [ -n "$job" ] || { echo "::error title=fetch-artifact.sh::$name: the results service named no job that uploaded it" >&2; return 1; }
     req=$(jq -cn --arg r "$FETCH_RESULTS_RUN" --arg j "$job" --arg n "$name" '{workflow_run_backend_id: $r, workflow_job_run_backend_id: $j, name: $n}')
-    url=$(rpc "the download URL of $name" GetSignedArtifactURL "$req" | jq -r '.signed_url // .signedUrl // empty') || return 1
+    url=$(rpc "the download URL of $name" GetSignedArtifactURL "$req" | jq -r '.signed_url // .signedUrl // empty') || { failed "$name" "its download URL could not be had"; return 1; }
   else
     # The API answers with a redirect to the blob's short-lived signed URL.
-    url=$(call "the download URL of $name" -o /dev/null -w '%{redirect_url}' "$api/actions/artifacts/$id/zip") || return 1
+    url=$(call "the download URL of $name" -o /dev/null -w '%{redirect_url}' "$api/actions/artifacts/$id/zip") || { failed "$name" "its download URL could not be had"; return 1; }
   fi
   [ -n "$url" ] || { echo "::error title=fetch-artifact.sh::$name: the GitHub API gave no download URL" >&2; return 1; }
   root=$(workroot "$size")
@@ -500,6 +539,7 @@ fetch() {
   for ((i = 0; i < n; i++)); do [ -f "$work/c$i" ] || ok=0; done
   if [ "$ok" != 1 ]; then
     echo "::error title=fetch-artifact.sh::$name ($(mb "$size") MB): $(mb "$(held "$work")") MB came, and a range of it failed (under 1 KB/s for $stall s, an error, or $bound; the lines above say which) after $(( $(date +%s) - start )) s" >&2
+    failed "$name" "$(mb "$(held "$work")") of $(mb "$size") MB came in $(( $(date +%s) - start )) s, and a range failed"
     clean "$work"
     [ -z "${FETCH_ARTIFACT_LOG:-}" ] || printf '%s\t%s\n' "$name" "$(( $(date +%s) - start ))" >>"$FETCH_ARTIFACT_LOG"
     return 1
@@ -514,7 +554,7 @@ fetch() {
   if [ -n "$digest" ]; then
     digest=sha256:${digest#sha256:}
     got=sha256:$(sha256sum "$work/a.zip" | cut -d' ' -f1)
-    [ "$got" = "$digest" ] || { echo "fetch-artifact.sh: $name: digest $got, the API's $digest" >&2; clean "$work"; return 1; }
+    [ "$got" = "$digest" ] || { echo "fetch-artifact.sh: $name: digest $got, the API's $digest" >&2; failed "$name" "its digest did not match"; clean "$work"; return 1; }
   fi
   mkdir -p "$dest" || { clean "$work"; return 1; }
   unzip -q -o "$work/a.zip" -d "$dest" || { echo "fetch-artifact.sh: $name: unzip failed" >&2; clean "$work"; return 1; }
@@ -546,7 +586,7 @@ fi
 all=""
 for want in "$@"; do
   case $want in *[*?]*)
-    all=$(list) || exit 1
+    all=$(list) || { failed "$want" "the run's artifacts could not be listed"; exit 1; }
     break
     ;;
   esac
@@ -563,7 +603,7 @@ for want in "$@"; do
     done <<<"$all"
     ;;
   *)
-    matches=$(named "$want") || exit 1
+    matches=$(named "$want") || { failed "$want" "the run's artifacts could not be listed"; exit 1; }
     ;;
   esac
   wanted=$(grep -c . <<<"$matches" || true)

@@ -590,7 +590,8 @@ func checkMavenFixtureJobs(t *testing.T, file string, fixtures, jobs []string) {
 					part = i
 				}
 				if s.Uses == "./.github/actions/maven-downloads" && s.With["image"] == n && s.With["keep"] == "false" &&
-					s.If == "contains(format(' {0} ', steps.part.outputs.maven_fixtures), ' "+n+" ')" {
+					// ci.yml's skips in a part refused at setup (#3364).
+					strings.TrimSuffix(s.If, " && env.COMPAT_REFUSED != '1'") == "contains(format(' {0} ', steps.part.outputs.maven_fixtures), ' "+n+" ')" {
 					fetch = i
 				}
 			}
