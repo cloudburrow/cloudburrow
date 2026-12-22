@@ -180,7 +180,18 @@ func TestColabEnterpriseRuntimesThroughThePages(t *testing.T) {
 	}
 	p.navigate(runtimesPath)
 	p.colabRowItem(runtimeID, "Stop")
-	p.waitFor(`document.querySelector(".modal.is-open") === null`)
+	// Stop asks nothing (Google's runtimes page has no dialog for it), so
+	// no dialog closing says it is done: the page sends the stop and
+	// redraws the list once its operation is (#3332, main run 50855942941
+	// read the runtime while the stop was still on its way). Wait for that
+	// redraw, the row's state reading Stopped, or the error it reports.
+	p.waitForWithin(fmt.Sprintf(`document.querySelector(".snackbar.is-error") !== null || [...document.querySelectorAll("#view tbody tr")].some((r) =>
+		r.textContent.includes(%q) && r.querySelector(".status-icon[title=\"Stopped\"]") !== null)`, runtimeID), 5*time.Minute)
+	var stopErr string
+	p.eval(`(document.querySelector(".snackbar.is-error") || {}).textContent || ""`, &stopErr)
+	if stopErr != "" {
+		t.Errorf("Stop reported %q", stopErr)
+	}
 	if s := status(); s != "Stopped" {
 		t.Errorf("after Stop the runtime is %q", s)
 	}
