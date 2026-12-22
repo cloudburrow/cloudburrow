@@ -68,6 +68,9 @@ runs:
         # purpose; one's $1 is the child shell's.
         read -ra versions <<<"$MAJORS"
         # shellcheck disable=SC2016
-        printf '%s\n' "${versions[@]}" | xargs -r -P 3 -I{} bash -c 'one "$1"' _ {}
+        # In a compat part (FETCH_ARTIFACT_FAILED), a download that failed
+        # refuses its tests, to be retried (#3364).
+        printf '%s\n' "${versions[@]}" | xargs -r -P 3 -I{} bash -c 'one "$1"' _ {} ||
+          { [ -n "${FETCH_ARTIFACT_FAILED:-}" ] && scripts/compat-refusal.sh download-failed && exit 0; exit 1; }
         docker image ls dev.local/cloudburrow-cloudsql-postgres
         docker image ls dev.local/cloudburrow-cloudsql-mysql

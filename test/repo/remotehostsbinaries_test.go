@@ -42,7 +42,7 @@ func TestRemotehostsBinariesFailLoudly(t *testing.T) {
 	if !strings.Contains(compat, "needs.remotehosts-binaries.result == 'failure'") {
 		t.Error("the compat job does not run its other shards' parts when remotehosts-binaries failed")
 	}
-	req := regexp.MustCompile(`(?s)- name: Require the stand-in tests' binaries\n\s+if: matrix\.shard == 'remotehosts' && steps\.part\.outputs\.standin == 'true' && needs\.remotehosts-binaries\.result != 'success'\n.*?exit 1`)
+	req := regexp.MustCompile(`(?s)- name: Require the stand-in tests' binaries\n\s+if: matrix\.shard == 'remotehosts' && steps\.part\.outputs\.standin == 'true' && needs\.remotehosts-binaries\.result != 'success'(?: && env\.COMPAT_REFUSED != '1')?\n.*?exit 1`)
 	step := req.FindString(compat)
 	if step == "" {
 		t.Error("the remotehosts standin part does not fail at once when remotehosts-binaries did not succeed")

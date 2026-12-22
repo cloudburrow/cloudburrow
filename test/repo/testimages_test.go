@@ -384,7 +384,10 @@ func TestTestImagesArePrebuiltAndLoaded(t *testing.T) {
 					}
 				case strings.Contains(s.Run, "test-image.sh load"):
 					load = i
-					if s.If != "steps.part.outputs.test_images != ''" {
+					// And skips in a part already refused at setup (#3364).
+					// ci.yml's also skips in a part already refused at setup
+					// (#3364).
+					if s.If != "steps.part.outputs.test_images != ''" && (w.file != "ci.yml" || s.If != "steps.part.outputs.test_images != '' && env.COMPAT_REFUSED != '1'") {
 						t.Errorf("%s's %s step %q runs if %q; want steps.part.outputs.test_images != ''", w.file, name, s.Name, s.If)
 					}
 					if s.ContinueOnError != nil {
@@ -402,7 +405,10 @@ func TestTestImagesArePrebuiltAndLoaded(t *testing.T) {
 							t.Errorf("%s's %s step %q does not run %q", w.file, name, s.Name, want)
 						}
 					}
-					if strings.Contains(s.Run, "||") || strings.Contains(s.Run, "test-image.sh build") {
+					// The one || is a failed download's refusal (#3364), which
+					// fails the step unless the part is to be retried: no
+					// fallback.
+					if strings.Contains(strings.Replace(s.Run, " || { scripts/compat-refusal.sh download-failed && exit 0; exit 1; }", "", 1), "||") || strings.Contains(s.Run, "test-image.sh build") {
 						t.Errorf("%s's %s step %q has a fallback", w.file, name, s.Name)
 					}
 				case s.Name == suiteName:
