@@ -370,10 +370,15 @@ url=$($k get ksvc -A -o jsonpath='{range .items[*]}{.status.url}{"\n"}{end}' | g
 ip=$($k -n kourier-system get svc kourier -o jsonpath='{.spec.clusterIP}')
 curl -s -m 30 -o /dev/null -w '%{http_code}' -H "Host: ${url#http://}" "http://$ip/"`
 
+// clickWhenEnabled clicks the button id once it is enabled, where it
+// stays: clickExpr aims twice and clicks only a point that still reaches
+// the button. chromedp.Click aimed once, and a click aimed as the
+// instance's finished move was drawn above the cards landed on nothing
+// (#3351, remotehosts 4/6 in main run 50920441413).
 func (w *walk) clickWhenEnabled(id string) {
 	w.t.Helper()
 	w.p.waitForWithin(fmt.Sprintf(`document.getElementById(%q) !== null && !document.getElementById(%q).disabled`, id, id), 2*time.Minute)
-	w.p.run(chromedp.Click(chromedp.CSS("#" + id)))
+	w.p.clickExpr(fmt.Sprintf(`document.getElementById(%q)`, id))
 }
 
 func (w *walk) confirm() {
@@ -535,8 +540,17 @@ func (w *walk) deleteVMs(vms ...string) {
 	w.t.Helper()
 	p := w.p
 	for _, vm := range vms {
+		// The page draws the instance's finished move with the cards, so
+		// Delete does not move once drawn (#3351); its dialog opens, or the
+		// card says why not, which the test reports.
 		w.clickWhenEnabled("capacity-" + vm + "-delete")
-		p.waitFor(`document.getElementById("confirm-input") !== null`)
+		cardError := fmt.Sprintf(`document.getElementById("capacity-%s-error")`, vm)
+		p.waitFor(fmt.Sprintf(`document.getElementById("confirm-input") !== null || (%s !== null && !%s.hidden)`, cardError, cardError))
+		var refused string
+		p.eval(fmt.Sprintf(`document.getElementById("confirm-input") !== null ? "" : %s.textContent`, cardError), &refused)
+		if refused != "" {
+			w.t.Fatalf("Delete %s opened no dialog: %s", vm, refused)
+		}
 		p.setField("#confirm-input", vm)
 		w.confirm()
 		p.waitForWithin(fmt.Sprintf(`document.getElementById("capacity-%s") === null`, vm), 3*time.Minute)

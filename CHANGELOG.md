@@ -32,6 +32,13 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Compute capacity draws the instance's move with the cards, so a VM's buttons no longer jump down
+  under the pointer (#3351). The page drew every VM card first, then read the instance's move and
+  drew its steps above them: after a move back, thirty-odd finished steps pushed each card's Delete
+  down, and the BYOC walk-through's click on the second VM's Delete, aimed just before, landed on
+  nothing, so its dialog never opened (remotehosts 4/6, main run 50920441413). The page now reads the
+  move before it draws, for the instance's section and the VM card it moved onto. The walk-through
+  clicks a button only where it stays, and reports the card's error if Delete opens no dialog.
 - The Colab Enterprise browser test no longer reads a runtime's state before the console's Stop has
   reached it (#3332). Stop asks for no confirmation, as on Google's runtimes page, so the test's wait
   for a dialog to close passed at once and the console API read the runtime still `Running` while the

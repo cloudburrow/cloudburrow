@@ -14172,17 +14172,27 @@ async function renderComputeCapacity(view) {
       emptyState("No VMs", data.connections.length ? "Create VM makes one in a connected cloud." : "Connect AWS or Azure in Settings > Compute, then create a VM."));
     return;
   }
+  // The instance's move is read before the page is drawn, so that its
+  // steps (on the instance's section, or on the card of the VM it moved
+  // onto) are drawn with the cards: drawn after them, a finished move's
+  // thirty-odd steps pushed every VM's buttons down under the pointer, and
+  // a click aimed at Delete landed on nothing (#3351).
+  let move = null;
+  try {
+    move = await computeJSON(`/api/compute/moves/${encodeURIComponent(data.instance)}`);
+  } catch { /* drawn without it; the section reads it again */ }
+  if (location.pathname !== path) return;
   const running = data.operations.filter((o) => !o.done);
   setChildren(view, pageHeader(CAPACITY_TITLE, CAPACITY_SUBTITLE, { actions: [create] }),
-    computeInstanceSection(data, redraw),
-    ...data.machines.map((m) => computeMachineCard(m, data, running.find((o) => o.instance === m.instance), redraw)));
+    computeInstanceSection(data, redraw, move),
+    ...data.machines.map((m) => computeMachineCard(m, data, running.find((o) => o.instance === m.instance), redraw, move)));
   if (location.hash) {
     const card = document.getElementById(`capacity-${decodeURIComponent(location.hash.slice(1))}`);
     if (card) card.scrollIntoView();
   }
 }
 
-function computeMachineCard(m, data, running, redraw) {
+function computeMachineCard(m, data, running, redraw, move) {
   const conn = data.connections.find((c) => c.id === m.connection);
   const idp = `capacity-${m.instance}`;
   const busy = !!running || COMPUTE_TRANSITIONAL.includes(m.state);
@@ -14319,7 +14329,7 @@ function computeMachineCard(m, data, running, redraw) {
       confirmWord: m.instance,
       onConfirm: async () => { act("Delete", base, undefined, "DELETE"); },
     }) });
-  const move = computeMoveButton(m, data, idp, busy, progress, showError, redraw);
+  const moveButton = computeMoveButton(m, data, idp, busy, progress, showError, redraw, move);
   // Auto-stop, editable after create: a running VM's setting changes at
   // once, a stopped one's at its next start.
   const autoStop = el("select", { id: `${idp}-autostop`, disabled: busy },
@@ -14376,7 +14386,7 @@ function computeMachineCard(m, data, running, redraw) {
         ? "AWS resizes a stopped instance: a running one is stopped, resized and started again, its disk kept."
         : "Azure resizes in place where it can, else deallocates, resizes and starts the VM, its disk kept." })),
     inUse,
-    el("div", { class: "card-actions" }, resize, start, stop, move, del, resources),
+    el("div", { class: "card-actions" }, resize, start, stop, moveButton, del, resources),
     error, progress, resourcesOut);
   if (running) computeFollow(running, progress, `${idp}-events`).then(redraw);
   return card;
@@ -14385,8 +14395,9 @@ function computeMachineCard(m, data, running, redraw) {
 // computeInstanceSection is where this instance runs (#2209): this
 // machine's Docker or one of the VMs, with Move back to this machine, and
 // Resume and Roll back for a move that was interrupted (its process ended,
-// or the machine slept).
-function computeInstanceSection(data, redraw) {
+// or the machine slept). move is the instance's move as the page read it
+// before drawing (null when that read failed, and the section reads it).
+function computeInstanceSection(data, redraw, move) {
   const instance = data.instance;
   const id = "capacity-instance";
   const error = el("p", { class: "form-error", role: "alert", id: `${id}-error`, hidden: true });
@@ -14432,11 +14443,7 @@ function computeInstanceSection(data, redraw) {
     el("h2", { id: `${id}-title`, text: `Instance ${instance}` }),
     el("dl", {}, el("dt", { text: "Runs on" }), whereNode),
     actions, error, progress);
-  (async () => {
-    let st;
-    try {
-      st = await computeJSON(`/api/compute/moves/${encodeURIComponent(instance)}`);
-    } catch { return; }
+  withMove(instance, move, (st) => {
     if (!st || st.none) return;
     if (st.interrupted) {
       const resume = el("button", { type: "button", class: "primary", id: `${id}-move-resume`, text: "Resume move",
@@ -14457,18 +14464,38 @@ function computeInstanceSection(data, redraw) {
     // page reloaded with the console's restart), is followed here; a move
     // onto a VM, on that VM's card.
     const onCard = st.kind !== "replace" && (data.machines || []).some((m) => m.instance === st.to);
+    // Given the move read, followMove draws its steps before its first
+    // await, so they are in the section when the page is drawn.
     if (!onCard && (!st.done || Date.now() - Date.parse(st.started) < 10 * 60 * 1000)) {
-      followMove(instance, progress, `${id}-move-steps`, showError);
+      followMove(instance, progress, `${id}-move-steps`, showError, st);
     }
-  })();
+  });
   return section;
+}
+
+// withMove calls draw with the instance's move: move, read before the page
+// was drawn, at once, so that what draw adds is in the page when it is
+// drawn (#3351); read now when that read failed (null), and draw is not
+// called if this read fails too.
+function withMove(instance, move, draw) {
+  if (move) {
+    draw(move);
+    return;
+  }
+  (async () => {
+    let st;
+    try {
+      st = await computeJSON(`/api/compute/moves/${encodeURIComponent(instance)}`);
+    } catch { return; }
+    draw(st);
+  })();
 }
 
 // computeMoveButton is the card's Move (#2209): this instance, running on
 // this machine's Docker or another VM, moves onto the VM. The move stops the instance's
 // up, which serves this page, so it runs in a process of its own and the
 // page follows its progress across the restart.
-function computeMoveButton(m, data, idp, busy, progress, showError, redraw) {
+function computeMoveButton(m, data, idp, busy, progress, showError, redraw, move) {
   const instance = data.instance;
   const usedByOther = m.used_by && m.used_by !== instance;
   const here = !data.local_compute && data.compute_machine === m.instance;
@@ -14500,14 +14527,11 @@ function computeMoveButton(m, data, idp, busy, progress, showError, redraw) {
     }) });
   // A move onto this VM under way (this page reloaded during it) is
   // followed again.
-  (async () => {
-    try {
-      const st = await computeJSON(`/api/compute/moves/${encodeURIComponent(instance)}`);
-      if (st.to === m.instance && st.kind !== "replace" && !st.interrupted && (!st.done || Date.now() - Date.parse(st.started) < 10 * 60 * 1000)) {
-        followMove(instance, progress, `${idp}-move-steps`, showError);
-      }
-    } catch { /* no move */ }
-  })();
+  withMove(instance, move, (st) => {
+    if (st && st.to === m.instance && st.kind !== "replace" && !st.interrupted && (!st.done || Date.now() - Date.parse(st.started) < 10 * 60 * 1000)) {
+      followMove(instance, progress, `${idp}-move-steps`, showError, st);
+    }
+  });
   if (!why) return button;
   return el("span", { class: "compute-move" }, button, el("span", { class: "sr-only", id: `${idp}-move-why`, text: why }));
 }
