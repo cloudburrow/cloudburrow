@@ -2694,7 +2694,13 @@ jobs:
       # stalled connection ends setup before the job's 15 minutes do (main
       # run 47796761772's crossservice 13/27 sat 8 minutes in an API call
       # until they did); "Start the part's clock" clears it (docs/ci.md,
-      # "Bounded network calls").
+      # "Bounded network calls"). And FETCH_ARTIFACT_FAILED, where
+      # fetch-artifact.sh notes an artifact it could not list or download:
+      # a setup step whose download failed so refuses the part's tests
+      # through scripts/compat-refusal.sh download-failed, and the part is
+      # retried as one whose setup ran long is (#3364; docs/ci.md, "Parts
+      # refused at setup"), and the part's later setup steps skip
+      # (env.COMPAT_REFUSED).
       - name: Note the job's deadline
         run: |
           {
@@ -2703,6 +2709,7 @@ jobs:
             echo "JOB_DEADLINE=$(( $(date +%s) + 780 ))"
             echo "SETUP_DEADLINE=$(( $(date +%s) + 600 ))"
             echo "FETCH_ARTIFACT_LOG=$RUNNER_TEMP/fetch-artifact.tsv"
+            echo "FETCH_ARTIFACT_FAILED=$RUNNER_TEMP/fetch-artifact-failed.tsv"
           } >> "$GITHUB_ENV"
       # The parts whose instance serves AlloyDB (the alloydb* shards, and
       # sql and sqlreplicas, the same instance as alloydb) run AlloyDB's
@@ -2762,10 +2769,13 @@ jobs:
           .github/scripts/fetch-artifact.sh bin "$CLI" & cli=$!
           .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/test-binaries" test-binaries & bins=$!
           .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/host-tools" host-tools & tools=$!
-          wait "$cli"
-          wait "$bins"
-          wait "$tools"
+          ok=true
+          wait "$cli" || ok=false
+          wait "$bins" || ok=false
+          wait "$tools" || ok=false
+          "$ok" || { scripts/compat-refusal.sh download-failed && exit 0; exit 1; }
       - name: Put the binaries in place
+        if: env.COMPAT_REFUSED != '1'
         run: |
           if [ "$SHARD" = localai ] || [ "$SHARD" = localaispeech ] || [ "$SHARD" = alloydbai ]; then mv bin/cloudburrow-onnx bin/cloudburrow; fi
           chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test "$RUNNER_TEMP/test-binaries/byocfakes" "$RUNNER_TEMP/test-binaries/sdkbox" "$RUNNER_TEMP/test-binaries/gocage" "$RUNNER_TEMP/test-binaries/sink"
@@ -2794,6 +2804,7 @@ jobs:
       # A file missing or not matching fails only the tests that read it,
       # naming it.
       - name: Check the tests' pinned media
+        if: env.COMPAT_REFUSED != '1'
         run: .github/scripts/host-tools.sh media "$RUNNER_TEMP/host-tools" >> "$GITHUB_ENV"
 
       # This part's share of the shard (compat_part_items): its compat
@@ -2804,6 +2815,7 @@ jobs:
       # same split.
       - name: Choose this part's tests
         id: part
+        if: env.COMPAT_REFUSED != '1'
         run: |
           # shellcheck source=scripts/compat-shards.sh
           . scripts/compat-shards.sh
@@ -2886,7 +2898,7 @@ jobs:
       # holds its instance's node image in a stand-in host's Docker, and the
       # walk-through's twice more, in the AWS and the Azure VM's stand-ins.
       - name: Free disk for the Kubernetes Engine API's clusters
-        if: matrix.shard == 'served' || matrix.shard == 'gke' || matrix.shard == 'gkeupgrade' || matrix.shard == 'computevms' || matrix.shard == 'vpcvms' || matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai' || matrix.shard == 'mgtimesfm' || matrix.shard == 'remotehosts'
+        if: (matrix.shard == 'served' || matrix.shard == 'gke' || matrix.shard == 'gkeupgrade' || matrix.shard == 'computevms' || matrix.shard == 'vpcvms' || matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai' || matrix.shard == 'mgtimesfm' || matrix.shard == 'remotehosts') && env.COMPAT_REFUSED != '1'
         run: |
           df -h /
           # Only when the image leaves too little: the removal takes 50 to
@@ -2910,6 +2922,7 @@ jobs:
       # HEALTHY backends (main runs 45731759763, 45753347963). kind's known
       # issues give these values for many nodes on one host.
       - name: Raise the inotify limits for systemd in containers
+        if: env.COMPAT_REFUSED != '1'
         run: |
           sysctl fs.inotify.max_user_instances fs.inotify.max_user_watches
           sudo sysctl -w fs.inotify.max_user_instances=512 fs.inotify.max_user_watches=524288
@@ -2921,14 +2934,14 @@ jobs:
       # fails here, naming the job, rather than build them in its 12
       # minutes.
       - name: Require Compute Engine's VM images
-        if: steps.part.outputs.vm == 'true' && needs.vm-images.result != 'success'
+        if: steps.part.outputs.vm == 'true' && needs.vm-images.result != 'success' && env.COMPAT_REFUSED != '1'
         env:
           RESULT: ${{ needs.vm-images.result }}
         run: |
           echo "::error title=vm-images::the vm-images job ($RESULT) built no Compute Engine VM images, which the $SHARD parts load instead of building them; re-run vm-images (Compute Engine VM images (FAMILY)) and this part"
           exit 1
       - name: Download Compute Engine's VM images
-        if: steps.part.outputs.vm == 'true'
+        if: steps.part.outputs.vm == 'true' && env.COMPAT_REFUSED != '1'
         env:
           GH_TOKEN: ${{ github.token }}
         # By name, not the glob 'vm-image-*', whose paging through the
@@ -2936,9 +2949,9 @@ jobs:
         # parts at once (main run 49089741994's gkeupgrade 2/8, computevms
         # 9/12, vpcvms 9/19 and 16/19, run 15/22: "HTTP error 403"). The
         # vm-images job's matrix.family.
-        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/vm-images" vm-image-debian-12 vm-image-ubuntu-2404-lts vm-image-rocky-linux-9
+        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/vm-images" vm-image-debian-12 vm-image-ubuntu-2404-lts vm-image-rocky-linux-9 || { scripts/compat-refusal.sh download-failed && exit 0; exit 1; }
       - name: Point the instance at Compute Engine's VM images
-        if: steps.part.outputs.vm == 'true'
+        if: steps.part.outputs.vm == 'true' && env.COMPAT_REFUSED != '1'
         run: |
           # The vm-images job's matrix.family, a tar each.
           for f in debian-12 ubuntu-2404-lts rocky-linux-9; do
@@ -2959,6 +2972,7 @@ jobs:
       # this one on PATH): main run 50300018791's crossservice 17/38 failed
       # here on six 403s from github.com.
       - name: Install kind and kubectl
+        if: env.COMPAT_REFUSED != '1'
         run: .github/scripts/host-tools.sh install "$RUNNER_TEMP/host-tools"
 
       # The real registry clients TestIAMEnforcementArtifactRegistryOCIClients
@@ -2973,7 +2987,7 @@ jobs:
       # Nothing signs in to a registry; the clients run on an internal
       # Docker network whose one route is the instance.
       - name: Fetch the OCI registry clients
-        if: matrix.shard == 'iam'
+        if: matrix.shard == 'iam' && env.COMPAT_REFUSED != '1'
         run: scripts/oci-tools.sh --no-fetch "$RUNNER_TEMP/host-tools/oci-tools" | tee -a "$GITHUB_ENV"
 
       # Google's Cloud SQL Auth Proxy binary for TestCloudSQLAuthProxyBinary
@@ -2985,7 +2999,7 @@ jobs:
       # sqlreplicas, where TestCloudSQLReadPoolConnectorPSC* runs it with
       # --psc on a VM (#2348), through the endpoint's 3307.
       - name: Install the Cloud SQL Auth Proxy
-        if: matrix.shard == 'sql' || matrix.shard == 'sqlreplicas'
+        if: (matrix.shard == 'sql' || matrix.shard == 'sqlreplicas') && env.COMPAT_REFUSED != '1'
         run: .github/scripts/host-tools.sh cloud-sql-proxy "$RUNNER_TEMP/host-tools" >> "$GITHUB_ENV"
 
       # The Vertex AI Pipelines tasks' image (#2173): CloudBurrow never pulls
@@ -2996,7 +3010,7 @@ jobs:
       # python:3.15.2-alpine3.24 pulled by its multi-platform index digest
       # (realTools.pipelineTaskImage).
       - name: Pull the pipeline task image
-        if: matrix.shard == 'crossservice' || matrix.shard == 'iam'
+        if: (matrix.shard == 'crossservice' || matrix.shard == 'iam') && env.COMPAT_REFUSED != '1'
         run: |
           image="python@$(jq -er '.components.realTools.pipelineTaskImage.digest' dependencies.json)"
           .github/scripts/bounded.sh -m 180 -t 3 "the pipeline task image ($image)" -- docker pull -q "$image"
@@ -3024,18 +3038,18 @@ jobs:
 
       - name: Restore the vulnerability scanner
         id: osv-cache
-        if: matrix.shard == 'run'
+        if: matrix.shard == 'run' && env.COMPAT_REFUSED != '1'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/cb/cache/osv-scanner
           key: osv-scanner-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/osvscan/pins.go') }}
       - name: Prefetch the vulnerability scanner
-        if: matrix.shard == 'run'
+        if: matrix.shard == 'run' && env.COMPAT_REFUSED != '1'
         run: |
           go run ./tools/osvmirror fetch -dir "$RUNNER_TEMP/cb/cache" -ecosystems Alpine,Go,Maven,PyPI,npm
           echo "CLOUDBURROW_TEST_OSV_REQUIRED=1" >> "$GITHUB_ENV"
       - name: Save the vulnerability scanner
-        if: matrix.shard == 'run' && matrix.part == 1 && github.ref == 'refs/heads/main' && steps.osv-cache.outputs.cache-hit != 'true'
+        if: matrix.shard == 'run' && matrix.part == 1 && github.ref == 'refs/heads/main' && steps.osv-cache.outputs.cache-hit != 'true' && env.COMPAT_REFUSED != '1'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/cb/cache/osv-scanner
@@ -3057,14 +3071,14 @@ jobs:
       # main).
       - name: Restore the LiteRT-LM image
         id: litert-cache
-        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai')
+        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai') && env.COMPAT_REFUSED != '1'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/litert-lm.tar
           key: litert-lm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('deploy/litert-lm/**') }}
       - name: Load the LiteRT-LM image
         id: litert
-        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai')
+        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai') && env.COMPAT_REFUSED != '1'
         env:
           HIT: ${{ steps.litert-cache.outputs.cache-hit }}
           GH_TOKEN: ${{ github.token }}
@@ -3099,7 +3113,7 @@ jobs:
           docker image ls cloudburrow/litert-lm:local
           df -h /
       - name: Save the LiteRT-LM image
-        if: steps.litert.outputs.save == 'true'
+        if: steps.litert.outputs.save == 'true' && env.COMPAT_REFUSED != '1'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/litert-lm.tar
@@ -3124,29 +3138,29 @@ jobs:
       # suite whatever its result, from main only.
       - name: Key the local AI model caches
         id: localai-keys
-        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai')
+        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai') && env.COMPAT_REFUSED != '1'
         run: |
           echo "models=localai-models-$(jq -c '.components.localai | [.generationModel.repo, .generationModel.artifact, .generationModel.revision, .generationModel.sha256, .onnxRuntime.artifacts, .whisperModel.repo, .whisperModel.artifact, .whisperModel.revision, .whisperModel.sha256]' dependencies.json | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - name: Restore the generation model
         id: localai-models
-        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai')
+        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai') && env.COMPAT_REFUSED != '1'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/localai
           key: ${{ steps.localai-keys.outputs.models }}
       - name: Take the localai-models job's copy of the generation model
-        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech') && steps.localai-models.outputs.cache-hit != 'true' && needs.localai-models.outputs.fetched == 'true'
+        if: ((matrix.shard == 'localai' || matrix.shard == 'localaispeech') && steps.localai-models.outputs.cache-hit != 'true' && needs.localai-models.outputs.fetched == 'true') && env.COMPAT_REFUSED != '1'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/localai" localai-models
+        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/localai" localai-models || { scripts/compat-refusal.sh download-failed && exit 0; exit 1; }
       # Checks every file against its pin, and fetches only one that is
       # missing (neither the cache nor the artifact had it).
       - name: Fetch and check the generation model and ONNX Runtime
-        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai')
+        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai') && env.COMPAT_REFUSED != '1'
         run: scripts/localai-models.sh "$RUNNER_TEMP/localai" | tee -a "$GITHUB_ENV"
       - name: Restore the instance's local AI models
         id: instance-models
-        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai')
+        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai') && env.COMPAT_REFUSED != '1'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/cb/models
@@ -3163,7 +3177,7 @@ jobs:
       # 49123174743's 9/13 failed on its 429). The instance's fetch, with
       # its retries and Retry-After, stays for a developer's machine.
       - name: Seed the instance's whisper.cpp model
-        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai')
+        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai') && env.COMPAT_REFUSED != '1'
         run: |
           w=$(jq -er '.components.localai.whisperModel | "\(.repo | gsub("/"; "_"))/\(.revision)/\(.artifact)"' dependencies.json)
           mkdir -p "$(dirname "$RUNNER_TEMP/cb/models/$w")"
@@ -3193,19 +3207,19 @@ jobs:
       # building them here was most of its 11 minutes. Without them the part
       # fails at once, naming the job, rather than build them in its 15.
       - name: Require the stand-in tests' binaries
-        if: matrix.shard == 'remotehosts' && steps.part.outputs.standin == 'true' && needs.remotehosts-binaries.result != 'success'
+        if: matrix.shard == 'remotehosts' && steps.part.outputs.standin == 'true' && needs.remotehosts-binaries.result != 'success' && env.COMPAT_REFUSED != '1'
         env:
           RESULT: ${{ needs.remotehosts-binaries.result }}
         run: |
           echo "::error title=remotehosts-binaries::the remotehosts-binaries job ($RESULT) built no stand-in test binaries, which this part runs instead of building them; re-run remotehosts-binaries (build the remotehosts stand-in test binaries) and this part"
           exit 1
       - name: Download the stand-in tests' binaries
-        if: matrix.shard == 'remotehosts' && steps.part.outputs.standin == 'true'
+        if: matrix.shard == 'remotehosts' && steps.part.outputs.standin == 'true' && env.COMPAT_REFUSED != '1'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/remotehosts-binaries" remotehosts-binaries
+        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/remotehosts-binaries" remotehosts-binaries || { scripts/compat-refusal.sh download-failed && exit 0; exit 1; }
       - name: Run the stand-in remote hosts' tests
-        if: matrix.shard == 'remotehosts' && steps.part.outputs.standin == 'true'
+        if: matrix.shard == 'remotehosts' && steps.part.outputs.standin == 'true' && env.COMPAT_REFUSED != '1'
         run: |
           chmod +x "$RUNNER_TEMP"/remotehosts-binaries/*.test "$RUNNER_TEMP/remotehosts-binaries/standinimages"
           export REMOTECOMPUTE_TEST=$RUNNER_TEMP/remotehosts-binaries/remotecompute.test
@@ -3218,7 +3232,7 @@ jobs:
             { grep -E -- '^(--- FAIL|    .*_test.go)' standin.log | head -40; exit 1; }
           grep -E -- '^--- (PASS|FAIL|SKIP)' standin.log
       - name: Start the stand-in remote host the instance runs on
-        if: matrix.shard == 'remotehosts' && steps.part.outputs.instance == 'true'
+        if: matrix.shard == 'remotehosts' && steps.part.outputs.instance == 'true' && env.COMPAT_REFUSED != '1'
         run: |
           REMOTEHOST_INTERNAL=1 scripts/remote-compute-shard.sh instance-host "$RUNNER_TEMP/remotecompute" "$RUNNER_TEMP/cb" ci > "$RUNNER_TEMP/remote-hosts.env"
           sed -n "s/^export \([A-Z0-9_]*\)='\(.*\)'\$/\1=\2/p" "$RUNNER_TEMP/remote-hosts.env" >> "$GITHUB_ENV"
@@ -3236,7 +3250,7 @@ jobs:
       # .github/actions/load-alloydb-images, which nightly-sql-ephemeral.yml's
       # parts run too.
       - name: Load AlloyDB's server images
-        if: steps.part.outputs.alloydb == 'true'
+        if: steps.part.outputs.alloydb == 'true' && env.COMPAT_REFUSED != '1'
         uses: ./.github/actions/load-alloydb-images
         with:
           majors: ${{ steps.part.outputs.alloydb_majors }}
@@ -3252,6 +3266,7 @@ jobs:
       # its start with FAILED_PRECONDITION naming the variable.
       - name: Choose this part's Cloud SQL ML image versions
         id: cloudsqlml
+        if: env.COMPAT_REFUSED != '1'
         run: |
           # shellcheck source=scripts/compat-shards.sh
           . scripts/compat-shards.sh
@@ -3262,7 +3277,7 @@ jobs:
           fi
           echo "majors=$majors" | tee -a "$GITHUB_OUTPUT"
       - name: Load Cloud SQL's google_ml_integration images
-        if: steps.cloudsqlml.outputs.majors != ''
+        if: steps.cloudsqlml.outputs.majors != '' && env.COMPAT_REFUSED != '1'
         uses: ./.github/actions/load-cloudsql-ml-images
         with:
           majors: ${{ steps.cloudsqlml.outputs.majors }}
@@ -3276,7 +3291,7 @@ jobs:
       # for the rest (the Save step after the suite).
       - name: Restore the sample images
         id: sample-cache
-        if: steps.part.outputs.sample == 'true' || steps.part.outputs.walk == 'true'
+        if: (steps.part.outputs.sample == 'true' || steps.part.outputs.walk == 'true') && env.COMPAT_REFUSED != '1'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/sample-image
@@ -3301,26 +3316,28 @@ jobs:
       # suite step's `cloudburrow prefetch` finds them and pulls nothing.
       # Missing (that job failed) is not an error: prefetch pulls them.
       - name: Restore the shard's instance images
-        if: steps.part.outputs.instance == 'true' || steps.part.outputs.walk == 'true'
+        if: (steps.part.outputs.instance == 'true' || steps.part.outputs.walk == 'true') && env.COMPAT_REFUSED != '1'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/cb/cache" "instance-images-$SHARD"
+        # Optional: its failure notes nothing in FETCH_ARTIFACT_FAILED.
+        run: FETCH_ARTIFACT_FAILED='' .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/cb/cache" "instance-images-$SHARD"
       # The compat tools image the tools-image job built once (#2621), which
       # the suite step loads while the instance starts. Missing is not an
       # error: that step then builds it (.github/scripts/tools-image.sh).
       - name: Download the compat tools image
-        if: steps.part.outputs.instance == 'true'
+        if: steps.part.outputs.instance == 'true' && env.COMPAT_REFUSED != '1'
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-        run: .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/tools-image" compat-tools-image
+        # Optional: its failure notes nothing in FETCH_ARTIFACT_FAILED.
+        run: FETCH_ARTIFACT_FAILED='' .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/tools-image" compat-tools-image
       # The compat tests' own images the test-images job built once (#2806),
       # those the part's tests run (compat_part_test_images). No fallback:
       # without one the part fails here, naming it, and the test never
       # builds it (CLOUDBURROW_REQUIRE_PREBUILT_TEST_IMAGES).
       - name: Load the compat test images
-        if: steps.part.outputs.test_images != ''
+        if: steps.part.outputs.test_images != '' && env.COMPAT_REFUSED != '1'
         env:
           GH_TOKEN: ${{ github.token }}
           IMAGES: ${{ steps.part.outputs.test_images }}
@@ -3332,7 +3349,7 @@ jobs:
           fi
           artifacts=()
           for n in "${images[@]}"; do artifacts+=("compat-test-image-$n"); done
-          .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/test-images" "${artifacts[@]}"
+          .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/test-images" "${artifacts[@]}" || { scripts/compat-refusal.sh download-failed && exit 0; exit 1; }
           for n in "${images[@]}"; do .github/scripts/test-image.sh load "$n" "$RUNNER_TEMP/test-images"; done
       # The Maven downloads of the fixture images this part's tests build
       # themselves (#2916, compat_part_maven_fixtures): an earlier main
@@ -3344,14 +3361,14 @@ jobs:
       # when Maven Central refused the relayclients build's every try.
       # Nothing fails here: what is missing the build fetches itself.
       - name: Fetch relayclients' Maven downloads
-        if: contains(format(' {0} ', steps.part.outputs.maven_fixtures), ' relayclients ')
+        if: contains(format(' {0} ', steps.part.outputs.maven_fixtures), ' relayclients ') && env.COMPAT_REFUSED != '1'
         uses: ./.github/actions/maven-downloads
         with:
           image: relayclients
           budget: "120"
           keep: "false"
       - name: Fetch pkgtools' Maven downloads
-        if: contains(format(' {0} ', steps.part.outputs.maven_fixtures), ' pkgtools ')
+        if: contains(format(' {0} ', steps.part.outputs.maven_fixtures), ' pkgtools ') && env.COMPAT_REFUSED != '1'
         uses: ./.github/actions/maven-downloads
         with:
           image: pkgtools
@@ -3360,7 +3377,7 @@ jobs:
 
       - name: Block the instance's kind nodes' egress
         id: kindblock
-        if: steps.part.outputs.instance == 'true'
+        if: steps.part.outputs.instance == 'true' && env.COMPAT_REFUSED != '1'
         env:
           # The run's node-images-<group> artifacts, which the watch
           # downloads the first time a node asks for one of their images
@@ -3407,16 +3424,16 @@ jobs:
       # the same key, so ISO's server is asked only on a miss, as there.
       - name: Restore the ISO/IEC 14496-26 conformance files
         id: iso
-        if: matrix.shard == 'localai'
+        if: matrix.shard == 'localai' && env.COMPAT_REFUSED != '1'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/cloudburrow-test/iso-14496-26-ed2
           key: iso-14496-26-ed2-${{ hashFiles('internal/isoconformance/isoconformance.go') }}
       - name: Fetch the ISO/IEC 14496-26 conformance files (test data, never committed)
-        if: matrix.shard == 'localai'
+        if: matrix.shard == 'localai' && env.COMPAT_REFUSED != '1'
         run: CLOUDBURROW_TEST_DOWNLOADS=1 go test -count=1 -run '^TestPSFullConformance$' ./third_party/aac-go/
       - name: Save the ISO/IEC 14496-26 conformance files (main only)
-        if: matrix.shard == 'localai' && matrix.part == 1 && github.ref == 'refs/heads/main' && steps.iso.outputs.cache-hit != 'true'
+        if: matrix.shard == 'localai' && matrix.part == 1 && github.ref == 'refs/heads/main' && steps.iso.outputs.cache-hit != 'true' && env.COMPAT_REFUSED != '1'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/cloudburrow-test/iso-14496-26-ed2
@@ -3433,6 +3450,7 @@ jobs:
       # (STEP_DEADLINE, its watchdog), which leaves the job's own 15 for
       # the uploads and the teardown.
       - name: Start the part's clock
+        if: env.COMPAT_REFUSED != '1'
         run: |
           d=$(( $(date +%s) + 12 * 60 ))
           [ "$d" -le "$JOB_DEADLINE" ] || d=$JOB_DEADLINE
@@ -3456,6 +3474,7 @@ jobs:
       # tests (#2902; docs/ci.md, "Parts refused at setup"). Otherwise the
       # part fails here.
       - name: Check the time setup left
+        if: env.COMPAT_REFUSED != '1'
         run: |
           # shellcheck source=scripts/compat-shards.sh
           . scripts/compat-shards.sh

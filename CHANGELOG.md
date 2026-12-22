@@ -32,6 +32,15 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- CI: a compat part whose setup could not download an artifact is now retried on a new runner, as a part
+  whose setup ran long is, and a range of an artifact that crawls is requested again on a new connection
+  every 20 s, up to five times, rather than once (#3364). Main run 51009628246's run 4/31 had both copies
+  of one 32 MB range of `compat-tools-image` crawl at about 250 KB/s until setup's 10 minutes ran out
+  (416 of its 450 MB had come in 31 s); its next download then had no time left, the step failed, the
+  part was not retried, and its 92 tests ran nowhere. `fetch-artifact.sh` now notes each artifact it could
+  not list or download in `FETCH_ARTIFACT_FAILED`, the setup steps that download one refuse the part's
+  tests through `scripts/compat-refusal.sh download-failed`, the part's later setup steps skip, and
+  `compat-retry` runs it again, its logs standing for the part in the shard check.
 - A Cloud Run service with an NFS or Cloud Storage volume no longer fails to deploy because its volume's
   claim was not bound yet (#3356). The claim, pre-bound to its PersistentVolume, was applied in the same
   request as the Knative Service; on a loaded node the revision's first pod reached the scheduler before

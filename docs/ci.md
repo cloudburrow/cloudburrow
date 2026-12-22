@@ -1010,6 +1010,19 @@ new runner, in the same workflow run:
    not reach every test of the part; a refusal beside a test line fails it too. `ci-green` needs
    `compat-refused` and `compat-retry`, so a failed retry fails the run.
 
+A setup download that fails is retried the same way (#3364): main run 51009628246's run 4/31 ran
+out of setup's deadline on one range of `compat-tools-image`, its next download then had no time
+left, the step failed, and the part's 92 tests ran nowhere. `fetch-artifact.sh` notes each
+artifact of the run it could not list or download (an API call, a range or a digest that failed, or
+setup's deadline that ran out; not one that does not exist, nor an optional download such as the
+instance images or the tools image) in `$FETCH_ARTIFACT_FAILED`, and each setup step that downloads
+a required artifact (the CLI and test binaries, the VM images, the generation model, the stand-in
+binaries, the AlloyDB and Cloud SQL ML images, the test images) ends a failed download with
+`scripts/compat-refusal.sh download-failed`, which refuses as the gates do, naming the downloads,
+when there is such a note, and otherwise fails the step. Every later setup step has
+`env.COMPAT_REFUSED != '1'` in its `if:`, so a refused part skips the rest of its setup and passes;
+the retry and coverage then go as above.
+
 Nothing else is retried: not a part in which any test started, ran or failed, nor a part refused
 again in its retry, nor any other failure. For #2620's count, a main run whose only refused parts
 passed on their retry counts as green on its first attempt: its run attempt is 1, every job passed,
@@ -1138,10 +1151,14 @@ at the network, so:
   run 50217954600 fetched the crawling chunk of `TestFetchArtifactRerequestsACrawlingRange` a second
   time at once and never reported the crawl (#3154; `TestFetchArtifactClaimsEachChunkOnce`).
 - A stream that finds no chunk left requests again the chunk that has been on its way longest, once
-  it is past `FETCH_HEDGE_SECONDS` (20), as one try; the first whole copy wins and the other
-  request is stopped. A crawling connection holds back one chunk, never the artifact
-  (`TestFetchArtifactRerequestsACrawlingRange`). The stall bound, the invocation's bound and the
-  zip's digest check are unchanged.
+  its newest copy is past `FETCH_HEDGE_SECONDS` (20), as one try on a new connection; the first
+  whole copy wins and the other requests are stopped. A chunk is requested again each
+  `FETCH_HEDGE_SECONDS` until it is whole, up to `FETCH_HEDGES` (5) more copies: it was once only,
+  and main run 51009628246's run 4/31 (#3364) had both copies of `compat-tools-image`'s first range
+  crawl at about 250 KB/s, above the 1 KB/s a stall is, until setup's deadline, with 416 of the
+  450 MB there in 31 s. A crawling connection holds back one chunk, never the artifact
+  (`TestFetchArtifactRerequestsACrawlingRange`, `TestFetchArtifactRerequestsACrawlingRangeAgain3364`).
+  The stall bound, the invocation's bound and the zip's digest check are unchanged.
 - The chunks and the zip they are joined into go to `/dev/shm` when it and the memory have room for
   twice the artifact and 1 GiB more (else `FETCH_WORK_DIR` or `RUNNER_TEMP`), so the disk takes the
   unzipped files only, not three copies of each artifact.

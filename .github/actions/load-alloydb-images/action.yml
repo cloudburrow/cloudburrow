@@ -58,7 +58,10 @@ runs:
         echo "this part's tests start AlloyDB servers of PostgreSQL ${majors[*]} (test/alloydb-versions.tsv): loading those versions' images only"
         names=()
         for major in "${majors[@]}"; do names+=("alloydb-images-$major"); done
-        .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/alloydb-images" "${names[@]}"
+        # In a compat part (FETCH_ARTIFACT_FAILED), a download that failed
+        # refuses its tests, to be retried (#3364).
+        .github/scripts/fetch-artifact.sh "$RUNNER_TEMP/alloydb-images" "${names[@]}" ||
+          { [ -n "${FETCH_ARTIFACT_FAILED:-}" ] && scripts/compat-refusal.sh download-failed && exit 0; exit 1; }
         # The alloydb-images job's matrix.major, a tar each.
         for major in "${majors[@]}"; do
           if [ ! -s "$RUNNER_TEMP/alloydb-images/alloydb-$major.tar" ]; then
