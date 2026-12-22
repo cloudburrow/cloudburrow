@@ -62,6 +62,9 @@ type Replication struct {
 	// master_port: the address it replicates, as it was given.
 	PrimaryHost string
 	PrimaryPort int
+	// LinkState is a replica's ROLE state (linkStater), when it was asked
+	// for it: connect, connecting, handshake, sync or connected.
+	LinkState string
 }
 
 // Replicator is a server that replicates: a DataPlane of a Standard tier
@@ -379,54 +382,128 @@ func (c *instances) wire(ctx context.Context, rs ReplicaSet, r *record, addrs ma
 	ctx, cancel := context.WithTimeout(ctx, haWait)
 	defer cancel()
 	for _, rep := range reps {
-		asked := time.Now()
-		for {
-			st, err := rep.rp.Replication(ctx)
-			if err == nil && st.LinkUp {
-				break
-			}
-			if err == nil && stuckConnecting(st, time.Since(asked)) {
-				// A replica that has never synced is empty, so making it a
-				// primary for a moment loses nothing.
-				log.Printf("memorystore: %s: node-%d did not link to the primary within %s; connecting it again", r.Name, rep.n, relinkAfter)
-				if err := rep.rp.ReplicaOf(ctx, "", 0); err == nil {
-					_ = rep.rp.ReplicaOf(ctx, host, port)
-				}
-				asked = time.Now()
-			}
-			select {
-			case <-ctx.Done():
-				return fmt.Errorf("a replica did not sync with the primary: %w", ctx.Err())
-			case <-time.After(savePoll):
-			}
+		if err := c.awaitLink(ctx, r.Name, rep.n, rep.rp, host, port); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-// relinkAfter is how long wire waits for a replica that has never synced
-// to start syncing with the primary before it asks it to connect again.
+// awaitLink waits for the replica rp, node n of instance name, asked to
+// replicate host:port, to link to it. A replica that has never synced and
+// whose connection to the primary hangs is connected again (relinkDue):
+// it is empty, so making it a primary for a moment loses nothing.
+func (c *instances) awaitLink(ctx context.Context, name string, n int, rp Replicator, host string, port int) error {
+	ls, _ := rp.(linkStater)
+	asked := time.Now()
+	var connecting time.Time // since when the replica has been connecting, or zero
+	var last string          // what the replica last said, for the error
+	for {
+		st, err := rp.Replication(ctx)
+		switch {
+		case err != nil:
+			last = err.Error()
+		case st.LinkUp:
+			return nil
+		case st.Primary:
+			// A relink's REPLICAOF NO ONE landed and its REPLICAOF did not.
+			last = "a primary"
+			log.Printf("memorystore: %s: node-%d answers as a primary; asking it to replicate the primary again", name, n)
+			if err := rp.ReplicaOf(ctx, host, port); err != nil {
+				log.Printf("memorystore: %s: node-%d: REPLICAOF %s %d: %v", name, n, host, port, err)
+			}
+			asked, connecting = time.Now(), time.Time{}
+		default:
+			if ls != nil {
+				st.LinkState, _ = ls.LinkState(ctx)
+			}
+			last = "link down"
+			if st.LinkState != "" {
+				last = "link " + st.LinkState
+			}
+			if st.LinkState == "connecting" {
+				if connecting.IsZero() {
+					connecting = time.Now()
+				}
+			} else {
+				connecting = time.Time{}
+			}
+			var inState time.Duration
+			if !connecting.IsZero() {
+				inState = time.Since(connecting)
+			}
+			if relinkDue(st, time.Since(asked), inState) {
+				log.Printf("memorystore: %s: node-%d has not linked to the primary %s after REPLICAOF (link state %q, %s connecting); connecting it again",
+					name, n, time.Since(asked).Round(time.Second), st.LinkState, inState.Round(100*time.Millisecond))
+				// REPLICAOF with the same address would not end the hanging
+				// attempt ("Already connected to specified master"), so the
+				// replica is made a primary first. Its REPLICAOF is sent even
+				// when NO ONE seemed to fail, which may have landed: one
+				// that lands on a replica still of host:port changes nothing.
+				if err := rp.ReplicaOf(ctx, "", 0); err != nil {
+					log.Printf("memorystore: %s: node-%d: REPLICAOF NO ONE: %v", name, n, err)
+				}
+				if err := rp.ReplicaOf(ctx, host, port); err != nil {
+					log.Printf("memorystore: %s: node-%d: REPLICAOF %s %d: %v", name, n, host, port, err)
+				}
+				asked, connecting = time.Now(), time.Time{}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("node-%d did not sync with the primary (%s): %w", n, last, ctx.Err())
+		case <-time.After(savePoll):
+		}
+	}
+}
+
+// linkStater is a Replicator that says what its link to the primary is
+// doing.
+type linkStater interface {
+	// LinkState is ROLE's replica state: connect, connecting, handshake,
+	// sync or connected; "" for a primary.
+	LinkState(ctx context.Context) (string, error)
+}
+
+// connectAfter is how long a replica that has never synced may stay
+// connecting, its TCP connection to the primary not yet answered, before
+// wire connects it again (#3355).
 //
 // A replica connects to the primary through the primary node's Service,
-// applied with its Deployment moments before. Until kube-proxy has written
-// that Service's rules on the node, nothing answers its cluster IP, and the
-// replica's connection attempt hangs until repl-timeout, 60 seconds,
-// before it tries again; REPLICAOF with the same address does not cut that
-// short ("Already connected to specified master"). Main run 50403128836
-// (#3240): both nodes' pods were Ready 7 seconds into the create, and the
-// replica asked the primary for its first sync a minute later, so the
-// create took over 70 seconds where it takes 12 to 14 (measured locally:
-// the nodes provisioned in 7 to 8 seconds, the replica linked 5 seconds
-// after REPLICAOF). The primary waits repl-diskless-sync-delay, 5 seconds,
+// applied with its Deployment moments before. A connection whose first
+// packet left before kube-proxy had written that Service's rules is never
+// answered, its retransmissions following the same untranslated
+// connection, and the replica waits repl-timeout, 60 seconds, before it
+// tries again; REPLICAOF with the same address does not cut that short
+// ("Already connected to specified master"). Inside the cluster a
+// connection is answered in milliseconds, and Linux sends a lost SYN again
+// after 1 second and 3: one still connecting after 3 seconds lost both.
+// Main run 50936363148: the replica had not linked 15 seconds after
+// REPLICAOF (relinkAfter), was connected again then, and the create
+// finished about 30 seconds in, so late that the Go client's operation
+// polling, backing off to pauses of up to a minute, did not see it within
+// the test's minute.
+var connectAfter = 3 * time.Second
+
+// relinkAfter bounds the wait for a replica that has never synced to
+// start syncing, whatever its link state (a server whose ROLE says
+// nothing more, or a handshake that hangs), before wire connects it
+// again (#3240). The primary waits repl-diskless-sync-delay, 5 seconds,
 // before it answers a replica's first sync, which counts as not yet
-// syncing, so the bound leaves it three times that.
+// syncing, so the bound leaves it three times that. Main run 50403128836:
+// both nodes' pods were Ready 7 seconds into the create, and the replica
+// asked the primary for its first sync a minute later, so the create took
+// over 70 seconds where it takes 12 to 14.
 var relinkAfter = 15 * time.Second
 
-// stuckConnecting is whether a replica, asked to replicate for asked, is
-// still not syncing and has never synced since it started: its first
-// connection to the primary is hanging.
-func stuckConnecting(st Replication, asked time.Duration) bool {
-	return !st.Primary && !st.LinkUp && !st.SyncInProgress && st.LinkDownSince < 0 && asked >= relinkAfter
+// relinkDue is whether a replica, asked to replicate for asked and
+// connecting (ROLE) for connecting, has never synced since it started and
+// is not syncing: its connection to the primary is hanging.
+func relinkDue(st Replication, asked, connecting time.Duration) bool {
+	if st.Primary || st.LinkUp || st.SyncInProgress || st.LinkDownSince >= 0 {
+		return false
+	}
+	return (st.LinkState == "connecting" && connecting >= connectAfter) || asked >= relinkAfter
 }
 
 // points points r's endpoints at its nodes: the primary endpoint at the
