@@ -42,9 +42,11 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	documentai "cloud.google.com/go/documentai/apiv1"
 	"cloud.google.com/go/documentai/apiv1/documentaipb"
+	"github.com/googleapis/gax-go/v2"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
@@ -52,6 +54,68 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/console"
 )
+
+// docAIOpPoll is how often the Document AI pages ask after an operation
+// they wait on.
+const docAIOpPoll = 500 * time.Millisecond
+
+// docAIOperation is a Document AI client's long-running operation with a
+// response: BatchProcessDocumentsOperation, DeployProcessorVersionOperation
+// and the others.
+type docAIOperation[T any] interface {
+	Poll(ctx context.Context, opts ...gax.CallOption) (T, error)
+	Done() bool
+}
+
+// docAIEmptyOperation is one whose response is Empty:
+// DeleteProcessorOperation and DeleteProcessorVersionOperation.
+type docAIEmptyOperation interface {
+	Poll(ctx context.Context, opts ...gax.CallOption) error
+	Done() bool
+}
+
+// waitDocAI polls op until it is done, at docAIOpPoll, as waitBatchRecognize
+// and waitRunCreate do. The client library's Wait pauses a random time up
+// to 1, 2, 4, 8, 16 s... between polls, so a dialog waiting on it saw a
+// finished operation up to that much late (its fifth poll can come 31 s
+// after the first): Batch process of a two-page PDF, whose OCR takes 2.5 s
+// cold on a laptop and a few times that on a CI runner, left its dialog
+// open past the page's 30 s in main run 51009628246 (#3365).
+func waitDocAI[T any](ctx context.Context, op docAIOperation[T]) (T, error) {
+	var res T
+	err := pollDocAI(ctx, docAIOpPoll, func(ctx context.Context) (bool, error) {
+		r, err := op.Poll(ctx)
+		res = r
+		return op.Done(), err
+	})
+	return res, err
+}
+
+// waitDocAIEmpty is waitDocAI for an operation whose response is Empty.
+func waitDocAIEmpty(ctx context.Context, op docAIEmptyOperation) error {
+	return pollDocAI(ctx, docAIOpPoll, func(ctx context.Context) (bool, error) {
+		err := op.Poll(ctx)
+		return op.Done(), err
+	})
+}
+
+// pollDocAI calls poll every interval until it reports done or fails, or
+// ctx ends.
+func pollDocAI(ctx context.Context, every time.Duration, poll func(context.Context) (bool, error)) error {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		done, err := poll(ctx)
+		if err != nil || done {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-t.C:
+		}
+	}
+}
 
 // docAIRegions are the locations Document AI serves locally, with the
 // names Google's Region list gives them.
@@ -488,7 +552,7 @@ func (p docAIProcessorsProvider) Delete(ctx context.Context, project, id string)
 		if err != nil {
 			return err
 		}
-		return op.Wait(ctx)
+		return waitDocAIEmpty(ctx, op)
 	})
 }
 
@@ -520,14 +584,14 @@ func (d docAI) setEnabled(ctx context.Context, name, action string) error {
 			if err != nil {
 				return err
 			}
-			_, err = op.Wait(ctx)
+			_, err = waitDocAI(ctx, op)
 			return err
 		case "disable":
 			op, err := c.DisableProcessor(ctx, &documentaipb.DisableProcessorRequest{Name: name})
 			if err != nil {
 				return err
 			}
-			_, err = op.Wait(ctx)
+			_, err = waitDocAI(ctx, op)
 			return err
 		}
 		return fmt.Errorf("unknown action %q", action)
@@ -830,7 +894,7 @@ func (p docAIProcessorsProvider) ActAtResult(ctx context.Context, project string
 		if err != nil {
 			return err
 		}
-		_, werr := op.Wait(ctx)
+		_, werr := waitDocAI(ctx, op)
 		meta, _ := op.Metadata()
 		for _, st := range meta.GetIndividualProcessStatuses() {
 			state, res := "Succeeded", st.GetOutputGcsDestination()
@@ -942,7 +1006,7 @@ func (d docAI) setDefaultVersion(ctx context.Context, processor, id string) erro
 		if err != nil {
 			return err
 		}
-		_, err = op.Wait(ctx)
+		_, err = waitDocAI(ctx, op)
 		return err
 	})
 }
@@ -964,17 +1028,17 @@ func (d docAI) changeVersions(ctx context.Context, processor, verb, ids string) 
 			case "deploy":
 				var op *documentai.DeployProcessorVersionOperation
 				if op, err = c.DeployProcessorVersion(ctx, &documentaipb.DeployProcessorVersionRequest{Name: n}); err == nil {
-					_, err = op.Wait(ctx)
+					_, err = waitDocAI(ctx, op)
 				}
 			case "undeploy":
 				var op *documentai.UndeployProcessorVersionOperation
 				if op, err = c.UndeployProcessorVersion(ctx, &documentaipb.UndeployProcessorVersionRequest{Name: n}); err == nil {
-					_, err = op.Wait(ctx)
+					_, err = waitDocAI(ctx, op)
 				}
 			case "delete":
 				var op *documentai.DeleteProcessorVersionOperation
 				if op, err = c.DeleteProcessorVersion(ctx, &documentaipb.DeleteProcessorVersionRequest{Name: n}); err == nil {
-					err = op.Wait(ctx)
+					err = waitDocAIEmpty(ctx, op)
 				}
 			default:
 				return fmt.Errorf("unknown action %q", verb)

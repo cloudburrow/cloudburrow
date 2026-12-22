@@ -32,6 +32,15 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- A Document AI processor's Batch process dialog answers as soon as its batch is done (#3365). The
+  console waited on BatchProcessDocuments' operation with the client library's Wait, which pauses a
+  random time up to 1, 2, 4, 8, 16 s between polls, so a finished batch was seen up to that much late:
+  measured on a laptop, 3.3 s and 15.6 s after a 6.5 s batch wrote its last shard, and in main run
+  51009628246 (crossservice 27/38, TestDocumentAIProcessorVersionsAndEvaluationsThroughThePage) the
+  dialog stayed open past the page's 30 s. Every Document AI page's wait (Batch process, Enable,
+  Disable, Delete, Default version, Deploy, Undeploy and Delete of versions, a custom processor's
+  dataset, import, training and evaluation) now polls its operation every 500 ms, as Speech-to-Text's
+  batch transcription and Cloud Run's create already did.
 - A Cloud Run service with an NFS or Cloud Storage volume no longer fails to deploy because its volume's
   claim was not bound yet (#3356). The claim, pre-bound to its PersistentVolume, was applied in the same
   request as the Knative Service; on a loaded node the revision's first pod reached the scheduler before
