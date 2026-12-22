@@ -42,8 +42,8 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
 
 	"github.com/cloudburrow/cloudburrow/internal/beamrun"
+	"github.com/cloudburrow/cloudburrow/internal/dockerload"
 	"github.com/cloudburrow/cloudburrow/internal/egress"
-	"github.com/cloudburrow/cloudburrow/internal/procpipe"
 	"github.com/cloudburrow/cloudburrow/internal/service/vertexai"
 )
 
@@ -125,10 +125,13 @@ func (p colabPipelines) loadFromRegistry(ctx context.Context, ref, local, locati
 	if err != nil {
 		return fmt.Errorf("the image %s: %v", ref, err)
 	}
-	return dockerLoad(ctx, p.bin(), ref, func(w io.Writer) error { return tarball.Write(tag, img, w) })
+	return dockerLoad(ctx, p.bin(), ref, local, func(w io.Writer) error { return tarball.Write(tag, img, w) })
 }
 
-// dockerLoad streams the image tarball write produces into `docker load`.
+// dockerLoad streams the image tarball write produces (ref, tagged local)
+// into `docker load`, through internal/dockerload: concurrent loads of one
+// image, as a hyperparameter tuning job's parallel trials make, load it
+// once and all succeed (#3354).
 //
 // When docker load ends before the stream does (killed because ctx was
 // cancelled, as cancelling a CustomJob or training pipeline whose image
@@ -137,18 +140,11 @@ func (p colabPipelines) loadFromRegistry(ctx context.Context, ref, local, locati
 // instead of blocking for good. A write that blocked kept the job's run
 // from ending, and a cancelled training pipeline stayed CANCELLING
 // (#3088).
-func dockerLoad(ctx context.Context, bin, ref string, write func(io.Writer) error) error {
-	cmd := exec.CommandContext(ctx, bin, "load")
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
-	werr, err := procpipe.Feed(cmd, write)
-	if err != nil {
-		if ctx.Err() != nil {
-			return fmt.Errorf("load %s into Docker: %w", ref, ctx.Err())
-		}
-		return fmt.Errorf("load %s into Docker: %v: %s", ref, err, strings.TrimSpace(out.String()))
+func dockerLoad(ctx context.Context, bin, ref, local string, write func(io.Writer) error) error {
+	if err := dockerload.Load(ctx, bin, local, write); err != nil {
+		return fmt.Errorf("load %s into Docker: %w", ref, err)
 	}
-	return werr
+	return nil
 }
 
 // FetchTemplate is vertexai.TemplateFetcher: a pipeline template's YAML.
