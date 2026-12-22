@@ -23,6 +23,7 @@ func TestTerraformSetsKMS(t *testing.T) {
 	cfg := config.Default()
 	cfg.Services = []config.Service{config.ServiceStorage, config.ServiceKMS}
 	body, skipped := terraformProvider(cfg, false)
+	body = unaligned(body)
 	if slices.Contains(skipped, config.ServiceKMS) {
 		t.Errorf("kms is still named as left out: %v", skipped)
 	}

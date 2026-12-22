@@ -32,6 +32,13 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- `cloudburrow terraform -- fmt -check` no longer exits 3 on a module that is already formatted.
+  The wrapper wrote its `cloudburrow_providers*.tf` files for every subcommand, `fmt` and
+  `version` included, and their attributes were not aligned as `terraform fmt` aligns them, so
+  `fmt -check` reported the wrapper's own file. Subcommands that load no provider (`fmt`,
+  `version`, `get`, `login`, `logout`, `metadata`, and no subcommand) now run with no file written,
+  and every generated file (plain, override, google-beta, under every sign-in) is in canonical
+  form, checked in Go and, where terraform is installed, by `terraform fmt -` itself (#3326).
 - Spanner Studio's Explorer no longer closes a node the user opened while the saved queries were
   still loading: drawing the Queries section re-applied every node's default open state, so a named
   schema opened right after the tree appeared closed again and its objects left the tab order
