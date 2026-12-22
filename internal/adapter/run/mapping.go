@@ -530,14 +530,24 @@ func FromKnative(k ksvc, parent string) *runpb.Service {
 		}
 		return RevisionID(name, k.Metadata.Name, krev)
 	}
+	// latest_ready_revision and latest_created_revision are full revision
+	// names, projects/{p}/locations/{l}/services/{s}/revisions/{r}, as
+	// Google returns them (#3350); traffic and traffic statuses name a
+	// revision by its ID.
+	fullRev := func(krev string) string {
+		if id := rev(krev); id != "" {
+			return name + "/revisions/" + id
+		}
+		return ""
+	}
 	svc := &runpb.Service{
 		Name:                  name,
 		Uri:                   serviceURL(k),
 		Generation:            k.Metadata.Generation,
 		ObservedGeneration:    k.Status.ObservedGeneration,
 		Template:              &runpb.RevisionTemplate{},
-		LatestReadyRevision:   rev(k.Status.LatestReadyRevisionName),
-		LatestCreatedRevision: rev(k.Status.LatestCreatedRevisionName),
+		LatestReadyRevision:   fullRev(k.Status.LatestReadyRevisionName),
+		LatestCreatedRevision: fullRev(k.Status.LatestCreatedRevisionName),
 		// What a Terraform refresh or a GitOps controller compares (#581):
 		// the etag is the object's resourceVersion, so it changes on every
 		// write and a stale one is refused on update and delete.

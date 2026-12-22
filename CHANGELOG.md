@@ -39,6 +39,14 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   nothing, so its dialog never opened (remotehosts 4/6, main run 50920441413). The page now reads the
   move before it draws, for the instance's section and the VM card it moved onto. The walk-through
   clicks a button only where it stays, and reports the card's error if Delete opens no dialog.
+- A Cloud Run v2 service's `latestReadyRevision` and `latestCreatedRevision` are the full revision
+  name, `projects/{project}/locations/{location}/services/{service}/revisions/{revision}`, as Google
+  returns them, not the bare revision ID (#3350). The CreateService and UpdateService operations'
+  result, `GetService` and `ListServices` all carry the full name, so passing it to `GetRevision`
+  works (`TestRunServiceFromLocalImage3297` failed with "is not a Cloud Run revision name"). Traffic
+  and traffic statuses still name a revision by its ID, and the v1 API's `latestReadyRevisionName`
+  stays the ID, both as on Google. Jobs' `latestCreatedExecution.name` was already the full name.
+
 - The Colab Enterprise browser test no longer reads a runtime's state before the console's Stop has
   reached it (#3332). Stop asks for no confirmation, as on Google's runtimes page, so the test's wait
   for a dialog to close passed at once and the console API read the runtime still `Running` while the
