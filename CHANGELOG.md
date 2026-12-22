@@ -32,6 +32,15 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- A Cloud Run service with an NFS or Cloud Storage volume no longer fails to deploy because its volume's
+  claim was not bound yet (#3356). The claim, pre-bound to its PersistentVolume, was applied in the same
+  request as the Knative Service; on a loaded node the revision's first pod reached the scheduler before
+  the cluster bound the pair, Knative copied "0/1 nodes are available: pod has unbound immediate
+  PersistentVolumeClaims" into the revision, and the deployment failed on it (run 22/31, main run
+  50936363148, TestConsoleRunNFSVolume). Create and update now apply the claims first and wait, up to a
+  minute, until each is Bound before applying the Knative Service, for the console, the v2 API and
+  gcloud's v1 path alike. A revision still refused for an unbound claim is waited for, as a registry
+  timeout is, and fails with the scheduler's message only at the readiness bound.
 - Compute capacity draws the instance's move with the cards, so a VM's buttons no longer jump down
   under the pointer (#3351). The page drew every VM card first, then read the instance's move and
   drew its steps above them: after a move back, thirty-odd finished steps pushed each card's Delete
