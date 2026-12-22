@@ -54,7 +54,7 @@ func TestV1Beta1PredictionClientOnCustomContainers2623(t *testing.T) {
 	}
 	defer pc.Close()
 	c := runClient(t, h)
-	buildPredictor(t, ctx)
+	buildPredictor(t)
 	id := "compat-beta-predictor"
 	deployPredictor(t, c, h, id, prediction.Routes{Port: 8080, Health: "/healthz", Predict: "/v1/predict"}, nil)
 	endpoint := runParent(h) + "/endpoints/" + id

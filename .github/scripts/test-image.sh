@@ -27,6 +27,9 @@
 #                      external search check's server (#3207)
 #   curl               curlimages/curl, unchanged: the plain env file
 #                      test's container (#3207)
+#   predictor          the Vertex custom prediction container, Go on a
+#                      distroless base: the prediction tests' endpoint
+#                      (buildPredictor, the browser's loadPredictor, #3333)
 #
 # The relayed images are the same kind, a FROM of a registry pin and nothing
 # else, for tests that only the nightly Dataflow and Spark jobs and
@@ -86,7 +89,7 @@
 # without its image fails at once rather than spend its minutes building.
 set -euo pipefail
 
-names="sqlpscconnectors alloydbconnectors egress envdns dmsmysql dmspostgres xtrabackup80 solr curl"
+names="sqlpscconnectors alloydbconnectors egress envdns dmsmysql dmspostgres xtrabackup80 solr curl predictor"
 relayed="beampython beamjava17 mavenjdk17 cassandra clickhouse elasticsearch activemq kafka apicurio sparkpython registry"
 
 # check <name>: fails unless name is one of names or relayed.

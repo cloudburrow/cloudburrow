@@ -39,6 +39,13 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   row as `Stopped` (or for the error the page reports) before it checks the API, which must still say
   `Stopped`.
 
+- The prediction tests' custom container (`test/compat/testdata/predictor`, moved from
+  `testdata/predictor`) is a prebuilt compat test image: CI's `test-images` job builds it once a
+  run and the parts that run a prediction test load it, as the other test images. Each test built
+  it itself under `Harness.Context`'s minute, build and `kind load` together, and main run
+  50855942941's scale 6/9 killed the build at 60 s on a slow runner in
+  `TestConsoleOnlinePredictionThroughTheConsoleAPI`. A developer's run still builds it, under the
+  test images' 6-minute budget, and a failed build fails the test with its log (#3333).
 - A Compute Engine VM on a Managed Service for Apache Kafka cluster's subnet resolves the cluster's
   bootstrap and broker names to the subnet's Private Service Connect addresses again, as on Google.
   The instance's first cluster wrote the Kafka and Cloud SQL rewrite rules into CoreDNS's Corefile

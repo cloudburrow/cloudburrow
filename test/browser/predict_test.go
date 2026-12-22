@@ -10,25 +10,25 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
 
 // predictorImage is the Vertex custom prediction container fixture the
-// compat suite's prediction tests build (testdata/predictor): it doubles each
-// numeric instance. dev.local, because Knative resolves any other tag against
-// a registry.
+// compat suite's prediction tests run (test/compat/testdata/predictor, a
+// prebuilt test image): it doubles each numeric instance. dev.local,
+// because Knative resolves any other tag against a registry.
 const predictorImage = "dev.local/cloudburrow-predictor:test"
 
 // envCluster names the instance's kind cluster, which the fixture is loaded
 // into; the fixture is never pushed anywhere.
 const envCluster = "CLOUDBURROW_TEST_CLUSTER"
 
-// loadPredictor builds the prediction fixture and loads it into the
-// instance's own cluster, as the compat suite does. It skips without docker,
-// kind or the cluster's name.
+// loadPredictor loads the prediction fixture, the prebuilt test image
+// predictor (prebuiltTestImage: CI's test-images job builds it once a run,
+// #3333), into the instance's own cluster as predictorImage, as the compat
+// suite does. It skips without docker, kind or the cluster's name.
 func loadPredictor(t *testing.T) {
 	t.Helper()
 	for _, bin := range []string{"docker", "kind"} {
@@ -40,25 +40,12 @@ func loadPredictor(t *testing.T) {
 	if cluster == "" {
 		t.Skipf("%s is not set; the prediction fixture is loaded into the instance's own cluster", envCluster)
 	}
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			break
-		}
-		if filepath.Dir(dir) == dir {
-			t.Fatal("no go.mod above the test directory")
-		}
-		dir = filepath.Dir(dir)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx := context.Background()
+	image, _ := prebuiltTestImage(ctx, t, "predictor")
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
-	build := exec.CommandContext(ctx, "docker", "build", "-t", predictorImage, "testdata/predictor")
-	build.Dir = dir
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build the prediction fixture: %v\n%s", err, out)
+	if out, err := exec.CommandContext(ctx, "docker", "tag", image, predictorImage).CombinedOutput(); err != nil {
+		t.Fatalf("tag the prediction fixture %s as %s: %v\n%s", image, predictorImage, err, out)
 	}
 	if out, err := exec.CommandContext(ctx, "kind", "load", "docker-image", predictorImage, "--name", cluster).CombinedOutput(); err != nil {
 		t.Fatalf("load the prediction fixture into %s: %v\n%s", cluster, err, out)

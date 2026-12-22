@@ -4978,7 +4978,7 @@
           "linux/amd64",
           "linux/arm64"
         ],
-        "notes": "Build stage for the prediction fixture in testdata/predictor and the worker fixture in testdata/worker. Multi-arch manifest list.",
+        "notes": "Build stage for the prediction fixture in test/compat/testdata/predictor and the worker fixture in testdata/worker. Multi-arch manifest list.",
         "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest with `docker buildx imagetools inspect`."
       },
       "predictorFixtureBase": {
@@ -4992,7 +4992,7 @@
           "linux/amd64",
           "linux/arm64"
         ],
-        "notes": "Runtime base for the prediction fixture (testdata/predictor) and the worker fixture (testdata/worker). Pinned so the image that proved the contract is the image a later run rebuilds.",
+        "notes": "Runtime base for the prediction fixture (test/compat/testdata/predictor) and the worker fixture (testdata/worker). Pinned so the image that proved the contract is the image a later run rebuilds.",
         "skipDiscovery": "GCR tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest with `docker buildx imagetools inspect`."
       },
       "spannerEmulatorBase": {

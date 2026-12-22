@@ -58,7 +58,7 @@ func TestConsoleOnlinePredictionThroughTheConsoleAPI(t *testing.T) {
 	scaleShardEndpoint(h, envScaleRun, EnvRun) // the scale shard only (#1821)
 	addr := consoleAddr(t, h)
 	c := runClient(t, h)
-	buildPredictor(t, h.Context())
+	buildPredictor(t)
 	project := h.Project()
 
 	routes := prediction.Routes{Port: 8080, Health: "/healthz", Predict: "/v1/predict"}

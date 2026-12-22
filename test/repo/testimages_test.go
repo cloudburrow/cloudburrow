@@ -436,6 +436,8 @@ var testImageLocks = map[string]struct{ pip, npm, maven bool }{
 	"xtrabackup80": {},
 	"solr":         {},
 	"curl":         {},
+	// Go with no module requirements, on a distroless base (#3333).
+	"predictor": {},
 }
 
 // testImageMavenConfig is each Maven image's maven.config: the resolver's

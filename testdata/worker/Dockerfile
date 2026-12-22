@@ -1,5 +1,5 @@
 # Built locally and loaded into the cluster; never pushed to a registry.
-# Base images are pinned by digest, the same ones testdata/predictor uses
+# Base images are pinned by digest, the same ones test/compat/testdata/predictor uses
 # (dependencies.json build.predictorFixtureGo and predictorFixtureBase).
 FROM golang:1.27-alpine@sha256:8a5910f31396cd4d89662f56c68b3ae31d374308270a1c3bd96672ee5ed43414 AS build
 WORKDIR /src

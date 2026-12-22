@@ -170,6 +170,6 @@ ends it sooner.
 | Explain through the console API, matched against the official `aiplatform` PredictionClient | `TestConsoleExplainMatchesThePredictionClient` (`test/compat`, the Cloud Run shard) |
 | In Chrome, against the fixture deployed through the console's Cloud Run form, Predict and Explain | `TestCloudRunPredictorAnswersOnlinePredictionInTheBrowser` (`test/browser`) |
 
-The fixture is `testdata/predictor`, the one the prediction compat tests build: it doubles each
+The fixture is `test/compat/testdata/predictor`, the one the prediction compat tests build: it doubles each
 numeric instance and downloads nothing.
 
