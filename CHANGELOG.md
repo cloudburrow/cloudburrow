@@ -41,6 +41,14 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   minute, until each is Bound before applying the Knative Service, for the console, the v2 API and
   gcloud's v1 path alike. A revision still refused for an unbound claim is waited for, as a registry
   timeout is, and fails with the scheduler's message only at the readiness bound.
+- Memorystore for Redis: a Standard tier instance whose replica's first connection to the primary
+  hangs is now created in about 20 seconds, not 30 (#3355). The replica is connected again once
+  ROLE has said "connecting" for 3 seconds (inside the cluster a connection is answered in
+  milliseconds), where #3240 waited 15 seconds for any replica that had not started syncing; that
+  bound stays for a handshake that hangs. A create that took 30 seconds was seen by the Go client
+  only after a minute, its operation polling backing off to pauses of up to a minute (main run
+  50936363148). A relink whose REPLICAOF fails no longer leaves the replica a primary until the
+  create's 3-minute bound: the wait asks it to replicate the primary again, and logs each failure.
 - Compute capacity draws the instance's move with the cards, so a VM's buttons no longer jump down
   under the pointer (#3351). The page drew every VM card first, then read the instance's move and
   drew its steps above them: after a move back, thirty-odd finished steps pushed each card's Delete
