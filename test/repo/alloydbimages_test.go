@@ -455,3 +455,51 @@ func TestAlloyDBImagesBuildPgAudit3331(t *testing.T) {
 		}
 	}
 }
+
+// TestAlloyDBImagesBuildML3335: tools/alloydbimages builds each version's
+// google_ml_integration images, over its plv8 and rdkit image and over its
+// pgAudit image, as the CLI does over the image its servers run, and saves
+// them with the others, so CI's AlloyDB parts
+// (CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES) load them rather than build them
+// from Alpine's packages at test time (#3335: a failed build was only
+// logged, and the ML tests failed "not available" naming no cause); and
+// the CLI, with the variable set, looks for them in Docker instead of
+// building them, and fails a start when one cannot be had.
+func TestAlloyDBImagesBuildML3335(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "tools", "alloydbimages", "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tool := string(raw)
+	for _, want := range []string{
+		"for _, base := range []string{chem, audit} {",
+		"components.AlloyDBMLBuild(v, base)",
+		"buildContext(ctx, ml, args, components.AlloyDBMLContext)",
+		"tags = append(tags, ml)",
+	} {
+		if !strings.Contains(tool, want) {
+			t.Errorf("tools/alloydbimages does not contain %q: CI's AlloyDB parts would build the google_ml_integration images at test time", want)
+		}
+	}
+	raw, err = os.ReadFile(filepath.Join("..", "..", "cmd", "cloudburrow", "alloydbml.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli := string(raw)
+	for _, want := range []string{
+		"if e.prebuilt {\n\t\t\t\treturn e.mlPrebuilt(ctx, version, base)",
+		"components.AlloyDBMLBuild(version, base)",
+		"apierror.FailedPrecondition(\"google_ml_integration: the image of %s: %v\"",
+	} {
+		if !strings.Contains(cli, want) {
+			t.Errorf("cmd/cloudburrow/alloydbml.go does not contain %q: with %s the CLI would build the google_ml_integration image, or start a server without it", want, "CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES")
+		}
+	}
+	raw, err = os.ReadFile(filepath.Join("..", "..", "cmd", "cloudburrow", "alloydb.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "if err := e.ensureML(ctx, spec); err != nil {\n\t\t\treturn err") {
+		t.Error("cmd/cloudburrow/alloydb.go's Start does not fail when the google_ml_integration image cannot be had (#3335)")
+	}
+}

@@ -46,6 +46,14 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   50855942941's scale 6/9 killed the build at 60 s on a slow runner in
   `TestConsoleOnlinePredictionThroughTheConsoleAPI`. A developer's run still builds it, under the
   test images' 6-minute budget, and a failed build fails the test with its log (#3333).
+- An AlloyDB server never starts without `google_ml_integration`, which Google ships on every
+  instance: a build of its image that fails fails the server's start, and the operation, with
+  `UNAVAILABLE` and the build's output (the next start builds again), where it was only logged and the
+  server started without the extension, whose `CREATE EXTENSION` then answered "not available"; under
+  `CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES` an image not loaded is `FAILED_PRECONDITION` naming the
+  variable. The `alloydb-images` CI job now builds each version's two `google_ml_integration` images
+  (over the plv8 and rdkit image and over the pgAudit image), so CI's AlloyDB parts load them instead
+  of fetching Alpine's packages and compiling the extension at test time (#3335).
 - An AlloyDB operation whose server does not start says why: a pgAudit image that is not loaded
   under `CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES` is `FAILED_PRECONDITION` naming the variable, a pgAudit
   image build that fails is `UNAVAILABLE` with the build's output (the next start builds again), and
