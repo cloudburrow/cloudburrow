@@ -27,7 +27,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -40,7 +39,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
 
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
-	"github.com/cloudburrow/cloudburrow/internal/procpipe"
+	"github.com/cloudburrow/cloudburrow/internal/dockerload"
 )
 
 // customJavaHome is where a custom container is given the runtime's Java.
@@ -157,20 +156,17 @@ func (d *Docker) load(ctx context.Context, tag name.Tag, img v1.Image) error {
 			return err
 		}
 	}
-	// procpipe.Feed: a docker load that ends before the image does (the
-	// batch cancelled, or the load failing) fails the image's write
+	// dockerload.Load: concurrent loads of one image load it once and
+	// all succeed (#3354); a docker load that ends before the image does
+	// (the batch cancelled, or the load failing) fails the image's write
 	// instead of leaving it blocked on a pipe nothing reads (#3092).
-	cmd := exec.CommandContext(ctx, "docker", "load")
-	var out strings.Builder
-	cmd.Stdout, cmd.Stderr = &out, &out
-	werr, err := procpipe.Feed(cmd, func(w io.Writer) error { return tarball.Write(tag, img, w) })
-	if err != nil {
+	if err := dockerload.Load(ctx, "docker", tag.String(), func(w io.Writer) error { return tarball.Write(tag, img, w) }); err != nil {
 		if ctx.Err() != nil {
-			return fmt.Errorf("docker load: %w", ctx.Err())
+			return fmt.Errorf("docker load: %w", err)
 		}
-		return fmt.Errorf("%v: %s", err, strings.TrimSpace(out.String()))
+		return err
 	}
-	return werr
+	return nil
 }
 
 // trees are runtimeImage's Spark (/opt/spark) and Java (JAVA_HOME,

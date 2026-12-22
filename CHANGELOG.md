@@ -32,6 +32,12 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Agent Platform hyperparameter tuning trials that run the same Artifact Registry image no longer
+  fail with "AlreadyExists: image ... already exists" (#3354). Each trial loaded the image into
+  Docker on its own, and with Docker's containerd image store the second concurrent load failed.
+  Image loads (Agent Platform jobs and pipelines, Dataproc Serverless container images, Dataflow
+  Flex Templates) now go through one loader that runs one load of an image at a time, skips the
+  load when the image is already there, and counts a load that another process raced as loaded.
 - Compute capacity draws the instance's move with the cards, so a VM's buttons no longer jump down
   under the pointer (#3351). The page drew every VM card first, then read the instance's move and
   drew its steps above them: after a move back, thirty-odd finished steps pushed each card's Delete
