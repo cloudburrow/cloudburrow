@@ -36,7 +36,9 @@ func endlessTar(w io.Writer) error {
 func loadReturns(t *testing.T, ctx context.Context, bin string) error {
 	t.Helper()
 	done := make(chan error, 1)
-	go func() { done <- dockerLoad(ctx, bin, "us-central1-docker.pkg.dev/p/r/trainer:test", endlessTar) }()
+	go func() {
+		done <- dockerLoad(ctx, bin, "us-central1-docker.pkg.dev/p/r/trainer:test", "us-central1-docker.pkg.dev/p/r/trainer:test", endlessTar)
+	}()
 	select {
 	case err := <-done:
 		return err
