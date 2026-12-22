@@ -186,6 +186,10 @@ func (s *Server) CreateService(ctx context.Context, req *runpb.CreateServiceRequ
 	if err := s.ensureGCSFuse(ctx, projectOf(svc.GetName()), svc.GetTemplate().GetVolumes()); err != nil {
 		return nil, err
 	}
+	// Its volumes' claims are bound before its first pod exists (#3356).
+	if err := s.bindClaims(ctx, projectOf(svc.GetName()), svc.GetTemplate().GetVolumes()); err != nil {
+		return nil, err
+	}
 	// Cloud Run's K_* names for the revision's pods (#1448, kenv.go), in
 	// force before the Knative Service makes its first pod (kEnvEnsure).
 	kenv := kEnvPolicy(s.kn.namespace()) + kEnvConfigMap(name, kname, s.kn.namespace(), s.instance, "")
@@ -279,6 +283,9 @@ func (s *Server) UpdateService(ctx context.Context, req *runpb.UpdateServiceRequ
 	if err := s.ensureGCSFuse(ctx, projectOf(svc.GetName()), svc.GetTemplate().GetVolumes()); err != nil {
 		return nil, err
 	}
+	if err := s.bindClaims(ctx, projectOf(svc.GetName()), svc.GetTemplate().GetVolumes()); err != nil {
+		return nil, err
+	}
 	manifest = kEnvPolicy(s.kn.namespace()) +
 		kEnvConfigMap(svc.GetName(), kname, s.kn.namespace(), s.instance, existing.Status.LatestCreatedRevisionName) + manifest
 	if err := s.kn.Apply(ctx, manifest); err != nil {
@@ -311,9 +318,13 @@ func (s *Server) UpdateService(ctx context.Context, req *runpb.UpdateServiceRequ
 // once the registry answers. The operation waits for that, as long as
 // the bound allows, and fails with the registry's error only when it is
 // still the reason at the bound.
+//
+// So is the scheduler refusing the revision's pod because a claim it
+// mounts is not bound yet (unboundClaim, #3356): Knative marks the
+// revision ready once the claim binds and the pod runs.
 func (s *Server) awaitReady(ctx context.Context, opName, kname, parent string, minGeneration int64) {
 	deadline := time.Now().Add(s.readyTimeout)
-	var transient string // the last retried registry error
+	var transient string // the last retried registry or unbound-claim error
 	for time.Now().Before(deadline) {
 		k, err := s.kn.Get(ctx, kname)
 		// Only once the new spec is observed do the conditions describe it.
@@ -337,7 +348,7 @@ func (s *Server) awaitReady(ctx context.Context, opName, kname, parent string, m
 				msg = k.latestCreatedFailure()
 			}
 			transient = ""
-			if transientImageFetch(msg) {
+			if transientImageFetch(msg) || unboundClaim(msg) {
 				transient = msg
 			} else if msg != "" {
 				_ = s.ops.Fail(opName, apierror.FailedPrecondition("revision failed: %s", msg))
