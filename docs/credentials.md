@@ -282,7 +282,10 @@ is a plain `cloudburrow_providers.tf`. Endpoints are set only for services whose
 is Verified in compatibility.md (Storage, Pub/Sub, Secret Manager, Cloud Tasks, Cloud KMS, Cloud
 Run, Cloud Scheduler and Resource Manager), and any other enabled service, Cloud Logging among
 them, is named in a warning. The file is removed however the run ends, Ctrl-C included, and a file of either name
-that `cloudburrow terraform` did not write is never replaced.
+that `cloudburrow terraform` did not write is never replaced. The files are already in
+`terraform fmt`'s canonical form, and subcommands that load no provider (`fmt`, `version`, `get`,
+`login`, `logout`, `metadata`, and terraform with no subcommand) run with no file written, so
+`cloudburrow terraform -- fmt -check` reports only the module's own files.
 
 **Terraform under IAM enforcement.** The provider block's `access_token = "owner"` is not a token
 the instance minted, so on an instance started with `--iam-enforcement=on` every served API would

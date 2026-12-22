@@ -21,6 +21,7 @@ func TestTerraformSetsRun(t *testing.T) {
 	cfg := config.Default()
 	cfg.Services = []config.Service{config.ServiceRun}
 	body, skipped := terraformProvider(cfg, false)
+	body = unaligned(body)
 	if slices.Contains(skipped, config.ServiceRun) {
 		t.Errorf("run is still named as left out: %v", skipped)
 	}
@@ -33,7 +34,7 @@ func TestTerraformSetsRun(t *testing.T) {
 		t.Errorf("cloud_run_custom_endpoint is not the regional local endpoint:\n%s", body)
 	}
 	cfg.BindAddress = "10.0.0.5"
-	if body, _ = terraformProvider(cfg, false); !strings.Contains(body, `cloud_run_custom_endpoint = "http://10.0.0.5:9004/"`) {
+	if body, _ = terraformProvider(cfg, false); !strings.Contains(unaligned(body), `cloud_run_custom_endpoint = "http://10.0.0.5:9004/"`) {
 		t.Errorf("off loopback, cloud_run_custom_endpoint is not the plain address:\n%s", body)
 	}
 }
@@ -76,6 +77,7 @@ func TestTerraformSetsArtifactRegistryAndCloudBuild(t *testing.T) {
 	cfg := config.Default()
 	cfg.Services = []config.Service{config.ServiceRun}
 	body, _ := terraformProvider(cfg, false)
+	body = unaligned(body)
 	for _, want := range []string{
 		`artifact_registry_custom_endpoint = "http://127.0.0.1:9004/v1/"`,
 		`cloud_build_custom_endpoint = "http://127.0.0.1:9004/v1/"`,

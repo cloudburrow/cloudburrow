@@ -26,6 +26,7 @@ func TestEveryTerraformEndpointIsLocalOrRefused(t *testing.T) {
 		block, _ := terraformProvider(cfg, false)
 		// google-beta's own block, written when the module uses it.
 		block += terraformProviderBlock(cfg, "google-beta", false, set)
+		block = unaligned(block)
 		for _, kv := range terraformRefusalEnv(cfg) {
 			k, v, _ := strings.Cut(kv, "=")
 			if !strings.Contains(v, unserved.PathPrefix) {
@@ -106,15 +107,15 @@ func TestTerraformWritesGoogleBetaWhenTheModuleUsesIt(t *testing.T) {
 	}
 	write(`resource "google_storage_bucket" "b" { provider = google-beta }` + "\n")
 	files, _ = terraformProviderFiles(cfg, dir)
-	plain := files["cloudburrow_providers.tf"]
+	plain := unaligned(files["cloudburrow_providers.tf"])
 	if !strings.Contains(plain, `provider "google-beta" {`) || !strings.Contains(plain, `provider "google" {`) ||
 		!strings.Contains(plain, `storage_custom_endpoint = "http://127.0.0.1:9001/storage/v1/"`) {
 		t.Errorf("google-beta used: no beta block:\n%s", plain)
 	}
 	write("provider \"google-beta\" {\n  project = \"x\"\n}\n")
 	files, _ = terraformProviderFiles(cfg, dir)
-	if o := files["cloudburrow_providers_override.tf"]; !strings.Contains(o, `provider "google-beta" {`) ||
-		!strings.Contains(o, "credentials  = null") || !strings.HasPrefix(o, generatedMarker) {
+	if o := unaligned(files["cloudburrow_providers_override.tf"]); !strings.Contains(o, `provider "google-beta" {`) ||
+		!strings.Contains(o, "credentials = null") || !strings.HasPrefix(o, generatedMarker) {
 		t.Errorf("google-beta configured by the module: no override block:\n%s", o)
 	}
 	if p := files["cloudburrow_providers.tf"]; !strings.Contains(p, `provider "google" {`) || strings.Contains(p, "google-beta") {
