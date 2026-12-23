@@ -113,6 +113,8 @@ func doctorOptions(cfg config.Config) doctor.Options {
 // offlineCacheResult reports whether `cloudburrow prefetch` has stored what
 // `up` with this configuration downloads (#604). An incomplete cache is only
 // worth a warning when a host it would be downloaded from did not answer.
+// A missing image the cache holds at another tag is named with it, and
+// prefetch is to run again with this release (#3369).
 func offlineCacheResult(ctx context.Context, cfg config.Config, r prefetch.Runner, report doctor.Report) doctor.Result {
 	plan := offlinePlan(ctx, cfg, r)
 	// For the Docker's architecture (#2641), an older cache's images filed
@@ -142,6 +144,14 @@ func offlineCacheResult(ctx context.Context, cfg config.Config, r prefetch.Runne
 	res := doctor.Result{Name: "offline cache", Level: doctor.LevelOK,
 		Detail: fmt.Sprintf("%d of %d artifacts cached in %s; first missing: %s %s", cached, len(arts), cache.Dir, first.What, first.Ref),
 		Remedy: "run `cloudburrow prefetch` with the same flags where the network is reachable"}
+	if olds := cache.OtherTags(first); len(olds) > 0 {
+		// The cache was prefetched by another CloudBurrow version, which
+		// pinned the image at another tag: every upgrade that moves an
+		// image leaves it so (#3369).
+		res.Detail += fmt.Sprintf("; the cache holds it at %s, prefetched by another CloudBurrow version", strings.Join(olds, " and "))
+		res.Remedy = "after an upgrade, run `cloudburrow prefetch` again with this release, with the same flags as before, " +
+			"where the network is reachable"
+	}
 	for _, r := range report.Results {
 		if strings.HasPrefix(r.Name, "reach ") && r.Level != doctor.LevelOK {
 			res.Level = doctor.LevelWarn

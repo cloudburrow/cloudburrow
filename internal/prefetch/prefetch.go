@@ -209,7 +209,11 @@ func (c Cache) FirstMissing(arts []Artifact) (Artifact, bool) {
 
 // MissingError is the refusal `up --offline` prints. An image the cache
 // holds for another platform only is named as such: it was prefetched
-// where Docker is of another architecture (#2641).
+// where Docker is of another architecture (#2641). An image whose
+// repository the cache holds at another tag or digest is named with the
+// reference it holds: the cache was prefetched by another CloudBurrow
+// version, which pinned the image at that tag, as every upgrade that moves
+// an image leaves it (#3369), and prefetch is to run again with this one.
 func (c Cache) MissingError(a Artifact) error {
 	ref := a.Ref
 	if ref == "" {
@@ -221,9 +225,132 @@ func (c Cache) MissingError(a Artifact) error {
 			"another architecture, and an image of another architecture does not run here.",
 			strings.Join(others, " and "), c.platform())
 	}
-	return fmt.Errorf("%w: %s %s (expected at %s).%s Run `cloudburrow prefetch` with the same flags "+
-		"on a machine that can reach the network, against a Docker of this architecture, and copy its state "+
-		"directory here; see \"Offline and air-gapped use\" in docs/install.md", ErrMissing, a.What, ref, c.Path(a), other)
+	advice := "Run `cloudburrow prefetch` with the same flags on a machine that can reach the network, against a " +
+		"Docker of this architecture, and copy its state directory here"
+	if olds := c.OtherTags(a); len(olds) > 0 {
+		other += fmt.Sprintf(" The cache holds the same image repository at %s instead: it was prefetched by "+
+			"another CloudBurrow version, which pinned the image at that tag, not this release's %s.",
+			strings.Join(olds, " and "), ref)
+		advice = "After an upgrade, run `cloudburrow prefetch` again with this release, with the same flags as " +
+			"before, where the network is reachable (or on a machine that can reach it, against a Docker of this " +
+			"architecture, and copy its state directory here)"
+	}
+	return fmt.Errorf("%w: %s %s (expected at %s).%s %s; see \"Offline and air-gapped use\" in docs/install.md",
+		ErrMissing, a.What, ref, c.Path(a), other, advice)
+}
+
+// OtherTags are the references at which the cache holds, for a's platform,
+// the repository of a's image at another tag or digest than a's: what a
+// cache prefetched by another CloudBurrow version holds once this one pins
+// the image at another tag (#3369). A file name does not keep a
+// reference's punctuation, so each archive whose name starts with the
+// repository's is confirmed by the name its index.json gives its image
+// (Name writes it), and given with its tag, which the file name keeps
+// when the name is pinned by digest. Nil for a manifest, or when the
+// cache holds no such archive.
+func (c Cache) OtherTags(a Artifact) []string {
+	if a.Kind == Manifest || a.Ref == "" {
+		return nil
+	}
+	repo, _ := mirrorTagOf(a.Ref)
+	if repo == "" {
+		return nil
+	}
+	own := c.Path(a)
+	prefix := fileName(refRepository(a.Ref)) + "_"
+	entries, err := os.ReadDir(filepath.Dir(own))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range entries {
+		name := e.Name()
+		if !e.Type().IsRegular() || name == filepath.Base(own) || !strings.HasPrefix(name, prefix) ||
+			!strings.HasSuffix(name, ".tar") {
+			continue
+		}
+		path := filepath.Join(filepath.Dir(own), name)
+		if info, err := os.Stat(path); err != nil || info.Size() == 0 {
+			continue
+		}
+		held, err := archiveImageName(path)
+		if err != nil {
+			continue
+		}
+		if r, _ := mirrorTagOf(held); r != repo {
+			continue
+		}
+		out = append(out, withFileTag(held, strings.TrimSuffix(strings.TrimPrefix(name, prefix), ".tar")))
+	}
+	sort.Strings(out)
+	return out
+}
+
+// refRepository is a reference without its tag and digest, as written:
+// kindest/node:v1@sha256:… is kindest/node.
+func refRepository(ref string) string {
+	name, _, _ := strings.Cut(ref, "@")
+	if i := strings.LastIndex(name, ":"); i > strings.LastIndex(name, "/") {
+		name = name[:i]
+	}
+	return name
+}
+
+// withFileTag gives a name pinned by digest, which CanonicalName gives no
+// tag, the tag its archive's file name keeps (rest, the file name after
+// the repository's: v1_sha256_…), so a person sees which release's tag it
+// is. A name with a tag, or a file name with none, is kept as it is.
+func withFileTag(name, rest string) string {
+	repo, digest, ok := strings.Cut(name, "@")
+	if !ok {
+		return name
+	}
+	if i := strings.LastIndex(repo, ":"); i > strings.LastIndex(repo, "/") {
+		return name
+	}
+	alg, _, _ := strings.Cut(digest, ":")
+	tag, _, found := strings.Cut(rest, "_"+alg+"_")
+	if !found || tag == "" {
+		return name
+	}
+	return repo + ":" + tag + "@" + digest
+}
+
+// archiveImageName is the name an archive in the cache gives its image:
+// the io.containerd.image.name annotation of its index.json's image.
+func archiveImageName(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	var idx []byte
+	if err := eachEntry(f, func(name string, r io.Reader) (bool, error) {
+		if strings.TrimPrefix(name, "./") != "index.json" {
+			return false, nil
+		}
+		idx, err = io.ReadAll(io.LimitReader(r, 4<<20))
+		return true, err
+	}); err != nil {
+		return "", err
+	}
+	if idx == nil {
+		return "", errors.New("the archive has no index.json")
+	}
+	var index struct {
+		Manifests []struct {
+			Annotations map[string]string `json:"annotations"`
+		} `json:"manifests"`
+	}
+	if err := json.Unmarshal(idx, &index); err != nil {
+		return "", fmt.Errorf("index.json: %w", err)
+	}
+	for _, m := range index.Manifests {
+		if n := m.Annotations[annotationName]; n != "" {
+			return n, nil
+		}
+	}
+	return "", errors.New("the archive's index.json names no image")
 }
 
 // otherPlatforms are the platforms other than the cache's that it holds

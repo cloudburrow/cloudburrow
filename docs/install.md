@@ -616,6 +616,16 @@ all of it in the state directory, and `up --offline` then needs none of those ho
    refuses, naming it and where it was expected. `cloudburrow doctor` reports the same, as an
    `offline cache` line.
 
+**After an upgrade, prefetch again (#3369).** The cache holds the images the release that
+prefetched it pins, and a new release often pins some of them at another tag or digest (the
+storage server's image it builds, the kind node image, a backend's). So an offline instance must
+run `cloudburrow prefetch` again with the new release, with the same flags as before, before its
+next `up --offline` (where the machine cannot reach the network, run it on one that can and copy
+the state directory over again, as in steps 1 and 2). What is already stored at the new pins is
+kept. Until then `up --offline` refuses, and when the cache holds the missing image's repository at
+another tag, the refusal and `doctor`'s `offline cache` line name that tag and say that another
+CloudBurrow version prefetched it.
+
 Without `--offline`, `up` still prefers what is cached and downloads only what is not.
 
 The nodes pull through a mirror the instance runs on the machine (#2754). Each kind node's
@@ -923,6 +933,11 @@ the promise to the latest tags.
 
 Before 1.0 the promise covers two releases back: upgrading across more goes through each, or
 through `state save` and `state load`.
+
+An instance started with `up --offline` must run `cloudburrow prefetch` again with the new
+release, with the same flags as before, before its first `up --offline` after the upgrade: the new
+release pins some images at other tags, which the old cache does not hold (#3369; see
+[Offline and air-gapped use](#offline-and-air-gapped-use)).
 
 Every release's notes state this policy under "Upgrading": the releases it upgrades from (test/upgrade's
 `CIReleases`), the state format it writes, and that a newer format is refused. `scripts/upgrade-policy.sh`
