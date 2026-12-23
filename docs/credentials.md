@@ -158,6 +158,21 @@ service account `{number}-compute@developer.gserviceaccount.com`, as a GKE node'
 Workload Identity are. **Never as the instance's account.** `cloudburrow env --format kubernetes`
 now sets `GCE_METADATA_HOST=metadata.google.internal`.
 
+**A Vertex AI Workbench instance's notebook is told its instance's account** (#3398), as on a
+Workbench VM: the account in `gce_setup.service_accounts`, or the project's Compute Engine default
+service account when none is set. Each running instance has a metadata server of its own (on the
+host's loopback, an OS-assigned port), which its notebook reaches at `GCE_METADATA_HOST`
+(`host.docker.internal:8082`) through the instance's relay container, the notebook's one peer on
+its `--internal` Docker network. As the node relays above do, the relay begins each connection with
+a PROXY protocol v2 header carrying the notebook's address on that network and a token made at the
+instance's start and given to the relay container alone (by name, never on a command line, never
+to the notebook's container). The server closes every other connection unanswered: a program on
+this machine, a pod, or another container that reached the relay over Docker's default bridge gets
+nothing from it, not even the project. It never mints the CloudBurrow instance's own account's
+token, even for an instance whose service account has that email (`403`). A Colab Enterprise
+runtime has no metadata server; an execution's runtime is given its run identity's token alone
+(`CB_ACCESS_TOKEN`, #2173).
+
 **The metadata key.** `metadata-key` in the state directory (32 random bytes, hex, `0600`, made at
 the first `up`) keys the node tokens and the account host labels below. It sits beside the ADC
 fixture's private key, which already lets its reader act as the instance's account, so the boundary

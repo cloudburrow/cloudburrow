@@ -338,6 +338,14 @@ from 127.0.0.1, indistinguishable from a local process's):
   releases, an unkeyed hash anyone could compute, are refused: a Cloud Run revision deployed by an
   earlier release must be redeployed.
 
+- **A Vertex AI Workbench instance's metadata server** (internal/nbruntime, #3398) is one per
+  running instance, on the host's loopback, reached by its notebook through the instance's relay
+  container. It follows the same design: the relay begins each connection with a PROXY protocol v2
+  header (the notebook's address on the instance's `--internal` network, and a token made at the
+  instance's start and given to the relay container alone), and every other connection is closed
+  unanswered. It names and mints the instance's service account (or the Compute Engine default
+  one), as on a Workbench VM, and never the instance owner's account.
+
 What this does not protect against: a process running as the same macOS user can read the state
 directory, the metadata key and the ADC key with it, as it can read `~/.config/gcloud`; a pod given
 the node's network or privileges (`hostNetwork`, `privileged`) can read its node's relay token; a

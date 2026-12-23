@@ -80,6 +80,17 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   release keeps an old label that is refused, so redeploy it**. IAM Credentials for the instance's
   own account now needs that account's credential as its bearer (401 without, 403 with another's).
   A process running as the same macOS user can still read the state directory.
+- Security: a Vertex AI Workbench instance's metadata server now answers its own notebook alone
+  (#3398). It listened on the host's loopback and minted the instance's service account's token to
+  any caller that found its port: any local process, another macOS user, a container through
+  `host.docker.internal`, or a container on Docker's default bridge through the instance's relay.
+  Now, as #3388 did for the instance's own metadata server, the relay begins each connection with a
+  PROXY protocol v2 header carrying the notebook's address and a token made at the instance's start
+  and given to the relay container alone; every other connection is closed unanswered. The notebook
+  is still told and minted its instance's service account (or the Compute Engine default one), as
+  on a Workbench VM, and never the CloudBurrow instance's own account's token (`403`, even for an
+  instance whose service account has that email). No change in the notebook; a running instance
+  picks this up when it is next started.
 - Security: CloudBurrow never runs your Docker credential helpers or uses your host registry
   credentials (#3377). A host `docker pull` of a `*-docker.pkg.dev` image, on a machine where
   `gcloud auth configure-docker` had run, executed `docker-credential-gcloud`, which runs gcloud and

@@ -1947,7 +1947,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// them, so it cannot answer from a store of its own.
 	// BigQuery Studio's notebook runtimes (#2094), deleted when up stops.
 	notebooks := &nbruntime.Manager{Instance: cfg.Name,
-		Logf: func(format string, args ...any) { fmt.Fprintf(stdout, "cloudburrow: "+format+"\n", args...) },
+		// A Workbench instance's metadata server never mints the
+		// instance's own token (#3398).
+		Owner: creds.Email,
+		Logf:  func(format string, args ...any) { fmt.Fprintf(stdout, "cloudburrow: "+format+"\n", args...) },
 		BigQuery: func() string {
 			if f := forwarderFor(forwarders, "bigquery"); f != nil {
 				return f.HostAddr()
