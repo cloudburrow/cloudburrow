@@ -1827,9 +1827,16 @@ too. A release whose tags differ fails its AlloyDB seed, naming that variable.
 
 Timing: from `v0.2.0` the test took 3.6 to 5.5 minutes, its job about 6 (run 47662214898), and the
 build job 8.5 with the emulator from `ci.yml`'s cache (about 8 more when the emulator must be
-built, in its own job). Every job's timeout is 12 minutes, and go test's `-timeout 10m` fires
-first. That is fifteen runners per run at most (emulator, build, the AlloyDB image jobs, three
-releases times three parts), so it runs neither on pull
+built, in its own job). The storage server and logging agent the CLI embeds are built in an
+`embedded` job per architecture, as in `ci.yml`: with them in the build job's `make build`, that
+took 8 to over 11 minutes, and runs 51258545575 and 51364749909 ran out of its 12 (#3368). The
+CLI's dependencies outside this module are compiled cold in three `build-warm` jobs
+(`scripts/race-warm.sh`'s groups, `go build -trimpath` as `make build` compiles them), as
+`ci.yml`'s `build-warm-macos` does for `build-macos`; the build job sets up the Go patch release
+they recorded, merges their build caches and compiles only this module's packages and links. Every
+job's timeout is 12 minutes, and go test's `-timeout 10m` fires first. That is twenty-one runners
+per run at most (emulator, the embedded binaries, the three build-warm jobs, build, the AlloyDB
+image jobs, three releases times three parts), so it runs neither on pull
 requests nor on every push to main, and it is not a required check. A failed upgrade job uploads
 `upgrade-diagnostics-<release>-<part>` (the test log, the instance's `up.log` and its `cloudburrow
 diagnose` bundle), and a red scheduled run, or one dispatched on main, opens a `workflow-red`

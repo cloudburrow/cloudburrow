@@ -316,7 +316,26 @@ func TestUpgradeReleasesAreOnlyPublishedOnes(t *testing.T) {
 func TestUpgradeWorkflowRunsTheTestAndRequiresItToPass(t *testing.T) {
 	_, all := upgradeJobs(t)
 	for _, want := range []string{
-		"make build",
+		// The CLI by make build, its embedded storage server and logging
+		// agent from the embedded job, a job an architecture (#3368).
+		"make -o storage-binaries -o logging-agent-binaries build",
+		"make storage-binaries logging-agent-binaries EMBEDDED_ARCHES=${{ matrix.arch }}",
+		"arch: [amd64, arm64]",
+		"needs: [bigquery-emulator, embedded, build-warm]",
+		"pattern: cloudburrow-embedded-*",
+		// Its dependencies' build cache from the build-warm jobs, as
+		// ci.yml's build-macos takes build-warm-macos's, built by the one
+		// Go patch release the build job then sets up (#3368, #3098).
+		"part: [1, 2, 3]",
+		"scripts/race-warm.sh pkgs ${{ matrix.part }}",
+		"xargs go build -trimpath < \"$RUNNER_TEMP/build-warm.txt\"",
+		`go env GOVERSION > "$RUNNER_TEMP/build-warm.goversion"`,
+		"name: build-warm-ubuntu-latest-go1.27-${{ matrix.part }}",
+		"pattern: build-warm-ubuntu-latest-go1.27-*",
+		`v=$(cat "$RUNNER_TEMP/build-warm/build-warm-ubuntu-latest-go1.27-1/build-warm.goversion")`,
+		"go-version: ${{ steps.warm-go.outputs.version }}",
+		`if [ "$built" != "$(go env GOVERSION)" ]; then`,
+		`[ "$n" = 3 ] || { echo "merged $n build-warm caches; want 3"; exit 1; }`,
 		`CLOUDBURROW_UPGRADE_BIN="$PWD/bin/cloudburrow"`,
 		"go test -tags upgrade -count=1",
 		"-run '^TestUpgradeFromOlderRelease$' ./test/upgrade/",
@@ -330,6 +349,21 @@ func TestUpgradeWorkflowRunsTheTestAndRequiresItToPass(t *testing.T) {
 		if !strings.Contains(all, want) {
 			t.Errorf("%s does not contain %q", upgradeWorkflow, want)
 		}
+	}
+	// In the build job, in this order: the Go the warm jobs recorded, its
+	// setup, their caches merged, then make build; and the warm jobs wait
+	// for no other job, so they start with the run.
+	_, jobs := workflowJobs(t, upgradeWorkflow)
+	at := -1
+	for _, s := range []string{"pattern: build-warm-ubuntu-latest-go1.27-*", "id: warm-go", "uses: actions/setup-go@", "name: Merge the build-warm build caches", "- run: make -o storage-binaries -o logging-agent-binaries build\n"} {
+		i := strings.Index(jobs["build"], s)
+		if i < at {
+			t.Errorf("%s's build job has no %q after the step before it", upgradeWorkflow, s)
+		}
+		at = i
+	}
+	if w := jobs["build-warm"]; w == "" || strings.Contains(w, "    needs:") || !strings.Contains(w, "          check-latest: true\n") {
+		t.Errorf("%s's build-warm job is missing, waits for another job, or does not set up the newest Go patch", upgradeWorkflow)
 	}
 	src, err := os.ReadFile(filepath.Join("..", "upgrade", "upgrade_test.go"))
 	if err != nil {
