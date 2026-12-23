@@ -8,18 +8,20 @@ name: Upgrade test
 # to this release's state format, loads the archive into it and reads that
 # back, and wants a directory marked as a newer release's refused. It
 # upgrades from the newest published release and each release
-# test/upgrade's CIReleases names (the latest three, v0.16.0, v0.15.0 and
-# v0.14.0), only ever ones this repository has published
+# test/upgrade's CIReleases names (the latest three, v1.0.3, v1.0.2 and
+# v1.0.1 today; a release refuses until CIReleases names the two published
+# releases before it, #3368), only ever ones this repository has published
 # (.github/scripts/upgrade-releases.sh: a CIReleases entry newer than the
-# newest published release, v0.16.0 today, is skipped until it is
-# published), and runs each of the test's CIParts (core: the data services
-# and AlloyDB; infra: the default services with a GKE cluster's workload
-# and a Compute Engine VM's disk), one job a release and part, side by
-# side, so that no job runs over 12 minutes. Two instances per job, one
+# newest published release, v1.0.3 today, is skipped until it is
+# published), and runs each of the test's CIParts (core: the data services;
+# infra: the default services with a GKE cluster's workload and a Compute
+# Engine VM's disk; alloydb: the default services with an AlloyDB cluster,
+# on the server images the alloydb-images job builds, #3368), one job a
+# release and part, side by side, so that no job runs over 12 minutes. Two instances per job, one
 # after the other: the core part took 3.6 to 5.5 minutes from v0.2.0, and
 # a job about 6 (run 47662214898). The emulator,
 # the CLI and the tests are separate jobs, so none runs over 12 minutes
-# (docs/ci.md). That is three runners per run, and runners are what
+# (docs/ci.md). That is up to twenty-one runners per run, and runners are what
 # landings wait on, so it runs nightly and by hand only: never on a pull
 # request (PR CI runs fast jobs only) and not on every push to main. A red
 # scheduled run, or one dispatched on main, is reported by
@@ -99,6 +101,102 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # The storage server and logging agent the CLI embeds, a job an
+  # architecture, as ci.yml's embedded job builds them (#2730): with them in
+  # the build job's make build, that took 8 to over 11 minutes, and runs
+  # 51258545575 and 51364749909 ran out of its 12 (#3368).
+  embedded:
+    name: build the embedded binaries (linux/${{ matrix.arch }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          check-latest: false
+          cache: false
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      - run: make storage-binaries logging-agent-binaries EMBEDDED_ARCHES=${{ matrix.arch }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cloudburrow-embedded-${{ matrix.arch }}
+          path: |
+            internal/storageimage/bin/cloudburrow-storage-linux-${{ matrix.arch }}
+            internal/logagentimage/bin/cloudburrow-logging-agent-linux-${{ matrix.arch }}
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  # The build cache of the CLI's dependencies outside this module, compiled
+  # as make build compiles them (go build -trimpath), in
+  # scripts/race-warm.sh's groups, one job a group, for the build job, as
+  # ci.yml's build-warm-macos does for build-macos (#3368). Cold, the build
+  # job's make build took 8m40s to past its 12 minutes (runs 51357355151,
+  # 51364749909); with these caches merged it compiles only this module's
+  # packages and links. The warm jobs set up the newest 1.27 patch and
+  # record it; the build job sets up that one (#3098).
+  build-warm:
+    name: build cache (ubuntu-latest, go 1.27, ${{ matrix.part }} of 3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        # scripts/race-warm.sh's RACE_WARM_PARTS (test/repo checks).
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          # The newest patch release, not the runner image's: the build
+          # job sets up the same one from the file below (#3098).
+          check-latest: true
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      - name: Go's build cache directory
+        id: gopaths
+        run: echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+      - name: go build -trimpath (scripts/race-warm.sh pkgs ${{ matrix.part }})
+        run: |
+          scripts/race-warm.sh pkgs ${{ matrix.part }} > "$RUNNER_TEMP/build-warm.txt"
+          wc -l < "$RUNNER_TEMP/build-warm.txt"
+          xargs go build -trimpath < "$RUNNER_TEMP/build-warm.txt"
+      - name: Pack the build cache
+        env:
+          GOCACHE_DIR: ${{ steps.gopaths.outputs.build }}
+        run: |
+          tar -cf - -C "$GOCACHE_DIR" . | zstd -T0 -3 -q -o "$RUNNER_TEMP/build-warm.tar.zst"
+          ls -l "$RUNNER_TEMP/build-warm.tar.zst"
+          go env GOVERSION > "$RUNNER_TEMP/build-warm.goversion"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-warm-ubuntu-latest-go1.27-${{ matrix.part }}
+          path: |
+            ${{ runner.temp }}/build-warm.tar.zst
+            ${{ runner.temp }}/build-warm.goversion
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
   # This commit's CLI: make build, not go build, since the CLI embeds the
   # storage server and BigQuery emulator binaries `up` builds its images
   # from (#514). A job of its own (docs/ci.md, "No job over 15 minutes"):
@@ -107,9 +205,11 @@ jobs:
   build:
     name: build the CLI
     runs-on: ubuntu-latest
-    # 8.5 minutes (run 47662214898), the emulator coming from the job above.
+    # Cold, 8m40s to past 12 minutes (#3368); the emulator, the embedded
+    # binaries and the build cache of the dependencies come from the jobs
+    # above, so what is left is this module's packages and the link.
     timeout-minutes: 12
-    needs: bigquery-emulator
+    needs: [bigquery-emulator, embedded, build-warm]
     env:
       BQENGINE_FLAGS: -prebuilt
     outputs:
@@ -139,9 +239,22 @@ jobs:
           [ -n "$PARTS" ] || { echo "test/upgrade names no CIParts"; exit 1; }
           JSON=$(printf '%s\n' $PARTS | jq -R . | jq -cs .)
           echo "parts=$JSON" | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: build-warm-ubuntu-latest-go1.27-*
+          path: ${{ runner.temp }}/build-warm
+      # Go's build cache is keyed on the exact compiler, so this job sets up
+      # the patch release its warm jobs built with (#3098).
+      - name: The Go the warm jobs built with
+        id: warm-go
+        run: |
+          v=$(cat "$RUNNER_TEMP/build-warm/build-warm-ubuntu-latest-go1.27-1/build-warm.goversion")
+          echo "$v" | grep -Eq '^go1\.[0-9]+\.[0-9]+$' || { echo "::error::the warm jobs recorded Go '$v'"; exit 1; }
+          echo "version=${v#go}" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27"
+          # The patch release its warm jobs built with.
+          go-version: ${{ steps.warm-go.outputs.version }}
           check-latest: false
           cache: false
       # Go's module downloads, restored only: ci.yml's check job saves them on
@@ -152,6 +265,28 @@ jobs:
           path: ~/go/pkg/mod/cache/download
           key: go-mod-${{ hashFiles('go.sum') }}
           restore-keys: go-mod-
+      # As ci.yml's build-macos merges build-warm-macos's: Go's build cache
+      # is content-addressed, so the same file from two of them is the same
+      # file.
+      - name: Merge the build-warm build caches
+        run: |
+          cache=$(go env GOCACHE)
+          mkdir -p "$cache"
+          n=0
+          for f in "$RUNNER_TEMP"/build-warm/*/build-warm.tar.zst; do
+            # One built by another Go (a Go release between the warm jobs)
+            # would be no use: left out, with a warning.
+            built=$(cat "${f%.tar.zst}.goversion")
+            if [ "$built" != "$(go env GOVERSION)" ]; then
+              echo "::warning::$f was built by $built, this job has $(go env GOVERSION): not merged"
+              n=$((n + 1))
+              continue
+            fi
+            zstd -dc -q "$f" | tar -xf - -C "$cache"
+            n=$((n + 1))
+          done
+          [ "$n" = 3 ] || { echo "merged $n build-warm caches; want 3"; exit 1; }
+          du -sh "$cache"
       # The emulator binaries the bigquery-emulator job built, each checked
       # against the sums it reported, as in ci.yml's build job.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -167,7 +302,21 @@ jobs:
           echo "$SUMS  SHA256SUMS" | sha256sum -c -
           sha256sum -c SHA256SUMS
           cp bigquery-emulator-* "$GITHUB_WORKSPACE/internal/bigqueryimage/bin/"
-      - run: make build
+      # The embedded job's storage server and logging agent, both
+      # architectures, so make build does not build them again.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: cloudburrow-embedded-*
+          path: ${{ runner.temp }}/embedded
+      - name: Put the embedded binaries in place
+        run: |
+          set -euo pipefail
+          find "$RUNNER_TEMP/embedded" -type f
+          for arch in amd64 arm64; do
+            cp "$RUNNER_TEMP/embedded/cloudburrow-embedded-$arch/storageimage/bin/cloudburrow-storage-linux-$arch" internal/storageimage/bin/
+            cp "$RUNNER_TEMP/embedded/cloudburrow-embedded-$arch/logagentimage/bin/cloudburrow-logging-agent-linux-$arch" internal/logagentimage/bin/
+          done
+      - run: make -o storage-binaries -o logging-agent-binaries build
       - run: ./bin/cloudburrow version
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -177,6 +326,117 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # AlloyDB's server images for PostgreSQL 18 (#3368), which the test's
+  # alloydb part loads before its instances start, as ci.yml's AlloyDB
+  # compat parts do (.github/actions/load-alloydb-images): an instance that
+  # finds none builds them when its first server starts, about 7.5 minutes
+  # a version on a runner, so CreateInstance never finished within the job
+  # (runs 50617118551 and 51250945708 timed out in seedAlloyDB). The same
+  # shared actions as ci.yml's and nightly-sql-ephemeral.yml's jobs, for the
+  # one version the test's AlloyDB cluster runs (the API's default,
+  # POSTGRES_18, which seedAlloyDB names), each job within 12 minutes. Their
+  # tags are content hashes of what they build, the same at v1.0.0 to v1.0.3
+  # as at this commit, so the older release finds them too; a release whose
+  # tags differ fails its AlloyDB seed naming CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES.
+  alloydb-ext-images:
+    name: AlloyDB extensions images (PostgreSQL ${{ matrix.major }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        major: ["18"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/alloydb-ext-images
+        with:
+          major: ${{ matrix.major }}
+
+  # RDKit's libraries, restored from the cache by their tag in step 1 (ci.yml
+  # saves it on main), else compiled in steps of 8 minutes, each continuing
+  # the last, the third to the end (.github/actions/alloydb-rdkit).
+  alloydb-rdkit-1:
+    name: AlloyDB RDKit libraries (step 1)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: build
+        uses: ./.github/actions/alloydb-rdkit
+        with:
+          step: "1"
+          budget: 8m
+
+  alloydb-rdkit-2:
+    name: AlloyDB RDKit libraries (step 2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    needs: alloydb-rdkit-1
+    if: >-
+      !cancelled() && needs.alloydb-rdkit-1.result == 'success' && needs.alloydb-rdkit-1.outputs.done != 'true'
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: build
+        uses: ./.github/actions/alloydb-rdkit
+        with:
+          step: "2"
+          budget: 8m
+
+  alloydb-rdkit-3:
+    name: AlloyDB RDKit libraries (step 3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    needs: [alloydb-rdkit-1, alloydb-rdkit-2]
+    if: >-
+      !cancelled() && needs.alloydb-rdkit-2.result == 'success' && needs.alloydb-rdkit-2.outputs.done != 'true'
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: build
+        uses: ./.github/actions/alloydb-rdkit
+        with:
+          step: "3"
+
+  alloydb-images:
+    name: AlloyDB server images (PostgreSQL ${{ matrix.major }})
+    runs-on: ubuntu-latest
+    # About 5 minutes (ci.yml's alloydb-images job).
+    timeout-minutes: 12
+    needs: [alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3]
+    # It runs when alloydb-ext-images or an alloydb-rdkit step failed too,
+    # and fails at once, so that the alloydb part fails naming it.
+    if: ${{ !cancelled() && needs.alloydb-ext-images.result != 'skipped' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        major: ["18"]
+    steps:
+      - name: Require the extensions images
+        if: needs.alloydb-ext-images.result != 'success'
+        env:
+          RESULT: ${{ needs.alloydb-ext-images.result }}
+        run: |
+          echo "::error title=alloydb-ext-images::the alloydb-ext-images job ($RESULT) built no extensions images, which this job builds the PostGIS images over; re-run alloydb-ext-images and this job"
+          exit 1
+      - name: Require RDKit's libraries
+        if: >-
+          needs.alloydb-rdkit-1.outputs.done != 'true' && needs.alloydb-rdkit-2.outputs.done != 'true' &&
+          needs.alloydb-rdkit-3.outputs.done != 'true'
+        env:
+          RESULTS: ${{ needs.alloydb-rdkit-1.result }} ${{ needs.alloydb-rdkit-2.result }} ${{ needs.alloydb-rdkit-3.result }}
+        run: |
+          echo "::error title=alloydb-rdkit::no alloydb-rdkit step (results: $RESULTS) built RDKit's libraries, which this job builds the plv8 and rdkit images with; re-run the AlloyDB RDKit libraries steps and this job"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/alloydb-images
+        with:
+          major: ${{ matrix.major }}
+
   upgrade:
     name: upgrade from ${{ matrix.older }} (${{ matrix.part }})
     runs-on: ubuntu-latest
@@ -185,7 +445,10 @@ jobs:
     # The test package is compiled in a step of its own first, so the
     # timeout counts the test alone.
     timeout-minutes: 12
-    needs: build
+    # alloydb-images for the alloydb part's images; the other parts run
+    # when it failed too, and the alloydb part fails at once, naming it.
+    needs: [build, alloydb-images]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     strategy:
       # One release's failure does not hide whether the other upgrades.
       fail-fast: false
@@ -193,6 +456,13 @@ jobs:
         older: ${{ fromJSON(needs.build.outputs.releases) }}
         part: ${{ fromJSON(needs.build.outputs.parts) }}
     steps:
+      - name: Require AlloyDB's server images
+        if: matrix.part == 'alloydb' && needs.alloydb-images.result != 'success'
+        env:
+          RESULT: ${{ needs.alloydb-images.result }}
+        run: |
+          echo "::error title=alloydb-images::the alloydb-images job ($RESULT) built no AlloyDB server images, which this part loads rather than have its instances build them (about 7.5 minutes, past this job's 12); re-run alloydb-images and this job"
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -249,6 +519,44 @@ jobs:
           grep -E "  $ARCHIVE\$" checksums.txt | sha256sum -c -
           tar -xzf "$ARCHIVE"
           echo "CLOUDBURROW_UPGRADE_OLD_BIN=$RUNNER_TEMP/older/${ARCHIVE%.tar.gz}/cloudburrow" >> "$GITHUB_ENV"
+
+      # The alloydb part's AlloyDB server images (alloydb-images), loaded
+      # into Docker, where both releases' instances find them; it sets
+      # CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES, so neither builds any (#3368).
+      # Downloaded through the artifact service, with no REST API call
+      # (fetch-artifact.sh; docs/ci.md, "Artifacts without the REST API"),
+      # its token dropped before the test runs.
+      - uses: ./.github/actions/results-token
+      - name: Load AlloyDB's server images
+        if: matrix.part == 'alloydb'
+        uses: ./.github/actions/load-alloydb-images
+        with:
+          majors: "18"
+      - name: Drop the artifact service token
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/.results-token/token"
+          rmdir "$RUNNER_TEMP/.results-token" 2>/dev/null || true
+          printf '%s\n' FETCH_RESULTS_TOKEN_FILE= FETCH_RESULTS_URL= FETCH_RESULTS_RUN= FETCH_RESULTS_JOB= >> "$GITHUB_ENV"
+          [ ! -e "$RUNNER_TEMP/.results-token" ]
+      # The test stops its instance between the releases, and `cloudburrow
+      # stop` removes the AlloyDB server images the instance referenced
+      # (#2152), so the newer release, with CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES
+      # set, found none and its instance never answered (run 51372426367,
+      # #3368). A reference for another instance, which the test never runs,
+      # keeps them through every stop (dockergc's RefTag, #2597: an image
+      # another instance references stays), as an instance would that the
+      # user still had.
+      - name: Hold AlloyDB's server images across the test's stops
+        if: matrix.part == 'alloydb'
+        run: |
+          set -euo pipefail
+          ids=$(docker image ls dev.local/cloudburrow-alloydb-postgres --no-trunc --format '{{.ID}}' | sort -u)
+          [ -n "$ids" ] || { echo "::error::no AlloyDB server image was loaded"; exit 1; }
+          for id in $ids; do
+            docker tag "$id" "cloudburrow.local/ref/upgrade-workflow:${id#sha256:}"
+          done
+          docker image ls cloudburrow.local/ref/upgrade-workflow
 
       # And run its checks that need no instance: a failed seed fails a
       # release the promise covers (#2624).

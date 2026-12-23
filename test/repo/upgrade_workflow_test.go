@@ -1,13 +1,17 @@
 package repo
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/cloudburrow/cloudburrow/internal/dockergc"
 )
 
 // The Upgrade test workflow (#1714, #2624) runs test/upgrade nightly, once
@@ -151,11 +155,34 @@ func TestUpgradeWorkflowDownloadsTheReleaseTheTestNames(t *testing.T) {
 			t.Errorf("CIReleases names %s, which olderReleases has no expectations for", r)
 		}
 	}
-	// The upgrade promise covers v0.14.0 and v0.15.0 (#2624).
-	for _, r := range []string{"v0.15.0", "v0.14.0"} {
-		if !strings.Contains(" "+want[1]+" ", " "+r+" ") {
-			t.Errorf("CIReleases %q does not include %s, which #2624 requires", want[1], r)
+	// The upgrade promise covers the latest release and the two before it
+	// (#2624), newest first, the first of them OlderRelease; a release
+	// refuses until they are the ones before it (scripts/upgrade-policy.sh,
+	// #3368). The 1.0 releases are among them from v1.0.3 on: CIReleases
+	// named v0.16.0, v0.15.0 and v0.14.0 through v1.0.3.
+	ci := strings.Fields(want[1])
+	if len(ci) != 3 || latest == nil || ci[0] != latest[1] {
+		t.Errorf("CIReleases %q: want three releases, OlderRelease %v first", want[1], latest)
+	}
+	for i := 1; i < len(ci); i++ {
+		var a, b [3]int
+		if _, err := fmt.Sscanf(ci[i-1], "v%d.%d.%d", &a[0], &a[1], &a[2]); err != nil {
+			t.Fatalf("CIReleases %q: %v", want[1], err)
 		}
+		if _, err := fmt.Sscanf(ci[i], "v%d.%d.%d", &b[0], &b[1], &b[2]); err != nil {
+			t.Fatalf("CIReleases %q: %v", want[1], err)
+		}
+		if slices.Compare(a[:], b[:]) <= 0 {
+			t.Errorf("CIReleases %q is not newest first", want[1])
+		}
+	}
+	for _, r := range []string{"v1.0.3", "v1.0.2", "v1.0.1"} {
+		if !strings.Contains(string(src), "\t\""+r+"\": ") {
+			t.Errorf("olderReleases has no expectations for %s, a published 1.0 release (#3368)", r)
+		}
+	}
+	if slices.Contains(ci, "v0.16.0") {
+		t.Errorf("CIReleases %q names v0.16.0, which was tagged but never published", want[1])
 	}
 
 	// And one job per part of the test for each, the parts read from the
@@ -243,11 +270,18 @@ printf '%s\n' $FAKE_RELEASES
 // and both its jobs failed downloading it. The newest published release
 // joins the list by itself; CIReleases' entries are kept to published ones.
 func TestUpgradeReleasesAreOnlyPublishedOnes(t *testing.T) {
-	// Today: v0.16.0 is tagged, and has a CHANGELOG section, but no release.
-	published := "v0.15.0 v0.14.0 v0.13.0 v0.2.0 v0.1.0"
-	if out, errs, ok := upgradeReleases(t, published, ""); !ok || out != `["v0.15.0","v0.14.0"]` {
+	// Today: the 1.0 releases are published; v0.16.0 is tagged, and has a
+	// CHANGELOG section, but no release, and CIReleases no longer names it
+	// (#3368: scheduled runs failed on it from v1.0.0 on).
+	published := "v1.0.3 v1.0.2 v1.0.1 v1.0.0 v0.15.0 v0.14.0 v0.13.0 v0.2.0 v0.1.0"
+	if out, errs, ok := upgradeReleases(t, published, ""); !ok || out != `["v1.0.3","v1.0.2","v1.0.1"]` {
 		t.Errorf("with test/upgrade's CIReleases and %s published: %s (ok %v)\n%s", published, out, ok, errs)
 	}
+	// Before v1.0.3 was published, it is left out with a warning.
+	if out, errs, ok := upgradeReleases(t, "v1.0.2 v1.0.1 v1.0.0", ""); !ok || out != `["v1.0.2","v1.0.1"]` || !strings.Contains(errs, "::warning::CIReleases names v1.0.3") {
+		t.Errorf("with test/upgrade's CIReleases and v1.0.2 the newest: %s (ok %v)\n%s", out, ok, errs)
+	}
+	published = "v0.15.0 v0.14.0 v0.13.0 v0.2.0 v0.1.0"
 	// A CIReleases naming the next release before it is published leaves
 	// it out, with a warning, instead of failing the run.
 	out, errs, ok := upgradeReleases(t, published, "v0.16.0 v0.15.0 v0.14.0")
@@ -284,7 +318,26 @@ func TestUpgradeReleasesAreOnlyPublishedOnes(t *testing.T) {
 func TestUpgradeWorkflowRunsTheTestAndRequiresItToPass(t *testing.T) {
 	_, all := upgradeJobs(t)
 	for _, want := range []string{
-		"make build",
+		// The CLI by make build, its embedded storage server and logging
+		// agent from the embedded job, a job an architecture (#3368).
+		"make -o storage-binaries -o logging-agent-binaries build",
+		"make storage-binaries logging-agent-binaries EMBEDDED_ARCHES=${{ matrix.arch }}",
+		"arch: [amd64, arm64]",
+		"needs: [bigquery-emulator, embedded, build-warm]",
+		"pattern: cloudburrow-embedded-*",
+		// Its dependencies' build cache from the build-warm jobs, as
+		// ci.yml's build-macos takes build-warm-macos's, built by the one
+		// Go patch release the build job then sets up (#3368, #3098).
+		"part: [1, 2, 3]",
+		"scripts/race-warm.sh pkgs ${{ matrix.part }}",
+		"xargs go build -trimpath < \"$RUNNER_TEMP/build-warm.txt\"",
+		`go env GOVERSION > "$RUNNER_TEMP/build-warm.goversion"`,
+		"name: build-warm-ubuntu-latest-go1.27-${{ matrix.part }}",
+		"pattern: build-warm-ubuntu-latest-go1.27-*",
+		`v=$(cat "$RUNNER_TEMP/build-warm/build-warm-ubuntu-latest-go1.27-1/build-warm.goversion")`,
+		"go-version: ${{ steps.warm-go.outputs.version }}",
+		`if [ "$built" != "$(go env GOVERSION)" ]; then`,
+		`[ "$n" = 3 ] || { echo "merged $n build-warm caches; want 3"; exit 1; }`,
 		`CLOUDBURROW_UPGRADE_BIN="$PWD/bin/cloudburrow"`,
 		"go test -tags upgrade -count=1",
 		"-run '^TestUpgradeFromOlderRelease$' ./test/upgrade/",
@@ -298,6 +351,21 @@ func TestUpgradeWorkflowRunsTheTestAndRequiresItToPass(t *testing.T) {
 		if !strings.Contains(all, want) {
 			t.Errorf("%s does not contain %q", upgradeWorkflow, want)
 		}
+	}
+	// In the build job, in this order: the Go the warm jobs recorded, its
+	// setup, their caches merged, then make build; and the warm jobs wait
+	// for no other job, so they start with the run.
+	_, jobs := workflowJobs(t, upgradeWorkflow)
+	at := -1
+	for _, s := range []string{"pattern: build-warm-ubuntu-latest-go1.27-*", "id: warm-go", "uses: actions/setup-go@", "name: Merge the build-warm build caches", "- run: make -o storage-binaries -o logging-agent-binaries build\n"} {
+		i := strings.Index(jobs["build"], s)
+		if i < at {
+			t.Errorf("%s's build job has no %q after the step before it", upgradeWorkflow, s)
+		}
+		at = i
+	}
+	if w := jobs["build-warm"]; w == "" || strings.Contains(w, "    needs:") || !strings.Contains(w, "          check-latest: true\n") {
+		t.Errorf("%s's build-warm job is missing, waits for another job, or does not set up the newest Go patch", upgradeWorkflow)
 	}
 	src, err := os.ReadFile(filepath.Join("..", "upgrade", "upgrade_test.go"))
 	if err != nil {
@@ -345,5 +413,82 @@ func TestUpgradeWorkflowIsPinnedAndReadOnly(t *testing.T) {
 	}
 	if strings.Contains(body, "secrets.") {
 		t.Errorf("%s reads a secret; it needs only the run's token", upgradeWorkflow)
+	}
+}
+
+// The test's alloydb part runs AlloyDB on the server images the workflow
+// builds and the part loads (#3368): an instance that finds none builds
+// them when its first server starts, about 7.5 minutes on a runner, and no
+// job that seeded AlloyDB finished within its 12 minutes (runs 50617118551
+// and 51250945708 timed out in seedAlloyDB). The images are built by the
+// same shared actions as ci.yml's, for PostgreSQL 18, the version
+// seedAlloyDB names; only the alloydb part loads them, and it fails at
+// once, naming alloydb-images, when that job did not succeed. No part
+// serves AlloyDB but the alloydb part.
+func TestUpgradeWorkflowLoadsAlloyDBImagesForTheAlloyDBPart(t *testing.T) {
+	_, jobs := workflowJobs(t, upgradeWorkflow)
+	for _, c := range []struct{ job, want string }{
+		{"alloydb-ext-images", "- uses: ./.github/actions/alloydb-ext-images\n        with:\n          major: ${{ matrix.major }}\n"},
+		{"alloydb-ext-images", `major: ["18"]`},
+		{"alloydb-rdkit-1", "uses: ./.github/actions/alloydb-rdkit\n        with:\n          step: \"1\"\n"},
+		{"alloydb-rdkit-2", "uses: ./.github/actions/alloydb-rdkit\n        with:\n          step: \"2\"\n"},
+		{"alloydb-rdkit-3", "uses: ./.github/actions/alloydb-rdkit\n        with:\n          step: \"3\"\n"},
+		{"alloydb-images", "- uses: ./.github/actions/alloydb-images\n        with:\n          major: ${{ matrix.major }}\n"},
+		{"alloydb-images", `major: ["18"]`},
+		{"alloydb-images", "needs: [alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3]"},
+		{"alloydb-images", "- name: Require the extensions images"},
+		{"alloydb-images", "- name: Require RDKit's libraries"},
+		{"upgrade", "needs: [build, alloydb-images]"},
+		{"upgrade", "if: ${{ !cancelled() && needs.build.result == 'success' }}"},
+		{"upgrade", "- name: Load AlloyDB's server images\n        if: matrix.part == 'alloydb'\n        uses: ./.github/actions/load-alloydb-images\n        with:\n          majors: \"18\"\n"},
+	} {
+		if !strings.Contains(jobs[c.job], c.want) {
+			t.Errorf("%s's %s job does not contain %q", upgradeWorkflow, c.job, c.want)
+		}
+	}
+	for name, body := range jobs {
+		if strings.Contains(body, "continue-on-error") {
+			t.Errorf("%s's %s job has continue-on-error", upgradeWorkflow, name)
+		}
+	}
+	up := jobs["upgrade"]
+	req := regexp.MustCompile(`(?s)- name: Require AlloyDB's server images\n\s+if: matrix\.part == 'alloydb' && needs\.alloydb-images\.result != 'success'\n.*?::error title=alloydb-images::.*?exit 1`)
+	if !req.MatchString(up) || strings.Index(up, "Require AlloyDB's server images") > strings.Index(up, "actions/checkout@") {
+		t.Errorf("%s's alloydb part does not fail at once, naming alloydb-images, when that job did not succeed", upgradeWorkflow)
+	}
+	if load, run := strings.Index(up, "Load AlloyDB's server images"), strings.Index(up, "Run the upgrade test"); load < 0 || run < load {
+		t.Errorf("%s loads the AlloyDB images after the upgrade test starts", upgradeWorkflow)
+	}
+	// The older release's stop removes the images its instance referenced
+	// (#2152): another instance's reference keeps them for the newer one
+	// (run 51372426367, #3368).
+	hold := regexp.MustCompile(`(?s)- name: Hold AlloyDB's server images across the test's stops\n\s+if: matrix\.part == 'alloydb'\n.*?docker image ls dev\.local/cloudburrow-alloydb-postgres --no-trunc --format '\{\{\.ID\}\}'.*?docker tag "\$id" "cloudburrow\.local/ref/upgrade-workflow:\$\{id#sha256:\}"`)
+	if !hold.MatchString(up) || strings.Index(up, "Hold AlloyDB's server images") < strings.Index(up, "Load AlloyDB's server images") ||
+		strings.Index(up, "Hold AlloyDB's server images") > strings.Index(up, "Run the upgrade test") {
+		t.Errorf("%s does not hold the loaded AlloyDB images with another instance's reference before the test", upgradeWorkflow)
+	}
+	if got := dockergc.RefTag("upgrade-workflow", "sha256:0123abcd"); got != "cloudburrow.local/ref/upgrade-workflow:0123abcd" {
+		t.Errorf("dockergc's reference tag is %s now: %s's hold step must make the same", got, upgradeWorkflow)
+	}
+
+	src, err := os.ReadFile(filepath.Join("..", "upgrade", "upgrade_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := regexp.MustCompile(`(?m)^\t"([a-z]+)": +\{services: "([a-z,-]+)"`).FindAllStringSubmatch(string(src), -1)
+	if len(parts) == 0 {
+		t.Fatal("test/upgrade/upgrade_test.go defines no parts")
+	}
+	for _, p := range parts {
+		if serves := slices.Contains(strings.Split(p[2], ","), "alloydb"); serves != (p[1] == "alloydb") {
+			t.Errorf("test/upgrade's part %s serves AlloyDB: %v; only the alloydb part, which loads the images, may", p[1], serves)
+		}
+	}
+	infra, err := os.ReadFile(filepath.Join("..", "upgrade", "infra.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(infra), "DatabaseVersion: alloydbpb.DatabaseVersion_POSTGRES_18,") {
+		t.Error("test/upgrade's seedAlloyDB does not name POSTGRES_18, the version whose images the workflow loads")
 	}
 }

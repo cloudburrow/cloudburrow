@@ -80,9 +80,9 @@ Out of contract, not merely unscheduled:
   Datastore now ship as opt-in Google emulators. BigQuery ships as `goccy/bigquery-emulator`,
   because Google publishes none, built by CloudBurrow with patches to its SQL engine (#1061), and
   inherits its other limits (docs/compatibility.md).
-- **Production durability.** CloudBurrow is a development tool. Before 1.0 the stored state
-  of the latest three releases loads in the next, and no further back; a newer release's state
-  is refused (docs/install.md, Upgrading).
+- **Production durability.** CloudBurrow is a development tool. The stored state of the two
+  releases before a release loads in it, and no further back; a newer release's state is
+  refused (docs/install.md, Upgrading).
 - **A promise that an unmodified GKE manifest runs unchanged.** Endpoint configuration and
   local overlays legitimately differ. See §7.
 

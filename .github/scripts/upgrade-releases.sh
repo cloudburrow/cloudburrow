@@ -13,8 +13,9 @@
 # GITHUB_REPOSITORY, drafts and prereleases left out.
 #
 # With no argument the list is the newest published release, then each of
-# test/upgrade's CIReleases (the releases the upgrade promise covers, today
-# v0.16.0, v0.15.0 and v0.14.0), once each. A CIReleases entry newer than the newest
+# test/upgrade's CIReleases (the latest published release and the two
+# before it, today v1.0.3, v1.0.2 and v1.0.1), once each. A CIReleases
+# entry newer than the newest
 # published release is one not published yet: it is left out with a
 # ::warning, and joins the list by itself when its release is published.
 # One older than that, but not published, is an error: CIReleases names a

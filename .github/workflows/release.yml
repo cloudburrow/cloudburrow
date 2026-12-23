@@ -381,6 +381,7 @@ jobs:
       - name: Release notes from CHANGELOG.md
         env:
           DRY_RUN_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ -n "${RELEASE_TAG}" ]; then
             TAG="${RELEASE_TAG}"
@@ -397,8 +398,14 @@ jobs:
           RELEASE_NOTES_LINK_BASE="https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}" \
             sh scripts/release-notes.sh "${TAG}" > section.md
           # The upgrade policy the published notes carry (#2624), from this
-          # tree's CIReleases and state format: a tree it cannot read fails
-          # here, before anything is built.
+          # tree's CIReleases and state format and the published releases: a
+          # tree it cannot read fails here, before anything is built, and so
+          # does one whose CIReleases lacks either of the two published
+          # releases before the tag, which the notes promise (#3368).
+          PUBLISHED_RELEASES="$(.github/scripts/bounded.sh -m 60 -t 3 "the list of published releases" -- \
+            gh release list --repo "${GITHUB_REPOSITORY}" --exclude-drafts --exclude-pre-releases \
+            --limit 1000 --json tagName --jq '.[].tagName')"
+          export PUBLISHED_RELEASES
           RELEASE_NOTES_LINK_BASE="https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}" \
             sh scripts/upgrade-policy.sh "${TAG}" > upgrade.md
           { echo "## Release notes for ${TAG}"; echo; cat section.md; echo; cat upgrade.md; } >> "${GITHUB_STEP_SUMMARY}"
@@ -1438,7 +1445,12 @@ jobs:
           # Which releases upgrade in place, the state format this release
           # writes, and that a newer format is refused (#2624; docs/install.md,
           # Upgrading). Read from this tag's test/upgrade CIReleases and
-          # internal/statefmt, so it says what the release does.
+          # internal/statefmt and the published releases, so it says what
+          # the release does (#3368).
+          PUBLISHED_RELEASES="$(.github/scripts/bounded.sh -m 60 -t 3 "the list of published releases" -- \
+            gh release list --repo "${GITHUB_REPOSITORY}" --exclude-drafts --exclude-pre-releases \
+            --limit 1000 --json tagName --jq '.[].tagName')"
+          export PUBLISHED_RELEASES
           RELEASE_NOTES_LINK_BASE="https://github.com/${GITHUB_REPOSITORY}/blob/${VERSION}" \
             sh scripts/upgrade-policy.sh "${VERSION}" > upgrade.md
           {

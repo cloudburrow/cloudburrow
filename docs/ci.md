@@ -1765,35 +1765,40 @@ REFUSED line naming it.
 
 `.github/workflows/upgrade.yml` ("Upgrade test", #1714, #2624) runs the end-to-end upgrade test,
 `test/upgrade`, nightly at 05:37 UTC and by hand (`gh workflow run upgrade.yml`; `-f
-older=v0.1.0` upgrades from just that release, one the test lists in `olderReleases`). It upgrades
-from the newest published release and each release the test's `CIReleases` names (the releases
-the upgrade promise covers, today `v0.16.0`, `v0.15.0` and `v0.14.0`), and runs each part its
-`CIParts` names (`core`, `infra`), one job a release and part, side by side (`upgrade from v0.15.0
-(core)`, `upgrade from v0.15.0 (infra)`, ...; `fail-fast` off, so one job's failure does not hide
+older=v1.0.1` upgrades from just that release, one the test lists in `olderReleases`). It upgrades
+from the newest published release and each release the test's `CIReleases` names (the latest
+release and the two before it, today `v1.0.3`, `v1.0.2` and `v1.0.1`), and runs each part its
+`CIParts` names (`core`, `infra`, `alloydb`), one job a release and part, side by side (`upgrade
+from v1.0.2 (core)`, `upgrade from v1.0.2 (alloydb)`, ...; `fail-fast` off, so one job's failure does not hide
 the others' results). The build job reads the parts from the test and makes the release list with
 `.github/scripts/upgrade-releases.sh`, from the test's `CIReleases` and the repository's published
 releases (`gh release list`, drafts and prereleases left out), so it only ever names a release
 whose archive exists (#2624): a tag, a CHANGELOG section or a prerelease is not one. Run
-49055763289 failed in every job downloading `v0.16.0`, tagged but never published. A `CIReleases`
-entry newer than the newest published release (`v0.16.0` until it is published) is left out with a
-warning until it is published; an older unpublished one, or an `older` input that is not
-published, fails the run. A newly published release is upgraded from the next night without a
-change here, and its job fails with "add it to olderReleases" until the test has its
-expectations. Each
+49055763289 failed in every job downloading `v0.16.0`, tagged but never published, and every
+scheduled run from v1.0.0 to v1.0.3 failed the same way while `CIReleases` still named it (#3368).
+A `CIReleases` entry newer than the newest published release (moved forward before its release is
+published) is left out with a warning until it is published; an older unpublished one, or an
+`older` input that is not published, fails the run. A newly published release is upgraded from
+the next night without a change here, and its job fails with "add it to olderReleases" until the
+test has its expectations. `CIReleases` must then move forward: a release refuses, in
+`release.yml`'s `release-notes` job, while either of the two published releases before its tag is
+missing from it (`scripts/upgrade-policy.sh`, #3368). Each
 upgrade job downloads its release from this repository's GitHub release with `gh release
 download` and the run's token, checks the archive against the release's `checksums.txt` before
 unpacking it, and runs `TestUpgradeFromOlderRelease` against this commit's CLI (`make build`): a
 persistent instance is brought up with the older binary, seeded through the official clients
-(`core`, seventeen services: Cloud Storage buckets and objects, Pub/Sub topics, subscriptions and a
+(`core`, sixteen services: Cloud Storage buckets and objects, Pub/Sub topics, subscriptions and a
 backlog, Firestore and Datastore documents, Spanner and BigQuery tables with rows, Bigtable, Cloud
-SQL for PostgreSQL and MySQL rows, an AlloyDB cluster's primary and a table's row, Memorystore,
-Cloud Tasks, Cloud Scheduler, Secret Manager, Cloud KMS, Resource Manager and Logging; `infra`, the
-default services with a Kubernetes Engine cluster running a Deployment and its ConfigMap, and a
-Compute Engine VM that wrote a file to its boot disk on its first boot, which must still be there
-when it boots under the new release), saved with `state save` and stopped, then brought up from the same
+SQL for PostgreSQL and MySQL rows, Memorystore, Cloud Tasks, Cloud Scheduler, Secret Manager,
+Cloud KMS, Resource Manager and Logging; `infra`, the default services with a Kubernetes Engine
+cluster running a Deployment and its ConfigMap, and a Compute Engine VM that wrote a file to its
+boot disk on its first boot, which must still be there when it boots under the new release;
+`alloydb`, the default services with a PostgreSQL 18 AlloyDB cluster's primary and a table's
+row), saved with `state save` and stopped, then brought up from the same
 state directory with the new CLI and read back: every service the older release keeps across a
-`stop`, resource by resource and row by row. The test then checks that the directory was migrated
-to this release's state format (`state-format.json`, format 0 to 1), loads the archive and reads
+`stop`, resource by resource and row by row. The test then checks that the directory is in this
+release's state format (`state-format.json`: migrated from format 0 to 1 from a release before the
+record; from a 1.0 release, which writes format 1 already, with no step added), loads the archive and reads
 that back (Pub/Sub's resources among it), and last stops the instance, marks its directory as a
 newer release's and wants `up` refused with the downgrade message and the record left as it was.
 The official clients run only on the runner, which reaches nothing of Google's: every client is
@@ -1806,10 +1811,37 @@ hold them in memory, so the older release loses them at its own `stop`
 given ports of the test's own block, so a run by hand never takes 3307 or 5433 from another
 instance on the machine.
 
+**AlloyDB's server images (#3368).** An instance that finds no AlloyDB server image builds its
+version's images when its first server starts, about 7.5 minutes on a runner. With AlloyDB in
+`core`, `CreateInstance` never finished within the job: from 2026-12-13, when AlloyDB joined the
+test, every `core` job ran out of its 12 minutes (main's runs 50617118551 and earlier; from
+`v1.0.3`, run 51250945708, in `seedAlloyDB`). AlloyDB is now the `alloydb` part, and the workflow
+builds PostgreSQL 18's images as `ci.yml` does, with the same shared actions
+(`alloydb-ext-images`, `alloydb-rdkit-1` to 3, the libraries restored from the cache `ci.yml`
+saves, and `alloydb-images`, each within 12 minutes); the `alloydb` part loads them
+(`.github/actions/load-alloydb-images`, which sets `CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES`, so
+neither release builds any) and fails at once, naming `alloydb-images`, when that job did not
+succeed; the other parts run either way. The images' tags are content hashes of what they build:
+PostgreSQL 18's are the same at `v1.0.0` to `v1.0.3` as on main, so the older release finds them
+too. A release whose tags differ fails its AlloyDB seed, naming that variable. The test stops its
+instance between the releases, and `cloudburrow stop` removes the AlloyDB images the instance
+referenced (#2152), so in run 51372426367 the newer release found none and its instance never
+answered. After loading them, the job tags each with a reference for an instance the test never
+runs (`cloudburrow.local/ref/upgrade-workflow:<id>`, dockergc's `RefTag`), and an image another
+instance references stays through every stop (#2597).
+
 Timing: from `v0.2.0` the test took 3.6 to 5.5 minutes, its job about 6 (run 47662214898), and the
 build job 8.5 with the emulator from `ci.yml`'s cache (about 8 more when the emulator must be
-built, in its own job). Every job's timeout is 12 minutes, and go test's `-timeout 10m` fires
-first. That is eight runners per run (emulator, build, three releases times two parts), so it runs neither on pull
+built, in its own job). The storage server and logging agent the CLI embeds are built in an
+`embedded` job per architecture, as in `ci.yml`: with them in the build job's `make build`, that
+took 8 to over 11 minutes, and runs 51258545575 and 51364749909 ran out of its 12 (#3368). The
+CLI's dependencies outside this module are compiled cold in three `build-warm` jobs
+(`scripts/race-warm.sh`'s groups, `go build -trimpath` as `make build` compiles them), as
+`ci.yml`'s `build-warm-macos` does for `build-macos`; the build job sets up the Go patch release
+they recorded, merges their build caches and compiles only this module's packages and links. Every
+job's timeout is 12 minutes, and go test's `-timeout 10m` fires first. That is twenty-one runners
+per run at most (emulator, the embedded binaries, the three build-warm jobs, build, the AlloyDB
+image jobs, three releases times three parts), so it runs neither on pull
 requests nor on every push to main, and it is not a required check. A failed upgrade job uploads
 `upgrade-diagnostics-<release>-<part>` (the test log, the instance's `up.log` and its `cloudburrow
 diagnose` bundle), and a red scheduled run, or one dispatched on main, opens a `workflow-red`
@@ -2205,8 +2237,9 @@ successful `ci-green`, which a pull request's CI gives its head), every verify p
 nothing after. `litert-lm-macos` (a macOS build of up to 150 minutes), the emulator and embedded
 builds, `build` and so `sign-macos` are skipped; `runtime-image` and every publishing job run only
 for a tag anyway. From a branch: `gh workflow run release.yml -R cloudburrow/cloudburrow --ref
-<branch> -f verify_only=true -f tag=v0.15.0` (`tag` only picks the notes `release-notes` renders;
-leave it out to skip them). Without `verify_only` the dry run also builds and, with the signing
+<branch> -f verify_only=true -f tag=v1.0.3` (`tag` only picks the notes `release-notes` renders;
+leave it out to skip them; the two published releases before it must be in the branch's
+`CIReleases`, as for a release). Without `verify_only` the dry run also builds and, with the signing
 secrets set, signs and notarizes the macOS archives, publishing nothing. Only the maintainer
 dispatches `release.yml`; workers never do.
 

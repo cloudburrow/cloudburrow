@@ -603,6 +603,7 @@ func TestResultsTokenIsDroppedBeforeTests(t *testing.T) {
 		".github/actions/results-token/action.yml":    true,
 		".github/workflows/ci.yml":                    true,
 		".github/workflows/nightly-sql-ephemeral.yml": true,
+		".github/workflows/upgrade.yml":               true,
 		"test/tools/kindblock/main.go":                true,
 	}
 	root := filepath.Join("..", "..")
