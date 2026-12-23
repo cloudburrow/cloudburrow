@@ -25,7 +25,7 @@ import (
 // serves any caller.
 //
 // The messages are the ones Google's front end answers with. They are not
-// in Google's reference documentation (UNVERIFIED, searched 2026-12-23:
+// in Google's reference documentation (UNVERIFIED, re-read 2026-12-23:
 // https://docs.cloud.google.com/docs/authentication/troubleshoot-adc and
 // https://docs.cloud.google.com/apis/design/errors); the ErrorInfo reason
 // CREDENTIALS_MISSING, its domain and its metadata are documented in
@@ -127,7 +127,8 @@ func BearerHandler(check BearerCheck, service, method string, guarded func(*http
 		if guarded(r) {
 			if err := AuthorizeBearer(check, service, method, authorizationOf(r)); err != nil {
 				// Google names the scheme it wants, as RFC 6750 asks of
-				// a 401 (UNVERIFIED, as the messages above).
+				// a 401 (UNVERIFIED, re-read 2026-12-23:
+				// https://docs.cloud.google.com/apis/design/errors).
 				w.Header().Set("WWW-Authenticate", `Bearer realm="https://accounts.google.com/"`)
 				apierror.WriteJSON(w, err)
 				return
