@@ -365,7 +365,7 @@ func printKMSWarning(w io.Writer, s *kmsService) {
 		backend = "the KMS store"
 	}
 	fmt.Fprintf(w, "\n  WARNING: Cloud KMS is not a security boundary. Key material is kept\n")
-	fmt.Fprintf(w, "  unencrypted in %s, and anyone with access to it\n", backend)
+	fmt.Fprintf(w, "  in %s (encrypted only at rest in etcd), and anyone with access to it\n", backend)
 	fmt.Fprintf(w, "  can read it. Never use CloudBurrow's KMS to protect real data.\n")
 }
 

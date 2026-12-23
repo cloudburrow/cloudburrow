@@ -175,7 +175,7 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 		return err
 	})
 	in.check(ctx, &rs, "secretmanager", func(ctx context.Context) error {
-		c, err := secretmanager.NewClient(ctx, grpcOpts(t, in.env.need(t, "CLOUDBURROW_SECRETMANAGER_ENDPOINT"))...)
+		c, err := secretmanager.NewClient(ctx, in.env.secretOpts(t)...)
 		if err != nil {
 			return err
 		}
@@ -496,7 +496,7 @@ func verify(ctx context.Context, t *testing.T, in instance, want map[string]bool
 		return nil
 	})
 	run("secretmanager", func(ctx context.Context) error {
-		c, err := secretmanager.NewClient(ctx, grpcOpts(t, in.env.need(t, "CLOUDBURROW_SECRETMANAGER_ENDPOINT"))...)
+		c, err := secretmanager.NewClient(ctx, in.env.secretOpts(t)...)
 		if err != nil {
 			return err
 		}

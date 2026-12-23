@@ -70,10 +70,12 @@ client.delete_queue(name=queue.name)
 
 ## Secret Manager
 
-The same, with `CLOUDBURROW_SECRETMANAGER_ENDPOINT`.
+The same, with `CLOUDBURROW_SECRETMANAGER_ENDPOINT`. Reading a payload needs a credential the
+instance issued (#3385, [credentials.md](../credentials.md#a-secrets-payload-needs-a-credential-3385)):
+the token its metadata server mints, sent as a workload on Google sends its own.
 
 ```python
-import os, uuid, grpc
+import json, os, urllib.request, uuid, grpc
 from google.cloud import secretmanager
 from google.cloud.secretmanager_v1.services.secret_manager_service.transports import SecretManagerServiceGrpcTransport
 
@@ -84,6 +86,11 @@ secret = client.create_secret(parent=f"projects/{os.environ['GOOGLE_CLOUD_PROJEC
                               secret_id=f"example-{uuid.uuid4().hex[:12]}",
                               secret={"replication": {"automatic": {}}})
 client.add_secret_version(parent=secret.name, payload={"data": b"s3cret"})
-assert client.access_secret_version(name=f"{secret.name}/versions/latest").payload.data == b"s3cret"
+req = urllib.request.Request(
+    f"http://{os.environ['GCE_METADATA_HOST']}/computeMetadata/v1/instance/service-accounts/default/token",
+    headers={"Metadata-Flavor": "Google"})
+token = json.load(urllib.request.urlopen(req))["access_token"]
+auth = [("authorization", f"Bearer {token}")]
+assert client.access_secret_version(name=f"{secret.name}/versions/latest", metadata=auth).payload.data == b"s3cret"
 client.delete_secret(name=secret.name)
 ```

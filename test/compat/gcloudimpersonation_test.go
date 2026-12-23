@@ -27,9 +27,10 @@ import (
 //
 // Measured in CI with Cloud SDK 586.0.0 (#697):
 //
-//   - auth/disable_credentials = true (what gcloud-setup writes): no
-//     credential is loaded before the impersonation branch is reached, so the
-//     flag is ignored and requests go out unauthenticated, locally.
+//   - auth/disable_credentials = true (what `cloudburrow env` exports, and
+//     gcloud-setup wrote before #3385): no credential is loaded before the
+//     impersonation branch is reached, so the flag is ignored and requests go
+//     out unauthenticated, locally.
 //   - No account, no access token and no credential_file_override (a fresh
 //     configuration with only `cloudburrow env`): gcloud does not read
 //     GOOGLE_APPLICATION_CREDENTIALS for its own calls, so there is no source
@@ -231,23 +232,19 @@ func TestGcloudImpersonationThroughEnv(t *testing.T) {
 
 // TestGcloudImpersonationUnderGcloudSetup (#697): through the configuration
 // `cloudburrow gcloud-setup` writes, --impersonate-service-account is
-// ignored. The configuration sets auth/disable_credentials, so gcloud loads
-// no credential, never reaches its impersonation code, and lists the
-// buckets unauthenticated. Nothing is asked of any IAM Credentials endpoint
-// (the configuration names none, so a request would go to
-// iamcredentials.googleapis.com and fail the guard). gcloud-setup does not
-// support gcloud impersonation; this asserts that the flag stays harmless
-// and local rather than that it works.
-//
-// The second subtest turns credentials back on and adds the exported
-// override, as a gcloud-setup that supported impersonation would have to.
-// Since #1975 the configuration's auth/token_host is this instance's token
-// endpoint, so gcloud refreshes its credential_file_override (an
-// authorized_user since #2303, answered for the fixture's account) there,
-// not at oauth2.googleapis.com, and sends nothing off the machine. It
-// then asks the IAM Credentials override, which refuses: the fixture's
+// asked of this instance and refused as Google refuses it. Since #3385 the
+// configuration turns credentials on, so gcloud loads its
+// credential_file_override (an authorized_user since #2303, refreshed at
+// the configuration's auth/token_host, this instance's token endpoint since
+// #1975, for the fixture's account) and calls the configuration's IAM
+// Credentials override, the instance's metadata server. The fixture's
 // account holds no roles/iam.serviceAccountTokenCreator on the account, so
-// generateAccessToken is PERMISSION_DENIED, as on Google.
+// generateAccessToken is PERMISSION_DENIED, as on Google, and nothing
+// leaves the machine. Before #3385 the configuration disabled credentials
+// and gcloud ignored the flag.
+//
+// The second subtest sends IAM Credentials to a recorder instead, as the
+// exported override, and sees the same refusal reach it.
 func TestGcloudImpersonationUnderGcloudSetup(t *testing.T) {
 	h := New(t)
 	h.Endpoint(EnvStorage)
@@ -261,15 +258,17 @@ func TestGcloudImpersonationUnderGcloudSetup(t *testing.T) {
 	sa := "worker@" + g.project + ".iam.gserviceaccount.com"
 
 	t.Run("as written", func(t *testing.T) {
+		escapes := toolEscapes(t)
 		out, err := g.run(nil, "storage", "ls", "--impersonate-service-account="+sa)
-		if err != nil {
-			t.Fatalf("gcloud storage ls --impersonate-service-account: %v\n%s", err, out)
+		t.Logf("gcloud storage ls --impersonate-service-account:\n%s", out)
+		if err == nil {
+			t.Fatal("gcloud impersonated without roles/iam.serviceAccountTokenCreator; want PERMISSION_DENIED")
 		}
-		if !strings.Contains(out, "gs://"+bucket+"/") {
-			t.Errorf("gcloud storage ls does not show gs://%s/:\n%s", bucket, out)
+		if !strings.Contains(out, "PERMISSION_DENIED") || !strings.Contains(out, "iam.serviceAccounts.getAccessToken") {
+			t.Errorf("gcloud failed otherwise than the IAM Credentials refusal")
 		}
-		if strings.Contains(out, impersonationWarning) {
-			t.Errorf("gcloud impersonated under auth/disable_credentials; docs/credentials.md says it does not:\n%s", out)
+		if got := escapes(); len(got) != 0 {
+			t.Errorf("gcloud tried to leave the machine (blocked by the tools container's network): %v", got)
 		}
 	})
 

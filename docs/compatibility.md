@@ -2883,10 +2883,11 @@ generated in [coverage/kms.md](coverage/kms.md).
 An **owned implementation**: the upstream audit (#24) found no official Secret Manager
 emulator. Measured against the published contract, never against another emulator.
 
-> **It is not a secret store.** CloudBurrow authenticates nothing, so anything written here
-> is readable by any caller that can reach the endpoint. It exists so an application whose
-> code fetches configuration from Secret Manager can run locally. See
-> [credentials.md](credentials.md).
+> **It is not a secret store.** A payload (`AccessSecretVersion`) is served only to a caller
+> presenting a credential this instance issued (#3385), but any local process can get one from
+> its metadata server or read the ADC key, and every other method authenticates nothing. It
+> exists so an application whose code fetches configuration from Secret Manager can run
+> locally. See [credentials.md](credentials.md#a-secrets-payload-needs-a-credential-3385).
 
 Served on one port over **both gRPC and JSON**, as Google's own endpoint is.
 
@@ -2923,7 +2924,7 @@ Served on one port over **both gRPC and JSON**, as Google's own endpoint is.
 | Operation | Status | Notes |
 |---|---|---|
 | `AddSecretVersion` | **Verified** | Version numbers increment and are **never reused**, including after a destroy — reuse would let a stale reference resolve to different bytes. Tests: `TestVersionNumbersIncrementAndNeverRepeat`, `TestSecretVersionLifecycle`. |
-| `AccessSecretVersion` | **Verified** | Returns the **concrete** version name even when asked for `latest`, so a client can record which bytes it got. The payload carries **`data_crc32c`**, which Google's samples verify (#580). Tests: `TestSecretVersionLifecycle`. |
+| `AccessSecretVersion` | **Verified** | Returns the **concrete** version name even when asked for `latest`, so a client can record which bytes it got. The payload carries **`data_crc32c`**, which Google's samples verify (#580). Tests: `TestSecretVersionLifecycle`. **Needs a credential the instance issued** (#3385), gRPC and JSON: `TestSecretPayloadNeedsCredential` with the official client (gRPC and REST) and raw requests: without credentials it is `UNAUTHENTICATED` (401) with `ErrorInfo` `CREDENTIALS_MISSING`, `latest` included; with a token the instance did not mint, or `owner`, `UNAUTHENTICATED` "Request had invalid authentication credentials." and no payload; `GetSecretVersion` is still served without one; the instance's metadata-server token reads the payload; `TestSecretPayloadWithTheADCFixture`: the official client with `cloudburrow env`'s ADC fixture and the plaintext endpoint, no other option, reads it; `TestSecretPayloadEncryptedInEtcd`: every Secret in the cluster's etcd carries `k8s:enc:secretbox:v1:` and none holds the payload; `TestAPodReachesTheCLIHostedServices`: a pod is refused without a token and reads it with its metadata server's. Every other test's client sends that token. Google's message texts are UNVERIFIED (not in the reference documents, re-read 2026-12-23: <https://docs.cloud.google.com/docs/authentication/troubleshoot-adc>); the reason is in [error_reason.proto](https://github.com/googleapis/googleapis/blob/master/google/api/error_reason.proto). Parameter Manager's `RenderParameterVersion` likewise (`TestParameterRenderNeedsCredential`). Unit: `TestAuthorizeBearer`, `TestPayloadHandler`, `TestBearerAccount`. |
 | Payload checksums on `AddSecretVersion` | **Verified** | A supplied `data_crc32c` that does not match the data is **`INVALID_ARGUMENT`**; `TestSecretManagerRefusesWhatItWouldDrop`, unit `TestPayloadChecksums`. |
 | `GetSecretVersion` | **Verified** | Metadata stays readable for a disabled or destroyed version. Tests: `TestSecretVersionLifecycle`, `TestDestroyIsTerminalAndClearsThePayload`. |
 | `ListSecretVersions` | **Verified** | Newest first, across page boundaries, with a full-walk test proving no duplicates or gaps. Tests: `TestGRPCListVersionsIsNewestFirstAndPagesWithoutGaps`, `TestListVersionsIsNewestFirst`. |

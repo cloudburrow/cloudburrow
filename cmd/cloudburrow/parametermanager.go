@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
+	"strings"
 
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 	"google.golang.org/grpc"
@@ -46,6 +47,10 @@ type parameterManagerService struct {
 	registry func() *resourcemanager.Registry
 	// quotas are the instance's request quotas; nil enforces none.
 	quotas *ratequota.Limiter
+	// bearer accepts the credentials that may render a version, whose
+	// answer carries the payloads of the secrets it references (#3385);
+	// always applied, nil refuses every caller.
+	bearer secrets.BearerCheck
 	server *grpctransport.Server
 	api    *parametermanager.Server
 }
@@ -125,6 +130,10 @@ func (s *parameterManagerService) Start(ctx context.Context) error {
 	if s.tracing != nil {
 		s.server.ServerOptions(s.tracing.ServerOptions()...)
 	}
+	// A rendered version carries the payloads of the secrets it
+	// references, so rendering needs a credential, as reading them from
+	// Secret Manager does (#3385); no setting turns it off.
+	s.server.Interpose(secrets.BearerInterceptor(s.bearer, parameterManagerAPI, parameterManagerRender))
 	for _, i := range s.interpose {
 		s.server.Interpose(i)
 	}
@@ -132,6 +141,8 @@ func (s *parameterManagerService) Start(ctx context.Context) error {
 	if s.wrapJSON != nil {
 		jsonAPI = s.wrapJSON(jsonAPI)
 	}
+	jsonAPI = secrets.BearerHandler(s.bearer, parameterManagerAPI,
+		parameterManagerRender["/google.cloud.parametermanager.v1.ParameterManager/RenderParameterVersion"], isRenderRequest, jsonAPI)
 	if s.requests != nil {
 		jsonAPI = rest.Observe(jsonAPI, s.requests)
 	}
@@ -140,6 +151,21 @@ func (s *parameterManagerService) Start(ctx context.Context) error {
 		return err
 	}
 	return s.server.Start(ctx)
+}
+
+// parameterManagerAPI is Parameter Manager's googleapis.com name.
+const parameterManagerAPI = "parametermanager.googleapis.com"
+
+// parameterManagerRender is the method whose answer carries secret
+// payloads, by its full gRPC name, with the name ErrorInfo gives it.
+var parameterManagerRender = map[string]string{
+	"/google.cloud.parametermanager.v1.ParameterManager/RenderParameterVersion": "google.cloud.parametermanager.v1.ParameterManager.RenderParameterVersion",
+}
+
+// isRenderRequest reports RenderParameterVersion over JSON:
+// GET /v1/{name=projects/*/locations/*/parameters/*/versions/*}:render.
+func isRenderRequest(r *http.Request) bool {
+	return r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/projects/") && strings.HasSuffix(r.URL.Path, ":render")
 }
 
 // accessSecret reads a secret version through Secret Manager's own

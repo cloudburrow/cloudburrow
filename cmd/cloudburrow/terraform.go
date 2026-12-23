@@ -1029,9 +1029,11 @@ func runTerraform(args []string, stdout, stderr io.Writer) error {
 	// Under --iam-enforcement the provider signs in as a principal this
 	// instance knows (terraformauth.go); otherwise as "owner", unless the
 	// module calls the IAM Credentials API, which authenticates the caller
-	// whatever the mode (moduleCallsIAMCredentials).
+	// whatever the mode (moduleCallsIAMCredentials), or reads a secret's
+	// payload, which Secret Manager serves only to a credential this
+	// instance issued (moduleReadsPayloads, #3385).
 	auth := terraformOwnerAuth
-	if (enforced || moduleCallsIAMCredentials(dir)) && !offlineSubcommands[subcommand(theirs)] {
+	if (enforced || moduleCallsIAMCredentials(dir) || moduleReadsPayloads(dir)) && !offlineSubcommands[subcommand(theirs)] {
 		a, cleanup, err := terraformEnforcedAuth(cfg, dir, os.Getenv)
 		if err != nil {
 			return err

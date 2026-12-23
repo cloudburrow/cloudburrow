@@ -25,7 +25,9 @@ const EnvSecrets = "CLOUDBURROW_TEST_SECRETS"
 // secretsClient returns the official client pointed at the local adapter.
 //
 // Secret Manager has no emulator environment variable in any official client,
-// so the endpoint and insecure credentials are explicit.
+// so the endpoint and insecure credentials are explicit. It presents the
+// instance's own access token, from its metadata server: a payload is
+// served only to a credential the instance issued (#3385).
 func secretsClient(t *testing.T, h *Harness) *secretmanager.Client {
 	t.Helper()
 	endpoint := h.Endpoint(EnvSecrets)
@@ -33,6 +35,7 @@ func secretsClient(t *testing.T, h *Harness) *secretmanager.Client {
 		option.WithEndpoint(endpoint),
 		option.WithoutAuthentication(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+		instanceCreds(t, h),
 	)
 	if err != nil {
 		t.Fatalf("secretmanager.NewClient: %v", err)

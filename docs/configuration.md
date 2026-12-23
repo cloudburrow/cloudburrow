@@ -419,8 +419,8 @@ Key rings, keys, versions and their key material are stored as **Kubernetes Secr
 through the running `up` or, with none running, with that namespace: ciphertext encrypted before
 a reset cannot be decrypted after it. `up` prints which store is in use.
 
-**It is not a key management system.** Key material is kept unencrypted in those Secrets, and
-anyone who can read them, or reach the endpoint, can use or read every key. There is no HSM,
+**It is not a key management system.** Key material is kept in those Secrets, encrypted only at
+rest in the cluster's etcd (#3385), so anyone who can read them through the cluster, or reach the endpoint, can use or read every key. There is no HSM,
 no external key manager, and IAM is not enforced. It exists so an application that encrypts
 with Cloud KMS can run locally. Never use it to protect real data. See
 [compatibility.md](compatibility.md#cloud-kms--googlecloudkmsv1).

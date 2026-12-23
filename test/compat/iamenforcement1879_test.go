@@ -124,7 +124,8 @@ func TestIAMEnforcementSecretManager(t *testing.T) {
 	requireIAMEnforcement(t)
 	ctx := h.Context()
 	project := iamProject(t, h, "iesm-")
-	owner, err := secretmanager.NewClient(ctx, grpcAs(endpoint, "")...)
+	// The instance's own token: a payload needs a credential (#3385).
+	owner, err := secretmanager.NewClient(ctx, grpcAs(endpoint, instanceToken(t, h))...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +369,8 @@ func TestIAMEnforcementInherited(t *testing.T) {
 		_, _ = pc.DeleteProject(context.Background(), &rmpb.DeleteProjectRequest{Name: "projects/" + project})
 		_, _ = fc.DeleteFolder(context.Background(), &rmpb.DeleteFolderRequest{Name: folder.GetName()})
 	})
-	owner, err := secretmanager.NewClient(ctx, grpcAs(endpoint, "")...)
+	// The instance's own token: a payload needs a credential (#3385).
+	owner, err := secretmanager.NewClient(ctx, grpcAs(endpoint, instanceToken(t, h))...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -525,7 +527,8 @@ func TestIAMEnforcementJSON(t *testing.T) {
 	}
 
 	// Secret Manager.
-	owner, err := secretmanager.NewClient(ctx, grpcAs(smEndpoint, "")...)
+	// The instance's own token: a payload needs a credential (#3385).
+	owner, err := secretmanager.NewClient(ctx, grpcAs(smEndpoint, instanceToken(t, h))...)
 	if err != nil {
 		t.Fatal(err)
 	}
