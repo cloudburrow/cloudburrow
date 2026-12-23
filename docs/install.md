@@ -223,6 +223,15 @@ Pub/Sub, 20+ pods — uses about **1.5 GiB** of memory and requests roughly **2.
 own guidance for a local install is 3 CPU / 3 GB, which this is consistent with. Give Docker
 at least 4 CPU and 6 GB.
 
+**Cloud Workstations need their machine type's resources** (#3374). With `--services
+workstations`, each running workstation reserves its configuration's machine type in full: an
+`e2-standard-4` (the default) takes 4 CPUs (pinned cores) and 16 GB from Docker, beside the
+stack's own, and an `e2-standard-8` 8 CPUs and 32 GB. A start the host cannot supply fails as
+Google's does when a zone has no capacity (`ZONE_RESOURCE_POOL_EXHAUSTED`); it never runs with
+less. The default image, Google's predefined Code OSS, is about 9 GB (linux/amd64; an Apple
+silicon Mac runs it through Docker's Rosetta emulation), pulled once and imported into the
+instance's nodes, so give Docker the disk for two copies.
+
 `cloudburrow doctor` checks all of this for you — see [Before the first run](#before-the-first-run).
 
 ## Container engines
@@ -927,7 +936,7 @@ the state directory and from the archive; `CLOUDBURROW_UPGRADE_OLDER=v1.0.1` run
 `v1.0.1`, and `v1.0.0`, `v0.15.0`, `v0.14.0`, `v0.2.0` and `v0.1.0` are still listed;
 `CLOUDBURROW_UPGRADE_PART=infra` runs its Kubernetes Engine and Compute Engine part), nightly in CI
 by the Upgrade test workflow, once from each of `v1.0.3`, `v1.0.2` and `v1.0.1` per part
-([CI](ci.md#the-upgrade-test)), and in every CI run by
+([CI](ci.md#the-upgrade-test)), for every release's own commit before it is tagged (below), and in every CI run by
 `TestStateDirFromV020Loads`, `TestStateArchiveFromV020Loads`, `TestStateDirFromV010Loads`,
 `TestStateArchiveFromV010Loads` and `TestEarlierStorageSpoolLoads` against what each release
 wrote, kept in `cmd/cloudburrow/testdata/state-v0.2.0` and `state-v0.1.0`. A release that changes a
@@ -946,9 +955,19 @@ Every release's notes state this policy under "Upgrading": the two published rel
 which it upgrades from, the state format it writes, and that a newer format is refused.
 `scripts/upgrade-policy.sh` renders that section from the tag's own tree and the repository's
 published releases, so it cannot drift from what the release does, and refuses, failing the
-release before anything is built, while either of those two releases is missing from
-`test/upgrade`'s `CIReleases`, the releases the Upgrade test workflow upgrades from (#3368:
-`v1.0.0` to `v1.0.3` shipped with `CIReleases` still naming `v0.16.0`, `v0.15.0` and `v0.14.0`).
+release before its tag is pushed and before anything is built (#3378), while either of those two
+releases is missing from `test/upgrade`'s `CIReleases`, the releases the Upgrade test workflow
+upgrades from (#3368: `v1.0.0` to `v1.0.3` shipped with `CIReleases` still naming `v0.16.0`,
+`v0.15.0` and `v0.14.0`).
+
+**A release is made only once the Upgrade test passed for its commit (#3373).** `v1.0.1`, `v1.0.2`
+and `v1.0.3` shipped while the nightly Upgrade test was failing, so the promise in their notes was
+never checked. Now the release workflow runs the Upgrade test on the exact commit it releases, from
+the newest published release and every release in `CIReleases` (so from both releases the notes
+promise), every part, and tags and publishes nothing unless every job passed; forcing a release
+does not skip it, and a dry run runs it too. A tag pushed by hand is released only when such a run
+has passed on its commit ([CI](ci.md#releasing)). The one release with nothing to upgrade from
+would be one with no published release before it.
 
 ### The state format, and downgrading
 

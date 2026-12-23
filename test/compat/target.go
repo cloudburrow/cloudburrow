@@ -117,6 +117,8 @@ var targetEndpoints = []targetEndpoint{
 	{"ALLOYDB_OMNI_KEYS", envKey("CLOUDBURROW_ALLOYDB_OMNI_KEYS_DIR")},
 	{"FILESTORE", envKey("CLOUDBURROW_FILESTORE_ENDPOINT")},
 	{"DATASTREAM", envKey("CLOUDBURROW_DATASTREAM_ENDPOINT")},
+	{"WORKSTATIONS", envKey("CLOUDBURROW_WORKSTATIONS_ENDPOINT")},
+	{"WORKSTATIONS_CA", envKey("CLOUDBURROW_WORKSTATIONS_CA_FILE")},
 	{"MANAGEDKAFKA", envKey("CLOUDBURROW_MANAGEDKAFKA_ENDPOINT")},
 	{"MANAGEDKAFKA_BROKERS", envKey("CLOUDBURROW_MANAGEDKAFKA_BROKERS")},
 	{"MANAGEDKAFKA_MTLS", envKey("CLOUDBURROW_MANAGEDKAFKA_MTLS_BROKERS")},
@@ -302,6 +304,9 @@ var gcloudOverrides = []struct {
 	{"datamigration", []string{"DATAMIGRATION"}},
 	// Datastream (#3040): gcloud datastream's REST.
 	{"datastream", []string{"DATASTREAM"}},
+	// Cloud Workstations (#3374): gcloud workstations' REST, on the port
+	// that also serves the workstations' hosts.
+	{"workstations", []string{"WORKSTATIONS"}},
 	// Managed Service for Apache Kafka (#2358): gcloud managed-kafka's REST.
 	{"managedkafka", []string{"MANAGEDKAFKA"}},
 	{"alloydb", []string{"ALLOYDB"}},

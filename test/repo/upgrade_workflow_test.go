@@ -36,7 +36,7 @@ func upgradeJobs(t *testing.T) (string, string) {
 
 func TestUpgradeWorkflowRunsNightlyAndByHandOnly(t *testing.T) {
 	on, jobs := workflowJobs(t, upgradeWorkflow)
-	for _, want := range []string{"schedule:", "cron:", "workflow_dispatch:"} {
+	for _, want := range []string{"schedule:", "cron:", "workflow_dispatch:", "workflow_call:"} {
 		if !strings.Contains(on, want) {
 			t.Errorf("%s's triggers have no %s:\n%s", upgradeWorkflow, want, on)
 		}
@@ -76,8 +76,55 @@ func TestUpgradeWorkflowRunsNightlyAndByHandOnly(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(readWorkflow(t, upgradeWorkflow), "\nconcurrency:\n  group: upgrade-${{ github.ref }}\n  cancel-in-progress: true\n") {
-		t.Errorf("%s has no per-ref concurrency group", upgradeWorkflow)
+	// Per ref, but a called run (a release's gate) in its caller's run's
+	// own group, so a nightly never cancels a release's, nor it a
+	// nightly (#3373).
+	if !strings.Contains(readWorkflow(t, upgradeWorkflow), "\nconcurrency:\n  group: upgrade-${{ inputs.ref && github.run_id || github.ref }}\n  cancel-in-progress: true\n") {
+		t.Errorf("%s has no per-ref concurrency group, or a called run's is not its own", upgradeWorkflow)
+	}
+}
+
+// A release requires the Upgrade test (#3373): scheduled-release.yml calls
+// this workflow with the commit it releases, before it pushes the tag. Called,
+// every checkout checks out that commit, so the CLI, the test and the
+// CIReleases are the release's, and the caller has nothing to narrow the
+// releases or the parts with: the `older` input is the dispatch's alone.
+// The nightly and a run by hand still check out their own ref (an empty
+// `ref` input is the event's).
+func TestUpgradeWorkflowIsCallableForARelease(t *testing.T) {
+	on, jobs := workflowJobs(t, upgradeWorkflow)
+	call := regexp.MustCompile(`(?s)  workflow_call:\n    inputs:\n      ref:\n(?:        .*\n)*?        type: string\n        required: true\n`)
+	if !call.MatchString(on + "\n") {
+		t.Errorf("%s is not callable with a required ref input:\n%s", upgradeWorkflow, on)
+	}
+	_, callBlock, _ := strings.Cut(on, "  workflow_call:\n")
+	if strings.Contains(callBlock, "older:") {
+		t.Errorf("%s's workflow_call takes older; a release tests every release in the promise", upgradeWorkflow)
+	}
+	checkout := regexp.MustCompile(`(?m)^      - uses: actions/checkout@[0-9a-f]{40} # .*\n        with:\n          ref: \$\{\{ inputs\.ref \}\}\n`)
+	all, ok := 0, 0
+	for name, j := range jobs {
+		n, k := strings.Count(j, "actions/checkout@"), len(checkout.FindAllString(j, -1))
+		if n != k {
+			t.Errorf("%s's %s job has %d checkouts, %d of the ref input", upgradeWorkflow, name, n, k)
+		}
+		all, ok = all+n, ok+k
+	}
+	if all == 0 || all != ok {
+		t.Errorf("%d of %s's %d checkouts check out ${{ inputs.ref }}", ok, upgradeWorkflow, all)
+	}
+	// Its jobs never read the event's commit, the caller's when called.
+	body := readWorkflow(t, upgradeWorkflow)
+	for _, banned := range []string{"github.sha", "GITHUB_SHA"} {
+		if strings.Contains(body, banned) {
+			t.Errorf("%s reads %s, the caller's commit when a release calls it", upgradeWorkflow, banned)
+		}
+	}
+	// The caller passes the commit it releases, and nothing else; a tag
+	// pushed by hand needs a passing run of this workflow on the commit
+	// instead (scripts/require-upgrade-green.sh, test/install).
+	if want := "    uses: ./.github/workflows/upgrade.yml\n    with:\n      ref: ${{ needs.plan.outputs.sha }}\n"; !strings.Contains(readWorkflow(t, "scheduled-release.yml"), want) {
+		t.Errorf("scheduled-release.yml does not call %s with the commit it releases (%q)", upgradeWorkflow, want)
 	}
 }
 

@@ -160,11 +160,20 @@ func alloyDBPoolClient(t *testing.T, instance string) *pgx.Conn {
 		alloydbconn.WithDefaultDialOptions(alloydbconn.WithPublicIP()),
 	}
 	if listener := os.Getenv("CLOUDBURROW_TEST_ALLOYDB_CONNECTOR"); listener != "" {
+		// The connector dials the instance's public IP at 5433, where the
+		// instance serves on the moved listener's port: only the port is
+		// redirected, so the server certificate still names the address
+		// dialed (127.0.0.2 onwards on Linux, #3379).
+		_, lport, err := net.SplitHostPort(listener)
+		if err != nil {
+			t.Fatalf("CLOUDBURROW_TEST_ALLOYDB_CONNECTOR %q: %v", listener, err)
+		}
 		opts = append(opts, alloydbconn.WithDialFunc(func(ctx context.Context, network, addr string) (net.Conn, error) {
-			if _, port, _ := net.SplitHostPort(addr); port != "5433" {
+			host, port, _ := net.SplitHostPort(addr)
+			if port != "5433" {
 				return nil, fmt.Errorf("the connector dialed %s, want port 5433", addr)
 			}
-			return (&net.Dialer{}).DialContext(ctx, network, listener)
+			return (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort(host, lport))
 		}))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)

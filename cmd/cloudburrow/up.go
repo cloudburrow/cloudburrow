@@ -641,6 +641,15 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// Cloud SQL and AlloyDB, or any server the host reaches, and write its
 	// Cloud Storage and BigQuery.
 	datastreamSvc := newDatastreamService(cfg)
+	// Cloud Workstations (#3374), in process: its workstations are pods in
+	// the instance's cluster, and their hosts are served on its port.
+	workstationsSvc := newWorkstationsService(cfg)
+	if workstationsSvc != nil {
+		if computeSvc != nil {
+			workstationsSvc.compute = computeSvc.API
+		}
+		workstationsSvc.logw = stderr
+	}
 	if datastreamSvc != nil {
 		if computeSvc != nil {
 			datastreamSvc.compute = computeSvc.API
@@ -971,6 +980,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		dataflow:         dataflowSvc,
 		dataMigration:    dataMigrationSvc,
 		datastream:       datastreamSvc,
+		workstations:     workstationsSvc,
 		managedKafka:     managedKafkaSvc,
 		trace:            traceSvc,
 		gke:              gkeSvc,
@@ -1103,6 +1113,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		datastreamSvc.calls = callEvents(recorder, requestMetrics, "datastream")
 		datastreamSvc.interpose = append(datastreamSvc.interpose, grpctransport.LogInterceptor(logger, "datastream"), faults.Interceptor("datastream"))
 		datastreamSvc.requests = requestEvents(recorder, requestMetrics, "datastream")
+	}
+	if workstationsSvc != nil {
+		workstationsSvc.tracing = tracing
+		workstationsSvc.calls = callEvents(recorder, requestMetrics, "workstations")
+		workstationsSvc.interpose = append(workstationsSvc.interpose, grpctransport.LogInterceptor(logger, "workstations"), faults.Interceptor("workstations"))
+		workstationsSvc.requests = requestEvents(recorder, requestMetrics, "workstations")
 	}
 	if dataflowSvc != nil {
 		dataflowSvc.tracing = tracing
@@ -1294,6 +1310,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	useIAMEnforcementAppHub(iamEnforcer, appHubSvc)
 	useIAMEnforcementDataMigration(iamEnforcer, dataMigrationSvc)
 	useIAMEnforcementDatastream(iamEnforcer, datastreamSvc)
+	useIAMEnforcementWorkstations(iamEnforcer, workstationsSvc)
 	// Managed Service for Apache Kafka's clients' connections (#2358):
 	// managedkafka.clusters.connect, checked at the front; and its API's
 	// methods (round 6).
@@ -1806,6 +1823,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		datastreamSvc.register(coord)
 	}
+	workstationsSvc.register(coord)
 	// Disabled APIs are enforced as Google enforces them (#1914): every
 	// API is enabled in every project until someone disables it.
 	useAPIEnablement(serviceUsageSrv, rmSrv, apiGated{tasks: tasksSvc, run: runSvc, scheduler: schedulerSvc,
@@ -2243,6 +2261,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		if a := datastreamSvc.Addr(); a != "" {
 			live["datastream"] = a
+		}
+		if a := workstationsSvc.Addr(); a != "" {
+			live["workstations"] = a
 		}
 		if a := managedKafkaSvc.Addr(); a != "" {
 			live["managedkafka"] = a

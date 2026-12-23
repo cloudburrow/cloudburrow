@@ -224,6 +224,10 @@ var terraformEndpoints = []terraformEndpoint{
 	// google_managed_kafka_cluster and _topic (neither beta-only)
 	// apply, plan clean, update and destroy in TestTerraformManagedKafka.
 	{config.ServiceManagedKafka, "managed_kafka_custom_endpoint", "GOOGLE_MANAGED_KAFKA_CUSTOM_ENDPOINT", "/v1/", true, ""},
+	// Cloud Workstations (#3374): google_workstations_workstation_cluster,
+	// _workstation_config and _workstation apply, plan clean, update in
+	// place and destroy in TestTerraformWorkstations.
+	{config.ServiceWorkstations, "workstations_custom_endpoint", "GOOGLE_WORKSTATIONS_CUSTOM_ENDPOINT", "/v1/", true, ""},
 	// Cloud Monitoring (#1939): google_monitoring_metric_descriptor.
 	{config.ServiceMonitoring, "monitoring_custom_endpoint", "GOOGLE_MONITORING_CUSTOM_ENDPOINT", "/", true, ""},
 	// The Compute Engine API's VPC networking (#1936), on its own port,
@@ -501,6 +505,7 @@ func terraformSettings(cfg config.Config) ([]terraformURL, []config.Service) {
 		config.ServiceDataflow:         cfg.Endpoints.Dataflow,
 		config.ServiceManagedKafka:     cfg.Endpoints.ManagedKafka,
 		config.ServiceDataMigration:    cfg.Endpoints.DataMigration,
+		config.ServiceWorkstations:     cfg.Endpoints.Workstations,
 		config.ServiceDataproc:         cfg.Endpoints.Dataproc,
 		config.ServiceWorkflows:        cfg.Endpoints.Workflows,
 		config.ServiceParameterManager: cfg.Endpoints.ParameterManager,
@@ -531,6 +536,7 @@ func terraformSettings(cfg config.Config) ([]terraformURL, []config.Service) {
 	enabled[config.ServiceAlloyDB] = alloyDBEnabled(cfg)
 	enabled[config.ServiceDataflow] = dataflowEnabled(cfg)
 	enabled[config.ServiceDataproc] = dataprocEnabled(cfg)
+	enabled[config.ServiceWorkstations] = workstationsEnabled(cfg)
 	enabled[localAIEndpoint] = localAIServed(cfg)
 	enabled[storageTransferService] = storageJobsEnabled(cfg)
 	enabled[storageInsightsService] = storageJobsEnabled(cfg)

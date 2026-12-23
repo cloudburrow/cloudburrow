@@ -110,6 +110,7 @@ var compatSections = map[string]string{
 	"dataflow":                "## Dataflow — `google.dataflow.v1beta3`",
 	"datamigration":           "## Database Migration Service — `google.cloud.clouddms.v1`",
 	"datastream":              "## Datastream — `google.cloud.datastream.v1`",
+	"workstations":            "## Cloud Workstations — `google.cloud.workstations.v1`",
 	"apphub":                  "## App Hub — `google.cloud.apphub.v1`",
 	"alloydb":                 "## AlloyDB for PostgreSQL — `google.cloud.alloydb.v1`",
 	"filestore":               "## Filestore — `google.cloud.filestore.v1`",

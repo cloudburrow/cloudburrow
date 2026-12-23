@@ -22,10 +22,19 @@ name: Upgrade test
 # a job about 6 (run 47662214898). The emulator,
 # the CLI and the tests are separate jobs, so none runs over 12 minutes
 # (docs/ci.md). That is up to twenty-one runners per run, and runners are what
-# landings wait on, so it runs nightly and by hand only: never on a pull
-# request (PR CI runs fast jobs only) and not on every push to main. A red
-# scheduled run, or one dispatched on main, is reported by
+# landings wait on, so it runs nightly, by hand and for a release only: never
+# on a pull request (PR CI runs fast jobs only) and not on every push to
+# main. A red scheduled run, or one dispatched on main, is reported by
 # report-red-runs.yml.
+#
+# A release requires it (#3373): v1.0.1 to v1.0.3 shipped while every
+# nightly run failed, so the promise in their notes was never checked.
+# scheduled-release.yml calls this (workflow_call) for the commit it is
+# about to release, before it pushes the tag, a dry run too, and release.yml
+# calls it for a tag pushed by hand; neither tags nor releases unless every
+# job here passed. Called, every checkout checks out the `ref` input, the
+# release's commit, so the CLI, the test and the CIReleases it reads are the
+# release's; the caller cannot narrow the releases or the parts.
 on:
   schedule:
     # 05:37 UTC, off the hour and clear of the other nightlies.
@@ -36,12 +45,22 @@ on:
         description: "The published release to upgrade from, one test/upgrade's olderReleases lists (empty: the newest published and each of CIReleases)"
         required: false
         default: ""
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to test (a full SHA), the release's; every checkout checks it out.
+        type: string
+        required: true
 
 permissions:
   contents: read
 
+# Per ref for the nightly and a run by hand, where a newer run replaces an
+# older one. A called run is the caller's (a release's): its group is that
+# run's own, so a nightly on main never cancels a release's gate, nor the
+# other way round.
 concurrency:
-  group: upgrade-${{ github.ref }}
+  group: upgrade-${{ inputs.ref && github.run_id || github.ref }}
   cancel-in-progress: true
 
 env:
@@ -64,6 +83,8 @@ jobs:
       sums: ${{ steps.sums.outputs.sums }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
@@ -115,6 +136,8 @@ jobs:
         arch: [amd64, arm64]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
@@ -156,6 +179,8 @@ jobs:
         part: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
@@ -217,6 +242,8 @@ jobs:
       parts: ${{ steps.releases.outputs.parts }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
       # The releases to upgrade from, the upgrade job's matrix: the newest
       # published release and test/upgrade's CIReleases, or by hand the one
       # the `older` input names, through the environment. Only published
@@ -348,6 +375,8 @@ jobs:
         major: ["18"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
       - uses: ./.github/actions/alloydb-ext-images
         with:
           major: ${{ matrix.major }}
@@ -363,6 +392,8 @@ jobs:
       done: ${{ steps.build.outputs.done }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
       - id: build
         uses: ./.github/actions/alloydb-rdkit
         with:
@@ -380,6 +411,8 @@ jobs:
       done: ${{ steps.build.outputs.done }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
       - id: build
         uses: ./.github/actions/alloydb-rdkit
         with:
@@ -397,6 +430,8 @@ jobs:
       done: ${{ steps.build.outputs.done }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
       - id: build
         uses: ./.github/actions/alloydb-rdkit
         with:
@@ -433,6 +468,8 @@ jobs:
           echo "::error title=alloydb-rdkit::no alloydb-rdkit step (results: $RESULTS) built RDKit's libraries, which this job builds the plv8 and rdkit images with; re-run the AlloyDB RDKit libraries steps and this job"
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
       - uses: ./.github/actions/alloydb-images
         with:
           major: ${{ matrix.major }}
@@ -464,6 +501,8 @@ jobs:
           echo "::error title=alloydb-images::the alloydb-images job ($RESULT) built no AlloyDB server images, which this part loads rather than have its instances build them (about 7.5 minutes, past this job's 12); re-run alloydb-images and this job"
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"

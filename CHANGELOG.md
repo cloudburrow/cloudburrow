@@ -30,6 +30,20 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ## [Unreleased]
 
+### Added
+
+- Cloud Workstations (#3374): `--services workstations` serves `workstations.googleapis.com` v1 on
+  `--port-workstations` (default 9083): clusters, configurations and workstations as long-running
+  operations, start, stop, `GenerateAccessToken`, `ListUsable*`, IAM on configurations and
+  workstations, with Google's defaults and validation (machine types, disks, timeouts). A running
+  workstation is a pod in the instance's cluster of its configuration's image (default Google's
+  predefined Code OSS) with its machine type's vCPUs (pinned cores: `nproc` in an `e2-standard-4`
+  is 4) and memory; a start the host cannot supply fails as Google's zone stockout. Its `/home`
+  disk outlives stop and start, and idle and running timeouts stop it. Its host serves Code OSS
+  through a gateway on the same port (TLS from the instance's CA, access-token or cookie), with the
+  TCP tunnel gcloud's `start-tcp-tunnel` uses. `cloudburrow env`, `gcloud-setup` and `terraform`
+  (`workstations_custom_endpoint`) point at it. The console's pages are #3375.
+
 ### Fixed
 
 - Security: Secret Manager no longer serves a secret's payload without authentication, and secrets
@@ -62,6 +76,15 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   dropped. Registry pulls are anonymous. A test/repo test fails on any new direct `docker` or
   `kind` exec. docs/credentials.md says CloudBurrow never uses host Docker credentials.
 
+- CI: the AlloyDB compat and browser tests' connector redirect keeps the instance's own address
+  and moves only the port (#3379). With the connectors' listener moved, the official Go
+  connector's dial of the instance's public IP at 5433 went to the listener's whole address; on
+  Linux each instance has a loopback address of its own (127.0.0.2 onwards) whose server
+  certificate names it, so the dial reached 127.0.0.1 and failed TLS verification ("certificate
+  is valid for 127.0.0.1, not 127.0.0.2"). The dial now goes to the instance's address on the
+  listener's port, with certificate verification on and the connector's built-in telemetry
+  still off; the connectors image test forwards to the same address.
+
 - `up --offline` after an upgrade says why it refuses (#3369). When an image the new release pins
   at another tag is missing, and the offline cache holds the same image repository at the tag the
   previous release pinned, the refusal (and `cloudburrow doctor`'s `offline cache` line) names the
@@ -70,6 +93,18 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   An image cached for another architecture keeps its own message. docs/install.md's "Upgrading" and
   "Offline and air-gapped use" say an offline instance must prefetch again after an upgrade.
 
+- A release is made only once the Upgrade test passed for its own commit (#3373). v1.0.1, v1.0.2
+  and v1.0.3 shipped while every nightly Upgrade test run failed, because a release only needed
+  `ci.yml` green, so the upgrade promise in their notes was never checked. The scheduled release
+  now runs the Upgrade test (`upgrade.yml`, called for the commit) from the newest published
+  release and every release in `CIReleases`, every part, before it pushes the tag, and tags and
+  releases nothing unless every job passed; **force** does not skip it, and a dry run runs it
+  too, so a dry run shows whether the release would pass. A tag pushed by hand is released only
+  when a full Upgrade test run passed on its commit (`scripts/require-upgrade-green.sh`).
+- A release refused because its upgrade promise is not current no longer leaves a stale tag
+  behind (#3378). The check that the two published releases before the tag are in
+  `test/upgrade`'s `CIReleases` (`scripts/upgrade-policy.sh`) ran in `release.yml`, after the
+  scheduled release had pushed the tag; it now runs before the tag is pushed, in a dry run too.
 - The release notes' "Upgrading" section promises an upgrade from the two releases before the
   release, as their summary line says, and the Upgrade test workflow upgrades from the 1.0
   releases (#3368). `test/upgrade`'s `CIReleases` had never moved past `v0.16.0 v0.15.0 v0.14.0`,

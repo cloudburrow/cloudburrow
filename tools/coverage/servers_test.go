@@ -39,6 +39,7 @@ import (
 	"cloud.google.com/go/vpcaccess/apiv1/vpcaccesspb"
 	"cloud.google.com/go/workflows/apiv1/workflowspb"
 	"cloud.google.com/go/workflows/executions/apiv1/executionspb"
+	wspb "cloud.google.com/go/workstations/apiv1/workstationspb"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -93,6 +94,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/vertexai"
 	"github.com/cloudburrow/cloudburrow/internal/service/vpcaccess"
 	"github.com/cloudburrow/cloudburrow/internal/service/workflows"
+	"github.com/cloudburrow/cloudburrow/internal/service/workstations"
 	"github.com/cloudburrow/cloudburrow/internal/store"
 )
 
@@ -180,6 +182,13 @@ func TestTheRegistryMatchesTheServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	dspb.RegisterDatastreamServer(srv, ds)
+	// Cloud Workstations alone (#3374), with no backend: its mixins are
+	// other services' rows.
+	wss, err := workstations.NewServer("", workstations.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wspb.RegisterWorkstationsServer(srv, wss)
 	// Managed Service for Apache Kafka alone (#2358), with no brokers: its
 	// mixins are other services' rows.
 	mk, err := managedkafka.NewServer(managedkafka.Options{})
