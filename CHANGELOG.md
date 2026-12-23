@@ -32,6 +32,18 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- A release is made only once the Upgrade test passed for its own commit (#3373). v1.0.1, v1.0.2
+  and v1.0.3 shipped while every nightly Upgrade test run failed, because a release only needed
+  `ci.yml` green, so the upgrade promise in their notes was never checked. The scheduled release
+  now runs the Upgrade test (`upgrade.yml`, called for the commit) from the newest published
+  release and every release in `CIReleases`, every part, before it pushes the tag, and tags and
+  releases nothing unless every job passed; **force** does not skip it, and a dry run runs it
+  too, so a dry run shows whether the release would pass. A tag pushed by hand is released only
+  when a full Upgrade test run passed on its commit (`scripts/require-upgrade-green.sh`).
+- A release refused because its upgrade promise is not current no longer leaves a stale tag
+  behind (#3378). The check that the two published releases before the tag are in
+  `test/upgrade`'s `CIReleases` (`scripts/upgrade-policy.sh`) ran in `release.yml`, after the
+  scheduled release had pushed the tag; it now runs before the tag is pushed, in a dry run too.
 - The release notes' "Upgrading" section promises an upgrade from the two releases before the
   release, as their summary line says, and the Upgrade test workflow upgrades from the 1.0
   releases (#3368). `test/upgrade`'s `CIReleases` had never moved past `v0.16.0 v0.15.0 v0.14.0`,
