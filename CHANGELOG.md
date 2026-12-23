@@ -32,6 +32,24 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Security: Secret Manager no longer serves a secret's payload without authentication, and secrets
+  are encrypted at rest in the cluster (#3385). `AccessSecretVersion` (gRPC, and `GET …:access`
+  over JSON, global and regional) and Parameter Manager's `RenderParameterVersion` now require a
+  bearer credential this instance issued: an access token it minted (its token endpoint, metadata
+  server or IAM Credentials) or a self-signed JWT from a key it holds. **A tokenless request, such
+  as `curl …/versions/latest:access`, is now 401 `UNAUTHENTICATED`** (`CREDENTIALS_MISSING`), and a
+  token the instance did not mint, or `owner`, is 401 as well, as on Google. There is no switch to
+  turn it off. The official clients after `eval "$(cloudburrow env)"`, the console, Cloud Run's
+  `secretKeyRef` and secret volumes, pods using their metadata server's token, `cloudburrow
+  terraform` and gcloud through `gcloud-setup` (whose configuration now sends gcloud's credential)
+  keep working; a client built with no credentials (`WithoutAuthentication`, a bare insecure
+  channel) must now send the metadata server's token to read a payload. This stops a caller that
+  holds nothing, such as a web page or a stray request; **a process running as the same macOS user
+  can still read the instance's key files or ask its metadata server for a token, and so the
+  payloads**, as it can read `~/.config/gcloud`. Kubernetes Secrets (where versions are kept) are
+  now encrypted in etcd with `secretbox`, keyed by `etcd-encryption-key` (`0600`) in the state
+  directory; an instance from an earlier release has its existing Secrets rewritten encrypted on
+  its next `up`, which restarts the cluster's API server once.
 - Security: CloudBurrow never runs your Docker credential helpers or uses your host registry
   credentials (#3377). A host `docker pull` of a `*-docker.pkg.dev` image, on a machine where
   `gcloud auth configure-docker` had run, executed `docker-credential-gcloud`, which runs gcloud and

@@ -470,6 +470,13 @@ func gcloudConfiguration(cfg config.Config, credPath string) string {
 			written[v.property] = true
 		}
 	}
+	// IAM Credentials is the metadata server's (#303), as `env` exports
+	// it: with credentials on (#3385), --impersonate-service-account asks
+	// it, here, rather than the refusal below.
+	if cfg.Endpoints.Metadata > 0 && !written["iamcredentials"] {
+		fmt.Fprintf(&b, "iamcredentials = http://%s/\n", net.JoinHostPort(cfg.BindAddress, strconv.Itoa(cfg.Endpoints.Metadata)))
+		written["iamcredentials"] = true
+	}
 	// The local-only guard (#1975): every other override the pinned gcloud
 	// has points at this instance's refusal, so a command for an API it
 	// does not serve fails here, naming the API, instead of calling
@@ -485,18 +492,18 @@ func gcloudConfiguration(cfg config.Config, credPath string) string {
 	fmt.Fprintf(&b, "# gcloud %s has no override for %s, and `%s` call Google's hosts\n"+
 		"# whatever the overrides say: those commands reach Google unless egress is blocked (docs/security.md).\n",
 		unserved.GcloudVersion, strings.Join(unserved.GcloudUnoverridable, ", "), strings.Join(unserved.GcloudHardcodedCommands(), "`, `"))
-	// No credential is sent: CloudBurrow authenticates nothing. A
-	// credential is named for the commands that need one (a tunnel's
-	// `gcloud compute start-iap-tunnel` and `gcloud compute ssh
-	// --tunnel-through-iap` with credentials turned on, #2160), and a command
-	// that refreshes a credential anyway (`gcloud transfer authorize` does)
-	// asks this instance's token endpoint, not oauth2.googleapis.com,
-	// gcloud's default token_host (#1975). It is an authorized_user
-	// credential, not the service_account fixture: with a service account
-	// loaded, gcloud 593.0.0's google-auth looks up its Regional Access
-	// Boundary at iamcredentials.googleapis.com, which nothing redirects or
-	// turns off (#2303, metadata.WriteGcloudCredential).
-	fmt.Fprintf(&b, "\n[auth]\ndisable_credentials = true\ncredential_file_override = %s\ntoken_host = %s\nmtls_token_host = %s\n",
+	// gcloud sends a credential (#3385): Secret Manager serves a payload
+	// only to a credential this instance issued, as Google serves one only
+	// to an authenticated caller. The credential is gcloud's own, an
+	// authorized_user that gcloud refreshes at this instance's token
+	// endpoint, for the instance's account, never at oauth2.googleapis.com,
+	// gcloud's default token_host (#1975). It is not the service_account
+	// fixture: with a service account loaded, gcloud 593.0.0's google-auth
+	// looks up its Regional Access Boundary at iamcredentials.googleapis.com,
+	// which nothing redirects or turns off (#2303,
+	// metadata.WriteGcloudCredential). Before #3385 credentials were
+	// disabled and gcloud sent none, which every other API still accepts.
+	fmt.Fprintf(&b, "\n[auth]\ndisable_credentials = false\ncredential_file_override = %s\ntoken_host = %s\nmtls_token_host = %s\n",
 		credPath, tokenURI(cfg), tokenURI(cfg))
 	b.WriteString("\n[component_manager]\ndisable_update_check = true\n")
 	return b.String()

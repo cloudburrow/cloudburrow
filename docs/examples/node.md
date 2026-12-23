@@ -112,7 +112,9 @@ await client.close();
 
 ## Secret Manager
 
-The same, with `CLOUDBURROW_SECRETMANAGER_ENDPOINT`.
+The same, with `CLOUDBURROW_SECRETMANAGER_ENDPOINT`. Reading a payload needs a credential the
+instance issued (#3385, [credentials.md](../credentials.md#a-secrets-payload-needs-a-credential-3385)):
+the token its metadata server mints, sent as a workload on Google sends its own.
 
 ```js
 import assert from 'node:assert/strict';
@@ -133,7 +135,11 @@ const [secret] = await client.createSecret({
   secret: { replication: { automatic: {} } },
 });
 await client.addSecretVersion({ parent: secret.name, payload: { data: Buffer.from('s3cret') } });
-const [version] = await client.accessSecretVersion({ name: `${secret.name}/versions/latest` });
+const res = await fetch(
+  `http://${process.env.GCE_METADATA_HOST}/computeMetadata/v1/instance/service-accounts/default/token`,
+  { headers: { 'Metadata-Flavor': 'Google' } });
+const auth = { otherArgs: { headers: { authorization: `Bearer ${(await res.json()).access_token}` } } };
+const [version] = await client.accessSecretVersion({ name: `${secret.name}/versions/latest` }, auth);
 assert.equal(Buffer.from(version.payload.data).toString(), 's3cret');
 await client.deleteSecret({ name: secret.name });
 await client.close();

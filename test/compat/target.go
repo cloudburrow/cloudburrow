@@ -233,6 +233,9 @@ var gcloudOverrides = []struct {
 	{"storage", []string{"STORAGE", "RUN_STORAGE", "SINK_STORAGE", "FIRESTORE_STORAGE"}},
 	{"pubsub", []string{"PUBSUB", "SINK_PUBSUB"}},
 	{"cloudkms", []string{"KMS"}},
+	// IAM Credentials is the metadata server's (#303), which gcloud-setup
+	// names since its configuration turned credentials on (#3385).
+	{"iamcredentials", []string{"METADATA"}},
 	{"kmsinventory", []string{"KMS"}},
 	{"secretmanager", []string{"SECRETS"}},
 	{"cloudtasks", []string{"TASKS"}},

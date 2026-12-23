@@ -458,7 +458,8 @@ func runSecrets(ctx context.Context, e *env, wg *sync.WaitGroup) (func(), error)
 	}
 	sc, cancel := call()
 	defer cancel()
-	c, err := secretmanager.NewClient(sc, grpcOpts(addr)...)
+	// A payload needs a credential the instance issued (#3385).
+	c, err := secretmanager.NewClient(sc, append(grpcOpts(addr), option.WithGRPCDialOption(grpc.WithPerRPCCredentials(&instanceToken{})))...)
 	if err != nil {
 		return nil, err
 	}

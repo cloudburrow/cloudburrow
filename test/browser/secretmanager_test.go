@@ -28,7 +28,9 @@ func secretsSDK(t *testing.T) *secretmanager.Client {
 		t.Skipf("%s is not set: the secrets are read back through the Secret Manager API itself", envSecrets)
 	}
 	c, err := secretmanager.NewClient(context.Background(), option.WithEndpoint(addr), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+		// A payload needs a credential the instance issued (#3385).
+		option.WithGRPCDialOption(grpc.WithPerRPCCredentials(&instanceToken{})))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -30,9 +30,11 @@ func userManaged(locations ...string) *secretmanagerpb.Replication {
 // Secret Manager serves on the same port as gRPC.
 func secretsRESTClient(t *testing.T, h *Harness) *secretmanager.Client {
 	t.Helper()
+	// The instance's own token: a payload is served only to a credential
+	// the instance issued (#3385).
 	c, err := secretmanager.NewRESTClient(h.Context(),
 		option.WithEndpoint("http://"+h.Endpoint(EnvSecrets)),
-		option.WithoutAuthentication(),
+		instanceTokenSource(t, h),
 	)
 	if err != nil {
 		t.Fatalf("secretmanager.NewRESTClient: %v", err)

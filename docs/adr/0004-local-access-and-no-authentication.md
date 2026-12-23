@@ -23,7 +23,7 @@ beyond the local machine.
 ## Decision
 
 **Perform no authentication or authorization.** `Authorization` headers are ignored if
-present. CloudBurrow never validates a signature, never contacts Google, and never reads
+present (except where an amendment below says otherwise: a secret's payload, #3385). CloudBurrow never validates a signature, never contacts Google, and never reads
 application default credentials. Signed URLs, when implemented, are accepted on shape alone
 without signature verification, and the compatibility matrix records that explicitly.
 
@@ -269,6 +269,48 @@ token the same way. What this proves, and what it does not: an application's IAM
 end to end and a principal without the role is refused, as on Google; it says nothing about
 Google's token issuance or about a token Google would accept. IAM groups (`CLOUD_IAM_GROUP`) stay
 501.
+
+**Amendment (#3385, 2026-12-23): a secret's payload needs a credential.** Secret Manager's
+payloads were readable by any process that could reach the port, `curl` without a token included,
+and were kept as plain Kubernetes Secrets in the cluster's etcd. Google answers every call without
+credentials 401; CloudBurrow keeps serving its APIs without one, but the methods that return a
+secret's payload, Secret Manager's `AccessSecretVersion` (gRPC and `GET …:access`, global and
+regional) and Parameter Manager's `RenderParameterVersion` (which renders secret payloads into a
+parameter), are now served only to a caller presenting a bearer credential this instance issued:
+
+- an access token it minted and that is still live (its token endpoint's, its metadata server's, IAM
+  Credentials'), found by SHA-256 in `issued-tokens.json`;
+- a self-signed JWT, which Google accepts in place of an access token and the official gRPC clients
+  send for a `service_account` ADC file, signed by a key this instance holds (the ADC fixture's or a
+  key its IAM API created) for that key's own account, and not expired.
+
+No credential is Google's `UNAUTHENTICATED` (401) with `ErrorInfo` reason `CREDENTIALS_MISSING`; a
+credential the instance did not issue, an expired one, an identity token or the string `owner` is
+`UNAUTHENTICATED` "Request had invalid authentication credentials." There is **no switch** that
+turns this off, as there is none on Google. It is authentication only: which accounts may read
+which secret is still IAM's, enforced only under `--iam-enforcement=on` (ADR-0006). The console
+reads payloads in process and is unaffected; Cloud Run's `secretKeyRef` and secret volumes are
+resolved by the instance and unaffected; a pod calling the API sends the token its metadata server
+gives it, as on Google; `cloudburrow terraform` signs in with the fixture when a module reads a
+payload; `gcloud-setup`'s configuration now sends gcloud's credential (credentials were disabled
+before).
+
+What this does not protect against, stated so nobody believes otherwise: the metadata server
+still mints a token to any caller that can reach it (any local process, any pod), as a GCE metadata
+server does to anything on the VM, and the token, the ADC key file and gcloud's credential sit in
+the state directory and the gcloud configuration directory, readable by any process running as the
+same macOS user, exactly like `~/.config/gcloud`. The guard stops a caller that holds nothing: a
+browser page's `fetch`, a stray `curl`, a process of another user that cannot reach the metadata
+server's token.
+
+**Secrets are encrypted at rest in etcd (#3385).** Every `up` configures the kube-apiserver with
+an `EncryptionConfiguration` whose first provider is `secretbox` (XSalsa20-Poly1305), keyed by
+`etcd-encryption-key` in the instance's state directory (32 random bytes, `0600`, made at the first
+`up`), and then rewrites every Secret etcd still holds in plain form (an existing cluster's, from an
+earlier release), so each stored value carries the `k8s:enc:secretbox:v1:` prefix. The key is
+handed to the node on stdin, never on a command line, and the configuration file on the node is
+`0600`. This guards against reading etcd's files or a copied node, not against anyone who can use
+the cluster's API, which serves Secrets decrypted, as Kubernetes does.
 
 **Never load application default credentials.** The compatibility harness (issue #10)
 additionally refuses non-local endpoints, so a misconfigured test cannot reach real GCP.

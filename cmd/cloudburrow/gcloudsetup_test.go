@@ -122,6 +122,10 @@ func testGcloudSetup(t *testing.T, gdir, stateDir string) string {
 		// Eventarc under its prefix on the Run port (#1877).
 		"eventarc":           "http://127.0.0.1:9004/eventarc/",
 		"eventarcpublishing": "http://127.0.0.1:9004/eventarcpublishing/",
+		// IAM Credentials at the metadata server (#303), for
+		// --impersonate-service-account now that gcloud sends a
+		// credential (#3385).
+		"iamcredentials": "http://127.0.0.1:9005/",
 	}
 	// Every other override of the pinned gcloud is the local refusal on the
 	// Resource Manager port (#1975), so none is left at googleapis.com.
@@ -151,9 +155,12 @@ func testGcloudSetup(t *testing.T, gdir, stateDir string) string {
 		t.Errorf("configuration leaves gcloud's GCE probe on (core/check_gce_metadata, metrics/environment):\n%s", conf)
 	}
 	auth := sections["auth"]
-	if auth["disable_credentials"] != "true" {
-		t.Errorf("auth/disable_credentials = %q:\n%s", auth["disable_credentials"], conf)
+	// gcloud sends its own credential (#3385): Secret Manager serves a
+	// payload only to a credential this instance issued.
+	if auth["disable_credentials"] != "false" {
+		t.Errorf("auth/disable_credentials = %q, want false:\n%s", auth["disable_credentials"], conf)
 	}
+
 	if f := auth["credential_file_override"]; !strings.HasPrefix(f, stateDir+string(filepath.Separator)) {
 		t.Errorf("auth/credential_file_override = %q, want a file under %s", f, stateDir)
 	} else {

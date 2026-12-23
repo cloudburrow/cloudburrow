@@ -454,8 +454,8 @@ func TestIAMEnforcementGcloudForwardingRuleServiceDirectory2357(t *testing.T) {
 	rule := "iesdg-fr-" + sfx
 	run := func(args ...string) (string, error) {
 		cmd := exec.Command(gcloud, append(args, "--project", project, "--quiet", "--access-token-file="+token)...)
-		// The token is sent: gcloud-setup's configuration sends none
-		// (auth/disable_credentials), the instance's account then.
+		// This token is sent, not gcloud-setup's own credential (the
+		// instance's account): --access-token-file comes first.
 		cmd.Env = append(gcloudTargetEnv(toolEnv()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+conf,
 			"CLOUDSDK_AUTH_DISABLE_CREDENTIALS=false")
 		b, err := cmd.CombinedOutput()

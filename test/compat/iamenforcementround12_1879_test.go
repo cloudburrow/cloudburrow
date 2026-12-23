@@ -141,7 +141,8 @@ func TestIAMEnforcementTagBindingsOnOtherResources(t *testing.T) {
 	name := "projects/" + project
 	secret := name + "/secrets/tagged"
 	full := "//secretmanager.googleapis.com/" + secret
-	sm, err := secretmanager.NewClient(ctx, grpcAs(smEndpoint, "")...)
+	// The instance's own token: a payload needs a credential (#3385).
+	sm, err := secretmanager.NewClient(ctx, grpcAs(smEndpoint, instanceToken(t, h))...)
 	if err != nil {
 		t.Fatal(err)
 	}
