@@ -173,9 +173,15 @@ func TestIAMCredentialsAuthorisesAgainstTheDirectory(t *testing.T) {
 		t.Errorf("a disabled account = %d %v", code, errStatus(out))
 	}
 	d.disabled = false
-	// The instance's own account keeps the earlier behaviour.
-	if code, _ := callIAM(t, srv.URL, "-", "generateAccessToken", "", scope); code != 200 {
+	// The instance's own account: for itself only (#3388).
+	if code, _ := callIAM(t, srv.URL, "-", "generateAccessToken", c.MintAccessTokenFor(c.Email, TokenTTL), scope); code != 200 {
 		t.Errorf("the instance's own account = %d", code)
+	}
+	if code, _ := callIAM(t, srv.URL, "-", "generateAccessToken", "", scope); code != 401 {
+		t.Errorf("the instance's own account without a credential = %d, want 401", code)
+	}
+	if code, _ := callIAM(t, srv.URL, "-", "generateAccessToken", caller, scope); code != 403 {
+		t.Errorf("the instance's own account for another account = %d, want 403", code)
 	}
 	// Delegation: caller -> delegate needs implicitDelegation.
 	if code, _ := callIAM(t, srv.URL, targetEmail, "generateAccessToken", caller, map[string]any{"scope": []string{"x"},

@@ -223,11 +223,51 @@ func TestMetadataNodeScriptParses(t *testing.T) {
 	if out, err := exec.Command(sh, "-n", "-c", MetadataNodeScript).CombinedOutput(); err != nil {
 		t.Fatalf("sh -n: %v %s", err, out)
 	}
-	for _, want := range []string{"--dport 80 -j DNAT --to-destination \"$1\"", "-I \"$c\" 1 -j CLOUDBURROW-METADATA",
-		"sh " + metadataHoldPath + "\n"} {
+	for _, want := range []string{"-I \"$c\" 1 -j CLOUDBURROW-METADATA", "sh " + metadataHoldPath + "\n",
+		"ExecStart=/usr/bin/perl " + metadataRelayPath + " 169.254.169.254:80 $1 " + MetadataRelayTokenPath + "\n",
+		"chmod 600 " + MetadataRelayTokenPath + "\n", "systemctl restart " + metadataRelayUnit + "\n",
+		"iptables -I CLOUDBURROW-METADATA-HOLD 1 -d 169.254.169.254/32 -p tcp --dport 80 -j RETURN"} {
 		if !strings.Contains(MetadataNodeScript, want) {
 			t.Errorf("the script lacks %q", want)
 		}
+	}
+	// No address translation to the host any more (#3388): a pod's
+	// connection reaches the relay, which says which pod it is.
+	if strings.Contains(MetadataNodeScript, "DNAT") {
+		t.Error("the node script still translates the metadata address")
+	}
+	// The relay is not a unit of the node's boot: the hold refuses the
+	// address until up has started it, with the destination of this up.
+	if strings.Contains(MetadataNodeScript, "WantedBy") || strings.Contains(MetadataNodeScript, "systemctl enable") {
+		t.Error("the relay starts with the node")
+	}
+	// The hold lets port 80 through only after the relay has started.
+	if strings.Index(MetadataNodeScript, "systemctl restart") > strings.Index(MetadataNodeScript, "--dport 80 -j RETURN") {
+		t.Error("the hold opens port 80 before the relay runs")
+	}
+}
+
+// The relay (#3388) is a Perl program every kind node can run, and writes
+// internal/vmrelay's PROXY header: the signature, version 2 PROXY over
+// TCP/IPv4, and the token as a TLV of type 0xE0.
+func TestMetadataRelayScript(t *testing.T) {
+	t.Parallel()
+	for _, want := range []string{"use IO::Socket::INET;", "use IO::Select;", `"\r\n\r\n\x00\r\nQUIT\n"`,
+		"pack('CCn', 0x21, 0x11, length $body)", "pack('Cn', 0xE0, length $tok)", "pack('nn', $c->peerport, $c->sockport)"} {
+		if !strings.Contains(metadataRelayScript, want) {
+			t.Errorf("the relay lacks %q", want)
+		}
+	}
+	perl, err := exec.LookPath("perl")
+	if err != nil {
+		t.Skip("no perl")
+	}
+	f := filepath.Join(t.TempDir(), "relay.pl")
+	if err := os.WriteFile(f, []byte(metadataRelayScript), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(perl, "-c", f).CombinedOutput(); err != nil {
+		t.Errorf("perl -c: %v %s", err, out)
 	}
 }
 
@@ -274,9 +314,9 @@ func TestMetadataHoldIsInstalledBeforeThePods(t *testing.T) {
 	// up writes both files whole, enables the unit as `systemctl enable`
 	// would (RequiredBy), and holds the address before it redirects it.
 	hold := strings.Index(MetadataNodeScript, "\nsh "+metadataHoldPath+"\n")
-	nat := strings.Index(MetadataNodeScript, "iptables -t nat -N CLOUDBURROW-METADATA")
-	if hold < 0 || nat < 0 || hold > nat {
-		t.Errorf("the hold (at %d) must run before the nat chain (at %d)", hold, nat)
+	relay := strings.Index(MetadataNodeScript, "systemctl restart "+metadataRelayUnit)
+	if hold < 0 || relay < 0 || hold > relay {
+		t.Errorf("the hold (at %d) must run before the relay starts (at %d)", hold, relay)
 	}
 	for _, want := range []string{metadataHoldScript + "CLOUDBURROW_EOF\n", metadataHoldUnitFile + "CLOUDBURROW_EOF\n",
 		"ln -sf ../" + metadataHoldUnit + " /etc/systemd/system/$u.service.requires/" + metadataHoldUnit} {
@@ -291,7 +331,7 @@ func TestMetadataHoldIsInstalledBeforeThePods(t *testing.T) {
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []string{"ip", "iptables"} {
+	for _, c := range []string{"ip", "iptables", "systemctl", "perl", "chown"} {
 		if err := os.WriteFile(filepath.Join(bin, c), []byte("#!/bin/sh\necho \"${0##*/} $*\" >> \"$CALLS\"\ncase \" $* \" in *\" -C \"*|*\" show \"*) exit 1;; esac\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -300,6 +340,12 @@ func TestMetadataHoldIsInstalledBeforeThePods(t *testing.T) {
 	// The node's paths under root: the unit's ExecStart too.
 	under := strings.NewReplacer("/etc/", root+"/etc/")
 	script := under.Replace(MetadataNodeScript)
+	if err := os.MkdirAll(root+"/etc/cloudburrow", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(root+MetadataRelayTokenPath, []byte("cluster:mac\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	cmd := exec.Command(sh, "-c", script, "sh", "10.0.0.1:8080")
 	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "CALLS="+filepath.Join(dir, "calls"))
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -319,7 +365,18 @@ func TestMetadataHoldIsInstalledBeforeThePods(t *testing.T) {
 	}
 	calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
 	if !strings.Contains(string(calls), "ip addr add 169.254.169.254/32 dev lo") || !strings.Contains(string(calls), "iptables -I INPUT 1 -j CLOUDBURROW-METADATA-HOLD") ||
-		!strings.Contains(string(calls), "iptables -t nat -A CLOUDBURROW-METADATA -d 169.254.169.254/32 -p tcp --dport 80 -j DNAT --to-destination 10.0.0.1:8080") {
-		t.Errorf("the hold did not run:\n%s", calls)
+		!strings.Contains(string(calls), "systemctl restart "+metadataRelayUnit) ||
+		!strings.Contains(string(calls), "iptables -I CLOUDBURROW-METADATA-HOLD 1 -d 169.254.169.254/32 -p tcp --dport 80 -j RETURN") {
+		t.Errorf("the hold and the relay did not run:\n%s", calls)
+	}
+	if b, err := os.ReadFile(root + "/etc/systemd/system/" + metadataRelayUnit); err != nil ||
+		!strings.Contains(string(b), "ExecStart=/usr/bin/perl "+root+metadataRelayPath+" 169.254.169.254:80 10.0.0.1:8080 "+root+MetadataRelayTokenPath+"\n") {
+		t.Errorf("the relay's unit: %q %v", b, err)
+	}
+	if b, err := os.ReadFile(root + metadataRelayPath); err != nil || string(b) != metadataRelayScript {
+		t.Errorf("the relay written: %v", err)
+	}
+	if fi, err := os.Stat(root + MetadataRelayTokenPath); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("the relay token's mode: %v %v, want 0600", fi, err)
 	}
 }

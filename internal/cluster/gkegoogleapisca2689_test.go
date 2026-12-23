@@ -141,16 +141,29 @@ func TestGKEServeMetadata2689(t *testing.T) {
 	r := &metaNodesRunner{nodes: "cloudburrow-x-gke-a-control-plane\n"}
 	g := &GKE{Dir: t.TempDir(), Runner: r}
 	done := map[string]bool{}
-	if err := g.ServeMetadata(context.Background(), "cloudburrow-x-gke-a", "192.168.65.254:24555", done); err != nil {
+	if err := g.ServeMetadata(context.Background(), "cloudburrow-x-gke-a", "192.168.65.254:24555", "/state/metadata-relay/cloudburrow-x-gke-a.token", done); err != nil {
 		t.Fatal(err)
 	}
 	r.nodes = "cloudburrow-x-gke-a-control-plane cloudburrow-x-gke-a-worker\n"
-	if err := g.ServeMetadata(context.Background(), "cloudburrow-x-gke-a", "192.168.65.254:24555", done); err != nil {
+	if err := g.ServeMetadata(context.Background(), "cloudburrow-x-gke-a", "192.168.65.254:24555", "/state/metadata-relay/cloudburrow-x-gke-a.token", done); err != nil {
 		t.Fatal(err)
 	}
 	var execs []string
+	copied := map[string]bool{}
 	for _, c := range r.calls {
-		if strings.HasPrefix(c, "docker exec ") {
+		// The node's relay token (#3388) is copied from its file, never
+		// on a command line, before the script runs.
+		if strings.HasPrefix(c, "docker cp ") {
+			f := strings.Fields(c)
+			if len(f) != 4 || f[2] != "/state/metadata-relay/cloudburrow-x-gke-a.token" || !strings.HasSuffix(f[3], ":"+MetadataRelayTokenPath) {
+				t.Errorf("not the token file to the node: %s", c)
+			}
+			copied[strings.TrimSuffix(f[3], ":"+MetadataRelayTokenPath)] = true
+		}
+		if strings.HasPrefix(c, "docker exec ") && strings.Contains(c, " sh -c ") {
+			if !copied[strings.Fields(c)[2]] {
+				t.Errorf("the script ran on %s before its token was copied", strings.Fields(c)[2])
+			}
 			if !strings.HasSuffix(c, " sh 192.168.65.254:24555") || !strings.Contains(c, "CLOUDBURROW-METADATA") {
 				t.Errorf("not the metadata script to the address: %.120s", c)
 			}
@@ -160,7 +173,7 @@ func TestGKEServeMetadata2689(t *testing.T) {
 	if strings.Join(execs, ",") != "cloudburrow-x-gke-a-control-plane,cloudburrow-x-gke-a-worker" {
 		t.Errorf("the script ran on %v; want each node once", execs)
 	}
-	if err := g.ServeMetadata(context.Background(), "other", "192.168.65.254:24555", done); err == nil {
+	if err := g.ServeMetadata(context.Background(), "other", "192.168.65.254:24555", "/t", done); err == nil {
 		t.Error("a cluster not ours was set")
 	}
 	lines := strings.Join(gkeGoogleAPIs("10.96.44.7"), "\n")

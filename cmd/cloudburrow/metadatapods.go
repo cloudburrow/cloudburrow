@@ -1,0 +1,108 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"net/netip"
+	"strings"
+
+	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/images"
+	"github.com/cloudburrow/cloudburrow/internal/metadata"
+)
+
+// metadataPods is the metadata server's PodResolver (#3388): the account
+// of the pod at an address of the instance's own cluster, when the pod is
+// a workload the instance gave an account of its own. Such a pod's
+// containers name it in GCE_METADATA_HOST, as an account host the
+// instance issued (a Cloud Run revision's, #1388; a Managed Kafka Connect
+// worker's), so a workload that dials metadata.google.internal or
+// 169.254.169.254 itself, whatever its GCE_METADATA_HOST, is told its own
+// account, as on Cloud Run. Any other pod, and every pod of a Kubernetes
+// Engine cluster, is answered as the project's Compute Engine default
+// service account.
+type metadataPods struct {
+	cfg config.Config
+	// docker runs kubectl.
+	docker dockerRunner
+	// label is the account an account host's first label stands for
+	// (metadata.Server.LabelAccount).
+	label func(label string) (string, bool)
+}
+
+func (p *metadataPods) resolve(ctx context.Context, cluster string, ip netip.Addr) (string, bool) {
+	if cluster != p.cfg.ClusterName() || !ip.IsValid() {
+		return "", false
+	}
+	out, err := p.docker.Run(ctx, "kubectl", "--kubeconfig", p.cfg.KubeconfigPath(), "get", "pods", "--all-namespaces",
+		"--field-selector", "status.podIP="+ip.String(), "-o", "json")
+	if err != nil {
+		return "", false
+	}
+	return podAccountFromList(out, p.label)
+}
+
+// podList is what podAccountFromList reads of `kubectl get pods -o json`.
+type podList struct {
+	Items []struct {
+		Spec struct {
+			HostNetwork    bool `json:"hostNetwork"`
+			InitContainers []struct {
+				Env []struct{ Name, Value string } `json:"env"`
+			} `json:"initContainers"`
+			Containers []struct {
+				Env []struct{ Name, Value string } `json:"env"`
+			} `json:"containers"`
+		} `json:"spec"`
+		Status struct {
+			Phase string `json:"phase"`
+		} `json:"status"`
+	} `json:"items"`
+}
+
+// podAccountFromList is the account of the one live pod, not on its node's
+// network, in a pod list: the account host its containers' GCE_METADATA_HOST
+// names. Two pods at one address (one finished, one new) name nobody.
+func podAccountFromList(list string, label func(string) (string, bool)) (string, bool) {
+	var pl podList
+	if json.Unmarshal([]byte(list), &pl) != nil {
+		return "", false
+	}
+	email, found := "", 0
+	for _, it := range pl.Items {
+		if it.Spec.HostNetwork || (it.Status.Phase != "Running" && it.Status.Phase != "Pending") {
+			continue
+		}
+		found++
+		for _, c := range append(it.Spec.InitContainers, it.Spec.Containers...) {
+			for _, e := range c.Env {
+				if e.Name != "GCE_METADATA_HOST" {
+					continue
+				}
+				host := e.Value
+				if h, _, err := net.SplitHostPort(host); err == nil {
+					host = h
+				}
+				first, _, _ := strings.Cut(strings.ToLower(host), ".")
+				if !strings.HasPrefix(first, metadata.AccountHostPrefix) {
+					continue
+				}
+				if a, ok := label(first); ok {
+					if email != "" && !strings.EqualFold(email, a) {
+						return "", false
+					}
+					email = a
+				}
+			}
+		}
+	}
+	if found != 1 || email == "" {
+		return "", false
+	}
+	return email, true
+}
+
+func newMetadataPods(cfg config.Config, label func(string) (string, bool)) *metadataPods {
+	return &metadataPods{cfg: cfg, docker: images.ExecRunner{}, label: label}
+}
