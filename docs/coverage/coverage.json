@@ -4778,7 +4778,8 @@
           "test/compat/kms_pq_test.go:312 TestIAMEnforcementKMSImportJobs",
           "test/compat/terraform_batch11_test.go:697 TestTerraformKMSDataSourcesBatch11",
           "test/compat/terraform_batch9_test.go:125 TestTerraformCloudFunctions2FunctionIAM",
-          "test/compat/terraform_iam_more_test.go:118 TestTerraformKMSStoredIAM"
+          "test/compat/terraform_iam_more_test.go:118 TestTerraformKMSStoredIAM",
+          "test/compat/workstations3374_test.go:138 TestWorkstationsResources"
         ],
         "unverified": [
           {
@@ -4812,7 +4813,8 @@
           "test/compat/kms_pq_test.go:312 TestIAMEnforcementKMSImportJobs",
           "test/compat/orgpolicylocations1890_test.go:49 TestOrgPolicyEnforcementPubSub",
           "test/compat/terraform_batch9_test.go:125 TestTerraformCloudFunctions2FunctionIAM",
-          "test/compat/terraform_iam_more_test.go:118 TestTerraformKMSStoredIAM"
+          "test/compat/terraform_iam_more_test.go:118 TestTerraformKMSStoredIAM",
+          "test/compat/workstations3374_test.go:138 TestWorkstationsResources"
         ],
         "unverified": [
           {
@@ -4836,7 +4838,8 @@
           "test/compat/iamenforcementpubsub1879_test.go:59 TestIAMEnforcementPubSub",
           "test/compat/kms_ekm_iam_test.go:31 TestKMSEkmIamPolicyIsStoredNotEnforced",
           "test/compat/kms_iam_test.go:35 TestKMSIamPolicyIsStoredNotEnforced",
-          "test/compat/kms_otherservices_test.go:23 TestKMSImportJobIamPolicy"
+          "test/compat/kms_otherservices_test.go:23 TestKMSImportJobIamPolicy",
+          "test/compat/workstations3374_test.go:138 TestWorkstationsResources"
         ]
       }
     ]
@@ -33575,6 +33578,193 @@
           "test/compat/datastream3040_test.go:116 TestDatastreamResources",
           "test/compat/datastream3040_test.go:583 TestDatastreamCloudSQLPostgres",
           "test/compat/datastream3040_test.go:784 TestDatastreamCloudSQLMySQL"
+        ]
+      }
+    ]
+  },
+  {
+    "Key": "workstations",
+    "Title": "Cloud Workstations (v1)",
+    "counts": {
+      "Verified": 20
+    },
+    "rows": [
+      {
+        "method": "google.cloud.workstations.v1.Workstations/CreateWorkstation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/workstations3374_test.go:138 TestWorkstationsResources",
+          "test/compat/workstations3374_test.go:770 TestGcloudWorkstations",
+          "test/compat/workstations3374_test.go:872 TestTerraformWorkstations"
+        ]
+      },
+      {
+        "method": "google.cloud.workstations.v1.Workstations/CreateWorkstationCluster",
+        "status": "Verified",
+        "tests": [
+          "test/compat/workstations3374_test.go:138 TestWorkstationsResources",
+          "test/compat/workstations3374_test.go:770 TestGcloudWorkstations",
+          "test/compat/workstations3374_test.go:872 TestTerraformWorkstations"
+        ]
+      },
+      {
+        "method": "google.cloud.workstations.v1.Workstations/CreateWorkstationConfig",
+        "status": "Verified",
+        "tests": [
+          "test/compat/workstations3374_test.go:138 TestWorkstationsResources",
+          "test/compat/workstations3374_test.go:770 TestGcloudWorkstations",
+          "test/compat/workstations3374_test.go:872 TestTerraformWorkstations"
+        ],
+        "unverified": [
+          {
+            "code": "INVALID_ARGUMENT",
+            "case": "the wording of an unknown machine type's and a small disk's refusals",
+            "test": "test/compat/workstations3374_test.go:138 TestWorkstationsResources"
+          }
+        ]
+      },
+      {
+        "method": "google.cloud.workstations.v1.Workstations/DeleteWorkstation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/workstations3374_test.go:138 TestWorkstationsResources",
+          "test/compat/workstations3374_test.go:770 TestGcloudWorkstations",
+          "test/compat/workstations3374_test.go:872 TestTerraformWorkstations"
+        ]
+      },
+      {
+        "method": "google.cloud.workstations.v1.Workstations/DeleteWorkstationCluster",
+        "status": "Verified",
+        "tests": [
+          "test/compat/workstations3374_test.go:138 TestWorkstationsResources",
+          "test/compat/workstations3374_test.go:770 TestGcloudWorkstations",
+          "test/compat/workstations3374_test.go:872 TestTerraformWorkstations"
+        ]
+      },
+      {
+        "method": "google.cloud.workstations.v1.Workstations/DeleteWorkstationConfig",
+        "status": "Verified",
+        "tests": [
+          "test/compat/workstations3374_test.go:138 TestWorkstationsResources",
+          "test/compat/workstations3374_test.go:770 TestGcloudWorkstations",
+          "test/compat/workstations3374_test.go:872 TestTerraformWorkstations"
+        ]
+      },
+      {
+        "method": "google.cloud.workstations.v1.Workstations/GenerateAccessToken",
+        "status": "Verified",
+        "tests": [
+          "test/compat/workstations3374_test.go:575 TestWorkstationsRuntime",
+          "test/compat/workstations3374_test.go:770 TestGcloudWorkstations"
+        ]
+      },
+      {
+        "method": "google.cloud.workstations.v1.Workstations/GetWorkstation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/workstations3374_test.go:138 TestWorkstationsResources",
+          "test/compat/workstations3374_test.go:872 TestTerraformWorkstations"
+        ]
+      },
+      {
+        "method": "google.cloud.workstations.v1.Workstations/GetWorkstationCluster",
+        "status": "Verified",
+        "tests": [
+          "test/compat/workstations3374_test.go:138 TestWorkstationsResources",
+          "test/compat/workstations3374_test.go:770 TestGcloudWorkstations",
+          "test/compat/workstations3374_test.go:872 TestTerraformWorkstations"
+        ]
+      },
+      {
+        "method": "google.cloud.workstations.v1.Workstations/GetWorkstationConfig",
+        "status": "Verified",
+        "tests": [
+          "test/compat/workstations3374_test.go:138 TestWorkstationsResources",
+          "test/compat/workstations3374_test.go:872 TestTerraformWorkstations"
+        ]
+      },
+      {
+        "method": "google.cloud.workstations.v1.Workstations/ListUsableWorkstationConfigs",
+        "status": "Verified",
+        "tests": [
+          "test/compat/workstations3374_test.go:138 TestWorkstationsResources"
+        ]
+      },
+      {
+        "method": "google.cloud.workstations.v1.Workstations/ListUsableWorkstations",
+        "status": "Verified",
+        "tests": [
+          "test/compat/workstations3374_test.go:138 TestWorkstationsResources"
+        ]
+      },
+      {
+        "method": "google.cloud.workstations.v1.Workstations/ListWorkstationClusters",
+        "status": "Verified",
+        "tests": [
+          "test/compat/workstations3374_test.go:138 TestWorkstationsResources",
+          "test/compat/workstations3374_test.go:770 TestGcloudWorkstations"
+        ]
+      },
+      {
+        "method": "google.cloud.workstations.v1.Workstations/ListWorkstationConfigs",
+        "status": "Verified",
+        "tests": [
+          "test/compat/workstations3374_test.go:138 TestWorkstationsResources"
+        ]
+      },
+      {
+        "method": "google.cloud.workstations.v1.Workstations/ListWorkstations",
+        "status": "Verified",
+        "tests": [
+          "test/compat/workstations3374_test.go:138 TestWorkstationsResources"
+        ]
+      },
+      {
+        "method": "google.cloud.workstations.v1.Workstations/StartWorkstation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/workstations3374_test.go:575 TestWorkstationsRuntime",
+          "test/compat/workstations3374_test.go:696 TestWorkstationsStartWithoutCapacity",
+          "test/compat/workstations3374_test.go:770 TestGcloudWorkstations"
+        ],
+        "unverified": [
+          {
+            "code": "UNAVAILABLE",
+            "case": "Google documents a zone without capacity for the machine type (ZONE_RESOURCE_POOL_EXHAUSTED) but not the code Cloud Workstations' operation reports it with",
+            "test": "test/compat/workstations3374_test.go:575 TestWorkstationsRuntime"
+          }
+        ]
+      },
+      {
+        "method": "google.cloud.workstations.v1.Workstations/StopWorkstation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/workstations3374_test.go:575 TestWorkstationsRuntime",
+          "test/compat/workstations3374_test.go:770 TestGcloudWorkstations"
+        ]
+      },
+      {
+        "method": "google.cloud.workstations.v1.Workstations/UpdateWorkstation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/workstations3374_test.go:138 TestWorkstationsResources",
+          "test/compat/workstations3374_test.go:872 TestTerraformWorkstations"
+        ]
+      },
+      {
+        "method": "google.cloud.workstations.v1.Workstations/UpdateWorkstationCluster",
+        "status": "Verified",
+        "tests": [
+          "test/compat/workstations3374_test.go:138 TestWorkstationsResources",
+          "test/compat/workstations3374_test.go:872 TestTerraformWorkstations"
+        ]
+      },
+      {
+        "method": "google.cloud.workstations.v1.Workstations/UpdateWorkstationConfig",
+        "status": "Verified",
+        "tests": [
+          "test/compat/workstations3374_test.go:138 TestWorkstationsResources",
+          "test/compat/workstations3374_test.go:872 TestTerraformWorkstations"
         ]
       }
     ]

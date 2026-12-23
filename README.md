@@ -91,7 +91,7 @@ merged test drives it through an official Google Cloud client library or tool, a
 implemented-but-undriven operations are listed as such. [docs/status.md](docs/status.md) is the
 one-page version, [docs/gaps.md](docs/gaps.md) lists every remaining gap, and
 [docs/coverage](docs/coverage/README.md) lists every RPC of every served API with its status,
-generated from the proto surface: 3,845 of 4,286 methods Verified across 84 API surfaces.
+generated from the proto surface: 3,865 of 4,306 methods Verified across 85 API surfaces.
 
 ## Using gcloud with no Google login
 
@@ -182,7 +182,7 @@ Every RPC and REST method of Google's surface for each API CloudBurrow serves, f
 opt-in whose licence only you may accept, so its tests never run on CI). Each service's page lists its
 501 methods and why.
 
-**4286 methods: 3843 tested, 441 501, 2 licence-gated, 0 missing.**
+**4306 methods: 3863 tested, 441 501, 2 licence-gated, 0 missing.**
 
 | API | Methods | Tested | 501 | Licence-gated | Missing |
 |---|---|---|---|---|---|
@@ -251,6 +251,7 @@ opt-in whose licence only you may accept, so its tests never run on CI). Each se
 | [Dataflow (v1b3): jobs, messages, metrics, snapshots and templates](docs/surface/dataflow.md) | 18 | 18 | 0 | 0 | 0 |
 | [Database Migration Service (v1)](docs/surface/datamigration.md) | 41 | 38 | 1 | 2 | 0 |
 | [Datastream (v1)](docs/surface/datastream.md) | 26 | 26 | 0 | 0 | 0 |
+| [Cloud Workstations (v1)](docs/surface/workstations.md) | 20 | 20 | 0 | 0 | 0 |
 | [Managed Service for Apache Kafka (v1)](docs/surface/managedkafka.md) | 62 | 61 | 1 | 0 | 0 |
 | [App Hub (v1)](docs/surface/apphub.md) | 31 | 31 | 0 | 0 | 0 |
 | [AlloyDB for PostgreSQL (v1)](docs/surface/alloydb.md) | 37 | 37 | 0 | 0 | 0 |

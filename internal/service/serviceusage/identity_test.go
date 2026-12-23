@@ -113,6 +113,7 @@ func TestGenerateServiceIdentityEveryEntry(t *testing.T) {
 		"datalineage.googleapis.com":            "gcp-sa-datalineage.iam.gserviceaccount.com",
 		"dlp.googleapis.com":                    "dlp-api.iam.gserviceaccount.com",
 		"datastream.googleapis.com":             "gcp-sa-datastream.iam.gserviceaccount.com",
+		"workstations.googleapis.com":           "gcp-sa-workstations.iam.gserviceaccount.com",
 		"workflows.googleapis.com":              "gcp-sa-workflows.iam.gserviceaccount.com",
 		"parametermanager.googleapis.com":       "gcp-sa-pm.iam.gserviceaccount.com",
 		"dataform.googleapis.com":               "gcp-sa-dataform.iam.gserviceaccount.com",

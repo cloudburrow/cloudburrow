@@ -68,6 +68,7 @@ var consoleCoverages = map[config.Service]consoleCoverage{
 	config.ServiceManagedKafka:     {Providers: []string{"managedkafka", "managedkafka-connect", "managedkafka-schemaregistry"}},
 	config.ServiceDataMigration:    {Providers: []string{"datamigration", "datamigration-conversion", "datamigration-profiles", "datamigration-private"}},
 	config.ServiceDatastream:       {Providers: []string{"datastream", "datastream-profiles", "datastream-private"}},
+	config.ServiceWorkstations:     {Excluded: "its pages (clusters, configurations with the machine-type picker, workstations, Start, Stop and Launch) are #3375; the API, its workstations and their hosts are served (#3374) for gcloud, Terraform and the client libraries"},
 	config.ServiceTrace:            {Providers: []string{"trace-explorer"}},
 	config.ServiceDataproc:         {Providers: []string{"dataproc-batches", "dataproc-sessions", "dataproc-templates", "dataproc-clusters", "dataproc-jobs", "dataproc-workflows", "dataproc-autoscaling"}},
 	// The Kubernetes Engine API (#1913): its clusters are on Kubernetes

@@ -2,6 +2,7 @@ package netfwd
 
 import (
 	"bufio"
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -609,5 +610,32 @@ func TestDirectTunnelCarriesLargeWritesWhole(t *testing.T) {
 	}
 	if string(got) != string(want) {
 		t.Fatal("the bytes read back differ from those written")
+	}
+}
+
+// A PodDialer's connection carries bytes to the pod's port and back, each
+// over a session of its own (#3374).
+func TestPodDialerCarries(t *testing.T) {
+	backend := echoBackend(t)
+	srv := streamingServerPortForward(t, backend.Addr().String())
+	d := &PodDialer{cfg: &rest.Config{Host: srv.URL}}
+	for i := 0; i < 2; i++ {
+		c, err := d.Dial(context.Background(), "ns", "ws-0", 22)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = c.SetDeadline(time.Now().Add(10 * time.Second))
+		want := []byte(fmt.Sprintf("SSH-2.0-test-%d\r\n", i))
+		go func() { _, _ = c.Write(want) }()
+		got := make([]byte, len(want))
+		if _, err := io.ReadFull(c, got); err != nil || string(got) != string(want) {
+			t.Fatalf("read %q %v", got, err)
+		}
+		_ = c.Close()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := d.Dial(ctx, "ns", "ws-0", 22); err == nil {
+		t.Fatal("a cancelled dial connected")
 	}
 }

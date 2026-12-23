@@ -94,6 +94,27 @@ func directRESTConfig(kubeconfig, context string) (*rest.Config, error) {
 // on" when the port is taken, and the pod's "error forwarding port" for a
 // stream it refused.
 func startDirect(cfg *rest.Config, namespace, pod, listenAddr string, local, remote int, stderr io.Writer) (k8s.Process, error) {
+	p, err := newDirect(cfg, namespace, pod, remote, stderr)
+	if err != nil {
+		return nil, err
+	}
+	addr := net.JoinHostPort(listenAddr, strconv.Itoa(local))
+	ln, err := portrange.Listen("tcp", addr) // a port chosen from the range (freePort)
+	if err != nil {
+		writeLine(stderr, "Unable to listen on port %d: unable to listen on %s: %v", local, addr, err)
+		// Ended already: a Kill after the Wait closes nothing twice.
+		p := &directProcess{done: make(chan struct{}), err: err, ended: true}
+		close(p.done)
+		return p, nil
+	}
+	p.ln = ln
+	writeLine(stderr, "Forwarding from %s -> %d", addr, remote)
+	go p.serve()
+	return p, nil
+}
+
+// newDirect is a tunnel to the pod's remote port that carries nothing yet.
+func newDirect(cfg *rest.Config, namespace, pod string, remote int, stderr io.Writer) (*directProcess, error) {
 	u, err := url.Parse(cfg.Host)
 	if err != nil || u.Host == "" {
 		if u, err = url.Parse("https://" + cfg.Host); err != nil {
@@ -122,15 +143,6 @@ func startDirect(cfg *rest.Config, namespace, pod, listenAddr string, local, rem
 		r.SetBasicAuth(cfg.Username, cfg.Password)
 		header.Set("Authorization", r.Header.Get("Authorization"))
 	}
-	addr := net.JoinHostPort(listenAddr, strconv.Itoa(local))
-	ln, err := portrange.Listen("tcp", addr) // a port chosen from the range (freePort)
-	if err != nil {
-		writeLine(stderr, "Unable to listen on port %d: unable to listen on %s: %v", local, addr, err)
-		// Ended already: a Kill after the Wait closes nothing twice.
-		p := &directProcess{done: make(chan struct{}), err: err, ended: true}
-		close(p.done)
-		return p, nil
-	}
 	p := &directProcess{
 		url:    u.String(),
 		header: header,
@@ -145,16 +157,54 @@ func startDirect(cfg *rest.Config, namespace, pod, listenAddr string, local, rem
 		remote:        remote,
 		halfCloseIdle: directHalfCloseIdle,
 		stderr:        stderr,
-		ln:            ln,
 		local:         map[net.Conn]struct{}{},
 		done:          make(chan struct{}),
 	}
 	if cfg.Proxy != nil {
 		p.dialer.Proxy = cfg.Proxy
 	}
-	writeLine(stderr, "Forwarding from %s -> %d", addr, remote)
-	go p.serve()
 	return p, nil
+}
+
+// PodDialer connects to pods' ports through the API server, as kubectl
+// port-forward does, one port-forward session per connection, with no
+// local listener: Cloud Workstations' gateway carries each request and
+// tunnel to a workstation's pod this way (#3374).
+type PodDialer struct {
+	cfg *rest.Config
+}
+
+// NewPodDialer is a PodDialer for the API server kubeconfig names.
+func NewPodDialer(kubeconfig string) (*PodDialer, error) {
+	cfg, err := directRESTConfig(kubeconfig, "")
+	if err != nil {
+		return nil, err
+	}
+	return &PodDialer{cfg: cfg}, nil
+}
+
+// Dial is a connection to the pod's port. Its session opens as the
+// connection is used: a pod that refuses it (nothing listening) closes the
+// connection, as kubectl port-forward's client sees it.
+func (d *PodDialer) Dial(ctx context.Context, namespace, pod string, port int) (net.Conn, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	p, err := newDirect(d.cfg, namespace, pod, port, io.Discard)
+	if err != nil {
+		return nil, err
+	}
+	client, server := net.Pipe()
+	if !p.track(server, nil) {
+		_ = client.Close()
+		_ = server.Close()
+		return nil, errors.New("tunnel ended")
+	}
+	go func() {
+		p.carry(server)
+		p.end(nil)
+	}()
+	return client, nil
 }
 
 func writeLine(w io.Writer, format string, args ...any) {

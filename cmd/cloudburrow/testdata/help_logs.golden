@@ -224,6 +224,8 @@ Flags:
     	Cloud Trace API and OTLP trace ingestion host port (0 = OS-assigned; default 9052)
   -port-workflows int
     	Workflows and Workflow Executions API host port (0 = OS-assigned; default 9038)
+  -port-workstations int
+    	Cloud Workstations API and workstations' gateway host port (0 = OS-assigned; default 9083)
   -project string
     	default project ID (default: the instance name when it is a valid project ID, otherwise derived from it)
   -ready-timeout duration
@@ -231,7 +233,7 @@ Flags:
   -seed-file string
     	seed document (the /admin/seed body) applied when up starts
   -services string
-    	comma-separated services to start (default storage,pubsub,tasks,run,secretmanager; opt-in: firestore,datastore,bigtable,spanner,cloudsql,bigquery,memorystore,cloudsql-mysql,scheduler,logging,kms,backupdr,privateca,gke,monitoring,compute,workflows,parametermanager,dataform,apphub,trace,dataproc,alloydb,filestore,dataflow,datamigration,managedkafka,datastream)
+    	comma-separated services to start (default storage,pubsub,tasks,run,secretmanager; opt-in: firestore,datastore,bigtable,spanner,cloudsql,bigquery,memorystore,cloudsql-mysql,scheduler,logging,kms,backupdr,privateca,gke,monitoring,compute,workflows,parametermanager,dataform,apphub,trace,dataproc,alloydb,filestore,dataflow,datamigration,managedkafka,datastream,workstations)
   -shutdown-timeout duration
     	bounded time to drain on shutdown
   -state-dir string

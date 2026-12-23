@@ -50,6 +50,7 @@ var apiLibrary = map[string]apiLibraryInfo{
 	"file.googleapis.com":                 {"Storage", "Creates and manages fully managed NFS file servers.", "filestore"},
 	"datamigration.googleapis.com":        {"Databases", "Migrates MySQL and PostgreSQL databases to Cloud SQL and AlloyDB, once or continuously.", "datamigration"},
 	"datastream.googleapis.com":           {"Big data", "Serverless change data capture and replication from MySQL and PostgreSQL to Cloud Storage and BigQuery.", "datastream"},
+	"workstations.googleapis.com":         {"Developer tools", "Managed development environments in the browser: Code OSS on a container with the vCPUs and memory of its machine type.", "workstations"},
 	"managedkafka.googleapis.com":         {"Big data", "Runs Apache Kafka clusters, their topics and consumer groups, without managing brokers.", "managedkafka"},
 	"dataflow.googleapis.com":             {"Big data", "Runs Apache Beam batch and streaming pipelines, from the Beam SDKs and from templates.", "dataflow"},
 	"apphub.googleapis.com":               {"Management tools", "Discovers a boundary's services and workloads and groups them into applications.", "apphub"},
