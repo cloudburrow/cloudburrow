@@ -8,7 +8,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"regexp"
 	"sort"
 	"strconv"
@@ -19,6 +18,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/images"
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
 	"github.com/cloudburrow/cloudburrow/internal/netfwd"
@@ -102,31 +102,11 @@ func predefinedImage(ref string) bool {
 	return strings.Contains(ref, "-docker.pkg.dev/cloud-workstations-images/")
 }
 
-// wsDockerEnv is the environment the host's Docker pulls a predefined
-// image with: an empty client configuration, so no credential helper (a
-// gcloud one would read the user's gcloud credentials) runs, and the
-// current context's daemon named directly.
-func wsDockerEnv(ctx context.Context, dir string) ([]string, error) {
-	if err := os.WriteFile(dir+"/config.json", []byte("{}"), 0o600); err != nil {
-		return nil, err
-	}
-	env := append(os.Environ(), "DOCKER_CONFIG="+dir)
-	if os.Getenv("DOCKER_HOST") == "" {
-		out, err := exec.CommandContext(ctx, "docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}").Output()
-		if err != nil {
-			return nil, fmt.Errorf("docker context inspect: %w", err)
-		}
-		if h := strings.TrimSpace(string(out)); h != "" {
-			env = append(env, "DOCKER_HOST="+h)
-		}
-	}
-	return env, nil
-}
-
-func wsRun(ctx context.Context, env []string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "docker", args...)
-	cmd.Env = env
-	out, err := cmd.CombinedOutput()
+// wsRun runs the host's Docker CLI through hostdocker, whose configuration
+// has no auths, credsStore or credHelpers, so no credential helper (a gcloud
+// one would read the user's gcloud credentials) runs on a pull (#3377).
+func wsRun(ctx context.Context, args ...string) (string, error) {
+	out, err := hostdocker.CommandContext(ctx, "docker", args...).CombinedOutput()
 	if err != nil {
 		return string(out), fmt.Errorf("docker %s: %w: %s", args[0], err, vmTail(string(out), 5))
 	}
@@ -166,31 +146,22 @@ func (b *workstationsBackend) ensureImage(ctx context.Context, ref string) error
 	if !missing {
 		return nil
 	}
-	dir, err := os.MkdirTemp("", "cloudburrow-ws-image-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(dir)
-	env, err := wsDockerEnv(ctx, dir)
-	if err != nil {
-		return err
-	}
-	if _, err := wsRun(ctx, env, "image", "inspect", "--format", "{{.Id}}", ref); err != nil {
+	if _, err := wsRun(ctx, "image", "inspect", "--format", "{{.Id}}", ref); err != nil {
 		start := time.Now()
 		b.logf("pulling %s", ref)
-		if out, err := wsRun(ctx, env, "pull", ref); err != nil {
+		if out, err := wsRun(ctx, "pull", ref); err != nil {
 			// Google publishes its predefined images for linux/amd64
 			// alone; an arm64 node runs them through binfmt_misc.
 			if !strings.Contains(out, "no matching manifest") {
 				return fmt.Errorf("pull %s: %w", ref, err)
 			}
-			if _, err := wsRun(ctx, env, "pull", "--platform", "linux/amd64", ref); err != nil {
+			if _, err := wsRun(ctx, "pull", "--platform", "linux/amd64", ref); err != nil {
 				return fmt.Errorf("pull %s: %w", ref, err)
 			}
 		}
 		b.logf("pulled %s in %s", ref, time.Since(start).Round(time.Second))
 	}
-	platform, err := wsRun(ctx, env, "image", "inspect", "--format", "{{.Os}}/{{.Architecture}}", ref)
+	platform, err := wsRun(ctx, "image", "inspect", "--format", "{{.Os}}/{{.Architecture}}", ref)
 	if err != nil {
 		return err
 	}
@@ -199,12 +170,17 @@ func (b *workstationsBackend) ensureImage(ctx context.Context, ref string) error
 		b.logf("record %s for cloudburrow gc: %v", ref, err)
 	}
 	if local != ref {
-		if _, err := wsRun(ctx, env, "tag", ref, local); err != nil {
+		if _, err := wsRun(ctx, "tag", ref, local); err != nil {
 			return err
 		}
 	}
+	dir, err := os.MkdirTemp("", "cloudburrow-ws-image-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
 	archive := dir + "/image.tar"
-	if _, err := wsRun(ctx, env, "save", "--platform", platform, "-o", archive, local); err != nil {
+	if _, err := wsRun(ctx, "save", "--platform", platform, "-o", archive, local); err != nil {
 		return err
 	}
 	l := *b.loader
