@@ -2143,8 +2143,9 @@ order, for the plan's commit:
    `CIReleases`, and writes the notes' "Upgrading" section to the summary when it passes;
 2. `upgrade` ("upgrade test"): `upgrade.yml`, called with `ref` set to the commit: from the newest
    published release and every `CIReleases` entry, every `CIParts` part, each job within 12 minutes
-   and side by side (twenty-one jobs at most, about 25 minutes from start to end with warm caches;
-   the AlloyDB RDKit steps add up to 24 minutes in a row when their cache is cold).
+   and side by side (twenty-one jobs at most; 19m51s from start to end with warm caches, the
+   longest job 8m45s, in run 51393729163; the AlloyDB RDKit steps add up to 24 minutes in a row
+   when their cache is cold).
 
 The `tag` job needs both and runs only when both succeeded (`needs.promise.result == 'success' &&
 needs.upgrade.result == 'success'`, and no status function, so a failed, cancelled or skipped gate
