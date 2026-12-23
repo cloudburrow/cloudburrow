@@ -72,6 +72,7 @@ require (
 	cloud.google.com/go/trace v1.18.1
 	cloud.google.com/go/vpcaccess v1.16.1
 	cloud.google.com/go/workflows v1.22.1
+	cloud.google.com/go/workstations v1.10.1
 	github.com/Azure/azure-sdk-for-go/sdk/azcore v1.24.0
 	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/authorization/armauthorization/v2 v2.2.0
 	github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v7 v7.3.0
@@ -166,7 +167,6 @@ require (
 
 require (
 	cloud.google.com/go/sql v0.7.0 // indirect
-	cloud.google.com/go/workstations v1.10.1 // indirect
 	github.com/coreos/go-semver v0.3.1 // indirect
 	github.com/pingcap/errors v0.11.5-0.20260310054046-9c8b3586e4b2 // indirect
 	github.com/pingcap/log v1.1.1-0.20260227082333-572e590d08f1 // indirect
