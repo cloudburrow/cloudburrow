@@ -52,7 +52,9 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   instance's own loopback address (127.0.0.2 on Linux), whose certificate names it, and the CLI's
   embedded storage server and logging agent are built in jobs of their own, as in `ci.yml`, and its
   dependencies' build cache in three `build-warm` jobs, as `ci.yml`'s `build-warm-macos` does,
-  since the build job's cold `make build` ran 8m40s to past its 12 minutes.
+  since the build job's cold `make build` ran 8m40s to past its 12 minutes. The loaded AlloyDB
+  images carry another instance's reference, so the older release's `stop` keeps them for the
+  newer one.
 - A Document AI processor's Batch process dialog answers as soon as its batch is done (#3365). The
   console waited on BatchProcessDocuments' operation with the client library's Wait, which pauses a
   random time up to 1, 2, 4, 8, 16 s between polls, so a finished batch was seen up to that much late:

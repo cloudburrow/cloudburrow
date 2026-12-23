@@ -1823,7 +1823,12 @@ saves, and `alloydb-images`, each within 12 minutes); the `alloydb` part loads t
 neither release builds any) and fails at once, naming `alloydb-images`, when that job did not
 succeed; the other parts run either way. The images' tags are content hashes of what they build:
 PostgreSQL 18's are the same at `v1.0.0` to `v1.0.3` as on main, so the older release finds them
-too. A release whose tags differ fails its AlloyDB seed, naming that variable.
+too. A release whose tags differ fails its AlloyDB seed, naming that variable. The test stops its
+instance between the releases, and `cloudburrow stop` removes the AlloyDB images the instance
+referenced (#2152), so in run 51372426367 the newer release found none and its instance never
+answered. After loading them, the job tags each with a reference for an instance the test never
+runs (`cloudburrow.local/ref/upgrade-workflow:<id>`, dockergc's `RefTag`), and an image another
+instance references stays through every stop (#2597).
 
 Timing: from `v0.2.0` the test took 3.6 to 5.5 minutes, its job about 6 (run 47662214898), and the
 build job 8.5 with the emulator from `ci.yml`'s cache (about 8 more when the emulator must be

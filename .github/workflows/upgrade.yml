@@ -539,6 +539,24 @@ jobs:
           rmdir "$RUNNER_TEMP/.results-token" 2>/dev/null || true
           printf '%s\n' FETCH_RESULTS_TOKEN_FILE= FETCH_RESULTS_URL= FETCH_RESULTS_RUN= FETCH_RESULTS_JOB= >> "$GITHUB_ENV"
           [ ! -e "$RUNNER_TEMP/.results-token" ]
+      # The test stops its instance between the releases, and `cloudburrow
+      # stop` removes the AlloyDB server images the instance referenced
+      # (#2152), so the newer release, with CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES
+      # set, found none and its instance never answered (run 51372426367,
+      # #3368). A reference for another instance, which the test never runs,
+      # keeps them through every stop (dockergc's RefTag, #2597: an image
+      # another instance references stays), as an instance would that the
+      # user still had.
+      - name: Hold AlloyDB's server images across the test's stops
+        if: matrix.part == 'alloydb'
+        run: |
+          set -euo pipefail
+          ids=$(docker image ls dev.local/cloudburrow-alloydb-postgres --no-trunc --format '{{.ID}}' | sort -u)
+          [ -n "$ids" ] || { echo "::error::no AlloyDB server image was loaded"; exit 1; }
+          for id in $ids; do
+            docker tag "$id" "cloudburrow.local/ref/upgrade-workflow:${id#sha256:}"
+          done
+          docker image ls cloudburrow.local/ref/upgrade-workflow
 
       # And run its checks that need no instance: a failed seed fails a
       # release the promise covers (#2624).

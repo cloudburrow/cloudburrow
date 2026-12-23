@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/cloudburrow/cloudburrow/internal/dockergc"
 )
 
 // The Upgrade test workflow (#1714, #2624) runs test/upgrade nightly, once
@@ -456,6 +458,17 @@ func TestUpgradeWorkflowLoadsAlloyDBImagesForTheAlloyDBPart(t *testing.T) {
 	}
 	if load, run := strings.Index(up, "Load AlloyDB's server images"), strings.Index(up, "Run the upgrade test"); load < 0 || run < load {
 		t.Errorf("%s loads the AlloyDB images after the upgrade test starts", upgradeWorkflow)
+	}
+	// The older release's stop removes the images its instance referenced
+	// (#2152): another instance's reference keeps them for the newer one
+	// (run 51372426367, #3368).
+	hold := regexp.MustCompile(`(?s)- name: Hold AlloyDB's server images across the test's stops\n\s+if: matrix\.part == 'alloydb'\n.*?docker image ls dev\.local/cloudburrow-alloydb-postgres --no-trunc --format '\{\{\.ID\}\}'.*?docker tag "\$id" "cloudburrow\.local/ref/upgrade-workflow:\$\{id#sha256:\}"`)
+	if !hold.MatchString(up) || strings.Index(up, "Hold AlloyDB's server images") < strings.Index(up, "Load AlloyDB's server images") ||
+		strings.Index(up, "Hold AlloyDB's server images") > strings.Index(up, "Run the upgrade test") {
+		t.Errorf("%s does not hold the loaded AlloyDB images with another instance's reference before the test", upgradeWorkflow)
+	}
+	if got := dockergc.RefTag("upgrade-workflow", "sha256:0123abcd"); got != "cloudburrow.local/ref/upgrade-workflow:0123abcd" {
+		t.Errorf("dockergc's reference tag is %s now: %s's hold step must make the same", got, upgradeWorkflow)
 	}
 
 	src, err := os.ReadFile(filepath.Join("..", "upgrade", "upgrade_test.go"))
