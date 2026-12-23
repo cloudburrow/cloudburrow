@@ -32,6 +32,14 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- `up --offline` after an upgrade says why it refuses (#3369). When an image the new release pins
+  at another tag is missing, and the offline cache holds the same image repository at the tag the
+  previous release pinned, the refusal (and `cloudburrow doctor`'s `offline cache` line) names the
+  cached tag, says another CloudBurrow version prefetched it, and says to run `cloudburrow prefetch`
+  again with this release, with the same flags. Before, it said only that the image was not cached.
+  An image cached for another architecture keeps its own message. docs/install.md's "Upgrading" and
+  "Offline and air-gapped use" say an offline instance must prefetch again after an upgrade.
+
 - A Document AI processor's Batch process dialog answers as soon as its batch is done (#3365). The
   console waited on BatchProcessDocuments' operation with the client library's Wait, which pauses a
   random time up to 1, 2, 4, 8, 16 s between polls, so a finished batch was seen up to that much late:
