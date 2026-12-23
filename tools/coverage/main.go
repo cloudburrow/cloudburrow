@@ -154,6 +154,7 @@ import (
 	_ "cloud.google.com/go/vpcaccess/apiv1/vpcaccesspb"
 	_ "cloud.google.com/go/workflows/apiv1/workflowspb"
 	_ "cloud.google.com/go/workflows/executions/apiv1/executionspb"
+	_ "cloud.google.com/go/workstations/apiv1/workstationspb"
 	_ "google.golang.org/genproto/googleapis/cloud/location"
 	_ "google.golang.org/genproto/googleapis/devtools/containeranalysis/v1"
 	_ "google.golang.org/genproto/googleapis/grafeas/v1"
@@ -484,6 +485,10 @@ var areas = []area{
 	// Datastream (#3040): CloudBurrow's own, gRPC and JSON on one port;
 	// its Locations and Operations mixins are other areas' rows.
 	{Key: "datastream", Title: "Datastream (v1)", Own: true, Services: []string{"google.cloud.datastream.v1.Datastream"}},
+	// Cloud Workstations (#3374): CloudBurrow's own, gRPC and JSON (and the
+	// workstations' hosts) on one port; its Locations, Operations and IAM
+	// mixins are other areas' rows.
+	{Key: "workstations", Title: "Cloud Workstations (v1)", Own: true, Services: []string{"google.cloud.workstations.v1.Workstations"}},
 	// Managed Service for Apache Kafka (#2358): CloudBurrow's own, gRPC and
 	// JSON on one port; Connect and ACLs refused until round 2.
 	{Key: "managedkafka", Title: "Managed Service for Apache Kafka (v1)", Own: true, Services: []string{"google.cloud.managedkafka.v1.ManagedKafka", "google.cloud.managedkafka.v1.ManagedKafkaConnect",

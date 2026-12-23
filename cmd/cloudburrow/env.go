@@ -785,6 +785,18 @@ func envVars(cfg config.Config, project, adcPath string) []envVar {
 			envVar{cliEndpointVar("datastream"), ds,
 				"Datastream v1, gRPC and JSON, plaintext; read by no client library: pass it to option.WithEndpoint"})
 	}
+	// Cloud Workstations (#3374): gcloud workstations, the Go and Python
+	// clients, and the gateway's CA, which gcloud's start-tcp-tunnel and
+	// ssh (wss:// to a workstation's host) and a browser trust it by.
+	if workstationsEnabled(cfg) && cfg.Endpoints.Workstations != 0 {
+		ws := addr(cfg.Endpoints.Workstations)
+		vars = append(vars,
+			envVar{"CLOUDSDK_API_ENDPOINT_OVERRIDES_WORKSTATIONS", "http://" + ws + "/", "read by gcloud; gcloud workstations"},
+			envVar{cliEndpointVar("workstations"), ws,
+				"Cloud Workstations v1, gRPC and JSON, plaintext, and the workstations' hosts (WORKSTATION.cluster-HASH.cloudworkstations.localhost on this port); read by no client library: pass it to option.WithEndpoint"},
+			envVar{"CLOUDBURROW_WORKSTATIONS_CA_FILE", workstationsCAFile(cfg),
+				"the CA of the workstations' hosts' TLS certificates: gcloud workstations start-tcp-tunnel and ssh need it as core/custom_ca_certs_file"})
+	}
 	// Managed Service for Apache Kafka (#2358): gcloud managed-kafka and
 	// the Go client; its clusters' SASL_SSL listener, and the CA it is
 	// signed by.
@@ -1123,6 +1135,7 @@ func withLivePorts(cfg config.Config, live map[string]string) config.Config {
 		"dataflow":               &e.Dataflow,
 		"datamigration":          &e.DataMigration,
 		"datastream":             &e.Datastream,
+		"workstations":           &e.Workstations,
 		"managedkafka":           &e.ManagedKafka,
 		"managedkafka-broker":    &e.ManagedKafkaBroker,
 		"managedkafka-mtls":      &e.ManagedKafkaMTLS,

@@ -30,6 +30,20 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ## [Unreleased]
 
+### Added
+
+- Cloud Workstations (#3374): `--services workstations` serves `workstations.googleapis.com` v1 on
+  `--port-workstations` (default 9083): clusters, configurations and workstations as long-running
+  operations, start, stop, `GenerateAccessToken`, `ListUsable*`, IAM on configurations and
+  workstations, with Google's defaults and validation (machine types, disks, timeouts). A running
+  workstation is a pod in the instance's cluster of its configuration's image (default Google's
+  predefined Code OSS) with its machine type's vCPUs (pinned cores: `nproc` in an `e2-standard-4`
+  is 4) and memory; a start the host cannot supply fails as Google's zone stockout. Its `/home`
+  disk outlives stop and start, and idle and running timeouts stop it. Its host serves Code OSS
+  through a gateway on the same port (TLS from the instance's CA, access-token or cookie), with the
+  TCP tunnel gcloud's `start-tcp-tunnel` uses. `cloudburrow env`, `gcloud-setup` and `terraform`
+  (`workstations_custom_endpoint`) point at it. The console's pages are #3375.
+
 ### Fixed
 
 - `up --offline` after an upgrade says why it refuses (#3369). When an image the new release pins

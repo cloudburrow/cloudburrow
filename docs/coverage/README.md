@@ -75,6 +75,7 @@ Do not edit these files by hand.
 | [Dataflow (v1b3): jobs, messages, metrics, snapshots and templates](dataflow.md) | 18 | 18 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Database Migration Service (v1)](datamigration.md) | 41 | 40 | 0 | 1 | 0 | 0 | 0 | 0 |
 | [Datastream (v1)](datastream.md) | 26 | 26 | 0 | 0 | 0 | 0 | 0 | 3 |
+| [Cloud Workstations (v1)](workstations.md) | 20 | 20 | 0 | 0 | 0 | 0 | 0 | 2 |
 | [Managed Service for Apache Kafka (v1)](managedkafka.md) | 62 | 61 | 0 | 1 | 0 | 0 | 0 | 13 |
 | [App Hub (v1)](apphub.md) | 31 | 31 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [AlloyDB for PostgreSQL (v1)](alloydb.md) | 37 | 37 | 0 | 0 | 0 | 0 | 0 | 1 |
