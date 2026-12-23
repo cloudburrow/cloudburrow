@@ -25,6 +25,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/hostmount"
 	"github.com/cloudburrow/cloudburrow/internal/hostrelay"
 	"github.com/cloudburrow/cloudburrow/internal/portrange"
@@ -198,7 +199,7 @@ func (d *Docker) Run(ctx context.Context, job Job) (Result, error) {
 	if err := prefetch.EnsureHostImages(ctx, p.run...); err != nil {
 		return Result{}, &Unavailable{Msg: err.Error()}
 	}
-	cmd := exec.CommandContext(ctx, "docker", p.run...)
+	cmd := hostdocker.CommandContext(ctx, "docker", p.run...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return Result{}, err
@@ -611,7 +612,7 @@ func (d *Docker) docker(ctx context.Context, args ...string) (string, error) {
 	if err != nil {
 		return err.Error(), err
 	}
-	out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
+	out, err := hostdocker.CommandContext(ctx, "docker", args...).CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }
 

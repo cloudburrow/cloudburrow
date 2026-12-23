@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +13,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 )
 
@@ -158,13 +158,13 @@ func natRouteScript(gws []compute.NATGateway) string {
 
 // applyNodes runs script on each node of the instance's kind cluster.
 func (s *computeService) applyNodes(ctx context.Context, script string) error {
-	out, err := exec.CommandContext(ctx, "docker", "ps", "--filter", "label=io.x-k8s.kind.cluster="+s.cfg.ClusterName(),
+	out, err := hostdocker.CommandContext(ctx, "docker", "ps", "--filter", "label=io.x-k8s.kind.cluster="+s.cfg.ClusterName(),
 		"--format", "{{.Names}}").Output()
 	if err != nil {
 		return err
 	}
 	for _, node := range strings.Fields(string(out)) {
-		if b, err := exec.CommandContext(ctx, "docker", "exec", node, "sh", "-c", script).CombinedOutput(); err != nil {
+		if b, err := hostdocker.CommandContext(ctx, "docker", "exec", node, "sh", "-c", script).CombinedOutput(); err != nil {
 			return fmt.Errorf("route NAT IPs on %s: %w: %s", node, err, vmTail(string(b), 3))
 		}
 	}

@@ -58,13 +58,13 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
 	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
@@ -340,9 +340,9 @@ func (m *Manager) launchJupyter(ctx context.Context, s *session) error {
 	if bin == "" {
 		bin = "docker"
 	}
-	cmd := exec.CommandContext(ctx, bin, runArgs...)
+	cmd := hostdocker.CommandContext(ctx, bin, runArgs...)
 	// Passed by name, so the token is not on docker's command line.
-	cmd.Env = append(os.Environ(), cmdEnv...)
+	cmd.Env = hostdocker.Env(append(os.Environ(), cmdEnv...))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return errors.New("start the instance's JupyterLab: " + strings.TrimSpace(string(out)))
 	}

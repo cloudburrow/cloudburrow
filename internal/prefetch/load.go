@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os/exec"
 	"strings"
 	"sync"
 	"sync/atomic"
 
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/images"
 )
 
@@ -246,7 +246,7 @@ func (ExecRunner) Run(ctx context.Context, name string, args ...string) (string,
 
 // RunStdout runs a command with its standard output streamed to w.
 func (ExecRunner) RunStdout(ctx context.Context, w io.Writer, name string, args ...string) error {
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := hostdocker.CommandContext(ctx, name, args...)
 	var errOut strings.Builder
 	cmd.Stdout = w
 	cmd.Stderr = &errOut

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -18,6 +17,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
 	"github.com/cloudburrow/cloudburrow/internal/netfwd"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
@@ -90,7 +90,7 @@ func hostHasImage(ctx context.Context, ref string) bool {
 }
 
 func vmDocker(ctx context.Context, args ...string) (string, error) {
-	out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
+	out, err := hostdocker.CommandContext(ctx, "docker", args...).CombinedOutput()
 	if err != nil {
 		return string(out), fmt.Errorf("docker %s: %w: %s", args[0], err, strings.TrimSpace(vmTail(string(out), 5)))
 	}
@@ -146,7 +146,7 @@ func (b *computeVMs) ensureImage(ctx context.Context, img compute.PublicImage) (
 	if err := dockergc.Reference(ctx, vmDocker, b.cfg.Name, ref); err != nil {
 		return "", err
 	}
-	if out, err := exec.CommandContext(ctx, "kind", "load", "docker-image", ref, "--name", b.cfg.ClusterName()).CombinedOutput(); err != nil {
+	if out, err := hostdocker.CommandContext(ctx, "kind", "load", "docker-image", ref, "--name", b.cfg.ClusterName()).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("load the %s image into the cluster: %w: %s", img.Family, err, vmTail(string(out), 3))
 	}
 	b.built[ref] = true

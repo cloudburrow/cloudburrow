@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/byoc"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 )
 
 // BootStandIn boots the Docker-in-Docker sshd stand-in host (the container
@@ -36,8 +36,8 @@ printf '%%s\n' %[3]s > /etc/ssh/ssh_host_ed25519_key.pub
 install -d -m 755 /var/lib/cloudburrow
 printf '%%s\n' %[4]d > %[5]s; chown %[1]s %[5]s
 kill -HUP "$(cat /var/run/sshd.pid)"`, user, shellQuote(key), shellQuote(pub), autoStop, byoc.AutoStopFile)
-	cmd := exec.CommandContext(ctx, "docker", "exec", "-i", container, "sh", "-c", script)
-	cmd.Env = append(os.Environ(), "DOCKER_HOST=", "DOCKER_CONTEXT=")
+	cmd := hostdocker.CommandContext(ctx, "docker", "exec", "-i", container, "sh", "-c", script)
+	cmd.Env = hostdocker.Env(append(os.Environ(), "DOCKER_HOST=", "DOCKER_CONTEXT="))
 	cmd.Stdin = strings.NewReader(priv)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("booting the stand-in %s as the VM: %v %s", container, err, out)

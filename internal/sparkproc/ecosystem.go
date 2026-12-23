@@ -43,6 +43,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 )
 
@@ -864,7 +865,7 @@ func (c *Cluster) runDriver(ctx context.Context, job Job, driver, node string, r
 	if err != nil {
 		return Result{}, &Unavailable{Msg: err.Error()}
 	}
-	cmd := exec.CommandContext(ctx, "docker", run...)
+	cmd := hostdocker.CommandContext(ctx, "docker", run...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return Result{}, err

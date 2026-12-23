@@ -32,6 +32,18 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Security: CloudBurrow never runs your Docker credential helpers or uses your host registry
+  credentials (#3377). A host `docker pull` of a `*-docker.pkg.dev` image, on a machine where
+  `gcloud auth configure-docker` had run, executed `docker-credential-gcloud`, which runs gcloud and
+  reads your gcloud configuration and credentials (`ecr-login`, `acr` and `desktop` helpers were
+  reached the same way). Every host `docker` and `kind` command now runs through one helper
+  (internal/hostdocker) with `DOCKER_CONFIG` at the instance's `docker-config` directory, whose
+  `config.json` has no credentials, no `credsStore` and no `credHelpers` (an empty placeholder
+  `auths` entry stops the CLI's fallback to the platform's default store) and keeps your Docker
+  context, so Docker Desktop, colima and remote contexts still work; `DOCKER_AUTH_CONFIG` is
+  dropped. Registry pulls are anonymous. A test/repo test fails on any new direct `docker` or
+  `kind` exec. docs/credentials.md says CloudBurrow never uses host Docker credentials.
+
 - `up --offline` after an upgrade says why it refuses (#3369). When an image the new release pins
   at another tag is missing, and the offline cache holds the same image repository at the tag the
   previous release pinned, the refusal (and `cloudburrow doctor`'s `offline cache` line) names the

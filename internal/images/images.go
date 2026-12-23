@@ -17,11 +17,11 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
 )
 
@@ -474,7 +474,7 @@ func (r ExecRunner) Run(ctx context.Context, name string, args ...string) (strin
 
 // RunStdin runs a command with stdin as its standard input.
 func (ExecRunner) RunStdin(ctx context.Context, stdin io.Reader, name string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := hostdocker.CommandContext(ctx, name, args...)
 	cmd.Stdin = stdin
 	var out, errOut strings.Builder
 	cmd.Stdout = &out

@@ -5,12 +5,12 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"os/exec"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/hostmount"
 	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
@@ -25,7 +25,7 @@ type DockerCLI struct {
 
 func (DockerCLI) out(ctx context.Context, args ...string) (string, error) {
 	var stdout, stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd := hostdocker.CommandContext(ctx, "docker", args...)
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
 		msg := strings.TrimSpace(stderr.String())
@@ -148,7 +148,7 @@ func (d DockerCLI) Remove(ctx context.Context, name string) error {
 
 // Logs returns the container's last lines.
 func (DockerCLI) Logs(ctx context.Context, name string, lines int) string {
-	cmd := exec.CommandContext(ctx, "docker", "logs", "--tail", strconv.Itoa(lines), name)
+	cmd := hostdocker.CommandContext(ctx, "docker", "logs", "--tail", strconv.Itoa(lines), name)
 	b, _ := cmd.CombinedOutput()
 	s := strings.TrimSpace(string(b))
 	if len(s) > 2000 {

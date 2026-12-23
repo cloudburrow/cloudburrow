@@ -10,7 +10,6 @@ import (
 	"net"
 	"net/netip"
 	"os"
-	"os/exec"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/gkelb"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/gke"
 	"golang.org/x/time/rate"
@@ -79,7 +79,7 @@ func newGKELBRoutes() *gkeLBRoutes {
 var gkeNodeIPv6 = func(node string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.GlobalIPv6Address}} {{end}}", node).Output()
+	out, err := hostdocker.CommandContext(ctx, "docker", "inspect", "-f", "{{range .NetworkSettings.Networks}}{{.GlobalIPv6Address}} {{end}}", node).Output()
 	if err != nil {
 		return "", err
 	}
@@ -229,7 +229,7 @@ func gkeNodeExec(ctx context.Context, node, proto, ip string, port int, src neti
 		return nil, nil, nil, err
 	}
 	bg, cancel := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(bg, "docker", "exec", "-i", node, "perl", "-e", gkeNodeSourceScript, proto, ip, strconv.Itoa(port), sip, sport)
+	cmd := hostdocker.CommandContext(bg, "docker", "exec", "-i", node, "perl", "-e", gkeNodeSourceScript, proto, ip, strconv.Itoa(port), sip, sport)
 	stderr := &gkeExecStderr{max: 1024}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = inR, outW, stderr
 	if err := cmd.Start(); err != nil {

@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 )
 
 // ConnectPort is the Spark Connect server's port in its container, Spark's
@@ -88,7 +89,7 @@ func (d *Docker) StartConnect(ctx context.Context, job Job) (*Connect, error) {
 	d.logf("spark: starting the Spark Connect server of %s on runtime %s in %s, on %s", job.SparkJobID, p.version, p.image, addr)
 	rctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	c := &Connect{Addr: addr, p: p, cancel: cancel, done: make(chan struct{})}
-	cmd := exec.CommandContext(rctx, "docker", p.run...)
+	cmd := hostdocker.CommandContext(rctx, "docker", p.run...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		cancel()

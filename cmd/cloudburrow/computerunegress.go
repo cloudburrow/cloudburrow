@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os/exec"
 	"sort"
 	"strings"
 	"sync"
@@ -17,6 +16,7 @@ import (
 	"cloud.google.com/go/run/apiv2/runpb"
 	"google.golang.org/protobuf/encoding/protojson"
 
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 )
 
@@ -380,13 +380,13 @@ func runEgressScript(pods []runPod, podGW map[string]string, gws []compute.Gatew
 
 // applyNodes runs script on each node of the instance's kind cluster.
 func (e *runVPCEgress) applyNodes(ctx context.Context, script string) error {
-	out, err := exec.CommandContext(ctx, "docker", "ps", "--filter", "label=io.x-k8s.kind.cluster="+e.svc.cfg.ClusterName(),
+	out, err := hostdocker.CommandContext(ctx, "docker", "ps", "--filter", "label=io.x-k8s.kind.cluster="+e.svc.cfg.ClusterName(),
 		"--format", "{{.Names}}").Output()
 	if err != nil {
 		return err
 	}
 	for _, node := range strings.Fields(string(out)) {
-		if b, err := exec.CommandContext(ctx, "docker", "exec", node, "sh", "-c", script).CombinedOutput(); err != nil {
+		if b, err := hostdocker.CommandContext(ctx, "docker", "exec", node, "sh", "-c", script).CombinedOutput(); err != nil {
 			return fmt.Errorf("route Cloud Run's pods on %s: %w: %s", node, err, vmTail(string(b), 3))
 		}
 	}

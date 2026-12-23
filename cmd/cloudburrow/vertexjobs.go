@@ -30,7 +30,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os/exec"
 	"regexp"
 	"runtime"
 	"strings"
@@ -44,6 +43,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/beamrun"
 	"github.com/cloudburrow/cloudburrow/internal/dockerload"
 	"github.com/cloudburrow/cloudburrow/internal/egress"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/service/vertexai"
 )
 
@@ -61,7 +61,7 @@ func (p colabPipelines) addr(service string) string {
 
 // imageHere reports whether ref is on this machine's Docker.
 func (p colabPipelines) imageHere(ctx context.Context, ref string) bool {
-	return exec.CommandContext(ctx, p.bin(), "image", "inspect", "--format", "{{.Id}}", ref).Run() == nil
+	return hostdocker.CommandContext(ctx, p.bin(), "image", "inspect", "--format", "{{.Id}}", ref).Run() == nil
 }
 
 // ensureImage makes ref runnable on Docker: here already, loaded from the
@@ -93,7 +93,7 @@ func (p colabPipelines) ensureImage(ctx context.Context, ref string) (string, er
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
-	if out, err := exec.CommandContext(ctx, p.bin(), "pull", ref).CombinedOutput(); err != nil {
+	if out, err := hostdocker.CommandContext(ctx, p.bin(), "pull", ref).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("the image %s cannot be pulled from %s: %s", ref, host, strings.TrimSpace(string(out)))
 	}
 	return ref, nil

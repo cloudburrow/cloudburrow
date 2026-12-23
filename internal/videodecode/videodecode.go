@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/embedding"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/hostmount"
 )
 
@@ -138,12 +139,12 @@ func (d *Docker) buildImage() error {
 	if _, err := exec.LookPath(d.bin()); err != nil {
 		return &unavailable{"decoding AVI, FLV, MPEG and WMV video needs Docker, which is not installed: " + err.Error()}
 	}
-	if exec.CommandContext(ctx, d.bin(), "image", "inspect", d.image()).Run() == nil {
+	if hostdocker.CommandContext(ctx, d.bin(), "image", "inspect", d.image()).Run() == nil {
 		return nil
 	}
 	d.logf("video decoder: building %s (FFmpeg, once)", d.image())
 	began := time.Now()
-	cmd := exec.CommandContext(ctx, d.bin(), "build", "-t", d.image(), "-")
+	cmd := hostdocker.CommandContext(ctx, d.bin(), "build", "-t", d.image(), "-")
 	cmd.Stdin = bytes.NewReader(Dockerfile)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
@@ -242,7 +243,7 @@ func (s *Source) run(file string, out io.Writer, args ...string) ([]byte, error)
 	s.mount = video
 	full := append([]string{"run", "--rm", "--network", "none", "--read-only", "--user", "65534:65534"}, video.Args()...)
 	full = append(append(full, s.d.image()), args...)
-	cmd := exec.CommandContext(ctx, s.d.bin(), full...)
+	cmd := hostdocker.CommandContext(ctx, s.d.bin(), full...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if out != nil {

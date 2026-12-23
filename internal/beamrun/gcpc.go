@@ -25,6 +25,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 )
 
 // Program is one run of a Beam Python program, as GCPC's Dataflow launcher
@@ -124,7 +126,7 @@ func (d *Docker) RunProgram(ctx context.Context, p Program, line func(string) bo
 		defer cancel()
 		_, _ = d.docker(c, "rm", "-f", "-v", launch)
 	}()
-	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd := hostdocker.CommandContext(ctx, "docker", args...)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return err

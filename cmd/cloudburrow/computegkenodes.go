@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
-	"os/exec"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/gke"
 )
@@ -533,7 +533,7 @@ func (e *gkeVPCNodes) sync(ctx context.Context) error {
 		if e.last[st.Name] == conf && time.Since(e.at[st.Name]) < gkeNodesReapply {
 			continue
 		}
-		cmd := exec.CommandContext(ctx, "docker", "exec", "-i", st.Name, "sh", "-c", gkeNodeScript)
+		cmd := hostdocker.CommandContext(ctx, "docker", "exec", "-i", st.Name, "sh", "-c", gkeNodeScript)
 		cmd.Stdin = strings.NewReader(conf)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			errs = append(errs, fmt.Sprintf("%s: %v: %s", st.Name, err, vmTail(string(out), 3)))
@@ -570,7 +570,7 @@ func (e *gkeVPCNodes) readLogs(ctx context.Context, st compute.GKENodeState) {
 		delete(e.logged, st.Name)
 		return
 	}
-	out, err := exec.CommandContext(ctx, "docker", "exec", st.Name, "nft", "-j", "list", "table", "inet", "cloudburrow").Output()
+	out, err := hostdocker.CommandContext(ctx, "docker", "exec", st.Name, "nft", "-j", "list", "table", "inet", "cloudburrow").Output()
 	if err != nil {
 		return
 	}
@@ -796,7 +796,7 @@ func (e *gkeVPCNodes) syncMasters(ctx context.Context, ms []compute.GKEMaster) [
 		if e.last[key] == conf && time.Since(e.at[key]) < gkeNodesReapply {
 			continue
 		}
-		cmd := exec.CommandContext(ctx, "docker", "exec", "-i", m.Container, "sh", "-c", gkeNodeScript)
+		cmd := hostdocker.CommandContext(ctx, "docker", "exec", "-i", m.Container, "sh", "-c", gkeNodeScript)
 		cmd.Stdin = strings.NewReader(conf)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			errs = append(errs, fmt.Sprintf("%s: %v: %s", m.Container, err, vmTail(string(out), 3)))
@@ -808,7 +808,7 @@ func (e *gkeVPCNodes) syncMasters(ctx context.Context, ms []compute.GKEMaster) [
 	for k := range e.last {
 		if strings.HasPrefix(k, masterKey) && !seen[k] {
 			// A control plane no longer gated: its table goes.
-			_ = exec.CommandContext(ctx, "docker", "exec", strings.TrimPrefix(k, masterKey), "sh", "-c",
+			_ = hostdocker.CommandContext(ctx, "docker", "exec", strings.TrimPrefix(k, masterKey), "sh", "-c",
 				"nft delete table inet cloudburrow 2>/dev/null; nft delete table ip cloudburrow-mirror 2>/dev/null; nft delete table ip6 cloudburrow-mirror 2>/dev/null; ip link del vpc0 2>/dev/null; while ip rule del lookup 2563 2>/dev/null; do :; done; true").Run()
 			delete(e.last, k)
 			delete(e.at, k)
