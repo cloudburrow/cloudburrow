@@ -103,11 +103,22 @@ func (in instance) alloyConn(ctx context.Context, t *testing.T, admin string) (*
 		alloydbconn.WithDefaultDialOptions(alloydbconn.WithPublicIP()),
 	}
 	if listener := in.env["CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT"]; listener != "" {
+		// The connector dials the instance's public IP at 5433. The
+		// instance listens at that IP on the moved listener's port: its
+		// own loopback address on Linux (127.0.0.2 onwards, whose server
+		// certificate names that address, not the shared listener's
+		// 127.0.0.1, #3368), the shared listener's host where it has none
+		// (macOS without aliases). So only the port is redirected.
+		_, lport, err := net.SplitHostPort(listener)
+		if err != nil {
+			return nil, nil, fmt.Errorf("CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT %q: %w", listener, err)
+		}
 		opts = append(opts, alloydbconn.WithDialFunc(func(ctx context.Context, network, addr string) (net.Conn, error) {
-			if _, port, _ := net.SplitHostPort(addr); port != "5433" {
+			host, port, _ := net.SplitHostPort(addr)
+			if port != "5433" {
 				return nil, fmt.Errorf("the connector dialed %s, want port 5433", addr)
 			}
-			return (&net.Dialer{}).DialContext(ctx, network, listener)
+			return (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort(host, lport))
 		}))
 	}
 	d, err := alloydbconn.NewDialer(ctx, opts...)
@@ -139,9 +150,12 @@ func seedAlloyDB(ctx context.Context, t *testing.T, in instance) error {
 	c, admin := in.alloyDB(ctx, t)
 	defer c.Close()
 	loc := "projects/" + in.project + "/locations/" + location
+	// PostgreSQL 18, the API's default, named: the workflow's alloydb
+	// part loads that version's server images alone (#3368).
 	op, err := c.CreateCluster(ctx, &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: alloyCluster, Cluster: &alloydbpb.Cluster{
-		NetworkConfig: &alloydbpb.Cluster_NetworkConfig{Network: "projects/" + in.project + "/global/networks/default"},
-		InitialUser:   &alloydbpb.UserPassword{User: "postgres", Password: alloyPassword}}})
+		DatabaseVersion: alloydbpb.DatabaseVersion_POSTGRES_18,
+		NetworkConfig:   &alloydbpb.Cluster_NetworkConfig{Network: "projects/" + in.project + "/global/networks/default"},
+		InitialUser:     &alloydbpb.UserPassword{User: "postgres", Password: alloyPassword}}})
 	if err != nil {
 		return fmt.Errorf("CreateCluster: %w", err)
 	}
