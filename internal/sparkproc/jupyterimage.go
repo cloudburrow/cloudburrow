@@ -8,11 +8,11 @@ import (
 	"embed"
 	"encoding/hex"
 	"fmt"
-	"os/exec"
 	"strings"
 	"sync"
 
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 )
 
 //go:embed jupyter/Dockerfile jupyter/jupyter.sh jupyter/pyspark-startup.py jupyter/requirements.txt
@@ -72,7 +72,7 @@ func JupyterImage(ctx context.Context, sparkImage, instance string) (string, err
 	if instance != "" {
 		args = append(args, "--label", InstanceLabel+"="+instance)
 	}
-	cmd := exec.CommandContext(ctx, "docker", append(args, "-")...)
+	cmd := hostdocker.CommandContext(ctx, "docker", append(args, "-")...)
 	cmd.Stdin = &buf
 	out, err := cmd.CombinedOutput()
 	if err != nil {

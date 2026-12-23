@@ -17,10 +17,10 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os/exec"
 	"strings"
 	"sync"
 
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/procpipe"
 )
 
@@ -65,7 +65,7 @@ func acquire(ctx context.Context, key string) (release func(), err error) {
 
 // Present reports whether ref is in bin's Docker.
 func Present(ctx context.Context, bin, ref string) bool {
-	return exec.CommandContext(ctx, bin, "image", "inspect", "--format", "{{.Id}}", ref).Run() == nil
+	return hostdocker.CommandContext(ctx, bin, "image", "inspect", "--format", "{{.Id}}", ref).Run() == nil
 }
 
 // Load makes sure ref is in bin's Docker: unless it is there already, it
@@ -87,7 +87,7 @@ func Load(ctx context.Context, bin, ref string, write func(io.Writer) error) err
 	if Present(ctx, bin, ref) {
 		return nil
 	}
-	cmd := exec.CommandContext(ctx, bin, "load")
+	cmd := hostdocker.CommandContext(ctx, bin, "load")
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	werr, err := procpipe.Feed(cmd, write)

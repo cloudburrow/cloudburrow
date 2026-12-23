@@ -37,7 +37,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -47,6 +46,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 )
 
 // Mode is how a container uses the path.
@@ -380,7 +380,7 @@ func (m *Mount) walk() (map[string]entry, error) {
 // ---- the host side ----
 
 func (m *Mount) docker(ctx context.Context, stdin io.Reader, stdout io.Writer, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, m.cfg.Docker, args...)
+	cmd := hostdocker.CommandContext(ctx, m.cfg.Docker, args...)
 	cmd.Stdin = stdin
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut

@@ -4,9 +4,10 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os/exec"
 	"sort"
 	"strings"
+
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 )
 
 // Offline builds (#2696). Google's builder installs each language runtime
@@ -158,7 +159,7 @@ func GoRuntimeDockerfile() string {
 
 // BuildGoRuntime builds GoRuntimeImage for the builder's platform.
 func BuildGoRuntime(ctx context.Context, out io.Writer) error {
-	cmd := exec.CommandContext(ctx, "docker", "build", "--platform", BuilderPlatform, "-t", GoRuntimeImage(), "-")
+	cmd := hostdocker.CommandContext(ctx, "docker", "build", "--platform", BuilderPlatform, "-t", GoRuntimeImage(), "-")
 	cmd.Stdin = strings.NewReader(GoRuntimeDockerfile())
 	cmd.Stdout, cmd.Stderr = out, out
 	if err := cmd.Run(); err != nil {

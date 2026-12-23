@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -21,6 +20,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/ipsec"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 )
@@ -1018,7 +1018,7 @@ ip -4 route show | sed -n 's/^\([0-9.\/]*\) proto [a-z]* .*nexthop.*/\1/p;s/^\([
   grep -qx "$cidr" /run/onprem/want || ip route del "$cidr" 2>/dev/null
 done
 `)
-	cmd := exec.CommandContext(ctx, "docker", "exec", "-i", name, "sh", "-s")
+	cmd := hostdocker.CommandContext(ctx, "docker", "exec", "-i", name, "sh", "-s")
 	cmd.Stdin = strings.NewReader(script.String())
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("the router's routes: %w: %s", err, vmTail(string(out), 3))

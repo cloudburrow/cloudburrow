@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -27,6 +26,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/embedding"
 	"github.com/cloudburrow/cloudburrow/internal/hfmodels"
 	"github.com/cloudburrow/cloudburrow/internal/hostai"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/imagedetect"
 	"github.com/cloudburrow/cloudburrow/internal/imagelabel"
 	"github.com/cloudburrow/cloudburrow/internal/localai"
@@ -413,7 +413,7 @@ func printLocalAI(w io.Writer, srv *vertexai.Server, cfg config.Config) {
 
 // dockerRun runs a docker command; replaced in tests.
 var dockerRun = func(args ...string) (string, error) {
-	out, err := exec.Command("docker", args...).CombinedOutput()
+	out, err := hostdocker.Command("docker", args...).CombinedOutput()
 	return string(out), err
 }
 

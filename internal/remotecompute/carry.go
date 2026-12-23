@@ -24,6 +24,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/procpipe"
 )
 
@@ -306,7 +307,7 @@ func (c *Carry) cmd(ctx context.Context, side DockerEndpoint, args ...string) *e
 	if bin == "" {
 		bin = "docker"
 	}
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd := hostdocker.CommandContext(ctx, bin, args...)
 	env := make([]string, 0, len(os.Environ())+1)
 	for _, e := range os.Environ() {
 		if side.Host != "" && (strings.HasPrefix(e, "DOCKER_HOST=") || strings.HasPrefix(e, "DOCKER_CONTEXT=")) {
@@ -317,7 +318,7 @@ func (c *Carry) cmd(ctx context.Context, side DockerEndpoint, args ...string) *e
 	if side.Host != "" {
 		env = append(env, "DOCKER_HOST="+side.Host)
 	}
-	cmd.Env = env
+	cmd.Env = hostdocker.Env(env)
 	cmd.WaitDelay = 10 * time.Second
 	return cmd
 }

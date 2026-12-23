@@ -18,6 +18,7 @@ import (
 	"time"
 
 	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 )
 
 // Cloud Build's arbitrary steps (#1382), run as Google's build worker runs
@@ -41,7 +42,7 @@ var stepNetwork struct {
 }
 
 func (b *localImageBuilder) dockerOut(ctx context.Context, args ...string) (string, error) {
-	out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
+	out, err := hostdocker.CommandContext(ctx, "docker", args...).CombinedOutput()
 	if err != nil {
 		return string(out), fmt.Errorf("docker %s: %v: %s", args[0], err, strings.TrimSpace(string(out)))
 	}
@@ -171,7 +172,7 @@ func (w *hostWorkspace) RunStep(ctx context.Context, spec runadapter.StepSpec) e
 	name := w.prefix + "-step-" + strconv.Itoa(spec.Index)
 	if _, err := w.b.dockerOut(ctx, "image", "inspect", "--format", "{{.Id}}", spec.Image); err != nil {
 		fmt.Fprintf(spec.Log, "Pulling image: %s\n", spec.Image)
-		pull := exec.CommandContext(ctx, "docker", "pull", spec.Image)
+		pull := hostdocker.CommandContext(ctx, "docker", "pull", spec.Image)
 		pull.Stdout, pull.Stderr = spec.Log, spec.Log
 		if err := pull.Run(); err != nil {
 			return fmt.Errorf("failed to pull image %s: %v", spec.Image, err)
@@ -206,12 +207,12 @@ func (w *hostWorkspace) RunStep(ctx context.Context, spec runadapter.StepSpec) e
 		args = append(args, "--entrypoint", spec.Entrypoint)
 	}
 	args = append(append(args, spec.Image), spec.Args...)
-	create := exec.CommandContext(ctx, "docker", args...)
-	create.Env = secretEnv
+	create := hostdocker.CommandContext(ctx, "docker", args...)
+	create.Env = hostdocker.Env(secretEnv)
 	if out, err := create.CombinedOutput(); err != nil {
 		return fmt.Errorf("docker create: %v: %s", err, strings.TrimSpace(string(out)))
 	}
-	defer exec.Command("docker", "rm", "-f", "-v", name).Run()
+	defer hostdocker.Command("docker", "rm", "-f", "-v", name).Run()
 	if spec.Script != "" {
 		if err := copyScript(ctx, name, spec.Script); err != nil {
 			return fmt.Errorf("write the step's script: %w", err)
@@ -219,7 +220,7 @@ func (w *hostWorkspace) RunStep(ctx context.Context, spec runadapter.StepSpec) e
 	}
 	// docker start -a ends with the container's exit; a cancelled build or
 	// timed-out step kills the container, which the CLI alone would not.
-	start := exec.Command("docker", "start", "-a", name)
+	start := hostdocker.Command("docker", "start", "-a", name)
 	start.Stdout, start.Stderr = spec.Log, spec.Log
 	if err := start.Start(); err != nil {
 		return err
@@ -230,7 +231,7 @@ func (w *hostWorkspace) RunStep(ctx context.Context, spec runadapter.StepSpec) e
 	select {
 	case err = <-waited:
 	case <-ctx.Done():
-		_ = exec.Command("docker", "kill", name).Run()
+		_ = hostdocker.Command("docker", "kill", name).Run()
 		<-waited
 		return ctx.Err()
 	}
@@ -255,7 +256,7 @@ func (w *hostWorkspace) RunStep(ctx context.Context, spec runadapter.StepSpec) e
 // Archive implements runadapter.BuildWorkspace: /workspace as a gzipped
 // tarball rooted at /workspace.
 func (w *hostWorkspace) Archive(ctx context.Context) (io.ReadCloser, error) {
-	cmd := exec.CommandContext(ctx, "docker", "cp", w.holder+":/workspace", "-")
+	cmd := hostdocker.CommandContext(ctx, "docker", "cp", w.holder+":/workspace", "-")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.StdoutPipe()
@@ -344,7 +345,7 @@ func copyScript(ctx context.Context, container, script string) error {
 	if err := tw.Close(); err != nil {
 		return err
 	}
-	cp := exec.CommandContext(ctx, "docker", "cp", "-", container+":/")
+	cp := hostdocker.CommandContext(ctx, "docker", "cp", "-", container+":/")
 	cp.Stdin = &buf
 	if out, err := cp.CombinedOutput(); err != nil {
 		return fmt.Errorf("docker cp: %v: %s", err, strings.TrimSpace(string(out)))

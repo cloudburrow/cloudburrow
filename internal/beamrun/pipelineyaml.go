@@ -29,13 +29,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 )
 
 const (
@@ -214,7 +214,7 @@ func (p *Provided) BuildPipelineYAMLLauncher(ctx context.Context) (string, error
 	}
 	args = append(args, tmp)
 	p.D.logf("dataflow: building the launcher image %s (DataflowTemplates %s)", PipelineYAMLContainer, TemplatesRelease)
-	if b, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
+	if b, err := hostdocker.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("build the %s launcher image: %v: %s", PipelineYAMLContainer, err, lastLines(string(b), 5))
 	}
 	if err := dockergc.Reference(ctx, p.D.docker, p.D.Instance, tag); err != nil {

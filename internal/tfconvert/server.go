@@ -10,13 +10,13 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/hostmount"
 )
 
@@ -232,7 +232,7 @@ func (d *Docker) ensure(ctx context.Context) error {
 func (d *Docker) buildImage() error {
 	ctx, cancel := context.WithTimeout(context.Background(), BuildTimeout)
 	defer cancel()
-	if exec.CommandContext(ctx, d.bin(), "image", "inspect", d.Image).Run() == nil {
+	if hostdocker.CommandContext(ctx, d.bin(), "image", "inspect", d.Image).Run() == nil {
 		return nil
 	}
 	if d.Context == nil {
@@ -244,7 +244,7 @@ func (d *Docker) buildImage() error {
 	}
 	d.logf("tensorflow converter: building %s (TensorFlow, once)", d.Image)
 	began := time.Now()
-	cmd := exec.CommandContext(ctx, d.bin(), "build", "-t", d.Image, "-")
+	cmd := hostdocker.CommandContext(ctx, d.bin(), "build", "-t", d.Image, "-")
 	cmd.Stdin = tarball
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
@@ -269,7 +269,7 @@ const Network = "cloudburrow-tfconvert"
 // instances may race to create it; the loser finds it made.
 func (d *Docker) EnsureNetwork(ctx context.Context) error {
 	internal := func() (bool, bool) {
-		out, err := exec.CommandContext(ctx, d.bin(), "network", "inspect", "--format", "{{.Internal}}", Network).Output()
+		out, err := hostdocker.CommandContext(ctx, d.bin(), "network", "inspect", "--format", "{{.Internal}}", Network).Output()
 		return err == nil, strings.TrimSpace(string(out)) == "true"
 	}
 	if ok, in := internal(); ok {
@@ -278,7 +278,7 @@ func (d *Docker) EnsureNetwork(ctx context.Context) error {
 		}
 		return nil
 	}
-	out, err := exec.CommandContext(ctx, d.bin(), "network", "create", "--internal", Network).CombinedOutput()
+	out, err := hostdocker.CommandContext(ctx, d.bin(), "network", "create", "--internal", Network).CombinedOutput()
 	if ok, in := internal(); ok && in {
 		return nil
 	}
@@ -317,7 +317,7 @@ func (d *Docker) Convert(ctx context.Context, dir string) ([]byte, error) {
 	defer output.Release()
 	args := []string{"run", "--rm", "--network", Network, "--read-only", "--tmpfs", "/tmp", "-e", "HOME=/tmp", "-e", "TF_CPP_MIN_LOG_LEVEL=2"}
 	args = append(append(args, model.Args()...), output.Args()...)
-	cmd := exec.CommandContext(ctx, d.bin(), append(args, d.Image, "convert")...)
+	cmd := hostdocker.CommandContext(ctx, d.bin(), append(args, d.Image, "convert")...)
 	var log bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &log, &log
 	runErr := cmd.Run()

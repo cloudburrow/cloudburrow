@@ -10,10 +10,11 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 )
 
 // Exporter writes the TensorFlow SavedModel of a BigQuery ML model to a
@@ -97,7 +98,7 @@ func (d *Docker) Export(ctx context.Context, spec []byte, dir string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, d.bin(), "run", "--rm", "--network", "none", "--read-only", "--tmpfs", "/tmp",
+	cmd := hostdocker.CommandContext(ctx, d.bin(), "run", "--rm", "--network", "none", "--read-only", "--tmpfs", "/tmp",
 		"-e", "HOME=/tmp", "-e", "TF_CPP_MIN_LOG_LEVEL=2",
 		"-v", in+":/spec:ro", "-v", out+":/out", d.Image, "export")
 	var log bytes.Buffer

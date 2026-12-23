@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 )
@@ -845,7 +846,7 @@ func (c *Cluster) Submit(ctx context.Context, job Job) (Result, error) {
 	if run, err = d.remoteArgs(ctx, run); err != nil {
 		return Result{}, &Unavailable{Msg: err.Error()}
 	}
-	cmd := exec.CommandContext(ctx, "docker", run...)
+	cmd := hostdocker.CommandContext(ctx, "docker", run...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return Result{}, err

@@ -39,6 +39,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
 	"github.com/cloudburrow/cloudburrow/internal/dockerload"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 )
 
 // Flex is one Flex Template launch.
@@ -486,7 +487,7 @@ func (d *Docker) LaunchFlex(ctx context.Context, f Flex) error {
 		defer cancel()
 		_, _ = d.docker(c, "rm", "-f", "-v", launch)
 	}()
-	out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
+	out, err := hostdocker.CommandContext(ctx, "docker", args...).CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("the template's program %s exited: %v: %s", program, err, launcherCause(string(out)))
 	}
@@ -573,7 +574,7 @@ func (d *Docker) flexCredentials(ctx context.Context, local string, env map[stri
 	args := []string{"run", "--rm", "--network", "none", "--label", label, "-v", dir + ":/cb", "--entrypoint", "javac",
 		JavaImages[providedJava], "-nowarn", "--release", "11", "-d", "/cb/cbcred", "-cp", strings.Join(jcp, ":"),
 		"/cb/java/CbCredentialFactory.java"}
-	if out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
+	if out, err := hostdocker.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
 		return fmt.Errorf("compile the launcher's credentials against the template's classpath: %v: %s", err, lastLines(string(out), 3))
 	}
 	return os.RemoveAll(filepath.Join(dir, "cp"))
@@ -587,7 +588,7 @@ func (d *Docker) providedCredentials(ctx context.Context, build, dir, label stri
 	}
 	args := []string{"run", "--rm", "--network", "none", "--label", label, "-v", dir + ":/cb", "-v", build + ":/t:ro", "--entrypoint", "javac",
 		JavaImages[providedJava], "-nowarn", "-d", "/cb/cbcred", "-cp", "/t/classes:/t/deps/*", "/cb/java/CbCredentialFactory.java"}
-	if out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
+	if out, err := hostdocker.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
 		return fmt.Errorf("compile the launcher's credentials against the template's classpath: %v: %s", err, lastLines(string(out), 3))
 	}
 	return nil

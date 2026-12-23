@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 )
 
 // A new SSH tunnel's Service is forwarded once every node's kube-proxy has
@@ -37,7 +38,7 @@ type dmsNodeRunner func(ctx context.Context, name string, args ...string) (strin
 
 // dmsNodeRun is dmsNodeRunner with os/exec.
 func dmsNodeRun(ctx context.Context, name string, args ...string) (string, error) {
-	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
+	out, err := hostdocker.CommandContext(ctx, name, args...).CombinedOutput()
 	if err != nil {
 		return string(out), fmt.Errorf("%s: %w: %s", name, err, strings.TrimSpace(string(out)))
 	}

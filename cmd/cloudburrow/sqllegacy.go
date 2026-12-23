@@ -9,10 +9,10 @@ package main
 
 import (
 	"context"
-	"os/exec"
 	"strings"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
 )
 
@@ -31,7 +31,7 @@ func (p *sqlProvisioner) LegacyUnrunnable(version string) string {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 		node := p.cfg.ClusterName() + "-control-plane"
-		out, err := exec.CommandContext(ctx, "docker", "exec", node, "sh", "-c", legacyProbe).Output()
+		out, err := hostdocker.CommandContext(ctx, "docker", "exec", node, "sh", "-c", legacyProbe).Output()
 		if err != nil {
 			p.legacyWhy = "the cluster's node, " + node + ", could not be asked whether it runs linux/amd64 binaries: " + err.Error()
 			return

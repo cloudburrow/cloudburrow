@@ -39,7 +39,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -47,6 +46,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/httpfetch"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 )
@@ -305,7 +305,7 @@ func (p *Provided) buildJobBuilder(ctx context.Context, classes, dir string) (sd
 		"-v", src + ":/src:ro", "-v", filepath.Join(dir, "packages") + ":/pkg:ro", "-v", tmp + ":/out",
 		"--entrypoint", "sh", PythonImages[LauncherImage], "-c", script}
 	p.D.logf("dataflow: building job_builder_util_transforms (DataflowTemplates %s) from its source", TemplatesRelease)
-	if b, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
+	if b, err := hostdocker.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
 		return "", "", fmt.Errorf("build job_builder_util_transforms: %v: %s", err, lastLines(string(b), 5))
 	}
 	if globOne(tmp, "*.tar.gz") == "" || globOne(tmp, "*.whl") == "" {
@@ -460,7 +460,7 @@ func (p *Provided) buildYAMLImage(ctx context.Context, classes, dir string, pack
 	}
 	args = append(args, tmp)
 	p.D.logf("dataflow: building the launcher image of %s (DataflowTemplates %s)", YAMLTemplateName, TemplatesRelease)
-	if b, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
+	if b, err := hostdocker.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("build the %s launcher image: %v: %s", YAMLTemplateName, err, lastLines(string(b), 5))
 	}
 	if err := dockergc.Reference(ctx, p.D.docker, p.D.Instance, tag); err != nil {

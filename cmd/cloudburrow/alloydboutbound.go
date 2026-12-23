@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"os/exec"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
 )
 
@@ -110,7 +110,7 @@ func (e *alloyDBEngine) egress(ctx context.Context) alloyDBEgress {
 		inspect := e.inspectKindNetwork
 		if inspect == nil {
 			inspect = func(ctx context.Context) (string, error) {
-				out, err := exec.CommandContext(ctx, "docker", "network", "inspect", "kind",
+				out, err := hostdocker.CommandContext(ctx, "docker", "network", "inspect", "kind",
 					"--format", "{{range .IPAM.Config}}{{.Subnet}} {{.Gateway}} {{end}}").Output()
 				return string(out), err
 			}

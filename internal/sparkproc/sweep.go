@@ -4,6 +4,8 @@ import (
 	"context"
 	"os/exec"
 	"strings"
+
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 )
 
 // InstanceLabel labels every container and network the runner makes
@@ -13,7 +15,7 @@ const InstanceLabel = "io.cloudburrow.instance"
 
 // hostDocker runs docker on this machine and answers its output.
 func hostDocker(ctx context.Context, args ...string) (string, error) {
-	out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
+	out, err := hostdocker.CommandContext(ctx, "docker", args...).CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }
 
@@ -35,19 +37,19 @@ func RemoveInstance(ctx context.Context, instance string) (containers, networks 
 	}
 	filter := "label=" + InstanceLabel + "=" + instance
 	run := func(args ...string) string {
-		out, err := exec.CommandContext(ctx, "docker", args...).Output()
+		out, err := hostdocker.CommandContext(ctx, "docker", args...).Output()
 		if err != nil {
 			return ""
 		}
 		return string(out)
 	}
 	for _, id := range strings.Fields(run("ps", "-aq", "--filter", filter)) {
-		if err := exec.CommandContext(ctx, "docker", "rm", "-f", "-v", id).Run(); err == nil {
+		if err := hostdocker.CommandContext(ctx, "docker", "rm", "-f", "-v", id).Run(); err == nil {
 			containers = append(containers, id)
 		}
 	}
 	for _, id := range strings.Fields(run("network", "ls", "-q", "--filter", filter)) {
-		if err := exec.CommandContext(ctx, "docker", "network", "rm", id).Run(); err == nil {
+		if err := hostdocker.CommandContext(ctx, "docker", "network", "rm", id).Run(); err == nil {
 			networks = append(networks, id)
 		}
 	}
