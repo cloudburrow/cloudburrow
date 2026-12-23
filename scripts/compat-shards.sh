@@ -277,7 +277,13 @@ COMPAT_GKE_UPGRADE_TESTS="^Test($(echo "$COMPAT_GKE_UPGRADE_TEST_NAMES" | tr -s 
 # Cloud Interconnect VLAN attachments to such a site.
 # A VM guest's curl of storage.googleapis.com by name through the shared
 # Google API relay (#2689) boots a VM too.
-COMPAT_COMPUTE_VM_TEST_NAMES="ComputeRegionalDisksThroughTheGoClient ComputeVMsThroughTheGoClient
+# Cloud Workstations (#3374) run here too (computevms 12 to 14 parts for
+# their 1,080 s of estimates): its workstations are pods of
+# the machine type's vCPUs and memory with Google's 9 GB Code OSS image,
+# on the instance's Compute Engine networks, with gcloud and Terraform.
+COMPAT_COMPUTE_VM_TEST_NAMES="WorkstationsResources WorkstationsRuntime WorkstationsStartWithoutCapacity
+  GcloudWorkstations TerraformWorkstations
+  ComputeRegionalDisksThroughTheGoClient ComputeVMsThroughTheGoClient
   ComputeLabelsSchedulingAndExternalIPsThroughTheGoClient ComputeRollingUpdatesThroughTheGoClient2139
   TerraformComputeInstance ComputeRegionalGroupsThroughTheGoClient GcloudComputeInstances
   ComputeOpsAgentWritesLogsAndMetrics ComputeAutoscalerScalesOnRealCPU
@@ -1125,7 +1131,7 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # row, so its part planned it at nothing. With the rows raised to those
 # times, 27 parts plan up to 370 s; 28 plan at most 361 s, within the 365,
 # but for TestCloudSQLPasswordAuthentication's part (379 s, alone).
-COMPAT_SHARD_PARTS="storage:13 served:30 gke:39 gkeupgrade:8 computevms:12 vpcvms:21 run:31 crossservice:38 scale:9 emulators:14 memorystore:22 sql:48 sqlreplicas:28 alloydb:24 alloydbmetrics:8 acceptance:1 iam:3 localai:13 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
+COMPAT_SHARD_PARTS="storage:13 served:30 gke:39 gkeupgrade:8 computevms:14 vpcvms:21 run:31 crossservice:38 scale:9 emulators:14 memorystore:22 sql:48 sqlreplicas:28 alloydb:24 alloydbmetrics:8 acceptance:1 iam:3 localai:13 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
 # COMPAT_PART_SECONDS: the most seconds of tests (compat_part_seconds) a
 # part may plan, unless one test alone plans more (it cannot be split):
 # 480 s, which with a median setup (about 110 s) and `up` (about 60 s)
@@ -1911,6 +1917,9 @@ compat_shard() {
         # shard: it skipped in this one, which served no Cloud Storage.
         SERVICES+=,storage
         TEST_VARS+=,VM_STORAGE
+        # Cloud Workstations (#3374): its API, gateway and CA.
+        SERVICES+=,workstations
+        TEST_VARS+=,WORKSTATIONS,WORKSTATIONS_CA
         # Compute Engine's encrypted disks across stop and up (#2572):
         # three running VMs with Cloud KMS and customer-supplied disks,
         # one restarted and two terminated as host events, and the

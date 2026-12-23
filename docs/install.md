@@ -223,6 +223,15 @@ Pub/Sub, 20+ pods — uses about **1.5 GiB** of memory and requests roughly **2.
 own guidance for a local install is 3 CPU / 3 GB, which this is consistent with. Give Docker
 at least 4 CPU and 6 GB.
 
+**Cloud Workstations need their machine type's resources** (#3374). With `--services
+workstations`, each running workstation reserves its configuration's machine type in full: an
+`e2-standard-4` (the default) takes 4 CPUs (pinned cores) and 16 GB from Docker, beside the
+stack's own, and an `e2-standard-8` 8 CPUs and 32 GB. A start the host cannot supply fails as
+Google's does when a zone has no capacity (`ZONE_RESOURCE_POOL_EXHAUSTED`); it never runs with
+less. The default image, Google's predefined Code OSS, is about 9 GB (linux/amd64; an Apple
+silicon Mac runs it through Docker's Rosetta emulation), pulled once and imported into the
+instance's nodes, so give Docker the disk for two copies.
+
 `cloudburrow doctor` checks all of this for you — see [Before the first run](#before-the-first-run).
 
 ## Container engines

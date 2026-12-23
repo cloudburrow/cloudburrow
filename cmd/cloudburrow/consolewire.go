@@ -1070,6 +1070,7 @@ var serviceTitles = map[config.Service]string{
 	config.ServiceAppHub:           "App Hub",
 	config.ServiceDataMigration:    "Database Migration Service",
 	config.ServiceDatastream:       "Datastream",
+	config.ServiceWorkstations:     "Cloud Workstations",
 	config.ServiceManagedKafka:     "Managed Service for Apache Kafka",
 	config.ServiceAlloyDB:          "AlloyDB",
 	config.ServiceFilestore:        "Filestore",

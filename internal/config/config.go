@@ -186,6 +186,13 @@ const (
 	// SQL, AlloyDB or any server the host reaches, and write Cloud Storage
 	// files and BigQuery tables.
 	ServiceDatastream Service = "datastream"
+	// ServiceWorkstations is Cloud Workstations
+	// (workstations.googleapis.com v1, #3374), served in the CLI process
+	// on its own port; each running workstation is a pod of its
+	// configuration's container image in the instance's cluster, given its
+	// machine type's vCPUs and memory, and its hosts are served by the
+	// gateway on WorkstationsGateway.
+	ServiceWorkstations Service = "workstations"
 )
 
 // AllServices lists the default services in a stable order, so startup
@@ -198,7 +205,7 @@ func AllServices() []Service {
 
 // OptionalServices lists the opt-in services, in a stable order.
 func OptionalServices() []Service {
-	return []Service{ServiceFirestore, ServiceDatastore, ServiceBigtable, ServiceSpanner, ServiceCloudSQL, ServiceBigQuery, ServiceMemorystore, ServiceCloudSQLMySQL, ServiceScheduler, ServiceLogging, ServiceKMS, ServiceBackupDR, ServicePrivateCA, ServiceGKE, ServiceMonitoring, ServiceCompute, ServiceWorkflows, ServiceParameterManager, ServiceDataform, ServiceAppHub, ServiceTrace, ServiceDataproc, ServiceAlloyDB, ServiceFilestore, ServiceDataflow, ServiceDataMigration, ServiceManagedKafka, ServiceDatastream}
+	return []Service{ServiceFirestore, ServiceDatastore, ServiceBigtable, ServiceSpanner, ServiceCloudSQL, ServiceBigQuery, ServiceMemorystore, ServiceCloudSQLMySQL, ServiceScheduler, ServiceLogging, ServiceKMS, ServiceBackupDR, ServicePrivateCA, ServiceGKE, ServiceMonitoring, ServiceCompute, ServiceWorkflows, ServiceParameterManager, ServiceDataform, ServiceAppHub, ServiceTrace, ServiceDataproc, ServiceAlloyDB, ServiceFilestore, ServiceDataflow, ServiceDataMigration, ServiceManagedKafka, ServiceDatastream, ServiceWorkstations}
 }
 
 // KnownServices lists every selectable service.
@@ -259,7 +266,7 @@ func (s Service) Persistence() Persistence {
 		// Key material is in Kubernetes Secrets, like Secret Manager's
 		// payloads, which the cluster keeps.
 		return PersistenceVolume
-	case ServiceStorage, ServiceTasks, ServiceSecrets, ServiceScheduler, ServiceBackupDR, ServicePrivateCA, ServiceGKE, ServiceMonitoring, ServiceCompute, ServiceWorkflows, ServiceParameterManager, ServiceDataform, ServiceAppHub, ServiceTrace, ServiceDataproc, ServiceAlloyDB, ServiceFilestore, ServiceDataflow, ServiceDataMigration, ServiceManagedKafka, ServiceDatastream:
+	case ServiceStorage, ServiceTasks, ServiceSecrets, ServiceScheduler, ServiceBackupDR, ServicePrivateCA, ServiceGKE, ServiceMonitoring, ServiceCompute, ServiceWorkflows, ServiceParameterManager, ServiceDataform, ServiceAppHub, ServiceTrace, ServiceDataproc, ServiceAlloyDB, ServiceFilestore, ServiceDataflow, ServiceDataMigration, ServiceManagedKafka, ServiceDatastream, ServiceWorkstations:
 		return PersistenceVolume
 	case ServiceRun:
 		// Workload definitions live in the Kubernetes API, which the cluster
@@ -498,6 +505,11 @@ type Endpoints struct {
 	// Datastream is the host port of Datastream (datastream.googleapis.com
 	// v1, #3040): gRPC and JSON on one port.
 	Datastream int `json:"datastream"`
+	// Workstations is the host port of Cloud Workstations
+	// (workstations.googleapis.com v1, #3374): gRPC and JSON, and its
+	// workstations' hosts (WORKSTATION.cluster-HASH.cloudworkstations.localhost),
+	// TLS or plain HTTP, on one port.
+	Workstations int `json:"workstations"`
 	// ManagedKafka is the host port of Managed Service for Apache Kafka's
 	// API (managedkafka.googleapis.com v1, #2358): gRPC and JSON on one
 	// port.
@@ -614,6 +626,7 @@ func (e *Endpoints) fields() []endpointField {
 		{"alloydb", &e.AlloyDB},
 		{"datamigration", &e.DataMigration},
 		{"datastream", &e.Datastream},
+		{"workstations", &e.Workstations},
 		{"managedkafka", &e.ManagedKafka},
 		{"managedkafka-broker", &e.ManagedKafkaBroker},
 		{"managedkafka-mtls", &e.ManagedKafkaMTLS},
@@ -773,6 +786,8 @@ func (e Endpoints) OptionalPort(s Service) int {
 		return e.DataMigration
 	case ServiceDatastream:
 		return e.Datastream
+	case ServiceWorkstations:
+		return e.Workstations
 	case ServiceManagedKafka:
 		return e.ManagedKafka
 	default:
@@ -1320,6 +1335,9 @@ func Default() Config {
 			// Datastream (#3040): 9081 is Data Lineage's on an open
 			// branch, so 9082.
 			Datastream: 9082,
+			// Cloud Workstations (#3374): 9083 is free on main and every
+			// open branch (2026-12-23).
+			Workstations: 9083,
 			// Cloud DNS's DNS server (#2350): 9077 is free on main and on
 			// every open branch (2026-11-30).
 			CloudDNS: 9077,

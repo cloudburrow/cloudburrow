@@ -3608,3 +3608,12 @@ sql	c	TestCloudSQLMySQL97Vector3027	109
 sql	c	TestCloudSQLMySQL97VectorUpgrade3027	108
 sql	c	TestCloudSQLMySQL97_2829	110
 sql	c	TestConsoleCloudSQLMySQLReadWriteEditor	2
+# #3374 (2026-12-23, estimates until a CI run measures them): Cloud Workstations on the
+# demo instance (Docker Desktop arm64, the Code OSS image already imported): resources 1 s,
+# runtime 56 s, the capacity refusal 89 s (its first start imports the 9 GB image), gcloud and
+# Terraform; doubled and the image's pull and import on a cold runner (about 240 s) added to the
+# first.
+computevms	c	TestWorkstationsStartWithoutCapacity	420
+computevms	c	TestWorkstationsRuntime	240
+computevms	c	TestGcloudWorkstations	300
+computevms	c	TestTerraformWorkstations	120

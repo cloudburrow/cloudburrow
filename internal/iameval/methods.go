@@ -176,6 +176,8 @@ var Services = map[string]*Service{
 	"google.cloud.clouddms.v1.DataMigrationService":             DataMigration,
 	// Datastream (#3040).
 	"google.cloud.datastream.v1.Datastream": Datastream,
+	// Cloud Workstations (#3374).
+	"google.cloud.workstations.v1.Workstations": Workstations,
 	// Managed Service for Apache Kafka (#2358 round 6).
 	"google.cloud.managedkafka.v1.ManagedKafka":                         ManagedKafka,
 	"google.cloud.managedkafka.v1.ManagedKafkaConnect":                  ManagedKafka,

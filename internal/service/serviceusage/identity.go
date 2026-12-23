@@ -133,6 +133,10 @@ var serviceAgents = map[string]string{
 	// service-NUMBER@gcp-sa-datastream; https://docs.cloud.google.com/iam/docs/service-agents
 	// (read 2026-12-16).
 	"datastream.googleapis.com": "gcp-sa-datastream.iam.gserviceaccount.com",
+	// Cloud Workstations Service Agent (#3374), primary,
+	// service-NUMBER@gcp-sa-workstations; https://docs.cloud.google.com/workstations/docs/service-accounts
+	// (read 2026-12-23).
+	"workstations.googleapis.com": "gcp-sa-workstations.iam.gserviceaccount.com",
 	// Cloud Tasks Service Account.
 	"cloudtasks.googleapis.com": "gcp-sa-cloudtasks.iam.gserviceaccount.com",
 	// BigQuery Data Transfer Service Agent (#1948); https://cloud.google.com/iam/docs/service-agents
