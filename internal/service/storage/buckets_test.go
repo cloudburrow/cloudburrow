@@ -26,7 +26,7 @@ var (
 // sdk serves a fresh server and returns the official Go client pointed at it.
 func sdk(t *testing.T) (*gcs.Client, *httptest.Server) {
 	t.Helper()
-	s, err := NewServer(Options{})
+	s, err := NewServer(Options{Credentials: testCredentials(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

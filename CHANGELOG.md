@@ -46,6 +46,18 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Security: every other method whose answer is a credential now needs authentication too (#3386),
+  with the same check as Secret Manager's payloads (#3385). **These tokenless calls are now 401
+  `UNAUTHENTICATED`** (`CREDENTIALS_MISSING`), over gRPC and JSON, and so is a token the instance did
+  not issue: IAM `serviceAccounts.keys.create` (`privateKeyData`) and a SCIM tenant's
+  `tokens.create`; API Keys `keys.create`, `operations.get` of a create and `keys.getKeyString`;
+  Cloud Storage `hmacKeys.create`; Cloud SQL Admin `sslCerts.insert`; Memorystore for Redis
+  `instances.getAuthString`; Cloud Workstations `generateAccessToken`; Firestore `userCreds.create`
+  and `userCreds.resetPassword`; and GKE `clusters.get`/`clusters.list` when the answer carries a
+  client key or password (`issueClientCertificate`). There is no switch to turn it off. The official
+  clients after `eval "$(cloudburrow env)"`, gcloud through `gcloud-setup`, `cloudburrow terraform`
+  and the console keep working; a client built with no credentials must send the metadata server's
+  token for these calls. See [credentials.md](docs/credentials.md#credential-material-needs-a-credential-3386).
 - Security: Secret Manager no longer serves a secret's payload without authentication, and secrets
   are encrypted at rest in the cluster (#3385). `AccessSecretVersion` (gRPC, and `GET …:access`
   over JSON, global and regional) and Parameter Manager's `RenderParameterVersion` now require a

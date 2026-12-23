@@ -19,7 +19,8 @@ func eventServer(t *testing.T) (*admin.Recorder, *admin.API, string) {
 	rec := admin.NewRecorder(100, time.Now)
 	api := admin.NewAPI(rec)
 	api.Faults().Interpose("storage")
-	srv, err := gcsbuiltin.NewServer(gcsbuiltin.Options{Observe: storageEvents(rec, nil), Faults: storageFaults{api.Faults()}})
+	srv, err := gcsbuiltin.NewServer(gcsbuiltin.Options{Observe: storageEvents(rec, nil), Faults: storageFaults{api.Faults()},
+		Credentials: storageHost(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +81,8 @@ func TestStorageEventsRedactUploadIDs(t *testing.T) {
 	resp, _ := send(t, "POST", base+"/upload/storage/v1/b/redact/o?uploadType=resumable&name=r", "{}", nil)
 	id := resp.Header.Get("X-GUploader-UploadID")
 	send(t, "PUT", resp.Header.Get("Location"), "0123456789", map[string]string{"Content-Range": "bytes 0-9/10"})
-	_, body := send(t, "POST", base+"/storage/v1/projects/p/hmacKeys?serviceAccountEmail=a@p.iam.gserviceaccount.com", "", nil)
+	_, body := send(t, "POST", base+"/storage/v1/projects/p/hmacKeys?serviceAccountEmail=a@p.iam.gserviceaccount.com", "",
+		map[string]string{"Authorization": "Bearer " + storageHostBearer})
 	var k struct {
 		Secret string `json:"secret"`
 	}

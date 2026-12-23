@@ -244,7 +244,7 @@ func TestManagedKafkaAclsAndAuth(t *testing.T) {
 	t.Run("service account key", func(t *testing.T) {
 		h := h.For(t)
 		ia := iamAdmin(t, h)
-		key, err := ia.CreateServiceAccountKey(ctx, &adminpb.CreateServiceAccountKeyRequest{Name: "projects/" + project + "/serviceAccounts/" + alice})
+		key, err := ia.CreateServiceAccountKey(authed(t, h, ctx), &adminpb.CreateServiceAccountKeyRequest{Name: "projects/" + project + "/serviceAccounts/" + alice})
 		if err != nil {
 			t.Fatalf("CreateServiceAccountKey: %v", err)
 		}

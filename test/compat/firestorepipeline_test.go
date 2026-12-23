@@ -176,7 +176,7 @@ func TestFirestoreAdminUserCreds(t *testing.T) {
 	ctx := h.Context()
 	db := enterpriseDatabase(t, h, "creds-ent")
 
-	uc, err := c.CreateUserCreds(ctx, &adminpb.CreateUserCredsRequest{Parent: db, UserCredsId: "app-user", UserCreds: &adminpb.UserCreds{}})
+	uc, err := c.CreateUserCreds(authed(t, h, ctx), &adminpb.CreateUserCredsRequest{Parent: db, UserCredsId: "app-user", UserCreds: &adminpb.UserCreds{}})
 	if err != nil {
 		t.Fatalf("CreateUserCreds: %v", err)
 	}
@@ -184,10 +184,10 @@ func TestFirestoreAdminUserCreds(t *testing.T) {
 		uc.CreateTime == nil || !strings.HasPrefix(uc.GetResourceIdentity().GetPrincipal(), "principal://firestore.googleapis.com/") {
 		t.Errorf("created = %v", uc)
 	}
-	if _, err := c.CreateUserCreds(ctx, &adminpb.CreateUserCredsRequest{Parent: db, UserCredsId: "app-user", UserCreds: &adminpb.UserCreds{}}); status.Code(err) != codes.AlreadyExists {
+	if _, err := c.CreateUserCreds(authed(t, h, ctx), &adminpb.CreateUserCredsRequest{Parent: db, UserCredsId: "app-user", UserCreds: &adminpb.UserCreds{}}); status.Code(err) != codes.AlreadyExists {
 		t.Errorf("creating it again: %v, want ALREADY_EXISTS", err)
 	}
-	if _, err := c.CreateUserCreds(ctx, &adminpb.CreateUserCredsRequest{Parent: db, UserCredsId: "Bad_ID", UserCreds: &adminpb.UserCreds{}}); status.Code(err) != codes.InvalidArgument {
+	if _, err := c.CreateUserCreds(authed(t, h, ctx), &adminpb.CreateUserCredsRequest{Parent: db, UserCredsId: "Bad_ID", UserCreds: &adminpb.UserCreds{}}); status.Code(err) != codes.InvalidArgument {
 		t.Errorf("an invalid ID: %v, want INVALID_ARGUMENT", err)
 	}
 	got, err := c.GetUserCreds(ctx, &adminpb.GetUserCredsRequest{Name: uc.Name})
@@ -204,7 +204,7 @@ func TestFirestoreAdminUserCreds(t *testing.T) {
 	if e, err := c.EnableUserCreds(ctx, &adminpb.EnableUserCredsRequest{Name: uc.Name}); err != nil || e.State != adminpb.UserCreds_ENABLED {
 		t.Errorf("EnableUserCreds = %v, %v", e, err)
 	}
-	r, err := c.ResetUserPassword(ctx, &adminpb.ResetUserPasswordRequest{Name: uc.Name})
+	r, err := c.ResetUserPassword(authed(t, h, ctx), &adminpb.ResetUserPasswordRequest{Name: uc.Name})
 	if err != nil || r.SecurePassword == "" || r.SecurePassword == uc.SecurePassword {
 		t.Errorf("ResetUserPassword: %v; want a new password", err)
 	}

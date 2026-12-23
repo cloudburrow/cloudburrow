@@ -154,8 +154,16 @@ func moduleCallsIAMCredentials(dir string) bool {
 // secret's payload (#3385): a secret version, which the provider reads back
 // with AccessSecretVersion, global or regional, the version access data
 // sources, and a rendered Parameter Manager version, which carries the
-// payloads of the secrets it references.
-var payloadReaders = regexp.MustCompile(`(?m)^\s*(resource|data)\s+"google_(secret_manager_(regional_)?secret_version(_access)?|parameter_manager_(regional_)?parameter_version_render)"`)
+// payloads of the secrets it references. With them are the resources whose
+// create or read answers other credential material, which needs a
+// credential this instance issued too (#3386): a service account key
+// (privateKeyData), an API key (getKeyString), an HMAC key (secret), a
+// Cloud SQL client certificate (its private key), a Memorystore for Redis
+// instance (getAuthString, when AUTH is on), a GKE cluster (its client
+// certificate's key, when one is issued) and a Firestore user's
+// credentials (its generated password).
+var payloadReaders = regexp.MustCompile(`(?m)^\s*(resource|data)\s+"google_(secret_manager_(regional_)?secret_version(_access)?|parameter_manager_(regional_)?parameter_version_render|` +
+	`service_account_key|apikeys_key|storage_hmac_key|sql_ssl_cert|redis_instance|container_cluster|firestore_user_creds)"`)
 
 // moduleReadsPayloads reports whether a .tf file in dir, or in a module
 // under it (a local module's directory, or one `init` fetched into

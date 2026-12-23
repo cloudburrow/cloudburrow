@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
@@ -27,6 +26,9 @@ import (
 // writes through the Admin API itself, so the page shows what the API and
 // gcloud and Terraform see.
 type cloudSQLInstancesProvider struct {
+	// token is the instance's own access token, which sslCerts.insert
+	// needs (#3386); nil sends none.
+	token func() string
 	// migrate is whether Database Migration Service is served (#2252):
 	// the Instances page then has Google's Migrate button.
 	migrate bool
@@ -60,7 +62,7 @@ const cloudSQLInstancesNote = "Each created instance is a server of its own, fro
 
 func (p cloudSQLInstancesProvider) api(ctx context.Context) (*sqladminapi.Service, error) {
 	return sqladminapi.NewService(ctx, option.WithEndpoint("http://"+p.endpoint+"/"), option.WithoutAuthentication(),
-		option.WithHTTPClient(http.DefaultClient))
+		option.WithHTTPClient(consoleHTTPClient(p.token)))
 }
 
 func (p cloudSQLInstancesProvider) List(ctx context.Context, project string) (console.Listing, error) {

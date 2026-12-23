@@ -25,7 +25,7 @@ func mongoDatabase(t *testing.T, h *Harness, id string) (*mongo.Database, string
 	h.Endpoint(EnvResourceManager)
 	admin := firestoreAdmin(t, h)
 	dbName := enterpriseDatabase(t, h, id)
-	uc, err := admin.CreateUserCreds(h.Context(), &adminpb.CreateUserCredsRequest{Parent: dbName, UserCredsId: "app-user", UserCreds: &adminpb.UserCreds{}})
+	uc, err := admin.CreateUserCreds(authed(t, h, h.Context()), &adminpb.CreateUserCredsRequest{Parent: dbName, UserCredsId: "app-user", UserCreds: &adminpb.UserCreds{}})
 	if err != nil {
 		t.Fatalf("CreateUserCreds: %v", err)
 	}

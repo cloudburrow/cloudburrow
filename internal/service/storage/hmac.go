@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/iamcheck"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
 )
 
@@ -92,6 +93,12 @@ func putHMACKey(tx Tx, k hmacKey) error {
 
 func (s *Server) hmacKeysCreate(w http.ResponseWriter, r *http.Request) {
 	project := pathVar(r, jsonPrefix, 1)
+	// The answer carries the key's secret, so it needs a credential this
+	// instance issued, as Secret Manager's payloads do (#3385, #3386).
+	if err := s.credentialFor(r, "storage.hmacKeys.create", target{project: project}); err != nil {
+		writeError(w, err)
+		return
+	}
 	email := r.URL.Query().Get("serviceAccountEmail")
 	if email == "" {
 		writeError(w, required("serviceAccountEmail"))
@@ -148,6 +155,29 @@ func (s *Server) hmacKeysGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeResponse(w, r, http.StatusOK, s.hmacJSON(r, k))
+}
+
+// credentialFor is nil when r carries a bearer credential the host issued,
+// else Cloud Storage's 401: Anonymous caller without one, Invalid
+// Credentials for one the host does not accept (#3386). There is no
+// setting that turns it off; with no host to ask, every caller is refused.
+func (s *Server) credentialFor(r *http.Request, permission string, t target) error {
+	bearer := iamcheck.Bearer(r.Header.Get("Authorization"))
+	if bearer == "" && r.Header.Get("Authorization") == "" {
+		// The access_token system parameter is a bearer credential too
+		// (https://docs.cloud.google.com/apis/docs/system-parameters).
+		bearer = strings.TrimSpace(r.URL.Query().Get("access_token"))
+		if bearer == "" {
+			bearer = strings.TrimSpace(r.URL.Query().Get("oauth_token"))
+		}
+	}
+	switch {
+	case bearer == "" && r.Header.Get("Authorization") == "":
+		return iamDenied("", permission, t)
+	case bearer == "" || !s.credentials.Accepts(r.Context(), bearer):
+		return unauthenticated()
+	}
+	return nil
 }
 
 // hmacKeysUpdate changes a key's state between ACTIVE and INACTIVE; an etag

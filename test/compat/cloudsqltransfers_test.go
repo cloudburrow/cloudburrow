@@ -291,7 +291,7 @@ func TestSQLAdminSSLCerts(t *testing.T) {
 		return c
 	}
 	ca := parse(cs.ServerCaCert.Cert)
-	res, err := svc.SslCerts.Insert(p, inst, &sqladmin.SslCertsInsertRequest{CommonName: "xfer-app"}).Do()
+	res, err := withBearer(t, h, svc.SslCerts.Insert(p, inst, &sqladmin.SslCertsInsertRequest{CommonName: "xfer-app"})).Do()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func TestSQLAdminSSLCerts(t *testing.T) {
 	if res.ServerCaCert == nil || res.ServerCaCert.Cert != cs.ServerCaCert.Cert || !strings.Contains(res.ClientCert.CertPrivateKey, "PRIVATE KEY") {
 		t.Errorf("insert response: %+v", res)
 	}
-	_, err = svc.SslCerts.Insert(p, inst, &sqladmin.SslCertsInsertRequest{CommonName: "xfer-app"}).Do()
+	_, err = withBearer(t, h, svc.SslCerts.Insert(p, inst, &sqladmin.SslCertsInsertRequest{CommonName: "xfer-app"})).Do()
 	wantHTTP(t, "a second sslCerts.insert of the same name", err, http.StatusConflict)
 	fp := res.ClientCert.CertInfo.Sha1Fingerprint
 	if got, err := svc.SslCerts.Get(p, inst, fp).Do(); err != nil || got.CommonName != "xfer-app" || got.Sha1Fingerprint != fp {
@@ -317,7 +317,7 @@ func TestSQLAdminSSLCerts(t *testing.T) {
 	}
 	_, err = svc.SslCerts.Get(p, inst, fp).Do()
 	wantHTTP(t, "sslCerts.get after delete", err, http.StatusNotFound)
-	if _, err := svc.SslCerts.Insert(p, inst, &sqladmin.SslCertsInsertRequest{CommonName: "xfer-reset"}).Do(); err != nil {
+	if _, err := withBearer(t, h, svc.SslCerts.Insert(p, inst, &sqladmin.SslCertsInsertRequest{CommonName: "xfer-reset"})).Do(); err != nil {
 		t.Fatal(err)
 	}
 	if op, err := svc.Instances.ResetSslConfig(p, inst).Do(); err != nil {

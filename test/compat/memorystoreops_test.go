@@ -128,7 +128,7 @@ func TestMemorystoreLocationsOperationsMaintenance(t *testing.T) {
 	if err := anon2.Set(ctx, "k", "v", 0).Err(); err == nil || !strings.Contains(err.Error(), "NOAUTH") {
 		t.Errorf("SET without AUTH after auth_enabled true = %v, want NOAUTH", err)
 	}
-	if auth, err := c.GetInstanceAuthString(ctx, &redispb.GetInstanceAuthStringRequest{Name: inst.GetName()}); err != nil || auth.GetAuthString() == "" {
+	if auth, err := c.GetInstanceAuthString(authed(t, h, ctx), &redispb.GetInstanceAuthStringRequest{Name: inst.GetName()}); err != nil || auth.GetAuthString() == "" {
 		t.Errorf("GetInstanceAuthString = %v, %v", auth, err)
 	}
 

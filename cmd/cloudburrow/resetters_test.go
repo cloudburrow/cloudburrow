@@ -307,7 +307,7 @@ func TestAKMSResetClearsIamPolicies(t *testing.T) {
 // must clear, in two projects.
 func builtinFixture(t *testing.T) (*httptest.Server, func(method, path, body string) (int, string)) {
 	t.Helper()
-	srv, err := gcsbuiltin.NewServer(gcsbuiltin.Options{Publisher: discardPublisher{}})
+	srv, err := gcsbuiltin.NewServer(gcsbuiltin.Options{Publisher: discardPublisher{}, Credentials: storageHost(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,6 +316,7 @@ func builtinFixture(t *testing.T) (*httptest.Server, func(method, path, body str
 	call := func(method, path, body string) (int, string) {
 		req, _ := http.NewRequest(method, h.URL+path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+storageHostBearer) // hmacKeys.create needs it (#3386)
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)

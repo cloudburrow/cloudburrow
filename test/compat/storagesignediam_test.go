@@ -86,7 +86,7 @@ func TestStorageSignedURLIAMServiceAccount(t *testing.T) {
 	}
 
 	// A user-managed key, from its downloaded key file.
-	key, err := adm.CreateServiceAccountKey(ctx, &adminpb.CreateServiceAccountKeyRequest{Name: target.GetName()})
+	key, err := adm.CreateServiceAccountKey(authed(t, h, ctx), &adminpb.CreateServiceAccountKeyRequest{Name: target.GetName()})
 	if err != nil {
 		t.Fatalf("CreateServiceAccountKey: %v", err)
 	}

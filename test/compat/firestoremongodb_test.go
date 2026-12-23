@@ -91,7 +91,7 @@ func TestFirestoreMongoDB(t *testing.T) {
 	ctx := h.Context()
 	admin := firestoreAdmin(t, h)
 	dbName := enterpriseDatabase(t, h, "mongo-ent")
-	uc, err := admin.CreateUserCreds(ctx, &adminpb.CreateUserCredsRequest{Parent: dbName, UserCredsId: "app-user", UserCreds: &adminpb.UserCreds{}})
+	uc, err := admin.CreateUserCreds(authed(t, h, ctx), &adminpb.CreateUserCredsRequest{Parent: dbName, UserCredsId: "app-user", UserCreds: &adminpb.UserCreds{}})
 	if err != nil {
 		t.Fatalf("CreateUserCreds: %v", err)
 	}
@@ -315,7 +315,7 @@ func TestFirestoreMongoDB(t *testing.T) {
 	if _, err := admin.EnableUserCreds(ctx, &adminpb.EnableUserCredsRequest{Name: uc.Name}); err != nil {
 		t.Fatalf("EnableUserCreds: %v", err)
 	}
-	reset, err := admin.ResetUserPassword(ctx, &adminpb.ResetUserPasswordRequest{Name: uc.Name})
+	reset, err := admin.ResetUserPassword(authed(t, h, ctx), &adminpb.ResetUserPasswordRequest{Name: uc.Name})
 	if err != nil {
 		t.Fatalf("ResetUserPassword: %v", err)
 	}

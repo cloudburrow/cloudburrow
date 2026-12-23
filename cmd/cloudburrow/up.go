@@ -425,10 +425,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		secretsSvc.pubsub = func() *netfwd.Forwarder { return forwarderFor(forwarders, "pubsub") }
 		// Payloads are served only to a credential this instance issued
 		// (#3385).
-		secretsSvc.bearer = func(tok string) bool {
-			_, ok := creds.BearerAccount(tok, time.Now())
-			return ok
-		}
+		secretsSvc.bearer = instanceBearer(creds)
 	}
 	secretsSvc.register(coord)
 	kmsSvc := newKMSService(cfg)
@@ -503,10 +500,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if parameterManagerSvc != nil {
 		parameterManagerSvc.secrets = secretsSvc
 		// Rendering answers secret payloads (#3385).
-		parameterManagerSvc.bearer = func(tok string) bool {
-			_, ok := creds.BearerAccount(tok, time.Now())
-			return ok
-		}
+		parameterManagerSvc.bearer = instanceBearer(creds)
 	}
 	// The request quotas (#2063): Google's documented per-minute limits,
 	// those the configuration sets, and the admin API's overrides.
@@ -1475,6 +1469,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	rmSrv.Observe(callEvents(recorder, requestMetrics, "resourcemanager"),
 		requestEvents(recorder, requestMetrics, "resourcemanager"))
 	rmSrv.ServerOptions(tracing.ServerOptions()...)
+	// A service account key's private key needs a credential this
+	// instance issued, checked ahead of everything else (#3386).
+	rmSrv.Interpose(guardMethods(instanceBearer(creds), "iam.googleapis.com", iamKeyMethods))
 	rmSrv.Interpose(grpctransport.LogInterceptor(logger, "resourcemanager"))
 	rmSrv.Interpose(faults.Interceptor("resourcemanager"))
 	// Fault rules (#2113) reach the servers in the cluster, whose fronts
@@ -1512,6 +1509,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// internal/iamcheck), through cloudburrow-host, so every decision is
 	// this evaluator's.
 	rmSrv.HandleJSON(func(r *http.Request) bool { return r.URL.Path == iamcheck.Path }, http.HandlerFunc(iamEnforcer.ServeCheck))
+	// They ask here, whatever --iam-enforcement, whether this instance
+	// issued a bearer credential: Cloud Storage's HMAC keys and
+	// Firestore's user credentials answer secrets only to one (#3386).
+	rmSrv.HandleJSON(func(r *http.Request) bool { return r.URL.Path == iamcheck.CredentialPath },
+		iamcheck.CredentialHandler(instanceBearer(creds)))
 	// Pub/Sub's front asks for push subscriptions' OIDC tokens here
 	// (#2341), with the key `up` gave it.
 	rmSrv.HandleJSON(func(r *http.Request) bool { return r.URL.Path == pubsubfront.PushTokenPath },
@@ -1582,6 +1584,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}, func() *resourcemanager.Registry { return projects })
 	useIAMEnforcement12Identity(iamEnforcer, rmSrv, func() *resourcemanager.Registry { return projects })
 	useIAMEnforcementWorkforce(iamEnforcer, rmSrv)
+	// Outside IAM enforcement's wrappers: a caller is authenticated first
+	// (#3386).
+	rmSrv.WrapJSON(func(next http.Handler) http.Handler {
+		return guardJSON(instanceBearer(creds), "iam.googleapis.com", iamKeyRoutes, next)
+	})
 	coord.Register(rmSrv)
 	// A build's serviceAccount names an IAM account of this registry (#1854).
 	runadapter.UseServiceAccounts(func(name string) (string, bool, bool) {
@@ -2051,6 +2058,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	consoleSrv := buildConsole(consoleDeps{
 		cfg: cfg, iam: iamEnforcer, notebooks: notebooks, assetOut: assetOut, coord: coord, cluster: clusterComp, localAI: localAISrv, localModels: localModels,
+		token:    func() string { return creds.MintAccessTokenFor(creds.Email, metadata.TokenTTL) },
 		hfModels: hfModels, garden: garden,
 		projects: projects,
 		tasks:    tasksSvc, secrets: secretsSvc, forwarders: forwarders,
@@ -2672,6 +2680,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 				Advance: localAISrv.AdvanceClock}})
 		}
 	}
+	// Credential material needs a credential this instance issued
+	// (#3386): installed after IAM enforcement and the enablement gate,
+	// so each guard is the outermost, before anything starts.
+	credentialGuarded{apiKeys: apiKeysSrv, memorystore: memorystoreAdminSvc, workstations: workstationsSvc,
+		gke: gkeSvc, sqlAdmin: sqlAdminSrv}.use(instanceBearer(creds))
 	// Last: ready hooks run once everything above has started, and shutdown
 	// hooks run first, before anything they use is stopped.
 	if seedPlan != nil {

@@ -241,7 +241,7 @@ where the source credential is the fixture and every call stays on loopback.
 |---|---|
 | **Access tokens** | Opaque `cbl_…` strings, as they are opaque on Google. Deliberately **not** JWTs: making one look verifiable invites someone to try to verify it. The instance keeps each one's SHA-256, with the account it was minted for and its expiry, in `issued-tokens.json` beside the key, so Memorystore's IAM auth can check a client's token (#1614), and Secret Manager can check the caller of a payload read (#3385, below). |
 | **ID tokens** | Real RS256 JWTs, signed with the instance's own key and verifiable against `/certs`. They will **not** verify against Google's public certificates, because Google did not issue them. |
-| **Validation** | None, except a secret's payload (#3385, below), IAM enforcement when it is on, and the IAM sign-in paths of Cloud SQL and Memorystore. Elsewhere CloudBurrow never checks a token, an assertion, a signature or an expiry. The token endpoint checks only that an assertion was *sent*, so a client silently sending none finds out. |
+| **Validation** | None, except a secret's payload (#3385, below), the credential material listed below (#3386), IAM enforcement when it is on, and the IAM sign-in paths of Cloud SQL and Memorystore. Elsewhere CloudBurrow never checks a token, an assertion, a signature or an expiry. The token endpoint checks only that an assertion was *sent*, so a client silently sending none finds out. |
 | **Authorization** | None by default: no scopes enforcement, and every caller can do everything. With `up --iam-enforcement=on` (#1879) the mapped methods check the account a minted token names against the stored allow policies ([compatibility.md](compatibility.md#iam-enforcement)); the ADC fixture's account and a request with no token are the project owner. |
 
 ## A secret's payload needs a credential (#3385)
@@ -289,6 +289,48 @@ that was never given credentials.
 `up` now encrypts with `secretbox` under `etcd-encryption-key` in the state directory (32 random
 bytes, `0600`). An instance from an earlier release has its Secrets rewritten encrypted on its next
 `up`. Anyone who can use the cluster's API still reads them decrypted, as on any Kubernetes.
+
+## Credential material needs a credential (#3386)
+
+The same rule, the same check and the same 401 apply to every other method whose answer is itself a
+credential. Each is served only to a caller presenting a bearer credential this instance issued, over
+gRPC and JSON alike; there is no setting that turns it off, and the service's other methods still
+serve any caller:
+
+| API | Method | What it answers |
+|---|---|---|
+| IAM | `projects.serviceAccounts.keys.create` (`CreateServiceAccountKey`) | the key's `privateKeyData` |
+| IAM | a workforce pool SCIM tenant's `tokens.create` | the token's `securityToken` |
+| API Keys | `keys.create`, `operations.get` of a create, `keys.getKeyString` | the key string |
+| Cloud Storage | `projects.hmacKeys.create` | the HMAC key's `secret` |
+| Cloud SQL Admin | `sslCerts.insert` (v1 and v1beta4) | the client certificate's `certPrivateKey` |
+| Memorystore for Redis | `instances.getAuthString` (v1 and v1beta1) | the AUTH string |
+| Cloud Workstations | `workstations.generateAccessToken` | an access token to the workstation |
+| Firestore | `userCreds.create`, `userCreds.resetPassword` | the user's `securePassword` |
+| GKE | `clusters.get`, `clusters.list`, **only** when an answer carries a client key or password (a cluster made with `issueClientCertificate`) | the cluster's admin client key |
+
+Cloud Storage and Firestore are served in the cluster; they ask the host whether it issued the
+caller's credential (`/cloudburrow/v1/credentials:check` on the Resource Manager port), and refuse
+when they cannot ask. The check runs ahead of IAM enforcement, so with `--iam-enforcement=on` a
+tokenless caller is 401 here, not the owner.
+
+What keeps working: the official clients after `eval "$(cloudburrow env)"`, gcloud through
+`gcloud-setup`, `cloudburrow terraform` (which signs in when a module declares
+`google_service_account_key`, `google_apikeys_key`, `google_storage_hmac_key`, `google_sql_ssl_cert`,
+`google_redis_instance`, `google_container_cluster` or `google_firestore_user_creds`), and the
+console. A client built with no credentials must send the metadata server's token for these calls.
+
+Not changed, because nothing they answer is a secret: `keys.get` and `keys.list` (no private key),
+Cloud SQL and AlloyDB users (passwords are input only and never answered), AlloyDB's
+`generateClientCertificate` and Cloud SQL's `generateEphemeralCert` (the caller sends its public key),
+and Cloud KMS, which never answers key material (`Decrypt`, `AsymmetricSign` and the others are
+operations with the key, not the key).
+
+**At rest.** A service account's private keys, API key strings and a Redis instance's AUTH string are
+kept as JSON files of mode `0600` inside the instance's state directory (itself `0700`), not
+encrypted; an HMAC key's secret is kept by the Storage server in the cluster; a Firestore user's
+password is kept only as its SCRAM verifier; a workstation's tokens are kept in memory only. As with
+the ADC key, **a process running as the same macOS user can read them**.
 
 ## Host Docker credentials are never used
 

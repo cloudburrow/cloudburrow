@@ -102,7 +102,7 @@ func TestMemorystoreCreateConnectUpdateDelete(t *testing.T) {
 		t.Errorf("ListInstances does not list %s", name)
 	}
 
-	auth, err := c.GetInstanceAuthString(ctx, &redispb.GetInstanceAuthStringRequest{Name: name})
+	auth, err := c.GetInstanceAuthString(authed(t, h, ctx), &redispb.GetInstanceAuthStringRequest{Name: name})
 	if err != nil || auth.GetAuthString() == "" {
 		t.Fatalf("GetInstanceAuthString = %v, %v", auth, err)
 	}
@@ -250,7 +250,7 @@ func createdAcrossRestart(t *testing.T, id string, pc *redispb.PersistenceConfig
 		}
 		time.Sleep(time.Second)
 	}
-	auth, err := c.GetInstanceAuthString(ctx, &redispb.GetInstanceAuthStringRequest{Name: name})
+	auth, err := c.GetInstanceAuthString(authed(t, h, ctx), &redispb.GetInstanceAuthStringRequest{Name: name})
 	if err != nil {
 		t.Fatal(err)
 	}

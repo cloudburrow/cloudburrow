@@ -4977,6 +4977,7 @@
         "method": "google.iam.admin.v1.IAM/CreateServiceAccountKey",
         "status": "Verified",
         "tests": [
+          "test/compat/credentialauth3386_test.go:101 TestServiceAccountKeyNeedsCredential",
           "test/compat/iamenforcementterraform_test.go:31 TestIAMEnforcementTerraform",
           "test/compat/iamserviceaccounts1747_test.go:256 TestIAMServiceAccountKeys",
           "test/compat/orgpolicy1890_test.go:269 TestOrgPolicyEnforcementIAM",
@@ -11425,6 +11426,7 @@
         "method": "google.cloud.redis.v1.CloudRedis/GetInstanceAuthString",
         "status": "Verified",
         "tests": [
+          "test/compat/credentialauth3386_test.go:232 TestRedisAuthStringNeedsCredential",
           "test/compat/gcloudredis_test.go:24 TestGcloudRedis",
           "test/compat/memorystoreadmin_test.go:40 TestMemorystoreAdminDescribesTheServer",
           "test/compat/memorystorecreate_test.go:197 TestMemorystoreCreatedAcrossRestart",
@@ -13628,6 +13630,7 @@
         "method": "storage.projects.hmacKeys.create",
         "status": "Verified",
         "tests": [
+          "test/compat/credentialauth3386_test.go:192 TestHMACSecretNeedsCredential",
           "test/compat/gcloudstorage_test.go:262 TestGcloudStorageHMAC",
           "test/compat/storagehmac_test.go:33 TestStorageHMACKeyLifecycle",
           "test/compat/storagehmac_test.go:69 TestStorageHMACKeyLimit",
@@ -14227,6 +14230,7 @@
         "method": "google.firestore.admin.v1.FirestoreAdmin/CreateUserCreds",
         "status": "Verified",
         "tests": [
+          "test/compat/credentialauth3386_test.go:274 TestFirestoreUserPasswordNeedsCredential",
           "test/compat/firestorepipeline_test.go:173 TestFirestoreAdminUserCreds",
           "test/compat/terraform_served1578_test.go:828 TestTerraformFirestoreUserCreds"
         ]
@@ -14418,6 +14422,7 @@
         "method": "google.firestore.admin.v1.FirestoreAdmin/ResetUserPassword",
         "status": "Verified",
         "tests": [
+          "test/compat/credentialauth3386_test.go:274 TestFirestoreUserPasswordNeedsCredential",
           "test/compat/firestorepipeline_test.go:173 TestFirestoreAdminUserCreds"
         ]
       },
@@ -19118,6 +19123,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudsqltransfers_test.go:272 TestSQLAdminSSLCerts",
+          "test/compat/credentialauth3386_test.go:212 TestSSLCertKeyNeedsCredential",
           "test/compat/terraform_batch4_test.go:38 TestTerraformSQLSSLCertAndReplica"
         ]
       },
@@ -19354,7 +19360,8 @@
         "method": "apikeys.operations.get",
         "status": "Verified",
         "tests": [
-          "test/compat/apikeys_test.go:42 TestAPIKeysLifecycle"
+          "test/compat/apikeys_test.go:42 TestAPIKeysLifecycle",
+          "test/compat/credentialauth3386_test.go:151 TestAPIKeyStringNeedsCredential"
         ]
       },
       {
@@ -19363,7 +19370,8 @@
         "tests": [
           "test/compat/apikeyenforce_test.go:79 TestAPIKeysEnforced",
           "test/compat/apikeys_test.go:156 TestGcloudServicesAPIKeys",
-          "test/compat/apikeys_test.go:42 TestAPIKeysLifecycle"
+          "test/compat/apikeys_test.go:42 TestAPIKeysLifecycle",
+          "test/compat/credentialauth3386_test.go:151 TestAPIKeyStringNeedsCredential"
         ]
       },
       {
@@ -19388,7 +19396,8 @@
         "tests": [
           "test/compat/apikeyenforce_test.go:79 TestAPIKeysEnforced",
           "test/compat/apikeys_test.go:156 TestGcloudServicesAPIKeys",
-          "test/compat/apikeys_test.go:42 TestAPIKeysLifecycle"
+          "test/compat/apikeys_test.go:42 TestAPIKeysLifecycle",
+          "test/compat/credentialauth3386_test.go:151 TestAPIKeyStringNeedsCredential"
         ]
       },
       {
@@ -33656,6 +33665,7 @@
         "method": "google.cloud.workstations.v1.Workstations/GenerateAccessToken",
         "status": "Verified",
         "tests": [
+          "test/compat/credentialauth3386_test.go:252 TestWorkstationTokenNeedsCredential",
           "test/compat/workstations3374_test.go:575 TestWorkstationsRuntime",
           "test/compat/workstations3374_test.go:770 TestGcloudWorkstations"
         ]
@@ -37226,7 +37236,7 @@
         "method": "google.container.v1.ClusterManager/CancelOperation",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:140 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkerollback_test.go:128 TestGKERollbackNodePoolUpgrade"
         ]
       },
@@ -37266,8 +37276,8 @@
         "method": "google.container.v1.ClusterManager/CreateCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:324 TestGcloudContainerClusters",
+          "test/compat/gke_test.go:140 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:327 TestGcloudContainerClusters",
           "test/compat/gkecontrolplane2365_test.go:588 TestGKEAutopilotPrivateServiceConnectOnTheVPC2365",
           "test/compat/gkecontrolplanecli2365_test.go:108 TestTerraformContainerAuthorizedNetworks2365",
           "test/compat/gkecontrolplanecli2365_test.go:200 TestGKEDualStackIPv6AllRule2365",
@@ -37300,7 +37310,7 @@
         "method": "google.container.v1.ClusterManager/CreateNodePool",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:140 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkekubelet_test.go:64 TestGKENodeKubeletConfig",
           "test/compat/gkemaxpods2575_test.go:251 TestTerraformContainerMaxPodsPerNode2575",
           "test/compat/gkemaxpods2575_test.go:34 TestGKEMaxPodsPerNode2575",
@@ -37315,8 +37325,8 @@
         "method": "google.container.v1.ClusterManager/DeleteCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:324 TestGcloudContainerClusters",
+          "test/compat/gke_test.go:140 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:327 TestGcloudContainerClusters",
           "test/compat/gkecontrolplanecli2365_test.go:108 TestTerraformContainerAuthorizedNetworks2365",
           "test/compat/gkecontrolplanecli2365_test.go:32 TestGcloudContainerAuthorizedNetworksAndGlobalAccess2365",
           "test/compat/gkefirewall2365b_test.go:51 TestGKEAutomaticFirewallRulesAndLogging2365",
@@ -37335,7 +37345,7 @@
         "method": "google.container.v1.ClusterManager/DeleteNodePool",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:140 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkemaxpods2575_test.go:251 TestTerraformContainerMaxPodsPerNode2575",
           "test/compat/gkepodranges2665_test.go:258 TestTerraformContainerAdditionalPodRanges2665",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
@@ -37361,8 +37371,8 @@
         "method": "google.container.v1.ClusterManager/GetCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:324 TestGcloudContainerClusters",
+          "test/compat/gke_test.go:140 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:327 TestGcloudContainerClusters",
           "test/compat/gkecontrolplanecli2365_test.go:108 TestTerraformContainerAuthorizedNetworks2365",
           "test/compat/gkecontrolplanecli2365_test.go:32 TestGcloudContainerAuthorizedNetworksAndGlobalAccess2365",
           "test/compat/gkeeventqueue2542_test.go:40 TestGKEEventWriteQueueOutage2542",
@@ -37392,7 +37402,7 @@
         "method": "google.container.v1.ClusterManager/GetNodePool",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:140 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkemaxpods2575_test.go:251 TestTerraformContainerMaxPodsPerNode2575",
           "test/compat/gkemaxpods2575_test.go:34 TestGKEMaxPodsPerNode2575",
           "test/compat/gkepodranges2665_test.go:258 TestTerraformContainerAdditionalPodRanges2665",
@@ -37404,8 +37414,8 @@
         "method": "google.container.v1.ClusterManager/GetOperation",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:324 TestGcloudContainerClusters",
+          "test/compat/gke_test.go:140 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:327 TestGcloudContainerClusters",
           "test/compat/gkerepairranges_2499_test.go:64 TestGKEDualStackNodeAutoRepairKeepsItsRanges2499",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
@@ -37414,7 +37424,7 @@
         "method": "google.container.v1.ClusterManager/GetServerConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:140 TestGKEClustersNodePoolsAndOperations",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -37422,22 +37432,22 @@
         "method": "google.container.v1.ClusterManager/ListClusters",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:324 TestGcloudContainerClusters"
+          "test/compat/gke_test.go:140 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:327 TestGcloudContainerClusters"
         ]
       },
       {
         "method": "google.container.v1.ClusterManager/ListNodePools",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations"
+          "test/compat/gke_test.go:140 TestGKEClustersNodePoolsAndOperations"
         ]
       },
       {
         "method": "google.container.v1.ClusterManager/ListOperations",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:140 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkerepairranges_2499_test.go:64 TestGKEDualStackNodeAutoRepairKeepsItsRanges2499"
         ]
       },
@@ -37468,7 +37478,7 @@
         "method": "google.container.v1.ClusterManager/SetLabels",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:140 TestGKEClustersNodePoolsAndOperations",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -37547,7 +37557,7 @@
         "method": "google.container.v1.ClusterManager/SetNodePoolSize",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:140 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkeipv6lifecycle_2495_test.go:42 TestGKEDualStackNodeLifecycle2495",
           "test/compat/gkezones_test.go:59 TestGKENodeZones",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
@@ -37566,7 +37576,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dns2350g_test.go:69 TestGKECloudDNSVPCScope2350",
-          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:140 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkecontrolplane2365_test.go:273 TestGKEPrivateControlPlaneOnTheVPC2365",
           "test/compat/gkecontrolplanecli2365_test.go:108 TestTerraformContainerAuthorizedNetworks2365",
           "test/compat/gkecontrolplanecli2365_test.go:32 TestGcloudContainerAuthorizedNetworksAndGlobalAccess2365",
@@ -37586,7 +37596,7 @@
         "method": "google.container.v1.ClusterManager/UpdateNodePool",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:137 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:140 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkebluegreen_test.go:87 TestGKEBlueGreenCompleteNodePoolUpgrade",
           "test/compat/gkekubelet_test.go:64 TestGKENodeKubeletConfig",
           "test/compat/gkezones_test.go:205 TestGKENodeLabelsAndTaints"
