@@ -97,8 +97,9 @@ func (o *operations) DeleteOperation(_ context.Context, req *longrunningpb.Delet
 }
 
 // CancelOperation marks a running operation's requested_cancellation; a
-// start that is cancelled stops its workstation (UNVERIFIED: Google does
-// not say which of its operations stop).
+// start that is cancelled stops its workstation
+// (UNVERIFIED, re-read 2026-12-23: https://docs.cloud.google.com/workstations/docs/reference/rest/v1 does not say
+// which of its operations stop).
 func (o *operations) CancelOperation(_ context.Context, req *longrunningpb.CancelOperationRequest) (*emptypb.Empty, error) {
 	o.s.mu.Lock()
 	defer o.s.mu.Unlock()

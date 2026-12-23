@@ -228,7 +228,8 @@ var (
 	// numbers, and hyphens", starting with a letter and ending with a
 	// letter or number, at most 63 characters (an RFC 1035 label: it is the
 	// first label of the workstation's host). The reference states no rule
-	// (UNVERIFIED).
+	// (UNVERIFIED, re-read 2026-12-23: https://docs.cloud.google.com/workstations/docs/reference/rest/v1 and
+	// https://docs.cloud.google.com/workstations/docs/create-configuration).
 	idRE = regexp.MustCompile(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
 )
 
@@ -386,7 +387,10 @@ func statusOf(err error) *spb.Status {
 // or try again later.", ZONE_RESOURCE_POOL_EXHAUSTED), which a workstation's
 // start meets when Compute Engine is out of its machine type (Cloud
 // Workstations' known issues). The status code a workstation's operation
-// carries is UNVERIFIED: UNAVAILABLE, as the error is transient.
+// carries is UNVERIFIED (re-read 2026-12-23:
+// https://docs.cloud.google.com/compute/docs/troubleshooting/troubleshooting-resource-availability
+// names the Compute Engine error, not the workstation operation's code):
+// UNAVAILABLE, as the error is transient.
 func stockout(project, zone string, short *ShortageError) error {
 	e := &apierror.Error{Code: codes.Unavailable, Reason: "ZONE_RESOURCE_POOL_EXHAUSTED",
 		Message: "The zone 'projects/" + project + "/zones/" + zone + "' does not have enough resources available to fulfill the request.  Try a different zone, or try again later."}

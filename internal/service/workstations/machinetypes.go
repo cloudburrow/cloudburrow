@@ -124,5 +124,6 @@ func MachineTypes() []MachineType {
 // the console's default, and the documented default of a boost
 // configuration's machine_type ("Defaults to e2-standard-4", the REST
 // reference's BoostConfig). The REST reference names no default for
-// host.gce_instance.machine_type itself (UNVERIFIED).
+// host.gce_instance.machine_type itself (UNVERIFIED, re-read 2026-12-23:
+// https://docs.cloud.google.com/workstations/docs/reference/rest/v1/projects.locations.workstationClusters.workstationConfigs).
 const DefaultMachineType = "e2-standard-4"

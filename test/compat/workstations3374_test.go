@@ -134,7 +134,7 @@ func wsWantCode(t *testing.T, what string, err error, code codes.Code) {
 //
 // covers: google.cloud.workstations.v1.Workstations/CreateWorkstationCluster, google.cloud.workstations.v1.Workstations/GetWorkstationCluster, google.cloud.workstations.v1.Workstations/ListWorkstationClusters, google.cloud.workstations.v1.Workstations/UpdateWorkstationCluster, google.cloud.workstations.v1.Workstations/DeleteWorkstationCluster, google.cloud.workstations.v1.Workstations/CreateWorkstationConfig, google.cloud.workstations.v1.Workstations/GetWorkstationConfig, google.cloud.workstations.v1.Workstations/ListWorkstationConfigs, google.cloud.workstations.v1.Workstations/ListUsableWorkstationConfigs, google.cloud.workstations.v1.Workstations/UpdateWorkstationConfig, google.cloud.workstations.v1.Workstations/DeleteWorkstationConfig, google.cloud.workstations.v1.Workstations/CreateWorkstation, google.cloud.workstations.v1.Workstations/GetWorkstation, google.cloud.workstations.v1.Workstations/ListWorkstations, google.cloud.workstations.v1.Workstations/ListUsableWorkstations, google.cloud.workstations.v1.Workstations/UpdateWorkstation, google.cloud.workstations.v1.Workstations/DeleteWorkstation, google.iam.v1.IAMPolicy/SetIamPolicy, google.iam.v1.IAMPolicy/GetIamPolicy, google.iam.v1.IAMPolicy/TestIamPermissions
 // unverified: google.cloud.workstations.v1.Workstations/CreateWorkstationConfig INVALID_ARGUMENT: the wording of an unknown machine type's and a small disk's refusals
-// Docs read 2026-12-23, which name the rules but not the messages: https://docs.cloud.google.com/workstations/docs/reference/rest/v1/projects.locations.workstationClusters.workstationConfigs.
+// Docs re-read 2026-12-23, still unanswered (they name the rules but not the messages): https://docs.cloud.google.com/workstations/docs/reference/rest/v1/projects.locations.workstationClusters.workstationConfigs.
 func TestWorkstationsResources(t *testing.T) {
 	h := New(t)
 	c := wsClient(t, h)
@@ -571,7 +571,7 @@ func wsMachine(t *testing.T, ctx context.Context, c *workstations.Client, cl *ws
 //
 // covers: google.cloud.workstations.v1.Workstations/StartWorkstation, google.cloud.workstations.v1.Workstations/StopWorkstation, google.cloud.workstations.v1.Workstations/GenerateAccessToken
 // unverified: google.cloud.workstations.v1.Workstations/StartWorkstation UNAVAILABLE: Google documents a zone without capacity for the machine type (ZONE_RESOURCE_POOL_EXHAUSTED) but not the code Cloud Workstations' operation reports it with
-// Docs read 2026-12-23: https://docs.cloud.google.com/workstations/docs/troubleshooting, https://docs.cloud.google.com/compute/docs/troubleshooting/troubleshooting-resource-availability.
+// Docs re-read 2026-12-23, still unanswered: https://docs.cloud.google.com/compute/docs/troubleshooting/troubleshooting-resource-availability, https://docs.cloud.google.com/workstations/docs/reference/rest/v1.
 func TestWorkstationsRuntime(t *testing.T) {
 	h := New(t)
 	c := wsClient(t, h)

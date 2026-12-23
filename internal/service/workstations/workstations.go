@@ -102,7 +102,10 @@ func (s *Server) CreateWorkstation(_ context.Context, req *pb.CreateWorkstationR
 	}
 	// max_usable_workstations is enforced on the caller's workstations;
 	// CloudBurrow has one user, whose workstations are every one in the
-	// configuration. The error's wording is UNVERIFIED.
+	// configuration, as the reference says the limit is "Only enforced on
+	// CreateWorkstation API calls on the user issuing the API request". The
+	// error's wording is UNVERIFIED (re-read 2026-12-23:
+	// https://docs.cloud.google.com/workstations/docs/reference/rest/v1/projects.locations.workstationClusters.workstationConfigs).
 	if max := cfg.GetMaxUsableWorkstations(); max > 0 && int32(len(sortedKeys(s.workstations, req.GetParent()+"/workstations/"))) >= max {
 		return nil, failedPrecondition("You have reached the maximum number of usable workstations (%d) for workstation configuration %s", max, req.GetParent())
 	}

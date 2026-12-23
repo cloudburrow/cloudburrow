@@ -17,10 +17,16 @@ import (
 // read its configuration's and the project's too. listUsable is not
 // checked on its parent: Google answers the resources the caller holds
 // workstations.workstations.create (configurations) or .use (workstations)
-// on, and the instance answers all of them (UNVERIFIED filtering is open
-// work, #3374). The operations' permissions and the denial's wording are
-// UNVERIFIED: the newer APIs' "Permission 'P' denied on resource 'R' (or
-// it may not exist).".
+// on, and the instance answers all of them (UNVERIFIED, re-read 2026-12-23:
+// https://docs.cloud.google.com/workstations/docs/reference/rest/v1 states no
+// filter; the filtering is open work, #3375). GetOperation and
+// ListOperations take workstations.operations.get and .list, the two
+// operations permissions IAM lists (https://docs.cloud.google.com/iam/docs/roles-permissions/workstations,
+// read 2026-12-23). Delete and cancel take .delete and .cancel as the other
+// services' do; IAM lists neither (UNVERIFIED, re-read 2026-12-23:
+// https://docs.cloud.google.com/iam/docs/roles-permissions/workstations). The denial's wording is
+// UNVERIFIED (re-read 2026-12-23: https://docs.cloud.google.com/workstations/docs/reference/rest/v1 names none): the newer
+// APIs' "Permission 'P' denied on resource 'R' (or it may not exist).".
 var Workstations = &Service{
 	Name:              "workstations.googleapis.com",
 	PolicyCollections: []string{"workstationConfigs", "workstations"},

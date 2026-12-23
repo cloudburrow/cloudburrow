@@ -38,8 +38,9 @@ var pdTypes = map[string]bool{"pd-standard": true, "pd-balanced": true, "pd-ssd"
 // PredefinedImage is the Code OSS image of a location, as gcloud's
 // --container-predefined-image=codeoss names it
 // (googlecloudsdk/api_lib/workstations/configs.py IMAGE_URL_MAP): the image
-// a configuration that names none runs (UNVERIFIED: the reference states no
-// default; the console's is Code OSS).
+// a configuration that names none runs (UNVERIFIED, re-read 2026-12-23:
+// https://docs.cloud.google.com/workstations/docs/reference/rest/v1/projects.locations.workstationClusters.workstationConfigs
+// names no default image for container.image; the console's is Code OSS).
 func PredefinedImage(location string) string {
 	return location + "-docker.pkg.dev/cloud-workstations-images/predefined/code-oss:latest"
 }
