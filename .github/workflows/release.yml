@@ -91,6 +91,29 @@ jobs:
             sh scripts/require-ci-green.sh "${sha}"
           fi
           echo "sha=${sha}" >> "${GITHUB_OUTPUT}"
+      # A release requires the Upgrade test to have passed for its commit
+      # (#3373): v1.0.1 to v1.0.3 shipped while every nightly run failed.
+      # scheduled-release.yml runs it (upgrade.yml, called) before it pushes
+      # its tag and calls this only when it passed, so a called release
+      # (inputs.release_tag set) skips this step. A tag pushed by hand needs
+      # a passing upgrade.yml run of the commit, from every release of the
+      # default list, every part (scripts/require-upgrade-green.sh); a
+      # manual dispatch says whether it has one, as a warning. Not a job of
+      # its own, nor a called upgrade.yml skipped when called: a skipped job
+      # anywhere before verify would skip every job after it that has no
+      # status function in its if, publish and promote among them.
+      - name: Require a passing Upgrade test run for a tag pushed by hand
+        if: ${{ !inputs.release_tag }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.gate.outputs.sha }}
+        run: |
+          set -eu
+          if [ -n "${RELEASE_TAG}" ]; then
+            sh scripts/require-upgrade-green.sh "${SHA}"
+          elif ! UPGRADE_GREEN_LEVEL=warning sh scripts/require-upgrade-green.sh "${SHA}"; then
+            echo "::warning::a release of ${SHA} pushed as a tag would stop here: no passing Upgrade test run (#3373)"
+          fi
 
   # A release must not ship something the checks would have rejected: make
   # check (fmt-check, vet, the whole make test-race), go mod verify,

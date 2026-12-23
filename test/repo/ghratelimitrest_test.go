@@ -30,7 +30,7 @@ import (
 func ghRateFiles(t *testing.T) []string {
 	t.Helper()
 	files := networkBoundFiles(t)
-	for _, s := range []string{"spanner-emulator-fetch.sh", "osv-mirror.sh", "require-ci-green.sh", "scheduled-release.sh", "ci-job-durations.sh", "ci-job-trend.sh"} {
+	for _, s := range []string{"spanner-emulator-fetch.sh", "osv-mirror.sh", "require-ci-green.sh", "require-upgrade-green.sh", "scheduled-release.sh", "ci-job-durations.sh", "ci-job-trend.sh"} {
 		files = append(files, filepath.Join("..", "..", "scripts", s))
 	}
 	return files

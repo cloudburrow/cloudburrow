@@ -154,10 +154,11 @@ func restIsTokenDrop(s restWorkflowStep) bool {
 // restAPIMatrixAllowed: the matrix jobs outside every push's and pull
 // request's run whose few REST calls are allowed, and why.
 var restAPIMatrixAllowed = map[string]string{
-	// The upgrade nightly's few parts download an older release's archive
-	// and checksums (gh release download, through bounded.sh): a handful
-	// of calls a night, not a run's hundreds.
-	"upgrade.yml upgrade": "a nightly's few parts",
+	// The upgrade nightly's few parts (and a release's, which calls it,
+	// #3373) download an older release's archive and checksums (gh release
+	// download, through bounded.sh): a handful of calls a run, not a run's
+	// hundreds.
+	"upgrade.yml upgrade": "a nightly's, or a release's, few parts",
 	// The release's smoke parts read the release's formula while it is
 	// still a draft, which no plain download URL serves.
 	"release.yml smoke": "a draft release's asset",
