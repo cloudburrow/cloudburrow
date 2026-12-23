@@ -2,6 +2,7 @@ package compat
 
 import (
 	"fmt"
+	"net"
 	"strings"
 )
 
@@ -43,6 +44,28 @@ var (
 		envVar: "CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT", port: "5433", flag: "--alloydb-connector",
 	}
 )
+
+// redirect is where a connector's dial of addr goes when the listener has
+// moved to listener: addr's own host on the listener's port (#3379). The
+// connector dials the instance's address at the default port, and the
+// instance serves its connections at that address on the moved port: its
+// own loopback address on Linux (127.0.0.2 onwards, whose server
+// certificate names that address, not the shared listener's 127.0.0.1),
+// the listener's host where it has none (macOS without aliases). Sending
+// the whole dial to listener failed TLS verification on Linux ("certificate
+// is valid for 127.0.0.1, not 127.0.0.2"), so only the port moves. A dial
+// of another port is refused.
+func (c connectorListener) redirect(addr, listener string) (string, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || port != c.port {
+		return "", fmt.Errorf("the connector dialed %s, want port %s", addr, c.port)
+	}
+	_, lport, err := net.SplitHostPort(listener)
+	if err != nil || lport == "" {
+		return "", fmt.Errorf("the %s connectors' listener %q: want host:port", c.product, listener)
+	}
+	return net.JoinHostPort(host, lport), nil
+}
 
 // harnessVar is the harness's variable for the listener.
 func (c connectorListener) harnessVar() string { return "CLOUDBURROW_TEST_" + c.shardVar }

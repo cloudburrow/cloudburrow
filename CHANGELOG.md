@@ -44,6 +44,15 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   dropped. Registry pulls are anonymous. A test/repo test fails on any new direct `docker` or
   `kind` exec. docs/credentials.md says CloudBurrow never uses host Docker credentials.
 
+- CI: the AlloyDB compat and browser tests' connector redirect keeps the instance's own address
+  and moves only the port (#3379). With the connectors' listener moved, the official Go
+  connector's dial of the instance's public IP at 5433 went to the listener's whole address; on
+  Linux each instance has a loopback address of its own (127.0.0.2 onwards) whose server
+  certificate names it, so the dial reached 127.0.0.1 and failed TLS verification ("certificate
+  is valid for 127.0.0.1, not 127.0.0.2"). The dial now goes to the instance's address on the
+  listener's port, with certificate verification on and the connector's built-in telemetry
+  still off; the connectors image test forwards to the same address.
+
 - `up --offline` after an upgrade says why it refuses (#3369). When an image the new release pins
   at another tag is missing, and the offline cache holds the same image repository at the tag the
   previous release pinned, the refusal (and `cloudburrow doctor`'s `offline cache` line) names the

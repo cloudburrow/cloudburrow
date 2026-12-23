@@ -63,3 +63,30 @@ func TestConnectorListenerDefaultOnlyWhenOwned(t *testing.T) {
 		})
 	}
 }
+
+// TestAlloyDBConnectorRedirectKeepsHost (#3379): a moved AlloyDB listener
+// redirects only the port; the connector still dials the instance's own
+// address, whose server certificate names it (127.0.0.2 on Linux).
+func TestAlloyDBConnectorRedirectKeepsHost(t *testing.T) {
+	for _, c := range []struct {
+		addr, listener, want, wantErr string
+	}{
+		{addr: "127.0.0.2:5433", listener: "127.0.0.1:25433", want: "127.0.0.2:25433"},
+		{addr: "127.0.0.1:5433", listener: "127.0.0.1:25433", want: "127.0.0.1:25433"},
+		{addr: "[::1]:5433", listener: "127.0.0.1:25433", want: "[::1]:25433"},
+		{addr: "127.0.0.2:5432", listener: "127.0.0.1:25433", wantErr: "want port 5433"},
+		{addr: "127.0.0.2", listener: "127.0.0.1:25433", wantErr: "want port 5433"},
+		{addr: "127.0.0.2:5433", listener: "25433", wantErr: "want host:port"},
+	} {
+		got, err := alloyDBConnectorListener.redirect(c.addr, c.listener)
+		if c.wantErr != "" {
+			if err == nil || !strings.Contains(err.Error(), c.wantErr) {
+				t.Errorf("redirect(%q, %q) = %q, %v; want an error containing %q", c.addr, c.listener, got, err, c.wantErr)
+			}
+			continue
+		}
+		if err != nil || got != c.want {
+			t.Errorf("redirect(%q, %q) = %q, %v; want %q", c.addr, c.listener, got, err, c.want)
+		}
+	}
+}

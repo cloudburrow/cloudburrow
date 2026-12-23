@@ -4,7 +4,6 @@ package compat
 
 import (
 	"context"
-	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -40,12 +39,7 @@ func alloyDBIAMDialerOptions(h *Harness) []alloydbconn.Option {
 		alloydbconn.WithDefaultDialOptions(alloydbconn.WithPublicIP()),
 	}
 	if listener := alloyDBConnectorRedirect(h.t); listener != "" {
-		opts = append(opts, alloydbconn.WithDialFunc(func(ctx context.Context, network, addr string) (net.Conn, error) {
-			if _, port, _ := net.SplitHostPort(addr); port != "5433" {
-				return nil, fmt.Errorf("the connector dialed %s, want port 5433", addr)
-			}
-			return (&net.Dialer{}).DialContext(ctx, network, listener)
-		}))
+		opts = append(opts, alloydbconn.WithDialFunc(alloyDBConnectorDialFunc(listener)))
 	}
 	return opts
 }
