@@ -22,11 +22,11 @@ package main
 import (
 	"context"
 	"fmt"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/service/managedkafka"
 )
 
@@ -260,6 +260,6 @@ func releaseKafkaDisks(ctx context.Context, node string) error {
 // nodeRunning reports whether the local container node runs; a variable
 // for the unit tests.
 var nodeRunning = func(ctx context.Context, node string) bool {
-	out, err := exec.CommandContext(ctx, "docker", "inspect", "--format", "{{.State.Running}}", node).Output()
+	out, err := hostdocker.CommandContext(ctx, "docker", "inspect", "--format", "{{.State.Running}}", node).Output()
 	return err == nil && strings.TrimSpace(string(out)) == "true"
 }

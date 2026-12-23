@@ -12,6 +12,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/emulatorbuild"
 	"github.com/cloudburrow/cloudburrow/internal/faultgate"
 	"github.com/cloudburrow/cloudburrow/internal/firestoreadmin"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
 	"github.com/cloudburrow/cloudburrow/internal/iamcheck"
 	"github.com/cloudburrow/cloudburrow/internal/iameval"
@@ -161,6 +162,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if err := applyStateFormat(statePlan, stdout); err != nil {
 		return err
 	}
+	// From here every host docker and kind command reads its Docker
+	// configuration from the instance's docker-config: the host's
+	// context, none of its registry credentials or credential helpers
+	// (#3377). The preflights before used the same configuration in the
+	// user cache directory, so a refusal leaves no instance directory.
+	hostdocker.UseDir(filepath.Join(cfg.InstanceDir(), "docker-config"))
 
 	c, err := newCluster(cfg)
 	if err != nil {

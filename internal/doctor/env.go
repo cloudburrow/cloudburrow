@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"syscall"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 )
 
 // RealEnv returns probes that talk to the actual machine.
@@ -54,7 +56,7 @@ func reach(ctx context.Context, url string) error {
 func runCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	return exec.CommandContext(ctx, name, args...).CombinedOutput()
+	return hostdocker.CommandContext(ctx, name, args...).CombinedOutput()
 }
 
 // portFree reports whether a TCP port can be bound.

@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
@@ -20,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/hostmount"
 )
 
@@ -74,7 +74,7 @@ func NewDockerGenerator(image, modelDir, modelFile, modelID string) *ExecGenerat
 			// must outlive what caused it.
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
-			_ = exec.CommandContext(ctx, "docker", "kill", id).Run()
+			_ = hostdocker.CommandContext(ctx, "docker", "kill", id).Run()
 		},
 		ModelID: modelID,
 		Runner:  true,
@@ -316,7 +316,7 @@ func (g *ExecGenerator) Generate(ctx context.Context, req Request) (<-chan Chunk
 		args = append(args, "--input_prompt="+req.Prompt)
 	}
 
-	cmd := exec.CommandContext(ctx, g.Command, args...)
+	cmd := hostdocker.CommandContext(ctx, g.Command, args...)
 	if conversation {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
@@ -536,7 +536,7 @@ func (g *ExecGenerator) runOnce(ctx context.Context, rr *RunnerRequest, vision b
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.CommandContext(ctx, g.Command, args...)
+	cmd := hostdocker.CommandContext(ctx, g.Command, args...)
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 10 * time.Second
 	cmd.Stdin = bytes.NewReader(body)

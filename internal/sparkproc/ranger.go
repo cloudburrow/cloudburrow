@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/mavenflags"
 )
 
@@ -89,7 +90,7 @@ var rangerWaitDelay = 10 * time.Second
 
 // rangerDocker runs docker; tests replace it.
 var rangerDocker = func(ctx context.Context, args ...string) *exec.Cmd {
-	return exec.CommandContext(ctx, "docker", args...)
+	return hostdocker.CommandContext(ctx, "docker", args...)
 }
 
 // rangerDockerOut runs rangerDocker and answers its output.

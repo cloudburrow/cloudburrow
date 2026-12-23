@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/httpfetch"
 	"github.com/cloudburrow/cloudburrow/internal/mavenflags"
 )
@@ -705,7 +706,7 @@ func (p *Provided) maven(ctx context.Context, module, script string) (string, er
 	}()
 	p.mavenMu.Lock()
 	defer p.mavenMu.Unlock()
-	if b, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
+	if b, err := hostdocker.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
 		_ = os.RemoveAll(out)
 		return "", fmt.Errorf("%v: %s", err, mavenFailure(string(b)))
 	}
@@ -984,7 +985,7 @@ func (p *Provided) Stage(ctx context.Context, t ProvidedTemplate, project, templ
 		_, _ = d.docker(c, "rm", "-f", "-v", run)
 	}()
 	d.logf("dataflow: staging the Google-provided template %s at %s", t.Name, templatePath)
-	if b, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
+	if b, err := hostdocker.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
 		return fmt.Errorf("stage %s: %v: %s", t.Name, err, lastLines(string(b), 5))
 	}
 	return nil

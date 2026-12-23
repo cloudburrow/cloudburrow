@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +13,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/byoc"
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/hostmount"
 	"github.com/cloudburrow/cloudburrow/internal/hostrelay"
 	"github.com/cloudburrow/cloudburrow/internal/remotecompute"
@@ -218,7 +218,7 @@ func localClusterExists(ctx context.Context, cfg config.Config) bool {
 
 // kindClusters is `kind get clusters` on this process's Docker.
 var kindClusters = func(ctx context.Context) ([]string, error) {
-	out, err := exec.CommandContext(ctx, "kind", "get", "clusters").Output()
+	out, err := hostdocker.CommandContext(ctx, "kind", "get", "clusters").Output()
 	if err != nil {
 		return nil, err
 	}

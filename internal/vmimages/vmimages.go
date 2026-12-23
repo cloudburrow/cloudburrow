@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 )
 
@@ -58,7 +59,7 @@ var waitDelay = 10 * time.Second
 
 // docker runs docker; tests replace it.
 var docker = func(ctx context.Context, args ...string) *exec.Cmd {
-	return exec.CommandContext(ctx, "docker", args...)
+	return hostdocker.CommandContext(ctx, "docker", args...)
 }
 
 // DirEnv names a directory of images tools/vmimages saved, one
@@ -81,7 +82,7 @@ func Load(ctx context.Context, img compute.PublicImage) (string, bool, error) {
 	if _, err := os.Stat(path); err != nil {
 		return path, false, nil
 	}
-	if out, err := exec.CommandContext(ctx, "docker", "load", "-q", "-i", path).CombinedOutput(); err != nil {
+	if out, err := hostdocker.CommandContext(ctx, "docker", "load", "-q", "-i", path).CombinedOutput(); err != nil {
 		return path, false, fmt.Errorf("docker load -i %s: %w: %s", path, err, tail(string(out), 3))
 	}
 	return path, Built(ctx, img), nil
@@ -89,7 +90,7 @@ func Load(ctx context.Context, img compute.PublicImage) (string, bool, error) {
 
 // Built reports whether Docker has img's image.
 func Built(ctx context.Context, img compute.PublicImage) bool {
-	return exec.CommandContext(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", img.ImageRef()).Run() == nil
+	return hostdocker.CommandContext(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", img.ImageRef()).Run() == nil
 }
 
 // Build builds img's image as img.ImageRef() for this machine's

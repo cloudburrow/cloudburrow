@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"net"
-	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +14,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/httpfetch"
 	"github.com/cloudburrow/cloudburrow/internal/images"
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
@@ -92,7 +92,7 @@ func (p *managedKafkaProvisioner) machineSize(ctx context.Context) managedkafka.
 		return *p.machine
 	}
 	m := managedkafka.Machine{}
-	if out, err := exec.CommandContext(ctx, "docker", "info", "--format", "{{.MemTotal}} {{.NCPU}}").Output(); err == nil {
+	if out, err := hostdocker.CommandContext(ctx, "docker", "info", "--format", "{{.MemTotal}} {{.NCPU}}").Output(); err == nil {
 		if f := strings.Fields(string(out)); len(f) == 2 {
 			m.MemoryBytes, _ = strconv.ParseInt(f[0], 10, 64)
 			m.CPUs, _ = strconv.Atoi(f[1])

@@ -244,6 +244,30 @@ where the source credential is the fixture and every call stays on loopback.
 | **Validation** | None, anywhere. CloudBurrow never checks a token, an assertion, a signature or an expiry. The token endpoint checks only that an assertion was *sent*, so a client silently sending none finds out. |
 | **Authorization** | None by default: no scopes enforcement, and every caller can do everything. With `up --iam-enforcement=on` (#1879) the mapped methods check the account a minted token names against the stored allow policies ([compatibility.md](compatibility.md#iam-enforcement)); the ADC fixture's account and a request with no token are the project owner. |
 
+## Host Docker credentials are never used
+
+CloudBurrow never uses your Docker registry credentials (#3377). Every
+`docker` and `kind` command it runs on your machine (pulls, saves, loads,
+builds, pushes to the instance's own Artifact Registry, and kind's node-image
+pull) goes through `internal/hostdocker`, which sets `DOCKER_CONFIG` to a
+directory the instance owns, `<state-dir>/<instance>/docker-config`. Its
+`config.json` has no credentials, no `credsStore` and no `credHelpers`: only
+an empty placeholder `auths` entry (so the Docker CLI does not fall back to
+the platform's default store, such as `docker-credential-osxkeychain` or
+`docker-credential-desktop`), your `currentContext`, and your
+`cliPluginsExtraDirs`. Its `contexts/` and `cli-plugins/` link to yours, so
+Docker Desktop, colima and remote contexts, and buildx, work as before.
+`DOCKER_AUTH_CONFIG` is removed from those commands' environment.
+
+So entries that `gcloud auth configure-docker` (for `*-docker.pkg.dev` and
+`gcr.io`), `docker-credential-ecr-login` or `docker-credential-acr` added to
+your `~/.docker/config.json` are never executed, and nothing CloudBurrow
+pulls is authenticated: every registry pull is anonymous. CloudBurrow does
+not use the Docker Engine API directly, and its in-process image reads (from
+the instance's own Artifact Registry) send no host credentials. A
+test/repo test fails on any new direct `exec.Command("docker", ...)` or
+`exec.Command("kind", ...)`.
+
 ## Verified with real tooling
 
 **`gcloud storage`** — the bucket list came from CloudBurrow:

@@ -6,13 +6,13 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/buildpacks"
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 )
 
@@ -67,7 +67,7 @@ func startBuildMirror(ctx context.Context, instance, registry, name string) (*bu
 		return nil, err
 	}
 	args := append([]string{"create", "--name", name, "--network", "container:" + registry}, dockergc.LabelArgs(instance)...)
-	if out, err := exec.CommandContext(ctx, "docker", append(args, image)...).CombinedOutput(); err != nil {
+	if out, err := hostdocker.CommandContext(ctx, "docker", append(args, image)...).CombinedOutput(); err != nil {
 		m.stop()
 		return nil, fmt.Errorf("create the build mirror: %v\n%s", err, out)
 	}
@@ -76,18 +76,18 @@ func startBuildMirror(ctx context.Context, instance, registry, name string) (*bu
 		m.stop()
 		return nil, err
 	}
-	cp := exec.CommandContext(ctx, "docker", "cp", "-", name+":"+filepath.Dir(buildpacks.MirrorTLSDir))
+	cp := hostdocker.CommandContext(ctx, "docker", "cp", "-", name+":"+filepath.Dir(buildpacks.MirrorTLSDir))
 	cp.Stdin = bytes.NewReader(tls)
 	if out, err := cp.CombinedOutput(); err != nil {
 		m.stop()
 		return nil, fmt.Errorf("give the build mirror its certificate: %v\n%s", err, out)
 	}
-	if out, err := exec.CommandContext(ctx, "docker", "start", name).CombinedOutput(); err != nil {
+	if out, err := hostdocker.CommandContext(ctx, "docker", "start", name).CombinedOutput(); err != nil {
 		m.stop()
 		return nil, fmt.Errorf("start the build mirror: %v\n%s", err, out)
 	}
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(200 * time.Millisecond) {
-		if exec.CommandContext(ctx, "docker", "exec", name, "sh", "-c", "netstat -ltn | grep -q ':443 '").Run() == nil {
+		if hostdocker.CommandContext(ctx, "docker", "exec", name, "sh", "-c", "netstat -ltn | grep -q ':443 '").Run() == nil {
 			return m, nil
 		}
 		if time.Now().After(deadline) {
@@ -127,7 +127,7 @@ func mirrorTLSTar(certPEM, keyPEM []byte) ([]byte, error) {
 
 // logs are the mirror's request log: a line per request, with its status.
 func (m *buildMirror) logs() string {
-	out, _ := exec.Command("docker", "logs", m.name).CombinedOutput()
+	out, _ := hostdocker.Command("docker", "logs", m.name).CombinedOutput()
 	var lines []string
 	for _, l := range strings.Split(string(out), "\n") {
 		if strings.HasPrefix(l, "mirror: ") || strings.Contains(l, "[error]") {
@@ -139,6 +139,6 @@ func (m *buildMirror) logs() string {
 
 // stop removes the mirror's container and the CA's directory.
 func (m *buildMirror) stop() {
-	_ = exec.Command("docker", "rm", "-f", "-v", m.name).Run()
+	_ = hostdocker.Command("docker", "rm", "-f", "-v", m.name).Run()
 	_ = os.RemoveAll(m.caDir)
 }

@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os/exec"
 	"regexp"
 	"strings"
 	"sync"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/images"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 )
@@ -241,7 +241,7 @@ func (o *onDemandImports) follow(ctx context.Context, node string) {
 		delete(o.followed, node)
 		o.mu.Unlock()
 	}()
-	cmd := exec.CommandContext(ctx, "docker", "exec", node, "journalctl", "-u", "containerd", "-f", "-n", "all", "-o", "cat", "--no-pager")
+	cmd := hostdocker.CommandContext(ctx, "docker", "exec", node, "journalctl", "-u", "containerd", "-f", "-n", "all", "-o", "cat", "--no-pager")
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return

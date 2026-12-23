@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -20,6 +19,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/modelgarden"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
@@ -518,7 +518,7 @@ func parseTemplateModules(v string, found bool) ([]string, error) {
 // buildGoRuntime builds buildpacks' Go runtime image for prefetch
 // (#2696), unless Docker has it.
 func buildGoRuntime(ctx context.Context, out io.Writer) error {
-	if exec.CommandContext(ctx, "docker", "image", "inspect", buildpacks.GoRuntimeImage()).Run() == nil {
+	if hostdocker.CommandContext(ctx, "docker", "image", "inspect", buildpacks.GoRuntimeImage()).Run() == nil {
 		return nil
 	}
 	return buildpacks.BuildGoRuntime(ctx, out)
@@ -527,7 +527,7 @@ func buildGoRuntime(ctx context.Context, out io.Writer) error {
 // buildMirrorImage builds buildpacks' offline download mirror for
 // prefetch (#2775, #2776), unless Docker has it.
 func buildMirrorImage(ctx context.Context, out io.Writer) error {
-	if exec.CommandContext(ctx, "docker", "image", "inspect", buildpacks.MirrorImage()).Run() == nil {
+	if hostdocker.CommandContext(ctx, "docker", "image", "inspect", buildpacks.MirrorImage()).Run() == nil {
 		return nil
 	}
 	return buildpacks.BuildMirror(ctx, out)

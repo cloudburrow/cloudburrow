@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
 	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
@@ -112,7 +113,7 @@ type Runner interface {
 type execRunner struct{}
 
 func (execRunner) Run(ctx context.Context, name string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := hostdocker.CommandContext(ctx, name, args...)
 	var out strings.Builder
 	var errOut strings.Builder
 	cmd.Stdout = &out

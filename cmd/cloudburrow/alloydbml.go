@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -21,6 +20,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
 	"github.com/cloudburrow/cloudburrow/internal/images"
 	"github.com/cloudburrow/cloudburrow/internal/portrange"
@@ -222,7 +222,7 @@ func alloyDBMLImage(ctx context.Context, cfg config.Config, version, base string
 		for _, a := range args {
 			build = append(build, "--build-arg", a)
 		}
-		cmd := exec.CommandContext(ctx, "docker", append(build, "-")...)
+		cmd := hostdocker.CommandContext(ctx, "docker", append(build, "-")...)
 		cmd.Stdin = bytes.NewReader(tarball)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return "", fmt.Errorf("docker build: %v\n%s", err, tailLines(string(out), 25))

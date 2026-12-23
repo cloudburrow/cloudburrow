@@ -5,9 +5,10 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
+
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 )
 
 // HostInfo is what the remote host is, as Prerequisites read it.
@@ -93,8 +94,8 @@ func (s *Session) Probe(ctx context.Context) (HostInfo, map[string]string, error
 
 // docker runs the docker CLI on this machine against the host's Docker.
 func (s *Session) docker(ctx context.Context, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "docker", args...)
-	cmd.Env = append(dockerFreeEnv(), "DOCKER_HOST="+s.DockerHost())
+	cmd := hostdocker.CommandContext(ctx, "docker", args...)
+	cmd.Env = hostdocker.Env(append(dockerFreeEnv(), "DOCKER_HOST="+s.DockerHost()))
 	out, err := cmd.CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }

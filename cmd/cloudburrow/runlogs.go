@@ -28,7 +28,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,6 +37,7 @@ import (
 	"google.golang.org/genproto/googleapis/api/monitoredres"
 
 	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
 	"github.com/cloudburrow/cloudburrow/internal/lifecycle"
 	"github.com/cloudburrow/cloudburrow/internal/logagent"
@@ -232,7 +232,7 @@ func newRunLogFeeder(kubeconfig, node string, svc *loggingService) *runLogFeeder
 }
 
 func dockerStream(ctx context.Context, args ...string) (io.ReadCloser, func() error, error) {
-	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd := hostdocker.CommandContext(ctx, "docker", args...)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, nil, err

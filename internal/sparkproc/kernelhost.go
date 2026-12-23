@@ -19,13 +19,13 @@ import (
 	"embed"
 	"encoding/hex"
 	"fmt"
-	"os/exec"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 )
 
 // KernelPort is the kernel server's port in the session's container.
@@ -105,7 +105,7 @@ func KernelImage(ctx context.Context, sparkImage string, k KernelRuntime, instan
 	if instance != "" {
 		args = append(args, "--label", InstanceLabel+"="+instance)
 	}
-	cmd := exec.CommandContext(ctx, "docker", append(args, "-")...)
+	cmd := hostdocker.CommandContext(ctx, "docker", append(args, "-")...)
 	cmd.Stdin = &buf
 	out, err := cmd.CombinedOutput()
 	if err != nil {

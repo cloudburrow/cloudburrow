@@ -24,6 +24,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/buildpacks"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/images"
 	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
@@ -222,13 +223,14 @@ func (b *localImageBuilder) docker(ctx context.Context, spec runadapter.BuildSpe
 		args = append(args, "--build-arg", a)
 	}
 	var out bytes.Buffer
-	cmd := exec.CommandContext(ctx, "docker", append(args, context)...)
+	cmd := hostdocker.CommandContext(ctx, "docker", append(args, context)...)
 	if len(spec.Secrets) > 0 {
 		// --build-arg NAME takes its value from docker's environment.
-		cmd.Env = os.Environ()
+		env := os.Environ()
 		for k, v := range spec.Secrets {
-			cmd.Env = append(cmd.Env, k+"="+v)
+			env = append(env, k+"="+v)
 		}
+		cmd.Env = hostdocker.Env(env)
 	}
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if spec.Log != nil {
@@ -256,10 +258,10 @@ func (b *localImageBuilder) pack(ctx context.Context, spec runadapter.BuildSpec,
 	offline := upOffline.Load()
 	suffix := strconv.FormatInt(time.Now().UnixNano()%1e9, 10)
 	network, name := "cb-build-"+b.cfg.Name+"-"+suffix, "cb-build-registry-"+b.cfg.Name+"-"+suffix
-	if out, err := exec.CommandContext(ctx, "docker", "network", "create", network).CombinedOutput(); err != nil {
+	if out, err := hostdocker.CommandContext(ctx, "docker", "network", "create", network).CombinedOutput(); err != nil {
 		return fmt.Errorf("create the build network: %v\n%s", err, out)
 	}
-	defer exec.Command("docker", "network", "rm", network).Run()
+	defer hostdocker.Command("docker", "network", "rm", network).Run()
 	// Every image the build runs on, from the offline cache when it holds
 	// it (#2696): the registry, the builder, its run image, the lifecycle.
 	runImage := buildpacks.RunImageFor(buildpacks.Request{Source: filepath.Join(dir, spec.Context), FunctionTarget: spec.FunctionTarget, Env: spec.Env})
@@ -302,7 +304,7 @@ func (b *localImageBuilder) pack(ctx context.Context, spec runadapter.BuildSpec,
 		// (--network container:): 127.0.0.1:port is the registry to pack
 		// on the host, which reads the run image from it, and to the
 		// lifecycle in its container alike (#2696).
-		out, err := exec.CommandContext(ctx, "docker", append(append([]string(nil), runArgs...),
+		out, err := hostdocker.CommandContext(ctx, "docker", append(append([]string(nil), runArgs...),
 			"-e", fmt.Sprintf("REGISTRY_HTTP_ADDR=0.0.0.0:%d", p),
 			"-p", fmt.Sprintf("127.0.0.1:%d:%d", p, p), buildRegistryImage)...).CombinedOutput()
 		if err == nil {
@@ -313,10 +315,10 @@ func (b *localImageBuilder) pack(ctx context.Context, spec runadapter.BuildSpec,
 		if attempt == 3 || !portrange.PublishTaken(string(out)) {
 			return fmt.Errorf("start the build registry: %v\n%s", err, out)
 		}
-		_ = exec.Command("docker", "rm", "-f", "-v", name).Run()
+		_ = hostdocker.Command("docker", "rm", "-f", "-v", name).Run()
 	}
 	defer portrange.Free(port)
-	defer exec.Command("docker", "rm", "-f", "-v", name).Run()
+	defer hostdocker.Command("docker", "rm", "-f", "-v", name).Run()
 	for deadline := time.Now().Add(time.Minute); ; time.Sleep(time.Second) {
 		resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/v2/", port))
 		if err == nil {
@@ -375,13 +377,13 @@ func (b *localImageBuilder) pack(ctx context.Context, spec runadapter.BuildSpec,
 		return err
 	}
 	pulled := registry + "/" + repo
-	if out, err := exec.CommandContext(ctx, "docker", "pull", "--platform", buildpacks.BuilderPlatform, pulled).CombinedOutput(); err != nil {
+	if out, err := hostdocker.CommandContext(ctx, "docker", "pull", "--platform", buildpacks.BuilderPlatform, pulled).CombinedOutput(); err != nil {
 		return fmt.Errorf("pull the built image: %v\n%s", err, out)
 	}
-	defer exec.Command("docker", "image", "rm", pulled).Run()
+	defer hostdocker.Command("docker", "image", "rm", pulled).Run()
 	// The local image is the pulled one labelled for the instance: a
 	// Dockerfile of FROM and LABEL adds no layer (#2152).
-	label := exec.CommandContext(ctx, "docker", "build", "--platform", buildpacks.BuilderPlatform, "-t", spec.LocalImage, "-")
+	label := hostdocker.CommandContext(ctx, "docker", "build", "--platform", buildpacks.BuilderPlatform, "-t", spec.LocalImage, "-")
 	label.Stdin = strings.NewReader(dockergc.LabelDockerfile(pulled, b.cfg.Name))
 	if out, err := label.CombinedOutput(); err != nil {
 		return fmt.Errorf("tag the built image: %v\n%s", err, tailLines(string(out), 10))
@@ -391,7 +393,7 @@ func (b *localImageBuilder) pack(ctx context.Context, spec runadapter.BuildSpec,
 
 // dockerHasImage reports whether Docker has ref; a var, for tests.
 var dockerHasImage = func(ctx context.Context, ref string) bool {
-	return exec.CommandContext(ctx, "docker", "image", "inspect", ref).Run() == nil
+	return hostdocker.CommandContext(ctx, "docker", "image", "inspect", ref).Run() == nil
 }
 
 // offlineRuntimes readies an offline build's language runtimes (#2696):
@@ -430,16 +432,16 @@ func offlineRuntimes(ctx context.Context, src, registry string, env map[string]s
 // Docker's copy, the offline cache's when it holds it, or pulled for the
 // builder's platform.
 func pushRunImage(ctx context.Context, image, target string) (string, error) {
-	if exec.CommandContext(ctx, "docker", "image", "inspect", image).Run() != nil {
-		if out, err := exec.CommandContext(ctx, "docker", "pull", "--quiet", "--platform", buildpacks.BuilderPlatform, image).CombinedOutput(); err != nil {
+	if hostdocker.CommandContext(ctx, "docker", "image", "inspect", image).Run() != nil {
+		if out, err := hostdocker.CommandContext(ctx, "docker", "pull", "--quiet", "--platform", buildpacks.BuilderPlatform, image).CombinedOutput(); err != nil {
 			return "", fmt.Errorf("pull the run image %s: %v\n%s", image, err, tailLines(string(out), 5))
 		}
 	}
-	if out, err := exec.CommandContext(ctx, "docker", "tag", image, target).CombinedOutput(); err != nil {
+	if out, err := hostdocker.CommandContext(ctx, "docker", "tag", image, target).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("tag the run image: %v\n%s", err, out)
 	}
-	defer exec.Command("docker", "image", "rm", target).Run()
-	if out, err := exec.CommandContext(ctx, "docker", "push", "--quiet", target).CombinedOutput(); err != nil {
+	defer hostdocker.Command("docker", "image", "rm", target).Run()
+	if out, err := hostdocker.CommandContext(ctx, "docker", "push", "--quiet", target).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("push the run image into the build's registry: %v\n%s", err, tailLines(string(out), 5))
 	}
 	return target, nil
@@ -596,7 +598,7 @@ func (b *localImageBuilder) Save(ctx context.Context, local string) (v1.Image, f
 	}
 	f.Close()
 	cleanup := func() { _ = os.Remove(f.Name()) }
-	if out, err := exec.CommandContext(ctx, "docker", "save", "-o", f.Name(), local).CombinedOutput(); err != nil {
+	if out, err := hostdocker.CommandContext(ctx, "docker", "save", "-o", f.Name(), local).CombinedOutput(); err != nil {
 		cleanup()
 		return nil, nil, fmt.Errorf("docker save %s: %v\n%s", local, err, tailLines(string(out), 10))
 	}

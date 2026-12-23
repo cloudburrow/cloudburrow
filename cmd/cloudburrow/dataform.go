@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -29,6 +28,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/cmek"
 	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/hostmount"
 	"github.com/cloudburrow/cloudburrow/internal/lifecycle"
 	"github.com/cloudburrow/cloudburrow/internal/nbruntime"
@@ -327,7 +327,7 @@ func (d *dataformDocker) run(ctx context.Context, network bool, mounts []datafor
 	if err := prefetch.EnsureHostImages(ctx, dataformNodeImage); err != nil {
 		return nil, nil, err
 	}
-	cmd := exec.CommandContext(ctx, "docker", full...)
+	cmd := hostdocker.CommandContext(ctx, "docker", full...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()

@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
@@ -23,6 +22,7 @@ import (
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/nbruntime"
 	"github.com/cloudburrow/cloudburrow/internal/netfwd"
 	"github.com/cloudburrow/cloudburrow/internal/service/dataform"
@@ -235,9 +235,9 @@ func (p colabPipelines) RunContainer(ctx context.Context, c vertexai.PipelineCon
 		rest = append(append([]string{}, c.Command[1:]...), c.Args...)
 	}
 	args = append(append(args, c.Image), rest...)
-	cmd := exec.CommandContext(ctx, p.bin(), args...)
+	cmd := hostdocker.CommandContext(ctx, p.bin(), args...)
 	cmd.Cancel = func() error {
-		_ = exec.Command(p.bin(), "rm", "-f", name).Run()
+		_ = hostdocker.Command(p.bin(), "rm", "-f", name).Run()
 		return cmd.Process.Kill()
 	}
 	var out tailBuffer

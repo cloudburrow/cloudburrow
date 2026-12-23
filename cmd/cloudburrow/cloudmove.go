@@ -17,6 +17,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/byoc"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/console"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/remotecompute"
 )
 
@@ -665,7 +666,7 @@ func runMove(ctx context.Context, cfg config.Config, m *byoc.Manager, j moveJour
 				st, err = dstS.Run(ctx, "docker inspect --format '{{.State.Running}}' "+shellWord(name))
 			} else {
 				var b []byte
-				b, err = exec.CommandContext(ctx, "docker", "inspect", "--format", "{{.State.Running}}", name).Output()
+				b, err = hostdocker.CommandContext(ctx, "docker", "inspect", "--format", "{{.State.Running}}", name).Output()
 				st = string(b)
 			}
 			if err != nil || strings.TrimSpace(st) != "true" {
@@ -786,8 +787,8 @@ func kindClustersAt(ctx context.Context, host string) ([]string, error) {
 	if host == "" {
 		return kindClusters(ctx)
 	}
-	cmd := exec.CommandContext(ctx, "kind", "get", "clusters")
-	cmd.Env = append(os.Environ(), "DOCKER_HOST="+host, "DOCKER_CONTEXT=")
+	cmd := hostdocker.CommandContext(ctx, "kind", "get", "clusters")
+	cmd.Env = hostdocker.Env(append(os.Environ(), "DOCKER_HOST="+host, "DOCKER_CONTEXT="))
 	b, err := cmd.Output()
 	if err != nil {
 		return nil, err

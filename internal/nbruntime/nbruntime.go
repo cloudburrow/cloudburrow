@@ -36,13 +36,13 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os/exec"
 	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/hostrelay"
 )
 
@@ -202,7 +202,7 @@ func (m *Manager) docker(ctx context.Context, args ...string) (string, error) {
 	if bin == "" {
 		bin = "docker"
 	}
-	out, err := exec.CommandContext(ctx, bin, args...).CombinedOutput()
+	out, err := hostdocker.CommandContext(ctx, bin, args...).CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }
 
@@ -318,7 +318,7 @@ func (m *Manager) ensureImage(ctx context.Context, s *session) error {
 	if bin == "" {
 		bin = "docker"
 	}
-	cmd := exec.CommandContext(ctx, bin, "build", "--label", "cloudburrow.notebook-runtime=1", "-t", tag, "-")
+	cmd := hostdocker.CommandContext(ctx, bin, "build", "--label", "cloudburrow.notebook-runtime=1", "-t", tag, "-")
 	cmd.Stdin = tr
 	out, err := cmd.CombinedOutput()
 	if err != nil {

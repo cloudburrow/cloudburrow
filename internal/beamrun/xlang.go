@@ -24,11 +24,11 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 )
 
 // xlangSuffix ends an Xlang template's launcher image's name (its
@@ -95,7 +95,7 @@ func (p *Provided) BuildXlangLauncher(ctx context.Context) (string, error) {
 	}
 	args = append(args, tmp)
 	p.D.logf("dataflow: building the Xlang templates' launcher image (DataflowTemplates %s)", TemplatesRelease)
-	if b, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
+	if b, err := hostdocker.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("build the Xlang templates' launcher image: %v: %s", err, lastLines(string(b), 5))
 	}
 	if err := dockergc.Reference(ctx, p.D.docker, p.D.Instance, tag); err != nil {
