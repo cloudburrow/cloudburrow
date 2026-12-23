@@ -60,6 +60,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/hostrelay"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 )
@@ -403,7 +404,7 @@ func (d *Docker) docker(ctx context.Context, args ...string) (string, error) {
 			return err.Error(), err
 		}
 	}
-	out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
+	out, err := hostdocker.CommandContext(ctx, "docker", args...).CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }
 
@@ -745,7 +746,7 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 	if err := prefetch.EnsureHostImages(ctx, runArgs...); err != nil {
 		return failed("the launcher's image, from the offline cache: " + err.Error())
 	}
-	cmd := exec.Command("docker", runArgs...)
+	cmd := hostdocker.Command("docker", runArgs...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return failed(err.Error())
@@ -849,7 +850,7 @@ func (d *Docker) jobServerJDK17(ctx context.Context) (string, error) {
 		args = append(args, "--label", dockergc.InstanceLabel+"="+d.Instance)
 	}
 	d.logf("dataflow: Docker Engine %s cannot mount an image (28 and later can): building the Flink job server image with the Java 17 JDK", d.engineVersion(ctx))
-	cmd := exec.CommandContext(ctx, "docker", append(args, "-")...)
+	cmd := hostdocker.CommandContext(ctx, "docker", append(args, "-")...)
 	cmd.Stdin = strings.NewReader(df)
 	if b, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("build the Flink job server image with the Java 17 JDK: %v: %s", err, lastLines(string(b), 5))
@@ -1294,7 +1295,7 @@ func (d *Docker) follow(ctx context.Context, container string, log func(severity
 	if log == nil {
 		return
 	}
-	cmd := exec.CommandContext(ctx, "docker", "logs", "-f", container)
+	cmd := hostdocker.CommandContext(ctx, "docker", "logs", "-f", container)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return
@@ -1690,13 +1691,13 @@ func RemoveInstance(ctx context.Context, instance string) {
 	// One removal of them all: Docker removes the containers of one
 	// command concurrently, where one command each took a second or more
 	// apiece (a job has up to nine).
-	out, _ := exec.CommandContext(ctx, "docker", "ps", "-aq", "--filter", label).Output()
+	out, _ := hostdocker.CommandContext(ctx, "docker", "ps", "-aq", "--filter", label).Output()
 	if ids := strings.Fields(string(out)); len(ids) > 0 {
-		_ = exec.CommandContext(ctx, "docker", append([]string{"rm", "-f", "-v"}, ids...)...).Run()
+		_ = hostdocker.CommandContext(ctx, "docker", append([]string{"rm", "-f", "-v"}, ids...)...).Run()
 	}
-	out, _ = exec.CommandContext(ctx, "docker", "network", "ls", "-q", "--filter", label).Output()
+	out, _ = hostdocker.CommandContext(ctx, "docker", "network", "ls", "-q", "--filter", label).Output()
 	if ids := strings.Fields(string(out)); len(ids) > 0 {
-		_ = exec.CommandContext(ctx, "docker", append([]string{"network", "rm"}, ids...)...).Run()
+		_ = hostdocker.CommandContext(ctx, "docker", append([]string{"network", "rm"}, ids...)...).Run()
 	}
 }
 

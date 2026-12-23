@@ -3,12 +3,12 @@ package sparkproc
 import (
 	"context"
 	"fmt"
-	"os/exec"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
 
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 )
 
@@ -153,7 +153,7 @@ func (d *Docker) Prefetch(ctx context.Context) error {
 // DockerArch is Docker's server architecture, as the node image's
 // Python build is chosen by.
 func DockerArch(ctx context.Context) (string, error) {
-	b, err := exec.CommandContext(ctx, "docker", "version", "-f", "{{.Server.Arch}}").Output()
+	b, err := hostdocker.CommandContext(ctx, "docker", "version", "-f", "{{.Server.Arch}}").Output()
 	return strings.TrimSpace(string(b)), err
 }
 

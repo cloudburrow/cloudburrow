@@ -10,12 +10,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 )
 
 // NodePython is the Python a cluster image version ships (#2490), which
@@ -54,7 +54,7 @@ func NodeTag(sparkImage, python string) string {
 func (d *Docker) nodeImage(ctx context.Context, sparkImage string, py *NodePython) (string, error) {
 	nodeMu.Lock()
 	defer nodeMu.Unlock()
-	arch, err := exec.CommandContext(ctx, "docker", "version", "-f", "{{.Server.Arch}}").Output()
+	arch, err := hostdocker.CommandContext(ctx, "docker", "version", "-f", "{{.Server.Arch}}").Output()
 	if err != nil {
 		return "", fmt.Errorf("docker version: %v", err)
 	}
@@ -106,7 +106,7 @@ func (d *Docker) nodeImage(ctx context.Context, sparkImage string, py *NodePytho
 	if d.Instance != "" {
 		args = append(args, "--label", InstanceLabel+"="+d.Instance)
 	}
-	cmd := exec.CommandContext(ctx, "docker", append(args, "-")...)
+	cmd := hostdocker.CommandContext(ctx, "docker", append(args, "-")...)
 	cmd.Stdin = pr
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out

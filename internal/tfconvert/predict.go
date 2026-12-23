@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/hostmount"
 )
 
@@ -385,7 +386,7 @@ func (d *Docker) Serve(ctx context.Context, dir string) (Runner, error) {
 	r.model = model
 	args := []string{"run", "-i", "--rm", "--name", r.name, "--network", Network, "--read-only", "--tmpfs", "/tmp",
 		"-e", "HOME=/tmp", "-e", "TF_CPP_MIN_LOG_LEVEL=2"}
-	r.cmd = exec.Command(d.bin(), append(append(args, model.Args()...), d.Image, "serve")...)
+	r.cmd = hostdocker.Command(d.bin(), append(append(args, model.Args()...), d.Image, "serve")...)
 	in, err := r.cmd.StdinPipe()
 	if err != nil {
 		model.Release()
@@ -463,7 +464,7 @@ func (r *dockerRunner) Close() error {
 		case <-done:
 		case <-time.After(15 * time.Second):
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			_ = exec.CommandContext(ctx, r.d.bin(), "rm", "-f", r.name).Run()
+			_ = hostdocker.CommandContext(ctx, r.d.bin(), "rm", "-f", r.name).Run()
 			cancel()
 			_ = r.cmd.Process.Kill()
 			<-done

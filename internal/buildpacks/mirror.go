@@ -16,11 +16,12 @@ import (
 	"fmt"
 	"io"
 	"math/big"
-	"os/exec"
 	"path"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 )
 
 // The offline download mirror (#2775, #2776). Past the language runtimes
@@ -323,7 +324,7 @@ func BuildMirror(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, "docker", "build", "-t", MirrorImage(), "-")
+	cmd := hostdocker.CommandContext(ctx, "docker", "build", "-t", MirrorImage(), "-")
 	cmd.Stdin = bytes.NewReader(tarball)
 	cmd.Stdout, cmd.Stderr = out, out
 	if err := cmd.Run(); err != nil {

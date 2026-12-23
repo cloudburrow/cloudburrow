@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"strings"
 
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/images"
 	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
 )
@@ -236,7 +236,7 @@ func alloyDBBuildAlways(ctx context.Context, cfg config.Config, tag string, args
 	for _, a := range args {
 		build = append(build, "--build-arg", a)
 	}
-	cmd := exec.CommandContext(ctx, "docker", append(build, "-")...)
+	cmd := hostdocker.CommandContext(ctx, "docker", append(build, "-")...)
 	cmd.Stdin = strings.NewReader(dockerfile)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("docker build: %v\n%s", err, tailLines(string(out), 25))

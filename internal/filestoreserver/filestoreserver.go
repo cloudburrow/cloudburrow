@@ -28,7 +28,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -38,6 +37,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/service/filestore"
 )
 
@@ -63,7 +63,7 @@ type ExecRunner struct{}
 
 // Run runs name with args.
 func (ExecRunner) Run(ctx context.Context, stdin io.Reader, stdout io.Writer, name string, args ...string) error {
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := hostdocker.CommandContext(ctx, name, args...)
 	cmd.Stdin = stdin
 	var errb strings.Builder
 	cmd.Stderr = &errb

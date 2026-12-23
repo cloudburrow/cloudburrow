@@ -8,13 +8,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 )
@@ -99,7 +99,7 @@ func (b *computeVMs) claimDir(ctx context.Context, claim string) (node, dir stri
 // nodeSh runs script with sh on the kind node, args as $1..., stdin as
 // its standard input.
 func nodeSh(ctx context.Context, node string, stdin io.Reader, script string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "docker", append([]string{"exec", "-i", "-e", "DM_DISABLE_UDEV=1", node, "sh", "-c", script, "sh"}, args...)...)
+	cmd := hostdocker.CommandContext(ctx, "docker", append([]string{"exec", "-i", "-e", "DM_DISABLE_UDEV=1", node, "sh", "-c", script, "sh"}, args...)...)
 	cmd.Stdin = stdin
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb

@@ -9,12 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
 )
 
@@ -90,7 +90,7 @@ func (e *alloyDBEngine) startNodeProc(args ...string) (*nodeProc, error) {
 	if e.startNode != nil {
 		return e.startNode(args...)
 	}
-	cmd := exec.Command("docker", args...)
+	cmd := hostdocker.Command("docker", args...)
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -307,7 +307,7 @@ func (e *alloyDBEngine) nodeRun(ctx context.Context, stdout, stderr *bytes.Buffe
 	if e.runNode != nil {
 		return e.runNode(ctx, stdout, stderr, args...)
 	}
-	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd := hostdocker.CommandContext(ctx, "docker", args...)
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	return cmd.Run()
 }

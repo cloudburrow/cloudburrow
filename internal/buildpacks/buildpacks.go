@@ -15,6 +15,8 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 )
 
 // Pinned build inputs. Recorded in dependencies.json.
@@ -166,14 +168,14 @@ type EnvRunner interface {
 
 // RunEnv runs the command with env added to this process's environment.
 func (ExecRunner) RunEnv(ctx context.Context, env []string, name string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Env = append(os.Environ(), env...)
+	cmd := hostdocker.CommandContext(ctx, name, args...)
+	cmd.Env = hostdocker.Env(append(os.Environ(), env...))
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
 
 func (ExecRunner) Run(ctx context.Context, name string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := hostdocker.CommandContext(ctx, name, args...)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }

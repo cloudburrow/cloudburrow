@@ -10,7 +10,6 @@ import (
 	"io/fs"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -18,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/ipsec"
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
@@ -543,7 +543,7 @@ func ensureGoBGPImage(ctx context.Context, b *computeVMs) (string, error) {
 			return "", fmt.Errorf("build the GoBGP image: %w", err)
 		}
 	}
-	if out, err := exec.CommandContext(ctx, "kind", "load", "docker-image", ref, "--name", b.cfg.ClusterName()).CombinedOutput(); err != nil {
+	if out, err := hostdocker.CommandContext(ctx, "kind", "load", "docker-image", ref, "--name", b.cfg.ClusterName()).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("load the GoBGP image into the cluster: %w: %s", err, vmTail(string(out), 3))
 	}
 	b.built[ref] = true
