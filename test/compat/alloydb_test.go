@@ -68,8 +68,8 @@ func alloyDBWait(t *testing.T) context.Context {
 // (it exports to Cloud Monitoring). The token is never checked for
 // DB_NATIVE; the connector insists on having one. When the connectors'
 // listener is not at 5433, the connector's own WithDialFunc redirects its
-// dial of the reported address at 5433 to it, as an application beside a
-// second instance does.
+// dial of the reported address at 5433 to that address on the listener's
+// port (#3379), as an application beside a second instance does.
 func alloyDBDialer(t *testing.T, h *Harness) *alloydbconn.Dialer {
 	t.Helper()
 	opts := []alloydbconn.Option{
@@ -88,12 +88,7 @@ func alloyDBDialer(t *testing.T, h *Harness) *alloydbconn.Dialer {
 		alloydbconn.WithDefaultDialOptions(alloydbconn.WithPublicIP()),
 	}
 	if listener := alloyDBConnectorRedirect(t); listener != "" {
-		opts = append(opts, alloydbconn.WithDialFunc(func(ctx context.Context, network, addr string) (net.Conn, error) {
-			if _, port, _ := net.SplitHostPort(addr); port != "5433" {
-				return nil, fmt.Errorf("the connector dialed %s, want port 5433", addr)
-			}
-			return (&net.Dialer{}).DialContext(ctx, network, listener)
-		}))
+		opts = append(opts, alloydbconn.WithDialFunc(alloyDBConnectorDialFunc(listener)))
 	}
 	d, err := alloydbconn.NewDialer(h.Context(), opts...)
 	if err != nil {

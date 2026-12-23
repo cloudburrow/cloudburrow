@@ -3,6 +3,7 @@
 package compat
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -121,4 +122,36 @@ func alloyDBConnectorRedirect(t testing.TB) string {
 		t.Fatal(err)
 	}
 	return l
+}
+
+// alloyDBConnectorDialFunc is the AlloyDB connector's WithDialFunc for a
+// listener alloyDBConnectorRedirect returned: the connector's dial of the
+// instance's address at 5433 goes to that same address on the listener's
+// port, so the server certificate still names the address dialed
+// (connectorListener.redirect, #3379).
+func alloyDBConnectorDialFunc(listener string) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		to, err := alloyDBConnectorListener.redirect(addr, listener)
+		if err != nil {
+			return nil, err
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, to)
+	}
+}
+
+// alloyDBConnectorAddress is where a client of the instance at ip reaches
+// the AlloyDB connectors' listener: ip at 5433, or ip on the moved
+// listener's port (#3379).
+func alloyDBConnectorAddress(t testing.TB, ip string) string {
+	t.Helper()
+	addr := net.JoinHostPort(ip, alloyDBConnectorListener.port)
+	l := alloyDBConnectorRedirect(t)
+	if l == "" {
+		return addr
+	}
+	to, err := alloyDBConnectorListener.redirect(addr, l)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return to
 }
