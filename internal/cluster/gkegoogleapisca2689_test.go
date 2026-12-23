@@ -164,7 +164,7 @@ func TestGKEServeMetadata2689(t *testing.T) {
 			if !copied[strings.Fields(c)[2]] {
 				t.Errorf("the script ran on %s before its token was copied", strings.Fields(c)[2])
 			}
-			if !strings.HasSuffix(c, " sh 192.168.65.254:24555") || !strings.Contains(c, "CLOUDBURROW-METADATA") {
+			if !strings.HasSuffix(c, " sh 192.168.65.254:24555 ") || !strings.Contains(c, "CLOUDBURROW-METADATA") {
 				t.Errorf("not the metadata script to the address: %.120s", c)
 			}
 			execs = append(execs, strings.Fields(c)[2])

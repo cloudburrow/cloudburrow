@@ -173,10 +173,17 @@ ExternalName alias of `cloudburrow-host` that the Cloud Run adapter creates per 
 server answers `email`, the token, the listing and the identity token's `email` claim as the
 account that name stands for. The label is an HMAC of the email under the metadata key (#3388), so
 only a workload the instance gave it to holds it; a Cloud Build step, a Managed Kafka Connect worker
-and a Dataflow job get one the same way. **A revision deployed by a release before #3388 carries the
-old unkeyed label, which is refused: redeploy it.** A caller under any other name, including the
-host and `cloudburrow-host` itself, is told the instance's `cloudburrow-local@…` email and is minted
-nothing.
+and a Dataflow job get one the same way. A caller under any other name, including the host and
+`cloudburrow-host` itself, is told the instance's `cloudburrow-local@…` email and is minted nothing.
+
+**Workloads deployed by an earlier release keep working, with nothing to do.** A revision deployed
+before #3388 carries the old label, an unkeyed hash of the email that anyone could compute, which is
+no longer answered as a host. The revision is not changed: on every `up`, its alias Service is
+pointed at `metadata.google.internal` instead of `cloudburrow-host`, and the node relay also listens
+on the metadata port, so the revision's pods reach the server through their node's relay, which
+names the pod. The server answers the old label only on that path, for a pod whose spec carries it,
+never as a request's host. The revision keeps its name and its traffic, and is told its account and
+minted its token as before.
 
 **`Metadata-Flavor: Google` is required**, and set on every response including refusals.
 Google's server requires it so that a web page cannot read tokens from `169.254.169.254` with

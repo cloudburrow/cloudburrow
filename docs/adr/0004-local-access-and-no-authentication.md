@@ -335,8 +335,11 @@ from 127.0.0.1, indistinguishable from a local process's):
   account, as a GKE node's pods without Workload Identity are; never the instance's.
 - **A workload's account host** (`cloudburrow-sa-<label>`, #1388) is now an HMAC of the email
   under the metadata key, so only a workload the instance gave it to holds it. The labels of earlier
-  releases, an unkeyed hash anyone could compute, are refused: a Cloud Run revision deployed by an
-  earlier release must be redeployed.
+  releases, an unkeyed hash anyone could compute, are no longer answered as a host. A revision that
+  carries one is not changed (a revision is immutable, here as on Cloud Run): `up` points its alias
+  Service at `metadata.google.internal`, the node relay also listens on the metadata port, and the
+  old label is answered only for a pod the relay names whose spec carries it. An upgrade needs no
+  redeploy, and makes no new revision.
 
 What this does not protect against: a process running as the same macOS user can read the state
 directory, the metadata key and the ADC key with it, as it can read `~/.config/gcloud`; a pod given

@@ -371,6 +371,13 @@ done
 test -s ` + MetadataRelayTokenPath + `
 chown root:root ` + MetadataRelayTokenPath + ` 2>/dev/null || true
 chmod 600 ` + MetadataRelayTokenPath + `
+LISTEN=` + MetadataIP + `:80
+case "${2:-}" in
+  ''|80) ;;
+  *[!0-9]*) echo "the legacy metadata port $2 is not a port" >&2; exit 1 ;;
+  *) LISTEN="$LISTEN,` + MetadataIP + `:$2"
+     iptables -C ` + metadataHoldChain + ` -d ` + MetadataIP + `/32 -p tcp --dport "$2" -j RETURN 2>/dev/null || iptables -I ` + metadataHoldChain + ` 1 -d ` + MetadataIP + `/32 -p tcp --dport "$2" -j RETURN ;;
+esac
 cat > ` + metadataRelayPath + ` <<'CLOUDBURROW_EOF'
 ` + metadataRelayScript + `CLOUDBURROW_EOF
 cat > /etc/systemd/system/` + metadataRelayUnit + ` <<CLOUDBURROW_EOF
@@ -379,7 +386,7 @@ Description=CloudBurrow: the metadata server at ` + MetadataIP + `:80 for this n
 After=network.target
 
 [Service]
-ExecStart=/usr/bin/perl ` + metadataRelayPath + ` ` + MetadataIP + `:80 $1 ` + MetadataRelayTokenPath + `
+ExecStart=/usr/bin/perl ` + metadataRelayPath + ` $LISTEN $1 ` + MetadataRelayTokenPath + `
 Restart=always
 RestartSec=1
 CLOUDBURROW_EOF
@@ -403,7 +410,12 @@ done
 // to dest: it first copies tokenFile, the node's relay token, a file on
 // this machine, to MetadataRelayTokenPath on the node, so the token is on
 // no command line (another user's ps would show it).
-func ServeMetadataOnNode(ctx context.Context, r Runner, node, dest, tokenFile string) error {
+//
+// legacyPort, when not 0, is the metadata server's port as pods dial it
+// at cloudburrow-host: the relay listens at 169.254.169.254 on it too, for
+// the workloads of releases before #3388, whose account hosts up points at
+// the relay (migrateLegacyAccountHosts).
+func ServeMetadataOnNode(ctx context.Context, r Runner, node, dest, tokenFile string, legacyPort int) error {
 	if _, _, err := net.SplitHostPort(dest); err != nil || strings.ContainsAny(dest, " \t\n'\"$`;&|<>\\") {
 		return fmt.Errorf("the metadata server's address %q", dest)
 	}
@@ -413,7 +425,14 @@ func ServeMetadataOnNode(ctx context.Context, r Runner, node, dest, tokenFile st
 	if out, err := r.Run(ctx, "docker", "cp", tokenFile, node+":"+MetadataRelayTokenPath); err != nil {
 		return fmt.Errorf("copy the relay token: %w %s", err, strings.TrimSpace(out))
 	}
-	if out, err := r.Run(ctx, "docker", "exec", node, "sh", "-c", MetadataNodeScript, "sh", dest); err != nil {
+	if legacyPort < 0 || legacyPort > 65535 {
+		return fmt.Errorf("the legacy metadata port %d", legacyPort)
+	}
+	port := ""
+	if legacyPort != 0 {
+		port = strconv.Itoa(legacyPort)
+	}
+	if out, err := r.Run(ctx, "docker", "exec", node, "sh", "-c", MetadataNodeScript, "sh", dest, port); err != nil {
 		return fmt.Errorf("%w %s", err, strings.TrimSpace(out))
 	}
 	return nil
@@ -450,9 +469,14 @@ my $tok = do { local $/; <$fh> };
 close $fh;
 $tok =~ s/\s+\z//;
 die "$tokfile is empty\n" unless length $tok;
-my ($lhost, $lport) = split /:/, $listen;
-my $srv = IO::Socket::INET->new(LocalAddr => $lhost, LocalPort => $lport, Listen => 512,
-	ReuseAddr => 1, Proto => 'tcp') or die "listen $listen: $!\n";
+my @srv;
+for my $l (split /,/, $listen) {
+	my ($lhost, $lport) = split /:/, $l;
+	my $s = IO::Socket::INET->new(LocalAddr => $lhost, LocalPort => $lport, Listen => 512,
+		ReuseAddr => 1, Proto => 'tcp') or die "listen $l: $!\n";
+	push @srv, $s;
+}
+my $listeners = IO::Select->new(@srv);
 $SIG{CHLD} = 'IGNORE';
 
 sub write_all {
@@ -466,14 +490,22 @@ sub write_all {
 	return 1;
 }
 
+sub serve;
 while (1) {
-	my $c = $srv->accept or next;
-	my $pid = fork;
-	if (!defined $pid || $pid) {
-		close $c;
-		next;
+	for my $l ($listeners->can_read) {
+		my $c = $l->accept or next;
+		my $pid = fork;
+		if (!defined $pid || $pid) {
+			close $c;
+			next;
+		}
+		close $_ for @srv;
+		serve($c);
 	}
-	close $srv;
+}
+
+sub serve {
+	my ($c) = @_;
 	my $src = inet_aton($c->peerhost // '');
 	my $dst = inet_aton($c->sockhost // '');
 	exit 0 unless defined $src && defined $dst && length($src) == 4 && length($dst) == 4;
