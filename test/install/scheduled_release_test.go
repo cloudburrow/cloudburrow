@@ -114,7 +114,7 @@ func TestScheduledReleaseWorkflow(t *testing.T) {
 	}
 	rel := job(t, jobs, "release")
 	for _, want := range []string{
-		"    needs: [plan, tag]\n",
+		"    needs: [plan, promise, upgrade, tag]\n",
 		"    uses: ./.github/workflows/release.yml\n",
 		"      release_tag: ${{ needs.plan.outputs.tag }}\n",
 		"    secrets: inherit\n",

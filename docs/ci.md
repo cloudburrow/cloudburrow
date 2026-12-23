@@ -1764,8 +1764,13 @@ REFUSED line naming it.
 ### The upgrade test
 
 `.github/workflows/upgrade.yml` ("Upgrade test", #1714, #2624) runs the end-to-end upgrade test,
-`test/upgrade`, nightly at 05:37 UTC and by hand (`gh workflow run upgrade.yml`; `-f
-older=v1.0.1` upgrades from just that release, one the test lists in `olderReleases`). It upgrades
+`test/upgrade`, nightly at 05:37 UTC, by hand (`gh workflow run upgrade.yml`; `-f
+older=v1.0.1` upgrades from just that release, one the test lists in `olderReleases`), and for
+every release: `scheduled-release.yml` calls it (`workflow_call`, its one input `ref`, the commit
+being released, which every checkout checks out) and tags and publishes nothing unless it passed,
+and a tag pushed by hand needs a passing full run of it on the tagged commit ([Releasing](#releasing),
+#3373). A called run is in its caller's run's own concurrency group, so the nightly and a release's
+gate never cancel each other. It upgrades
 from the newest published release and each release the test's `CIReleases` names (the latest
 release and the two before it, today `v1.0.3`, `v1.0.2` and `v1.0.1`), and runs each part its
 `CIParts` names (`core`, `infra`, `alloydb`), one job a release and part, side by side (`upgrade
@@ -1781,8 +1786,9 @@ published) is left out with a warning until it is published; an older unpublishe
 `older` input that is not published, fails the run. A newly published release is upgraded from
 the next night without a change here, and its job fails with "add it to olderReleases" until the
 test has its expectations. `CIReleases` must then move forward: a release refuses, in
-`release.yml`'s `release-notes` job, while either of the two published releases before its tag is
-missing from it (`scripts/upgrade-policy.sh`, #3368). Each
+`scheduled-release.yml`'s `promise` job before its tag is pushed (#3378) and in `release.yml`'s
+`release-notes` job, while either of the two published releases before its tag is missing from it
+(`scripts/upgrade-policy.sh`, #3368). Each
 upgrade job downloads its release from this repository's GitHub release with `gh release
 download` and the run's token, checks the archive against the release's `checksums.txt` before
 unpacking it, and runs `TestUpgradeFromOlderRelease` against this commit's CLI (`make build`): a
@@ -1842,7 +1848,7 @@ they recorded, merges their build caches and compiles only this module's package
 job's timeout is 12 minutes, and go test's `-timeout 10m` fires first. That is twenty-one runners
 per run at most (emulator, the embedded binaries, the three build-warm jobs, build, the AlloyDB
 image jobs, three releases times three parts), so it runs neither on pull
-requests nor on every push to main, and it is not a required check. A failed upgrade job uploads
+requests nor on every push to main, and it is not a required check: it gates releases instead. A failed upgrade job uploads
 `upgrade-diagnostics-<release>-<part>` (the test log, the instance's `up.log` and its `cloudburrow
 diagnose` bundle), and a red scheduled run, or one dispatched on main, opens a `workflow-red`
 issue through `report-red-runs.yml`. `test/repo/upgrade_workflow_test.go` keeps the workflow's
@@ -2123,6 +2129,43 @@ a week. For a last tag with no release, `scripts/scheduled-release.sh` now decid
 A dry run shows the decision without tagging: `gh workflow run scheduled-release.yml -R
 cloudburrow/cloudburrow -f dry_run=true`, then read the plan job's log and summary.
 
+**The upgrade promise and the Upgrade test gate the tag** (#3373, #3378). `v1.0.1`, `v1.0.2` and
+`v1.0.3` shipped while every nightly run of the [Upgrade test](#the-upgrade-test) failed (12-minute
+timeouts from 2026-12-18 to 20, then `CIReleases` naming the unpublished `v0.16.0`, #3368): the
+release only needed `ci.yml` green, so the promise in each release's notes was never checked. And
+`release.yml`'s `release-notes` job, which refuses while either of the two published releases
+before the tag is missing from `CIReleases` (`scripts/upgrade-policy.sh`), ran after the tag was
+pushed, so a refused release left a stale tag. After the plan, `scheduled-release.yml` now runs, in
+order, for the plan's commit:
+
+1. `promise` ("check the upgrade promise", under a minute): `scripts/upgrade-policy.sh <tag>` at the
+   commit, with the repository's published releases. It fails, naming the release missing from
+   `CIReleases`, and writes the notes' "Upgrading" section to the summary when it passes;
+2. `upgrade` ("upgrade test"): `upgrade.yml`, called with `ref` set to the commit: from the newest
+   published release and every `CIReleases` entry, every `CIParts` part, each job within 12 minutes
+   and side by side (twenty-one jobs at most; 19m51s from start to end with warm caches, the
+   longest job 8m45s, in run 51393729163; the AlloyDB RDKit steps add up to 24 minutes in a row
+   when their cache is cold).
+
+The `tag` job needs both and runs only when both succeeded (`needs.promise.result == 'success' &&
+needs.upgrade.result == 'success'`, and no status function, so a failed, cancelled or skipped gate
+skips it); so does the `release` job, which for a retry runs with no tag job. **force** skips
+neither, and a **dry run** runs both: its run fails when either would refuse the release, and
+passes only when the release would. The `upgrade.yml` that runs is the run's ref's (`main`'s for the
+schedule); what it checks out, builds and tests is the commit's. `release.yml`, called by the
+scheduled release, does not run the Upgrade test again. For a tag pushed by hand, its first job,
+`require-ci-green`, also needs a successful `upgrade.yml` run on exactly the tagged commit that
+upgraded from every release of the default list in every part (`scripts/require-upgrade-green.sh`;
+a run by hand with `older` does not count), and fails otherwise, naming the commit: dispatch
+`upgrade.yml` with `--ref <tag>`, then re-run the release's failed jobs. A manual dispatch of
+`release.yml` reports the same as a warning. It is a step, not a called `upgrade.yml` job skipped
+when the scheduled release calls `release.yml`: a skipped job before `verify` would skip every job
+after it whose `if` has no status function, `publish` and `promote` among them. `release-notes`
+still runs the policy, for the tag pushed by hand. test/install's
+`TestScheduledReleaseTagNeedsTheUpgradeGate`, `TestScheduledReleaseDryRunRunsTheUpgradeGate`,
+`TestReleaseRequiresTheUpgradeTest` and `TestRequireUpgradeGreen` keep this wiring: every job that
+calls `release.yml` needs the Upgrade test's success.
+
 **Dead OSV pins block the release** (#3262). v1.0.0 was tagged and built at a commit whose Debian
 pin of the OSV database (`internal/osvscan/pins.go`, generation 1797109413407479 of 2026-12-12) OSV
 no longer served, and no earlier release had mirrored it, so `release.yml`'s `osv-mirror` job failed
@@ -2200,7 +2243,7 @@ scheduled-release.yml`. A commit that should not be released needs nothing: a ne
 replaces it at the next run.
 
 **By hand.** Pushing a `vX.Y.Z` tag still releases, through the same gate: the tagged commit needs
-`main`'s full CI run. `release.yml`'s own manual dispatch remains a dry run that builds the
+`main`'s full CI run and a passing full Upgrade test run (#3373, above). `release.yml`'s own manual dispatch remains a dry run that builds the
 archives and renders a tag's notes, and publishes nothing.
 
 **The checks before anything is built.** `release.yml` runs what `make check` runs (fmt-check,
@@ -2233,8 +2276,8 @@ the same conformance tests the old `make check` skipped.
 
 **Trying the verify jobs without releasing.** `release.yml`'s manual dispatch is a dry run, and
 its `verify_only` input (#3070) cuts it down to the checks: `require-ci-green` (the commit needs a
-successful `ci-green`, which a pull request's CI gives its head), every verify part, the gate, and
-nothing after. `litert-lm-macos` (a macOS build of up to 150 minutes), the emulator and embedded
+successful `ci-green`, which a pull request's CI gives its head, and warns without a passing
+Upgrade test run of the commit), every verify part, the gate, and nothing after. `litert-lm-macos` (a macOS build of up to 150 minutes), the emulator and embedded
 builds, `build` and so `sign-macos` are skipped; `runtime-image` and every publishing job run only
 for a tag anyway. From a branch: `gh workflow run release.yml -R cloudburrow/cloudburrow --ref
 <branch> -f verify_only=true -f tag=v1.0.3` (`tag` only picks the notes `release-notes` renders;

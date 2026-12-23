@@ -14,7 +14,18 @@ name: Scheduled release
 # fails with "CHANGELOG Unreleased is empty", a dry run included, and
 # nothing is tagged: write the entries on main, then run it again. So with
 # a commit whose mirrored OSV database pins are gone (#3262): the plan job
-# fails naming them, and release.yml is never started. A tag pushed with GITHUB_TOKEN starts no workflow, so this calls
+# fails naming them, and release.yml is never started.
+#
+# Before the tag is pushed (#3373, #3378), and in a dry run too, two gates
+# run for the commit: the upgrade promise (scripts/upgrade-policy.sh at the
+# commit: the two published releases before the tag must be in its
+# test/upgrade CIReleases) and then the Upgrade test (upgrade.yml, called
+# with the commit: from the newest published release and every CIReleases
+# entry, every part). The tag job and the release job run only when both
+# passed; force skips neither. A refused release leaves no tag behind, and
+# a dry run's result says whether the release would pass.
+#
+# A tag pushed with GITHUB_TOKEN starts no workflow, so this calls
 # release.yml with the tag (workflow_call): the same jobs, gate, signing,
 # smoke tests, promotion and tap update as a pushed tag. No secret beyond
 # the ones release.yml already reads.
@@ -147,6 +158,8 @@ jobs:
                 echo "Tagging and releasing **${TAG}** at \`${SHA}\` (${REASON})."
               fi
               echo
+              echo "First the upgrade promise and the Upgrade test (upgrade.yml) run for \`${SHA}\`: nothing is tagged or released unless both pass, a dry run's result included (#3373)."
+              echo
               echo "### Release notes"
               echo
               sed 1d "${RUNNER_TEMP}/notes.md"
@@ -161,14 +174,71 @@ jobs:
           delimiter="NOTES_$(openssl rand -hex 16)"
           { echo "notes<<${delimiter}"; cat "${RUNNER_TEMP}/notes.md"; echo "${delimiter}"; } >> "${GITHUB_OUTPUT}"
 
+  # The upgrade promise the release's notes make (#3378): the two published
+  # releases before the tag must be in test/upgrade's CIReleases at the
+  # commit (scripts/upgrade-policy.sh, #3368), or the Upgrade test would not
+  # check them. release.yml's release-notes job checks it again, but only
+  # after the tag is pushed, and a refused release then left a stale tag
+  # behind. Read-only, and in a dry run too; force does not skip it.
+  promise:
+    name: check the upgrade promise
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      # The commit being released: its own policy script, CIReleases and
+      # state format, as release.yml's release-notes job reads them.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+      - name: The two published releases before the tag are in CIReleases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          set -eu
+          PUBLISHED_RELEASES="$(.github/scripts/bounded.sh -m 60 -t 3 "the list of published releases" -- \
+            gh release list --repo "${GITHUB_REPOSITORY}" --exclude-drafts --exclude-pre-releases \
+            --limit 1000 --json tagName --jq '.[].tagName')"
+          export PUBLISHED_RELEASES
+          if ! sh scripts/upgrade-policy.sh "${TAG}" > "${RUNNER_TEMP}/upgrade.md" 2> "${RUNNER_TEMP}/upgrade.err"; then
+            cat "${RUNNER_TEMP}/upgrade.err" >&2
+            echo "::error title=upgrade promise::$(head -n 1 "${RUNNER_TEMP}/upgrade.err")"
+            exit 1
+          fi
+          { echo "## The upgrade promise of ${TAG}"; echo; cat "${RUNNER_TEMP}/upgrade.md"; } >> "${GITHUB_STEP_SUMMARY}"
+
+  # The Upgrade test for the commit being released (#3373): upgrade.yml as a
+  # reusable workflow, every release it upgrades from (the newest published
+  # and test/upgrade's CIReleases at the commit) and every part, each job
+  # within 12 minutes, side by side. In a dry run too, so a dry run shows
+  # whether the release would pass; force does not skip it. upgrade.yml is
+  # this run's ref's (main's, for the schedule); what it checks out, builds
+  # and tests is the commit's.
+  upgrade:
+    name: upgrade test
+    needs: [plan, promise]
+    if: needs.plan.outputs.release == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/upgrade.yml
+    with:
+      ref: ${{ needs.plan.outputs.sha }}
+
   # The only job here that writes, and it runs nothing from the source tree:
   # it creates the annotated tag object and its ref through the API, with the
-  # notes as the tag message verbatim.
+  # notes as the tag message verbatim. Only once the upgrade promise and the
+  # Upgrade test passed for the commit (#3373, #3378): with no status
+  # function in its `if`, a need that failed, was cancelled or was skipped
+  # skips it too.
   tag:
     name: push the annotated tag
-    needs: plan
+    needs: [plan, promise, upgrade]
     # Not for a retry: the tag is already there (scripts/scheduled-release.sh).
-    if: needs.plan.outputs.release == 'true' && needs.plan.outputs.retry != 'true' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
+    if: needs.plan.outputs.release == 'true' && needs.promise.result == 'success' && needs.upgrade.result == 'success' && needs.plan.outputs.retry != 'true' && !(github.event_name == 'workflow_dispatch' && inputs.dry_run)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -241,12 +311,15 @@ jobs:
 
   # The real release, exactly as a pushed tag runs it: after the tag job
   # pushed the tag, or, for a tag whose release was never published (a
-  # retry, #2625), with no tag job.
+  # retry, #2625), with no tag job. Either way only once the upgrade promise
+  # and the Upgrade test passed for the commit (#3373); release.yml, called,
+  # does not run the Upgrade test again.
   release:
     name: release
-    needs: [plan, tag]
+    needs: [plan, promise, upgrade, tag]
     if: >-
       !cancelled() && needs.plan.outputs.release == 'true' &&
+      needs.promise.result == 'success' && needs.upgrade.result == 'success' &&
       !(github.event_name == 'workflow_dispatch' && inputs.dry_run) &&
       (needs.tag.result == 'success' || (needs.tag.result == 'skipped' && needs.plan.outputs.retry == 'true'))
     permissions:
