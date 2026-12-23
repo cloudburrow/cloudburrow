@@ -88,10 +88,9 @@ func TestAlloyDBConnectorsSendRealSQL(t *testing.T) {
 		t.Fatalf("the primary's public IP is %q: the container reaches only IPv4 loopback addresses "+
 			"(start the instance without CLOUDBURROW_ALLOYDB_INSTANCE_ADDRESSES=::1)", info.GetPublicIpAddress())
 	}
-	connector := net.JoinHostPort(ip.String(), "5433")
-	if l := alloyDBConnectorRedirect(t); l != "" {
-		connector = l
-	}
+	// The instance's own address, on the moved listener's port when it
+	// has moved (#3379): its server certificate names that address.
+	connector := alloyDBConnectorAddress(t, ip.String())
 
 	image, dir := alloyDBConnectorsImage(ctx, t)
 	pem, err := os.ReadFile(ca)
