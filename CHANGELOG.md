@@ -32,6 +32,17 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- The release notes' "Upgrading" section promises an upgrade from the two releases before the
+  release, as their summary line says, and the Upgrade test workflow upgrades from the 1.0
+  releases (#3368). `test/upgrade`'s `CIReleases` had never moved past `v0.16.0 v0.15.0 v0.14.0`,
+  so v1.0.0 to v1.0.3's notes promised an upgrade from those and said "Before 1.0 the promise
+  covers only these releases", seed failures from a 1.0 release were only logged, and every
+  scheduled Upgrade test run since v1.0.0 failed on `v0.16.0`, which was tagged but never
+  published. `CIReleases` is now `v1.0.3 v1.0.2 v1.0.1` and `OlderRelease` `v1.0.3`, the test
+  expects a 1.0 release's state directory to be in format 1 already (no migration added), and
+  `scripts/upgrade-policy.sh` names the two published releases before the tag, reading them from
+  `gh release list` in `release.yml`, and refuses, failing the release before anything is built,
+  while either is missing from `CIReleases`.
 - A Document AI processor's Batch process dialog answers as soon as its batch is done (#3365). The
   console waited on BatchProcessDocuments' operation with the client library's Wait, which pauses a
   random time up to 1, 2, 4, 8, 16 s between polls, so a finished batch was seen up to that much late:

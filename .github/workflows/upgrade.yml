@@ -8,10 +8,11 @@ name: Upgrade test
 # to this release's state format, loads the archive into it and reads that
 # back, and wants a directory marked as a newer release's refused. It
 # upgrades from the newest published release and each release
-# test/upgrade's CIReleases names (the latest three, v0.16.0, v0.15.0 and
-# v0.14.0), only ever ones this repository has published
+# test/upgrade's CIReleases names (the latest three, v1.0.3, v1.0.2 and
+# v1.0.1 today; a release refuses until CIReleases names the two published
+# releases before it, #3368), only ever ones this repository has published
 # (.github/scripts/upgrade-releases.sh: a CIReleases entry newer than the
-# newest published release, v0.16.0 today, is skipped until it is
+# newest published release, v1.0.3 today, is skipped until it is
 # published), and runs each of the test's CIParts (core: the data services
 # and AlloyDB; infra: the default services with a GKE cluster's workload
 # and a Compute Engine VM's disk), one job a release and part, side by

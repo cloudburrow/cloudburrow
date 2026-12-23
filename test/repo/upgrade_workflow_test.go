@@ -1,10 +1,12 @@
 package repo
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -151,11 +153,34 @@ func TestUpgradeWorkflowDownloadsTheReleaseTheTestNames(t *testing.T) {
 			t.Errorf("CIReleases names %s, which olderReleases has no expectations for", r)
 		}
 	}
-	// The upgrade promise covers v0.14.0 and v0.15.0 (#2624).
-	for _, r := range []string{"v0.15.0", "v0.14.0"} {
-		if !strings.Contains(" "+want[1]+" ", " "+r+" ") {
-			t.Errorf("CIReleases %q does not include %s, which #2624 requires", want[1], r)
+	// The upgrade promise covers the latest release and the two before it
+	// (#2624), newest first, the first of them OlderRelease; a release
+	// refuses until they are the ones before it (scripts/upgrade-policy.sh,
+	// #3368). The 1.0 releases are among them from v1.0.3 on: CIReleases
+	// named v0.16.0, v0.15.0 and v0.14.0 through v1.0.3.
+	ci := strings.Fields(want[1])
+	if len(ci) != 3 || latest == nil || ci[0] != latest[1] {
+		t.Errorf("CIReleases %q: want three releases, OlderRelease %v first", want[1], latest)
+	}
+	for i := 1; i < len(ci); i++ {
+		var a, b [3]int
+		if _, err := fmt.Sscanf(ci[i-1], "v%d.%d.%d", &a[0], &a[1], &a[2]); err != nil {
+			t.Fatalf("CIReleases %q: %v", want[1], err)
 		}
+		if _, err := fmt.Sscanf(ci[i], "v%d.%d.%d", &b[0], &b[1], &b[2]); err != nil {
+			t.Fatalf("CIReleases %q: %v", want[1], err)
+		}
+		if slices.Compare(a[:], b[:]) <= 0 {
+			t.Errorf("CIReleases %q is not newest first", want[1])
+		}
+	}
+	for _, r := range []string{"v1.0.3", "v1.0.2", "v1.0.1"} {
+		if !strings.Contains(string(src), "\t\""+r+"\": ") {
+			t.Errorf("olderReleases has no expectations for %s, a published 1.0 release (#3368)", r)
+		}
+	}
+	if slices.Contains(ci, "v0.16.0") {
+		t.Errorf("CIReleases %q names v0.16.0, which was tagged but never published", want[1])
 	}
 
 	// And one job per part of the test for each, the parts read from the
@@ -243,11 +268,18 @@ printf '%s\n' $FAKE_RELEASES
 // and both its jobs failed downloading it. The newest published release
 // joins the list by itself; CIReleases' entries are kept to published ones.
 func TestUpgradeReleasesAreOnlyPublishedOnes(t *testing.T) {
-	// Today: v0.16.0 is tagged, and has a CHANGELOG section, but no release.
-	published := "v0.15.0 v0.14.0 v0.13.0 v0.2.0 v0.1.0"
-	if out, errs, ok := upgradeReleases(t, published, ""); !ok || out != `["v0.15.0","v0.14.0"]` {
+	// Today: the 1.0 releases are published; v0.16.0 is tagged, and has a
+	// CHANGELOG section, but no release, and CIReleases no longer names it
+	// (#3368: scheduled runs failed on it from v1.0.0 on).
+	published := "v1.0.3 v1.0.2 v1.0.1 v1.0.0 v0.15.0 v0.14.0 v0.13.0 v0.2.0 v0.1.0"
+	if out, errs, ok := upgradeReleases(t, published, ""); !ok || out != `["v1.0.3","v1.0.2","v1.0.1"]` {
 		t.Errorf("with test/upgrade's CIReleases and %s published: %s (ok %v)\n%s", published, out, ok, errs)
 	}
+	// Before v1.0.3 was published, it is left out with a warning.
+	if out, errs, ok := upgradeReleases(t, "v1.0.2 v1.0.1 v1.0.0", ""); !ok || out != `["v1.0.2","v1.0.1"]` || !strings.Contains(errs, "::warning::CIReleases names v1.0.3") {
+		t.Errorf("with test/upgrade's CIReleases and v1.0.2 the newest: %s (ok %v)\n%s", out, ok, errs)
+	}
+	published = "v0.15.0 v0.14.0 v0.13.0 v0.2.0 v0.1.0"
 	// A CIReleases naming the next release before it is published leaves
 	// it out, with a warning, instead of failing the run.
 	out, errs, ok := upgradeReleases(t, published, "v0.16.0 v0.15.0 v0.14.0")

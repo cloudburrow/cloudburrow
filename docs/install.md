@@ -871,14 +871,16 @@ What this is tested to do, and what it is not:
 
 ## Upgrading
 
-**The upgrade promise (#1605, #1807, #2624).** State written by `v0.16.0`, the latest release,
-and by `v0.15.0` and `v0.14.0` before it, loads in this one. What is checked: a persistent instance's state
+**The upgrade promise (#1605, #1807, #2624, #3368).** State written by the two releases before
+this one loads in it: for the release after `v1.0.3`, state written by `v1.0.3` and `v1.0.2`. The
+Upgrade test workflow checks the latest release and the two before it, today `v1.0.3`, `v1.0.2`
+and `v1.0.1`. What is checked: a persistent instance's state
 directory and cluster, brought up again by the new `cloudburrow up` with the same `--name` and
 `--state-dir`, and a `cloudburrow state save` archive, loaded with the new `cloudburrow state
 load`. What that release kept is read back as it was written, with these exceptions:
 
-- **What the older release never kept.** In `v0.16.0`, `v0.15.0`, `v0.14.0` and every release since
-  `v0.2.0`, Pub/Sub, Spanner, BigQuery, Bigtable and Cloud Logging's entries are not kept across a
+- **What the older release never kept.** In `v1.0.3`, `v1.0.2`, `v1.0.1`, `v1.0.0` and every
+  release since `v0.2.0`, Pub/Sub, Spanner, BigQuery, Bigtable and Cloud Logging's entries are not kept across a
   `stop` (see [What survives a restart](#what-survives-a-restart)): those emulators hold their
   data in memory, so a `stop` loses it in the older release itself, and there is nothing of it to
   upgrade. Pub/Sub's topics and subscriptions are in a `state save` archive and come back from it;
@@ -903,30 +905,35 @@ load`. What that release kept is read back as it was written, with these excepti
   without a password stops working. Run `eval "$(cloudburrow env)"` again, or pass `PGPASSWORD`,
   and it signs in again.
 - **What an archive never held.** The archive captures what the older release's `state save`
-  listed as captured (`v0.15.0`, `v0.14.0` and every release since `v0.2.0`: Cloud Storage, Cloud
+  listed as captured (the 1.0 releases and every release since `v0.2.0`: Cloud Storage, Cloud
   Tasks, Cloud Scheduler, Secret Manager, projects, Pub/Sub's resources without their messages,
   and Cloud SQL for PostgreSQL; `v0.1.0`: Cloud Storage, Cloud Tasks, Secret Manager, projects and
   Cloud SQL for PostgreSQL); its manifest names the rest and why.
 
 Checked against real instances by `test/upgrade` (`go test -tags upgrade ./test/upgrade/`, which
-builds `v0.16.0`, or takes its published binary from `CLOUDBURROW_UPGRADE_OLD_BIN`, seeds every
+builds `v1.0.3`, or takes its published binary from `CLOUDBURROW_UPGRADE_OLD_BIN`, seeds every
 service through the official clients, stops it, and reads everything back with this release, from
-the state directory and from the archive; `CLOUDBURROW_UPGRADE_OLDER=v0.14.0` runs it from
-`v0.14.0`, and `v0.2.0` and `v0.1.0` are still listed; `CLOUDBURROW_UPGRADE_PART=infra` runs its
-Kubernetes Engine and Compute Engine part), nightly in CI by the Upgrade test workflow, once from
-each of `v0.16.0`, `v0.15.0` and `v0.14.0` per part ([CI](ci.md#the-upgrade-test)), and in every CI run by
+the state directory and from the archive; `CLOUDBURROW_UPGRADE_OLDER=v1.0.1` runs it from
+`v1.0.1`, and `v1.0.0`, `v0.15.0`, `v0.14.0`, `v0.2.0` and `v0.1.0` are still listed;
+`CLOUDBURROW_UPGRADE_PART=infra` runs its Kubernetes Engine and Compute Engine part), nightly in CI
+by the Upgrade test workflow, once from each of `v1.0.3`, `v1.0.2` and `v1.0.1` per part
+([CI](ci.md#the-upgrade-test)), and in every CI run by
 `TestStateDirFromV020Loads`, `TestStateArchiveFromV020Loads`, `TestStateDirFromV010Loads`,
 `TestStateArchiveFromV010Loads` and `TestEarlierStorageSpoolLoads` against what each release
 wrote, kept in `cmd/cloudburrow/testdata/state-v0.2.0` and `state-v0.1.0`. A release that changes a
-stored layout reads the earlier one, through a state format migration (below); each release moves
-the promise to the latest tags.
+stored layout reads the earlier one, through a state format migration (below); after each release
+`test/upgrade`'s `OlderRelease` and `CIReleases` move forward to it.
 
-Before 1.0 the promise covers two releases back: upgrading across more goes through each, or
-through `state save` and `state load`.
+The promise covers the two releases before each release: upgrading across more goes through each
+release in between, or through `state save` and `state load`.
 
-Every release's notes state this policy under "Upgrading": the releases it upgrades from (test/upgrade's
-`CIReleases`), the state format it writes, and that a newer format is refused. `scripts/upgrade-policy.sh`
-renders that section from the tag's own tree, so it cannot drift from what the release does.
+Every release's notes state this policy under "Upgrading": the two published releases before it,
+which it upgrades from, the state format it writes, and that a newer format is refused.
+`scripts/upgrade-policy.sh` renders that section from the tag's own tree and the repository's
+published releases, so it cannot drift from what the release does, and refuses, failing the
+release before anything is built, while either of those two releases is missing from
+`test/upgrade`'s `CIReleases`, the releases the Upgrade test workflow upgrades from (#3368:
+`v1.0.0` to `v1.0.3` shipped with `CIReleases` still naming `v0.16.0`, `v0.15.0` and `v0.14.0`).
 
 ### The state format, and downgrading
 

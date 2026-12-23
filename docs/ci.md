@@ -1765,21 +1765,24 @@ REFUSED line naming it.
 
 `.github/workflows/upgrade.yml` ("Upgrade test", #1714, #2624) runs the end-to-end upgrade test,
 `test/upgrade`, nightly at 05:37 UTC and by hand (`gh workflow run upgrade.yml`; `-f
-older=v0.1.0` upgrades from just that release, one the test lists in `olderReleases`). It upgrades
-from the newest published release and each release the test's `CIReleases` names (the releases
-the upgrade promise covers, today `v0.16.0`, `v0.15.0` and `v0.14.0`), and runs each part its
-`CIParts` names (`core`, `infra`), one job a release and part, side by side (`upgrade from v0.15.0
-(core)`, `upgrade from v0.15.0 (infra)`, ...; `fail-fast` off, so one job's failure does not hide
+older=v1.0.1` upgrades from just that release, one the test lists in `olderReleases`). It upgrades
+from the newest published release and each release the test's `CIReleases` names (the latest
+release and the two before it, today `v1.0.3`, `v1.0.2` and `v1.0.1`), and runs each part its
+`CIParts` names (`core`, `infra`), one job a release and part, side by side (`upgrade from v1.0.2
+(core)`, `upgrade from v1.0.2 (infra)`, ...; `fail-fast` off, so one job's failure does not hide
 the others' results). The build job reads the parts from the test and makes the release list with
 `.github/scripts/upgrade-releases.sh`, from the test's `CIReleases` and the repository's published
 releases (`gh release list`, drafts and prereleases left out), so it only ever names a release
 whose archive exists (#2624): a tag, a CHANGELOG section or a prerelease is not one. Run
-49055763289 failed in every job downloading `v0.16.0`, tagged but never published. A `CIReleases`
-entry newer than the newest published release (`v0.16.0` until it is published) is left out with a
-warning until it is published; an older unpublished one, or an `older` input that is not
-published, fails the run. A newly published release is upgraded from the next night without a
-change here, and its job fails with "add it to olderReleases" until the test has its
-expectations. Each
+49055763289 failed in every job downloading `v0.16.0`, tagged but never published, and every
+scheduled run from v1.0.0 to v1.0.3 failed the same way while `CIReleases` still named it (#3368).
+A `CIReleases` entry newer than the newest published release (moved forward before its release is
+published) is left out with a warning until it is published; an older unpublished one, or an
+`older` input that is not published, fails the run. A newly published release is upgraded from
+the next night without a change here, and its job fails with "add it to olderReleases" until the
+test has its expectations. `CIReleases` must then move forward: a release refuses, in
+`release.yml`'s `release-notes` job, while either of the two published releases before its tag is
+missing from it (`scripts/upgrade-policy.sh`, #3368). Each
 upgrade job downloads its release from this repository's GitHub release with `gh release
 download` and the run's token, checks the archive against the release's `checksums.txt` before
 unpacking it, and runs `TestUpgradeFromOlderRelease` against this commit's CLI (`make build`): a
@@ -1792,8 +1795,9 @@ default services with a Kubernetes Engine cluster running a Deployment and its C
 Compute Engine VM that wrote a file to its boot disk on its first boot, which must still be there
 when it boots under the new release), saved with `state save` and stopped, then brought up from the same
 state directory with the new CLI and read back: every service the older release keeps across a
-`stop`, resource by resource and row by row. The test then checks that the directory was migrated
-to this release's state format (`state-format.json`, format 0 to 1), loads the archive and reads
+`stop`, resource by resource and row by row. The test then checks that the directory is in this
+release's state format (`state-format.json`: migrated from format 0 to 1 from a release before the
+record; from a 1.0 release, which writes format 1 already, with no step added), loads the archive and reads
 that back (Pub/Sub's resources among it), and last stops the instance, marks its directory as a
 newer release's and wants `up` refused with the downgrade message and the record left as it was.
 The official clients run only on the runner, which reaches nothing of Google's: every client is
@@ -2205,8 +2209,9 @@ successful `ci-green`, which a pull request's CI gives its head), every verify p
 nothing after. `litert-lm-macos` (a macOS build of up to 150 minutes), the emulator and embedded
 builds, `build` and so `sign-macos` are skipped; `runtime-image` and every publishing job run only
 for a tag anyway. From a branch: `gh workflow run release.yml -R cloudburrow/cloudburrow --ref
-<branch> -f verify_only=true -f tag=v0.15.0` (`tag` only picks the notes `release-notes` renders;
-leave it out to skip them). Without `verify_only` the dry run also builds and, with the signing
+<branch> -f verify_only=true -f tag=v1.0.3` (`tag` only picks the notes `release-notes` renders;
+leave it out to skip them; the two published releases before it must be in the branch's
+`CIReleases`, as for a release). Without `verify_only` the dry run also builds and, with the signing
 secrets set, signs and notarizes the macOS archives, publishing nothing. Only the maintainer
 dispatches `release.yml`; workers never do.
 

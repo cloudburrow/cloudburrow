@@ -18,20 +18,24 @@ import (
 )
 
 // OlderRelease is the release whose state this one must load, the one a
-// run of the test by hand upgrades from. It is the latest tag; move it
-// forward with each release (docs/install.md, "Upgrading"), adding it to
-// olderReleases and CIReleases. CLOUDBURROW_UPGRADE_OLDER picks another of
-// olderReleases.
-const OlderRelease = "v0.16.0"
+// run of the test by hand upgrades from. It is the latest published
+// release; move it forward with each release (docs/install.md,
+// "Upgrading"), adding it to olderReleases and CIReleases.
+// CLOUDBURROW_UPGRADE_OLDER picks another of olderReleases.
+const OlderRelease = "v1.0.3"
 
 // CIReleases are the releases the upgrade promise covers (#2624): the
-// latest, and the two before it. The Upgrade test workflow upgrades from
-// each, one job a part each, as well as from the newest published release.
-// The workflow reads this line through .github/scripts/upgrade-releases.sh,
-// which upgrades only from published releases: an entry newer than the
-// newest published release is left out until its release is published,
-// and any other unpublished one fails the run.
-const CIReleases = "v0.16.0 v0.15.0 v0.14.0"
+// latest published release, and the two before it. The Upgrade test
+// workflow upgrades from each, one job a part each, as well as from the
+// newest published release. The workflow reads this line through
+// .github/scripts/upgrade-releases.sh, which upgrades only from published
+// releases: an entry newer than the newest published release is left out
+// until its release is published, and any other unpublished one fails the
+// run. A release reads it too (scripts/upgrade-policy.sh, in release.yml's
+// release-notes job): it refuses while either of the two published
+// releases before its tag, the ones its notes promise, is missing here
+// (#3368), so move this forward after every release.
+const CIReleases = "v1.0.3 v1.0.2 v1.0.1"
 
 // CIParts are the parts of the test the workflow runs, one job each per
 // release, so that no job runs over 12 minutes (docs/ci.md). The workflow
@@ -111,12 +115,15 @@ type olderRelease struct {
 	// portBase: it takes --port-base, which moves every port the fixed
 	// ones do not name off the defaults.
 	portBase bool
+	// format is the state format it writes: statefmt.Legacy for a release
+	// from before state-format.json, which writes none.
+	format int
 }
 
 // sinceV02 is what v0.2.0 and every release since keep and capture: the
 // restart probes of docs/install.md's "What survives a restart" still say
-// the same of v0.14.0, v0.15.0 and v0.16.0, whose `state save` registers
-// the same services as v0.2.0's (cmd/cloudburrow/adminapi.go). Pub/Sub,
+// the same of v0.14.0, v0.15.0, v0.16.0 and v1.0.0 to v1.0.3, whose `state
+// save` registers the same services as v0.2.0's (cmd/cloudburrow/adminapi.go). Pub/Sub,
 // Spanner, BigQuery, Bigtable and Logging's entries are held in memory, so
 // a stop loses them in the older release itself; Pub/Sub's resources come
 // back from the archive. AlloyDB's clusters and their data, Kubernetes
@@ -138,9 +145,26 @@ func sinceV02() olderRelease {
 	}
 }
 
+// recordsFormat is a release since v1.0.0: it keeps and captures what
+// sinceV02 does, and records its directory's state format f in
+// state-format.json.
+func recordsFormat(f int) olderRelease {
+	r := sinceV02()
+	r.format = f
+	return r
+}
+
 var olderReleases = map[string]olderRelease{
+	// The 1.0 releases write the state format this release writes (1),
+	// recorded in state-format.json, and serve every service of both parts.
+	"v1.0.3": recordsFormat(1),
+	"v1.0.2": recordsFormat(1),
+	"v1.0.1": recordsFormat(1),
+	"v1.0.0": recordsFormat(1),
 	// The last releases before the state directory recorded its format
-	// (#2624): this release migrates their directories from it.
+	// (#2624): this release migrates their directories from it. v0.16.0
+	// was tagged but never published (#3062), so only a run by hand,
+	// which builds it from its tag, upgrades from it.
 	"v0.16.0": sinceV02(),
 	"v0.15.0": sinceV02(),
 	"v0.14.0": sinceV02(),
@@ -290,10 +314,11 @@ func TestUpgradeFromOlderRelease(t *testing.T) {
 	// The same state directory under this release. From v0.1.0, Cloud
 	// Storage is migrated from the volume the older server kept it on into
 	// the builtin server (#1606), with what that server still had.
+	before := olderStateFormat(t, filepath.Join(stateDir, name), tag, rel)
 	up(t, newBin, append([]string{"--mode", "persistent"}, moved...))
 	cur := connect(t, newBin, name, stateDir, moved)
 	report(t, "state directory", verify(ctx, t, cur, rel.dirExpected(seeded)))
-	checkStateFormat(t, filepath.Join(stateDir, name))
+	checkStateFormat(t, filepath.Join(stateDir, name), rel, before)
 
 	// The older archive, loaded into this release.
 	cli(t, newBin, append([]string{"state", "load", archive}, moved...)...)
@@ -305,19 +330,60 @@ func TestUpgradeFromOlderRelease(t *testing.T) {
 	refusesNewerFormat(t, newBin, filepath.Join(stateDir, name), append([]string{"--mode", "persistent"}, moved...))
 }
 
+// olderStateFormat checks the record the older release left in its stopped
+// directory, and returns it: none from a release before the record (every
+// one up to v0.16.0), its own format from one since v1.0.0.
+func olderStateFormat(t *testing.T, dir, tag string, rel olderRelease) *statefmt.Record {
+	t.Helper()
+	rec, err := statefmt.Read(dir)
+	switch {
+	case err != nil:
+		t.Fatalf("%s's state format record: %v", tag, err)
+	case rel.format == statefmt.Legacy && rec != nil:
+		t.Errorf("%s wrote a state format record, which olderReleases says it predates: %+v", tag, rec)
+	case rel.format != statefmt.Legacy && (rec == nil || rec.Format != rel.format || rec.WrittenBy != tag):
+		t.Errorf("%s's state format record: %+v, want format %d written by %s", tag, rec, rel.format, tag)
+	}
+	return rec
+}
+
 // checkStateFormat checks that this release recorded the directory in its
-// format, migrated from the older release's (#2624): every release up to
-// v0.15.0 wrote no record.
-func checkStateFormat(t *testing.T, dir string) {
+// format (#2624): migrated from the older release's, one step at a time,
+// when that is older, with the older release's own migrations kept, and
+// with no step added when the older release wrote this format already.
+func checkStateFormat(t *testing.T, dir string, rel olderRelease, before *statefmt.Record) {
 	t.Helper()
 	rec, err := statefmt.Read(dir)
 	if err != nil || rec == nil {
 		t.Errorf("state format record after the upgrade: %+v, %v", rec, err)
 		return
 	}
-	if rec.Format != statefmt.Current || len(rec.Migrations) == 0 || rec.Migrations[0].From != statefmt.Legacy ||
-		rec.Migrations[len(rec.Migrations)-1].To != statefmt.Current {
-		t.Errorf("state format record after the upgrade: %+v, want format %d migrated from %d", rec, statefmt.Current, statefmt.Legacy)
+	if rec.Format != statefmt.Current {
+		t.Errorf("state format record after the upgrade: %+v, want format %d", rec, statefmt.Current)
+		return
+	}
+	var kept []statefmt.Migration
+	if before != nil {
+		kept = before.Migrations
+	}
+	if len(rec.Migrations) < len(kept) {
+		t.Errorf("state format record after the upgrade: %+v, lost the migrations the older release recorded (%+v)", rec, kept)
+		return
+	}
+	for i, m := range kept {
+		if rec.Migrations[i].From != m.From || rec.Migrations[i].To != m.To || rec.Migrations[i].By != m.By {
+			t.Errorf("state format record after the upgrade: migration %d is %+v, the older release recorded %+v", i, rec.Migrations[i], m)
+		}
+	}
+	added := rec.Migrations[len(kept):]
+	if rel.format == statefmt.Current {
+		if len(added) != 0 {
+			t.Errorf("state format record after the upgrade: %+v, migrated a directory already in format %d", rec, statefmt.Current)
+		}
+		return
+	}
+	if len(added) == 0 || added[0].From != rel.format || added[len(added)-1].To != statefmt.Current {
+		t.Errorf("state format record after the upgrade: %+v, want format %d migrated from %d", rec, statefmt.Current, rel.format)
 	}
 }
 
