@@ -43,6 +43,12 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   `scripts/upgrade-policy.sh` names the two published releases before the tag, reading them from
   `gh release list` in `release.yml`, and refuses, failing the release before anything is built,
   while either is missing from `CIReleases`.
+- CI: the Upgrade test's AlloyDB check runs in a part of its own, `alloydb`, on PostgreSQL 18
+  server images the workflow builds with `ci.yml`'s AlloyDB image actions and the part loads
+  (#3368). In the `core` part, AlloyDB's first server built those images itself, about 7.5
+  minutes on a runner, so `CreateInstance` never finished and every `core` job ran out of its 12
+  minutes from 2026-12-13 on, whichever release it upgraded from. Every service is still seeded and
+  read back, each in one part; no job's timeout changed.
 - A Document AI processor's Batch process dialog answers as soon as its batch is done (#3365). The
   console waited on BatchProcessDocuments' operation with the client library's Wait, which pauses a
   random time up to 1, 2, 4, 8, 16 s between polls, so a finished batch was seen up to that much late:

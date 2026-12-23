@@ -1768,8 +1768,8 @@ REFUSED line naming it.
 older=v1.0.1` upgrades from just that release, one the test lists in `olderReleases`). It upgrades
 from the newest published release and each release the test's `CIReleases` names (the latest
 release and the two before it, today `v1.0.3`, `v1.0.2` and `v1.0.1`), and runs each part its
-`CIParts` names (`core`, `infra`), one job a release and part, side by side (`upgrade from v1.0.2
-(core)`, `upgrade from v1.0.2 (infra)`, ...; `fail-fast` off, so one job's failure does not hide
+`CIParts` names (`core`, `infra`, `alloydb`), one job a release and part, side by side (`upgrade
+from v1.0.2 (core)`, `upgrade from v1.0.2 (alloydb)`, ...; `fail-fast` off, so one job's failure does not hide
 the others' results). The build job reads the parts from the test and makes the release list with
 `.github/scripts/upgrade-releases.sh`, from the test's `CIReleases` and the repository's published
 releases (`gh release list`, drafts and prereleases left out), so it only ever names a release
@@ -1787,13 +1787,14 @@ upgrade job downloads its release from this repository's GitHub release with `gh
 download` and the run's token, checks the archive against the release's `checksums.txt` before
 unpacking it, and runs `TestUpgradeFromOlderRelease` against this commit's CLI (`make build`): a
 persistent instance is brought up with the older binary, seeded through the official clients
-(`core`, seventeen services: Cloud Storage buckets and objects, Pub/Sub topics, subscriptions and a
+(`core`, sixteen services: Cloud Storage buckets and objects, Pub/Sub topics, subscriptions and a
 backlog, Firestore and Datastore documents, Spanner and BigQuery tables with rows, Bigtable, Cloud
-SQL for PostgreSQL and MySQL rows, an AlloyDB cluster's primary and a table's row, Memorystore,
-Cloud Tasks, Cloud Scheduler, Secret Manager, Cloud KMS, Resource Manager and Logging; `infra`, the
-default services with a Kubernetes Engine cluster running a Deployment and its ConfigMap, and a
-Compute Engine VM that wrote a file to its boot disk on its first boot, which must still be there
-when it boots under the new release), saved with `state save` and stopped, then brought up from the same
+SQL for PostgreSQL and MySQL rows, Memorystore, Cloud Tasks, Cloud Scheduler, Secret Manager,
+Cloud KMS, Resource Manager and Logging; `infra`, the default services with a Kubernetes Engine
+cluster running a Deployment and its ConfigMap, and a Compute Engine VM that wrote a file to its
+boot disk on its first boot, which must still be there when it boots under the new release;
+`alloydb`, the default services with a PostgreSQL 18 AlloyDB cluster's primary and a table's
+row), saved with `state save` and stopped, then brought up from the same
 state directory with the new CLI and read back: every service the older release keeps across a
 `stop`, resource by resource and row by row. The test then checks that the directory is in this
 release's state format (`state-format.json`: migrated from format 0 to 1 from a release before the
@@ -1810,10 +1811,25 @@ hold them in memory, so the older release loses them at its own `stop`
 given ports of the test's own block, so a run by hand never takes 3307 or 5433 from another
 instance on the machine.
 
+**AlloyDB's server images (#3368).** An instance that finds no AlloyDB server image builds its
+version's images when its first server starts, about 7.5 minutes on a runner. With AlloyDB in
+`core`, `CreateInstance` never finished within the job: from 2026-12-13, when AlloyDB joined the
+test, every `core` job ran out of its 12 minutes (main's runs 50617118551 and earlier; from
+`v1.0.3`, run 51250945708, in `seedAlloyDB`). AlloyDB is now the `alloydb` part, and the workflow
+builds PostgreSQL 18's images as `ci.yml` does, with the same shared actions
+(`alloydb-ext-images`, `alloydb-rdkit-1` to 3, the libraries restored from the cache `ci.yml`
+saves, and `alloydb-images`, each within 12 minutes); the `alloydb` part loads them
+(`.github/actions/load-alloydb-images`, which sets `CLOUDBURROW_ALLOYDB_PREBUILT_IMAGES`, so
+neither release builds any) and fails at once, naming `alloydb-images`, when that job did not
+succeed; the other parts run either way. The images' tags are content hashes of what they build:
+PostgreSQL 18's are the same at `v1.0.0` to `v1.0.3` as on main, so the older release finds them
+too. A release whose tags differ fails its AlloyDB seed, naming that variable.
+
 Timing: from `v0.2.0` the test took 3.6 to 5.5 minutes, its job about 6 (run 47662214898), and the
 build job 8.5 with the emulator from `ci.yml`'s cache (about 8 more when the emulator must be
 built, in its own job). Every job's timeout is 12 minutes, and go test's `-timeout 10m` fires
-first. That is eight runners per run (emulator, build, three releases times two parts), so it runs neither on pull
+first. That is fifteen runners per run at most (emulator, build, the AlloyDB image jobs, three
+releases times three parts), so it runs neither on pull
 requests nor on every push to main, and it is not a required check. A failed upgrade job uploads
 `upgrade-diagnostics-<release>-<part>` (the test log, the instance's `up.log` and its `cloudburrow
 diagnose` bundle), and a red scheduled run, or one dispatched on main, opens a `workflow-red`

@@ -139,9 +139,12 @@ func seedAlloyDB(ctx context.Context, t *testing.T, in instance) error {
 	c, admin := in.alloyDB(ctx, t)
 	defer c.Close()
 	loc := "projects/" + in.project + "/locations/" + location
+	// PostgreSQL 18, the API's default, named: the workflow's alloydb
+	// part loads that version's server images alone (#3368).
 	op, err := c.CreateCluster(ctx, &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: alloyCluster, Cluster: &alloydbpb.Cluster{
-		NetworkConfig: &alloydbpb.Cluster_NetworkConfig{Network: "projects/" + in.project + "/global/networks/default"},
-		InitialUser:   &alloydbpb.UserPassword{User: "postgres", Password: alloyPassword}}})
+		DatabaseVersion: alloydbpb.DatabaseVersion_POSTGRES_18,
+		NetworkConfig:   &alloydbpb.Cluster_NetworkConfig{Network: "projects/" + in.project + "/global/networks/default"},
+		InitialUser:     &alloydbpb.UserPassword{User: "postgres", Password: alloyPassword}}})
 	if err != nil {
 		return fmt.Errorf("CreateCluster: %w", err)
 	}

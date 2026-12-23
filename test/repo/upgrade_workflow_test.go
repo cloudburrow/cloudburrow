@@ -379,3 +379,69 @@ func TestUpgradeWorkflowIsPinnedAndReadOnly(t *testing.T) {
 		t.Errorf("%s reads a secret; it needs only the run's token", upgradeWorkflow)
 	}
 }
+
+// The test's alloydb part runs AlloyDB on the server images the workflow
+// builds and the part loads (#3368): an instance that finds none builds
+// them when its first server starts, about 7.5 minutes on a runner, and no
+// job that seeded AlloyDB finished within its 12 minutes (runs 50617118551
+// and 51250945708 timed out in seedAlloyDB). The images are built by the
+// same shared actions as ci.yml's, for PostgreSQL 18, the version
+// seedAlloyDB names; only the alloydb part loads them, and it fails at
+// once, naming alloydb-images, when that job did not succeed. No part
+// serves AlloyDB but the alloydb part.
+func TestUpgradeWorkflowLoadsAlloyDBImagesForTheAlloyDBPart(t *testing.T) {
+	_, jobs := workflowJobs(t, upgradeWorkflow)
+	for _, c := range []struct{ job, want string }{
+		{"alloydb-ext-images", "- uses: ./.github/actions/alloydb-ext-images\n        with:\n          major: ${{ matrix.major }}\n"},
+		{"alloydb-ext-images", `major: ["18"]`},
+		{"alloydb-rdkit-1", "uses: ./.github/actions/alloydb-rdkit\n        with:\n          step: \"1\"\n"},
+		{"alloydb-rdkit-2", "uses: ./.github/actions/alloydb-rdkit\n        with:\n          step: \"2\"\n"},
+		{"alloydb-rdkit-3", "uses: ./.github/actions/alloydb-rdkit\n        with:\n          step: \"3\"\n"},
+		{"alloydb-images", "- uses: ./.github/actions/alloydb-images\n        with:\n          major: ${{ matrix.major }}\n"},
+		{"alloydb-images", `major: ["18"]`},
+		{"alloydb-images", "needs: [alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3]"},
+		{"alloydb-images", "- name: Require the extensions images"},
+		{"alloydb-images", "- name: Require RDKit's libraries"},
+		{"upgrade", "needs: [build, alloydb-images]"},
+		{"upgrade", "if: ${{ !cancelled() && needs.build.result == 'success' }}"},
+		{"upgrade", "- name: Load AlloyDB's server images\n        if: matrix.part == 'alloydb'\n        uses: ./.github/actions/load-alloydb-images\n        with:\n          majors: \"18\"\n"},
+	} {
+		if !strings.Contains(jobs[c.job], c.want) {
+			t.Errorf("%s's %s job does not contain %q", upgradeWorkflow, c.job, c.want)
+		}
+	}
+	for name, body := range jobs {
+		if strings.Contains(body, "continue-on-error") {
+			t.Errorf("%s's %s job has continue-on-error", upgradeWorkflow, name)
+		}
+	}
+	up := jobs["upgrade"]
+	req := regexp.MustCompile(`(?s)- name: Require AlloyDB's server images\n\s+if: matrix\.part == 'alloydb' && needs\.alloydb-images\.result != 'success'\n.*?::error title=alloydb-images::.*?exit 1`)
+	if !req.MatchString(up) || strings.Index(up, "Require AlloyDB's server images") > strings.Index(up, "actions/checkout@") {
+		t.Errorf("%s's alloydb part does not fail at once, naming alloydb-images, when that job did not succeed", upgradeWorkflow)
+	}
+	if load, run := strings.Index(up, "Load AlloyDB's server images"), strings.Index(up, "Run the upgrade test"); load < 0 || run < load {
+		t.Errorf("%s loads the AlloyDB images after the upgrade test starts", upgradeWorkflow)
+	}
+
+	src, err := os.ReadFile(filepath.Join("..", "upgrade", "upgrade_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parts := regexp.MustCompile(`(?m)^\t"([a-z]+)": +\{services: "([a-z,-]+)"`).FindAllStringSubmatch(string(src), -1)
+	if len(parts) == 0 {
+		t.Fatal("test/upgrade/upgrade_test.go defines no parts")
+	}
+	for _, p := range parts {
+		if serves := slices.Contains(strings.Split(p[2], ","), "alloydb"); serves != (p[1] == "alloydb") {
+			t.Errorf("test/upgrade's part %s serves AlloyDB: %v; only the alloydb part, which loads the images, may", p[1], serves)
+		}
+	}
+	infra, err := os.ReadFile(filepath.Join("..", "upgrade", "infra.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(infra), "DatabaseVersion: alloydbpb.DatabaseVersion_POSTGRES_18,") {
+		t.Error("test/upgrade's seedAlloyDB does not name POSTGRES_18, the version whose images the workflow loads")
+	}
+}

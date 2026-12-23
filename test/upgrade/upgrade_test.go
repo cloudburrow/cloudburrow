@@ -40,22 +40,28 @@ const CIReleases = "v1.0.3 v1.0.2 v1.0.1"
 // CIParts are the parts of the test the workflow runs, one job each per
 // release, so that no job runs over 12 minutes (docs/ci.md). The workflow
 // reads this line.
-const CIParts = "core infra"
+const CIParts = "core infra alloydb"
 
 // parts are the services each part of the test brings up, all of which
 // every release of olderReleases serves, and, for a part that leaves some
 // of the others out, the services it seeds (projects are always served).
-// core is the data services and AlloyDB; infra is the default services
-// with Kubernetes Engine and Compute Engine, whose clusters and VMs are
-// kind clusters and containers of their own. CLOUDBURROW_UPGRADE_PART
-// picks one (default core).
+// core is the data services; infra is the default services with
+// Kubernetes Engine and Compute Engine, whose clusters and VMs are kind
+// clusters and containers of their own; alloydb is the default services
+// with AlloyDB, whose servers run the images the workflow's alloydb-images
+// job built and the part loads (#3368: in core, AlloyDB's first server
+// built them, about 7.5 minutes on a runner, and no core job finished
+// within 12). Every service is in one part. CLOUDBURROW_UPGRADE_PART picks
+// one (default core).
 var parts = map[string]struct {
 	services string
 	seeds    map[string]bool
 }{
-	"core": {services: "storage,pubsub,tasks,run,secretmanager,firestore,datastore,bigtable,spanner,cloudsql,bigquery,memorystore,cloudsql-mysql,scheduler,logging,kms,alloydb"},
+	"core": {services: "storage,pubsub,tasks,run,secretmanager,firestore,datastore,bigtable,spanner,cloudsql,bigquery,memorystore,cloudsql-mysql,scheduler,logging,kms"},
 	"infra": {services: "storage,pubsub,tasks,run,secretmanager,gke,compute", seeds: map[string]bool{
 		"storage": true, "pubsub": true, "tasks": true, "secretmanager": true, "projects": true, "gke": true, "compute": true}},
+	"alloydb": {services: "storage,pubsub,tasks,run,secretmanager,alloydb", seeds: map[string]bool{
+		"storage": true, "pubsub": true, "tasks": true, "secretmanager": true, "projects": true, "alloydb": true}},
 }
 
 // servedBy is the set of services a part's instance serves, projects
