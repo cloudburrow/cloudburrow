@@ -15,6 +15,7 @@ func TestNoSuchContainer(t *testing.T) {
 	}{
 		{"docker inspect -f {{.State.Running}} n: exit status 1: Error response from daemon: No such container: n", true},
 		{"docker inspect -f {{.State.Running}} n: exit status 1: Error: No such object: n", true},
+		{"docker inspect -f {{.State.Running}} n: exit status 1: error: no such object: n", true},
 		{"docker inspect -f {{.State.Running}} n: exit status 1: Cannot connect to the Docker daemon", false},
 		{"docker inspect -f {{.State.Running}} n: context deadline exceeded", false},
 	} {
