@@ -841,8 +841,14 @@ func (m *Manager) metadataHandler(s *session) http.Handler {
 	})
 }
 
-// isOwner reports whether email is the instance's own account (Owner).
+// isOwner reports whether email is the instance's own account (Owner), or
+// has its account ID in any project (#3402): a service account with that
+// ID, which an earlier release let a user create, is never the instance,
+// and a notebook naming it gets no token of either.
 func (m *Manager) isOwner(email string) bool {
+	if resource.IsOwnerServiceAccountEmail(email) {
+		return true
+	}
 	return m.Owner != "" && strings.EqualFold(strings.TrimSpace(email), m.Owner)
 }
 

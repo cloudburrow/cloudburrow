@@ -1440,6 +1440,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// resolve accounts and keys in the registry.
 		projects.SetServiceAccountTokenURI(tokenURI(cfg))
 		creds.SetServiceAccounts(serviceAccountDirectory{reg: projects})
+		// Accounts with the owner's ID (#3402) that an earlier release
+		// let a user create: named, never minted the owner's rights.
+		warnOwnerIDAccounts(stderr, creds, projects)
 		// Workload Identity Federation (#1941): the STS exchanges
 		// against the registry's pools and providers.
 		creds.SetFederation(projects)
@@ -1573,7 +1576,15 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			}
 			return ""
 		},
-		Mint: func(email string) string { return creds.MintAccessTokenFor(email, metadata.TokenTTL) }, TTL: metadata.TokenTTL})
+		// A grant names the authorization server's own user, the
+		// instance's identity (authplatform's Approve), so its token is
+		// minted as the owner's (#3402).
+		Mint: func(email string) string {
+			if strings.EqualFold(email, creds.Email) {
+				return creds.MintOwnerAccessToken(metadata.TokenTTL)
+			}
+			return creds.MintAccessTokenFor(email, metadata.TokenTTL)
+		}, TTL: metadata.TokenTTL})
 	// IAM enforcement (#1879) of Resource Manager, IAM, deny and
 	// organization policies, on this port.
 	useIAMEnforcement11(iamEnforcer, rmSrv, func() *resourcemanager.Registry { return projects })
@@ -2185,10 +2196,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			email = a.Email
 		}
 		return creds.MintAccessTokenFor(email, metadata.TokenTTL), nil
-	}, cmekKeys(kmsSvc, iamEnforcer).Usable, func() string { return creds.MintAccessTokenFor(creds.Email, metadata.TokenTTL) })
+	}, cmekKeys(kmsSvc, iamEnforcer).Usable, func() string { return creds.MintOwnerAccessToken(metadata.TokenTTL) })
 	if dataflowSvc != nil {
 		// A Flex Template's image is read as the instance's account (#2215).
-		dataflowSvc.registryToken = func() string { return creds.MintAccessTokenFor(creds.Email, metadata.TokenTTL) }
+		dataflowSvc.registryToken = func() string { return creds.MintOwnerAccessToken(metadata.TokenTTL) }
 	}
 	if sparkRunner != nil {
 		coord.Register(sparkRunner)

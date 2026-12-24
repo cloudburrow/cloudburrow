@@ -41,8 +41,8 @@ func useRegistryAuth(e *iameval.Enforcer, creds *metadata.Credentials) {
 					}
 				}
 			} else if key, ok := registry.KeyCredential(user, password); ok && creds != nil {
-				if email, ok := creds.KeyFileAccount(key, time.Now()); ok {
-					return creds.MintAccessTokenFor(email, registryTokenTTL), nil
+				if tok, _, ok := creds.MintAccessTokenForKeyFile(key, registryTokenTTL, time.Now()); ok {
+					return tok, nil
 				}
 			}
 			if on() {

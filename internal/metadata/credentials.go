@@ -24,6 +24,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/resource"
 )
 
 // CredentialsFileName is the ADC fixture CloudBurrow writes.
@@ -35,9 +37,11 @@ const KeyFileName = "credentials-key.pem"
 // ServiceAccountEmail returns the account name the fixture presents.
 //
 // The domain is the real one because clients parse and sometimes validate its
-// shape; the local part says plainly where it came from.
+// shape; the local part says plainly where it came from. The IAM API keeps
+// that ID for it in every project (#3402), so no user-created account has
+// this email.
 func ServiceAccountEmail(project string) string {
-	return fmt.Sprintf("cloudburrow-local@%s.iam.gserviceaccount.com", project)
+	return resource.OwnerServiceAccountID + "@" + project + ".iam.gserviceaccount.com"
 }
 
 // Credentials is a locally generated service-account identity.

@@ -219,7 +219,10 @@ func tokenCaller(creds *metadata.Credentials, bearer string) iameval.Caller {
 	switch {
 	case !ok:
 		return iameval.Caller{Invalid: true}
-	case strings.EqualFold(email, creds.Email):
+	case creds.TokenOwner(bearer, time.Now()):
+		// The owner by how the token was minted (#3402), never by the
+		// email it names: a token for an account that merely has the
+		// owner's email is not live (TokenAccount refuses it).
 		return iameval.Caller{Email: email, Owner: true}
 	}
 	if strings.HasPrefix(email, "principal://") {
