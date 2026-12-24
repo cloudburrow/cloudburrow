@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/firestoreadmin"
 	"github.com/cloudburrow/cloudburrow/internal/firestoreadmin/fstest"
 )
@@ -34,7 +35,7 @@ func transferAdmin(t *testing.T) (*admin.FirestoreAdminClient, *fstest.Docs, *fs
 	go func() { _ = a.GRPCServer().Serve(al) }()
 	t.Cleanup(a.GRPCServer().Stop)
 	c, err := admin.NewFirestoreAdminClient(ctx, option.WithEndpoint(al.Addr().String()), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), option.WithGRPCDialOption(apiauthtest.DialOption()))
 	if err != nil {
 		t.Fatal(err)
 	}

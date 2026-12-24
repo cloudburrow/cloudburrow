@@ -514,7 +514,7 @@ func TestIAMEnforcementCloudSQL(t *testing.T) {
 	as := func(token string) *sqladmin.Service {
 		opts := []option.ClientOption{option.WithEndpoint("http://" + strings.TrimPrefix(endpoint, "http://") + "/")}
 		if token == "" {
-			opts = append(opts, option.WithoutAuthentication())
+			opts = append(opts, instanceREST())
 		} else {
 			opts = append(opts, option.WithHTTPClient(&http.Client{Transport: &oauth2.Transport{Source: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token})}}))
 		}

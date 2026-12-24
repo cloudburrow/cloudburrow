@@ -97,10 +97,10 @@ func mintRunToken(creds *metadata.Credentials, reg func() *resourcemanager.Regis
 }
 
 // dataformRunAuth is a Dataform invocation's credentials (#2173): its
-// service account's token, else none (the instance's own).
+// service account's token, else the instance's own (#3413).
 func dataformRunAuth(ctx context.Context) option.ClientOption {
 	if tok := dataform.RunToken(ctx); tok != "" {
 		return option.WithTokenSource(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: tok, TokenType: "Bearer"}))
 	}
-	return option.WithoutAuthentication()
+	return ownerREST()
 }

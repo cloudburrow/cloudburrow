@@ -13,7 +13,7 @@ No client library reads an emulator variable for it, so pass the endpoint:
 ```go
 addr := os.Getenv("CLOUDBURROW_ANALYTICSHUB_ENDPOINT") // from `cloudburrow env`
 c, err := analyticshub.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
-	option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+	option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), withToken) // withToken: the instance's token on each call, credentials.md#go-clients (#3413)
 ```
 
 `analyticshub.NewRESTClient` works with `option.WithEndpoint("http://" + addr)`.

@@ -33,7 +33,7 @@ func TestTerraformBigtableViews(t *testing.T) {
 	ctx := h.Context()
 	const id, cluster, table = "tf-bt-views", "tf-bt-views-c1", "tfviews"
 	t.Cleanup(func() { _ = iac.DeleteInstance(h.Context(), id) })
-	ac, err := bigtable.NewAdminClient(ctx, h.Project(), id)
+	ac, err := bigtable.NewAdminClient(ctx, h.Project(), id, instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestGcloudBigtableBackups(t *testing.T) {
 		t.Fatalf("CreateInstance: %v", err)
 	}
 	t.Cleanup(func() { _ = iac.DeleteInstance(h.Context(), id) })
-	ac, err := bigtable.NewAdminClient(ctx, h.Project(), id)
+	ac, err := bigtable.NewAdminClient(ctx, h.Project(), id, instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}

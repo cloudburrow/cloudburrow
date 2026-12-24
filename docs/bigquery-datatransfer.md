@@ -7,7 +7,8 @@ one port, and is exported as `CLOUDBURROW_DATATRANSFER_ENDPOINT`. Nothing reache
 
 ```go
 c, _ := datatransfer.NewClient(ctx, option.WithEndpoint(os.Getenv("CLOUDBURROW_DATATRANSFER_ENDPOINT")),
-	option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+	option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+	withToken) // withToken: the instance's token on each call, credentials.md#go-clients (#3413)
 ```
 
 Terraform's `google_bigquery_data_transfer_config` works through `cloudburrow terraform`, which

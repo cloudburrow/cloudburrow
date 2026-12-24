@@ -80,7 +80,7 @@ func (p firestoreDatabasesProvider) rulesAPI(ctx context.Context) (*firebaserule
 	if addr == "" {
 		return nil, errors.New("the Firebase Rules API is not running")
 	}
-	return firebaserules.NewService(ctx, option.WithEndpoint("http://"+addr+"/"), option.WithoutAuthentication())
+	return firebaserules.NewService(ctx, option.WithEndpoint("http://"+addr+"/"), ownerREST())
 }
 
 // publishedRules is the source of a database's released ruleset, and the

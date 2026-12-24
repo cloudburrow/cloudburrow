@@ -32,6 +32,7 @@ func createHMAC(t *testing.T, base, project, email string) (int, string) {
 	return rawAuth(t, "POST", base+"/storage/v1/projects/"+project+"/hmacKeys?serviceAccountEmail="+email, "", "Bearer "+testBearer)
 }
 
+// rawAuth sends authorization alone: "" is no credential at all.
 func rawAuth(t *testing.T, method, url, body, authorization string) (int, string) {
 	t.Helper()
 	req, _ := http.NewRequest(method, url, strings.NewReader(body))
@@ -39,7 +40,7 @@ func rawAuth(t *testing.T, method, url, body, authorization string) (int, string
 	if authorization != "" {
 		req.Header.Set("Authorization", authorization)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := anonClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +101,7 @@ func TestHMACCreateNeedsCredential(t *testing.T) {
 	if code, body := rawAuth(t, "POST", create, "", ""); !strings.Contains(body, "Anonymous caller does not have storage.hmacKeys.create access") {
 		t.Errorf("no credential = %d %s; want Google's Anonymous caller message", code, body)
 	}
-	if code, body := rawAuth(t, "GET", h.URL+"/storage/v1/projects/p/hmacKeys", "", ""); code != 200 || strings.Contains(body, "accessId") {
+	if code, body := rawAuth(t, "GET", h.URL+"/storage/v1/projects/p/hmacKeys", "", "Bearer "+testBearer); code != 200 || strings.Contains(body, "accessId") {
 		t.Errorf("list after refusals = %d %s; want 200 and no keys", code, body)
 	}
 	if code, body := createHMAC(t, h.URL, "p", "a@p.iam.gserviceaccount.com"); code != 200 || !strings.Contains(body, `"secret"`) {
@@ -109,9 +110,15 @@ func TestHMACCreateNeedsCredential(t *testing.T) {
 	if code, body := rawAuth(t, "POST", create+"&access_token="+testBearer, "", ""); code != 200 || !strings.Contains(body, `"secret"`) {
 		t.Errorf("with access_token = %d %s", code, body)
 	}
-	// Reading and listing keys answers no secret, and stays open.
-	if code, _ := rawAuth(t, "GET", h.URL+"/storage/v1/projects/p/hmacKeys", "", ""); code != 200 {
-		t.Errorf("list without a credential = %d", code)
+	// Reading and listing keys answers no secret, but needs a credential
+	// as every call does (#3413): the anonymous caller holds no
+	// storage.hmacKeys.list.
+	if code, _ := rawAuth(t, "GET", h.URL+"/storage/v1/projects/p/hmacKeys", "", "Bearer "+testBearer); code != 200 {
+		t.Errorf("list with the instance's token = %d", code)
+	}
+	if code, body := rawAuth(t, "GET", h.URL+"/storage/v1/projects/p/hmacKeys", "", ""); code != 401 ||
+		!strings.Contains(body, "Anonymous caller does not have storage.hmacKeys.list access") {
+		t.Errorf("list without a credential = %d %s; want 401 Anonymous caller", code, body)
 	}
 
 	closed, err := NewServer(Options{})

@@ -97,7 +97,7 @@ func TestSpannerQueryInsights2388(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	c, err := localclient.Spanner(ctx, "projects/"+project+"/instances/"+inst+"/databases/qidb", option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := localclient.Spanner(ctx, "projects/"+project+"/instances/"+inst+"/databases/qidb", option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("localclient.Spanner: %v", err)

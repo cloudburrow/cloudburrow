@@ -18,7 +18,7 @@ import (
 // answers them: the Go client's bool cannot tell false from absent.
 func sqlDBCenterRaw(t *testing.T, h *Harness, project, name string) (enabled *bool, state *string) {
 	t.Helper()
-	res, err := http.Get("http://" + h.Endpoint(EnvSQLAdmin) + "/v1/projects/" + project + "/instances/" + name)
+	res, err := instanceHTTP.Get("http://" + h.Endpoint(EnvSQLAdmin) + "/v1/projects/" + project + "/instances/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}

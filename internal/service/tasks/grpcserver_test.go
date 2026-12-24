@@ -8,6 +8,7 @@ import (
 	"time"
 
 	taskspb "cloud.google.com/go/cloudtasks/apiv2/cloudtaskspb"
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/store"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -29,7 +30,7 @@ func serve(t *testing.T) taskspb.CloudTasksClient {
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(srv.Stop)
 
-	conn, err := grpc.NewClient(ln.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(ln.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()), apiauthtest.DialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

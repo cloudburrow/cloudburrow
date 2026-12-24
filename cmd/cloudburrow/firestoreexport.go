@@ -17,8 +17,9 @@ import (
 // documents of 1 KB) and the node's stop more tightly still; this one is
 // bounded by the shutdown timeout alone, so a clean stop keeps every write
 // that reached Firestore before it, whatever the number of documents.
-// addr is the front's host address, from the runtime file.
-func exportFirestoreDocuments(addr string, timeout time.Duration, stdout io.Writer) {
+// addr is the front's host address, from the runtime file; token is the
+// instance's credential the front's check accepts (#3413: cliOwnerToken).
+func exportFirestoreDocuments(addr, token string, timeout time.Duration, stdout io.Writer) {
 	if addr == "" {
 		return
 	}
@@ -29,6 +30,9 @@ func exportFirestoreDocuments(addr string, timeout time.Duration, stdout io.Writ
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+firestoreadmin.ExportPath, nil)
 		if err != nil {
 			return err
+		}
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
 		}
 		res, err := http.DefaultClient.Do(req)
 		if err != nil {

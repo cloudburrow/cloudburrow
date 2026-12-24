@@ -126,9 +126,11 @@ type Server struct {
 	oauth *authplatform.Endpoints
 	// pods names a relayed pod's own account (podchannel.go, #3388); nil
 	// names every pod the Compute Engine default service account.
-	pods     PodResolver
-	podMu    sync.Mutex
-	podCache map[string]podEntry
+	pods PodResolver
+	// servicePods tells the instance's own service pods (#3413).
+	servicePods ServicePodResolver
+	podMu       sync.Mutex
+	podCache    map[string]podEntry
 
 	mu   sync.Mutex
 	ln   net.Listener
@@ -523,6 +525,10 @@ func (s *Server) serviceAccounts(w http.ResponseWriter, r *http.Request) {
 	case "token":
 		if !mint {
 			refuseMint(w)
+			return
+		}
+		if s.servicePod(r) {
+			writeTokenJSON(w, s.creds.MintServiceAccessTokenFor(email, TokenTTL))
 			return
 		}
 		s.writeAccessToken(w, email)

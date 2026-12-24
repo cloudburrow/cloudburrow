@@ -31,7 +31,7 @@ func TestPubSubBigQuerySubscriptionChangeDataCapture(t *testing.T) {
 	ctx := h.Context()
 	// Pub/Sub alone: no Cloud Storage (exportClients asks for it).
 	t.Setenv("PUBSUB_EMULATOR_HOST", runShardEndpoint(h, envSinkPubSub, EnvPubSub))
-	ps, err := pubsub.NewClient(ctx, h.Project())
+	ps, err := pubsub.NewClient(ctx, h.Project(), instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestPubSubBigQuerySubscriptionChangeDataCapture(t *testing.T) {
 	settle(keyed, map[int64]string{1: "a2", 3: "c", 4: "d"})
 
 	// use_topic_schema: an Avro schema with the pseudo-columns.
-	sc, err := vpubsub.NewSchemaClient(ctx, option.WithEndpoint(runShardEndpoint(h, envSinkPubSub, EnvPubSub)), option.WithoutAuthentication(),
+	sc, err := vpubsub.NewSchemaClient(ctx, option.WithEndpoint(runShardEndpoint(h, envSinkPubSub, EnvPubSub)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

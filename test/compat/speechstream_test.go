@@ -236,7 +236,7 @@ func TestSpeechV1(t *testing.T) {
 	// whisper.cpp takes about 25 s a transcription: longer than h.Context().
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	c, err := speechv1.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := speechv1.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("speechv1.NewClient: %v", err)

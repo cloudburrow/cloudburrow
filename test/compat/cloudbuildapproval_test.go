@@ -100,7 +100,7 @@ func triggerREST(t *testing.T, h *Harness, method, path string, body any) map[st
 	}
 	req, _ := http.NewRequest(method, "http://"+h.Endpoint(EnvRun)+"/v1/"+path, rd)
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := instanceHTTP.Do(req)
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, path, err)
 	}

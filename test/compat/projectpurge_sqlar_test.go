@@ -374,7 +374,7 @@ func removeBackupDRLien(t *testing.T, h *Harness, project string) {
 	t.Helper()
 	ctx := h.Context()
 	v3, err := crmv3.NewService(ctx, option.WithEndpoint("http://"+h.Endpoint(EnvResourceManager)+"/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+		option.WithoutAuthentication(), option.WithHTTPClient(instanceHTTP))
 	if err != nil {
 		t.Fatal(err)
 	}

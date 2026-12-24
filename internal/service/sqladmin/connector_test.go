@@ -15,6 +15,8 @@ import (
 
 	"cloud.google.com/go/cloudsqlconn"
 	"golang.org/x/oauth2"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // echoEngine is the fake engine with its address moved to an echo server.
@@ -63,7 +65,7 @@ func TestConnectorDialsThroughTheListener(t *testing.T) {
 
 	d, err := cloudsqlconn.NewDialer(ctx,
 		cloudsqlconn.WithAdminAPIEndpoint("http://"+srv.Addr()+"/"),
-		cloudsqlconn.WithTokenSource(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "unused", Expiry: time.Now().Add(time.Hour)})),
+		cloudsqlconn.WithTokenSource(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: apiauthtest.Token(), Expiry: time.Now().Add(time.Hour)})),
 		// Built-in metrics export to monitoring.googleapis.com by default
 		// (cloudsqlconn v1.27): never from a test.
 		cloudsqlconn.WithBuiltInMetrics(false),

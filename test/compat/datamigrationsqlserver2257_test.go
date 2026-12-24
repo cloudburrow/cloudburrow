@@ -27,7 +27,7 @@ import (
 
 func dmsREST(t *testing.T, h *Harness) *dmsrest.Service {
 	t.Helper()
-	s, err := dmsrest.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvDataMigration)+"/"), option.WithoutAuthentication())
+	s, err := dmsrest.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvDataMigration)+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

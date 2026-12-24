@@ -19,6 +19,8 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // DetachSubscription, which the emulator refuses, is carried out by the
@@ -260,7 +262,7 @@ func TestUpdateSnapshot(t *testing.T) {
 	done := make(chan struct{})
 	go func() { defer close(done); _ = f.Serve(sctx, l, time.Hour) }()
 	t.Cleanup(func() { cancel(); <-done })
-	conn, err := grpc.NewClient(l.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(l.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()), apiauthtest.DialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

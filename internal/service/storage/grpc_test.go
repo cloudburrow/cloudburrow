@@ -21,6 +21,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	grpcstatus "google.golang.org/grpc/status"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/localclient"
 	pb "github.com/cloudburrow/cloudburrow/internal/service/storage/storagev2pb"
 )
@@ -51,12 +52,12 @@ func grpcClients(t *testing.T) (grpcc, jsonc *gcs.Client, addr string) {
 	addr = grpcFixture(t, s)
 	ctx := context.Background()
 	grpcc, err = localclient.StorageGRPC(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), apiauthtest.GRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = grpcc.Close() })
-	jsonc, err = gcs.NewClient(ctx, gcs.WithDisabledClientMetrics(), option.WithEndpoint("http://"+addr+"/storage/v1/"), option.WithoutAuthentication())
+	jsonc, err = gcs.NewClient(ctx, gcs.WithDisabledClientMetrics(), option.WithEndpoint("http://"+addr+"/storage/v1/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +207,7 @@ func TestGRPCRegistryMatchesTheServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, err := grpc.NewClient(grpcFixture(t, s), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(grpcFixture(t, s), grpc.WithTransportCredentials(insecure.NewCredentials()), apiauthtest.DialOption())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +258,7 @@ func TestGRPCWriteObjectResumes(t *testing.T) {
 	if err := g.Bucket("resume").Create(ctx, "p", nil); err != nil {
 		t.Fatal(err)
 	}
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()), apiauthtest.DialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

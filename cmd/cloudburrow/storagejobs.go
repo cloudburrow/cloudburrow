@@ -62,7 +62,7 @@ func newStorageJobs(cfg config.Config, storage, pubsubTunnel, bq func() *netfwd.
 			return ""
 		}
 	}
-	gcs := &storagejobs.GCS{Base: src.base, Client: &http.Client{Timeout: 30 * time.Minute}}
+	gcs := &storagejobs.GCS{Base: src.base, Client: ownerHTTPWith(&http.Client{Timeout: 30 * time.Minute})}
 	var pub storagejobs.Publisher
 	if serviceEnabled(cfg, config.ServicePubSub) && pubsubTunnel != nil {
 		pub = transferPublisher{tunnel: pubsubTunnel}
@@ -176,7 +176,7 @@ func (p transferPublisher) Publish(ctx context.Context, topic string, data []byt
 	}
 	project := strings.TrimPrefix(topic, "projects/")
 	project, _, _ = strings.Cut(project, "/")
-	c, err := pubsub.NewClient(ctx, project, option.WithEndpoint(f.HostAddr()), option.WithoutAuthentication(),
+	c, err := pubsub.NewClient(ctx, project, option.WithEndpoint(f.HostAddr()), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		return err

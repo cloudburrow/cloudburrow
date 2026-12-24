@@ -37,7 +37,7 @@ func writeBrowserTrace(t *testing.T) string {
 		t.Skipf("%s is not set: the span's log entry is written through the Logging API", envLogging)
 	}
 	ctx := context.Background()
-	c, err := cloudtrace.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := cloudtrace.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

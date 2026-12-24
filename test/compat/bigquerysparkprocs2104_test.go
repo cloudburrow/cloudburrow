@@ -145,7 +145,7 @@ func TestBigQuerySparkStoredProcedures(t *testing.T) {
 	if err := mlRunIn(ctx, c, create); err != nil {
 		t.Fatalf("CREATE PROCEDURE (Spark, inline): %v", err)
 	}
-	svc, err := bq.NewService(ctx, option.WithEndpoint(h.Endpoint(EnvBigQuery)), option.WithoutAuthentication())
+	svc, err := bq.NewService(ctx, option.WithEndpoint(h.Endpoint(EnvBigQuery)), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestBigQuerySparkStoredProcedures(t *testing.T) {
 	}
 
 	// The driver's output, by the page's filter built from sparkStatistics.
-	ac, err := logadmin.NewClient(ctx, "projects/"+project, option.WithEndpoint(h.Endpoint(EnvLogging)), option.WithoutAuthentication(),
+	ac, err := logadmin.NewClient(ctx, "projects/"+project, option.WithEndpoint(h.Endpoint(EnvLogging)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

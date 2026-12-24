@@ -25,6 +25,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // Service accounts through the official gRPC client (#1747): creation and
@@ -362,7 +364,7 @@ func TestServiceAccountsOverREST(t *testing.T) {
 	if _, err := reg.Create(Project{ProjectID: "sa-rest"}); err != nil {
 		t.Fatal(err)
 	}
-	svc, err := iamv1.NewService(ctx, option.WithEndpoint("http://"+srv.Addr()+"/"), option.WithoutAuthentication())
+	svc, err := iamv1.NewService(ctx, option.WithEndpoint("http://"+srv.Addr()+"/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

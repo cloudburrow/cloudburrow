@@ -52,11 +52,11 @@ func TestRedisDiscoveryFields2435(t *testing.T) {
 	shardEndpoint(h, envMemorystoreResourceManager, EnvResourceManager)
 	env, _ := regionalTagValues(t, h, newTagClients(t, h))
 	envKey := strings.TrimSuffix(env.GetNamespacedName(), "/v")
-	v1, err := redisrest.NewService(h.Context(), option.WithEndpoint("http://"+endpoint+"/"), option.WithoutAuthentication())
+	v1, err := redisrest.NewService(h.Context(), option.WithEndpoint("http://"+endpoint+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
-	beta, err := redisbetarest.NewService(h.Context(), option.WithEndpoint("http://"+endpoint+"/"), option.WithoutAuthentication())
+	beta, err := redisbetarest.NewService(h.Context(), option.WithEndpoint("http://"+endpoint+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

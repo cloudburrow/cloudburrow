@@ -26,7 +26,7 @@ func unconnectedRange(t *testing.T, addr, project, network, rng, start string) {
 	t.Helper()
 	computeNetwork(t, addr, project, network, "", "")
 	ctx := context.Background()
-	gaddrs, err := computeapi.NewGlobalAddressesRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	gaddrs, err := computeapi.NewGlobalAddressesRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestServiceNetworkingConsumerConfig2482(t *testing.T) {
 	if cfg, err = c.Services.Projects.Global.Networks.Get(name).Do(); err != nil || !cfg.ConsumerExportCustomRoutes || !cfg.ConsumerImportCustomRoutes {
 		t.Errorf("networks.get after updateConsumerConfig = %+v, %v", cfg, err)
 	}
-	nets, err := computeapi.NewNetworksRESTClient(context.Background(), option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	nets, err := computeapi.NewNetworksRESTClient(context.Background(), option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

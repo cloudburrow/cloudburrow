@@ -35,7 +35,7 @@ func ssmClient(t *testing.T) *securesourcemanager.Client {
 	if addr == "" {
 		t.Skipf("%s is not set: every change is read back through Secure Source Manager itself", envRun)
 	}
-	c, err := securesourcemanager.NewClient(context.Background(), option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := securesourcemanager.NewClient(context.Background(), option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

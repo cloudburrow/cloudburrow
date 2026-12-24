@@ -113,7 +113,7 @@ func TestLoggingFilterAppHub(t *testing.T) {
 	post := func(path string, body, out any) {
 		t.Helper()
 		b, _ := json.Marshal(body)
-		resp, err := http.Post(logBase+path, "application/json", bytes.NewReader(b))
+		resp, err := instanceHTTP.Post(logBase+path, "application/json", bytes.NewReader(b))
 		if err != nil {
 			t.Fatalf("POST %s: %v", path, err)
 		}

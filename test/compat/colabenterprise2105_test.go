@@ -30,7 +30,7 @@ import (
 func notebookClients(t *testing.T, h *Harness) (string, map[string]*aiplatform.NotebookClient) {
 	t.Helper()
 	addr := runShardEndpoint(h, envRunLocalAI, EnvPrediction)
-	g, err := aiplatform.NewNotebookClient(h.Context(), option.WithEndpoint(addr), option.WithoutAuthentication(),
+	g, err := aiplatform.NewNotebookClient(h.Context(), option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("aiplatform.NewNotebookClient: %v", err)
@@ -48,7 +48,7 @@ func notebookJSON(t *testing.T, method, url, body string) (int, string) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := instanceHTTP.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

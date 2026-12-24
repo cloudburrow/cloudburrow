@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 const testModel = "gemma-4-e2b-it-community"
@@ -36,7 +38,7 @@ func post(t *testing.T, srv *httptest.Server, path, body string) (*http.Response
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := apiauthtest.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +106,7 @@ func TestStreamGenerateContentEmitsOneEventPerChunk(t *testing.T) {
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost,
 		srv.URL+vertexPath(testModel, "streamGenerateContent")+"?alt=sse", strings.NewReader(helloBody))
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := apiauthtest.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +166,7 @@ func TestStreamArrivesBeforeGenerationFinishes(t *testing.T) {
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost,
 		srv.URL+vertexPath(testModel, "streamGenerateContent")+"?alt=sse", strings.NewReader(helloBody))
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := apiauthtest.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +245,7 @@ func TestCancellationStopsGeneration(t *testing.T) {
 
 	errc := make(chan error, 1)
 	go func() {
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := apiauthtest.Client().Do(req)
 		if resp != nil {
 			resp.Body.Close()
 		}
@@ -286,7 +288,7 @@ func TestStreamFailureAfterFirstChunkIsVisible(t *testing.T) {
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost,
 		srv.URL+vertexPath(testModel, "streamGenerateContent")+"?alt=sse", strings.NewReader(helloBody))
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := apiauthtest.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

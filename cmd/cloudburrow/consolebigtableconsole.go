@@ -680,7 +680,7 @@ func (p bigtableInstancesProvider) tablesListing(ctx context.Context, project, i
 	}
 	sort.Strings(tables)
 	var data bigtablepb.BigtableClient
-	if conn, err := grpc.NewClient(p.endpoint, grpc.WithTransportCredentials(insecure.NewCredentials())); err == nil {
+	if conn, err := grpc.NewClient(p.endpoint, grpc.WithTransportCredentials(insecure.NewCredentials()), ownerDial()); err == nil {
 		defer conn.Close()
 		data = bigtablepb.NewBigtableClient(conn)
 	}

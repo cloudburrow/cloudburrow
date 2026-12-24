@@ -36,7 +36,7 @@ func xmlCall(t *testing.T, h *Harness, method, pathOrURL, body string, hdr map[s
 		}
 		req.Header.Set(k, v)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := instanceHTTP.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

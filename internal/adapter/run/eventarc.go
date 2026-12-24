@@ -76,6 +76,11 @@ type EventTransport interface {
 type PushSubscription struct {
 	Name, Topic, Endpoint string
 	Labels                map[string]string
+	// ServiceAccount is the account of the OIDC token every push carries
+	// for Endpoint (#3413: the push endpoints take only that token, or
+	// another credential the instance issued, PushAuthorized); "" is the
+	// Pub/Sub service agent of the subscription's project.
+	ServiceAccount string
 }
 
 // IDTokenMinter mints the ID token a delivery carries, signed by the

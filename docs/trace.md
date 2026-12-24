@@ -14,7 +14,7 @@ eval "$(cloudburrow env)"
 
 | Variable | What reads it |
 |---|---|
-| `CLOUDBURROW_TRACE_ENDPOINT` | the Cloud Trace Go clients (`cloud.google.com/go/trace/apiv1` and `apiv2`) and Google's OpenTelemetry exporter: pass it to `option.WithEndpoint`, with no credentials and plaintext gRPC |
+| `CLOUDBURROW_TRACE_ENDPOINT` | the Cloud Trace Go clients (`cloud.google.com/go/trace/apiv1` and `apiv2`) and Google's OpenTelemetry exporter: pass it to `option.WithEndpoint`, with plaintext gRPC and the instance's token as a per-call credential: every call needs one the instance issued (#3413, [credentials.md](credentials.md#go-clients)) |
 | `CLOUDSDK_API_ENDPOINT_OVERRIDES_CLOUDTRACE` | gcloud |
 | `CLOUDBURROW_TELEMETRY_ENDPOINT` | OpenTelemetry's OTLP exporters: set `OTEL_EXPORTER_OTLP_ENDPOINT` to it (OTLP/gRPC at the root, OTLP/HTTP at `/v1/traces`), with `OTEL_EXPORTER_OTLP_INSECURE=true` for gRPC |
 

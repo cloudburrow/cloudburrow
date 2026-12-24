@@ -41,7 +41,7 @@ func (p runJobsProvider) v1Jobs(ctx context.Context) (*runv1.APIService, error) 
 		return nil, errors.New("the Cloud Run adapter is not running")
 	}
 	return runv1.NewService(ctx, option.WithEndpoint("http://"+p.endpoint()+"/"), option.WithoutAuthentication(),
-		option.WithHTTPClient(&http.Client{Transport: regionalTransport{p.location() + "-run.localhost"}}))
+		option.WithHTTPClient(&http.Client{Transport: bearerTransport{token: ownerToken, base: regionalTransport{p.location() + "-run.localhost"}}}))
 }
 
 func (p runJobsProvider) v1Job(ctx context.Context, project, job string) (*runv1.APIService, *runv1.Job, error) {

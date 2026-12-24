@@ -57,12 +57,12 @@ func reservationClients(t *testing.T, h *Harness) (rest, grpcClient *reservation
 		t.Fatalf("BigQuery endpoint %q: %v", endpoint, err)
 	}
 	ctx := h.Context()
-	rest, err = reservation.NewRESTClient(ctx, option.WithEndpoint(u.Scheme+"://"+u.Host), option.WithoutAuthentication())
+	rest, err = reservation.NewRESTClient(ctx, option.WithEndpoint(u.Scheme+"://"+u.Host), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = rest.Close() })
-	grpcClient, err = reservation.NewClient(ctx, option.WithEndpoint(storage), option.WithoutAuthentication(),
+	grpcClient, err = reservation.NewClient(ctx, option.WithEndpoint(storage), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -397,7 +397,7 @@ func TestBigQueryContinuousQueryPubSub(t *testing.T) {
 	bq, project := bigqueryClient(t, h)
 	rest, _, _ := reservationClients(t, h)
 	ctx := h.Context()
-	ps, err := pubsub.NewClient(ctx, h.Project())
+	ps, err := pubsub.NewClient(ctx, h.Project(), instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -799,7 +799,7 @@ func TestBigQueryReservationGroupsFailoverIAMAndUpgrade(t *testing.T) {
 		if err != nil || u.Host == "" {
 			t.Fatalf("BigQuery endpoint %q: %v", endpoint, err)
 		}
-		svc, err := bqresv.NewService(ctx, option.WithEndpoint(u.Scheme+"://"+u.Host+"/"), option.WithoutAuthentication())
+		svc, err := bqresv.NewService(ctx, option.WithEndpoint(u.Scheme+"://"+u.Host+"/"), instanceREST())
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -570,7 +570,7 @@ func (p runProvider) readSourceLocation(ctx context.Context, loc string) ([]byte
 	}
 	client := &http.Client{Timeout: time.Minute}
 	defer client.CloseIdleConnections()
-	resp, err := client.Do(req)
+	resp, err := client.Do(withOwner(req))
 	if err != nil {
 		return nil, err
 	}

@@ -280,7 +280,7 @@ func TestTerraformLocationsIntercepted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("run v1 projects.locations.list: %v", err)
 	}
-	ar, err := arapi.NewService(h.Context(), option.WithEndpoint("http://"+endpoint+"/artifactregistry/"), option.WithoutAuthentication())
+	ar, err := arapi.NewService(h.Context(), option.WithEndpoint("http://"+endpoint+"/artifactregistry/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -39,12 +39,12 @@ func TestBigtableRowKeySchemas(t *testing.T) {
 		t.Fatalf("CreateInstance: %v", err)
 	}
 	t.Cleanup(func() { _ = iac.DeleteInstance(h.Context(), id) })
-	ac, err := bigtable.NewAdminClient(ctx, h.Project(), id)
+	ac, err := bigtable.NewAdminClient(ctx, h.Project(), id, instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ac.Close() })
-	c, err := localclient.Bigtable(ctx, h.Project(), id)
+	c, err := localclient.Bigtable(ctx, h.Project(), id, instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}

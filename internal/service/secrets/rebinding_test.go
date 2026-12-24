@@ -10,6 +10,8 @@ import (
 	secretmanagerpb "cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // The Secret Manager port refuses a rebound attacker domain on its JSON API
@@ -25,7 +27,7 @@ func TestSecretManagerPortRefusesForeignHosts(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = srv.Stop(ctx) })
 
-	conn, err := grpc.NewClient(srv.Addr(), grpc.WithTransportCredentials(insecure.NewCredentials()),
+	conn, err := grpc.NewClient(srv.Addr(), grpc.WithTransportCredentials(insecure.NewCredentials()), apiauthtest.DialOption(),
 		grpc.WithAuthority("some-name.example:9006"))
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +47,7 @@ func TestSecretManagerPortRefusesForeignHosts(t *testing.T) {
 		req.Host = host
 		req.Header.Set("Origin", "http://"+host)
 		req.Header.Set("Sec-Fetch-Site", "same-origin")
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := apiauthtest.Client().Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -44,6 +44,8 @@ func (s *Server) serveXML(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
+		// Served as its signer (#1887, #3413).
+		r = withSigner(r, s.signedURLSigner(r))
 	}
 	if !s.authorizeXML(w, r, bucket, object) {
 		return

@@ -115,7 +115,7 @@ func TestBigQueryPartitionsUnpartitionedTiers(t *testing.T) {
 
 	// bq query reads the same two rows.
 	endpoint := strings.TrimSuffix(h.Endpoint(EnvBigQuery), "/")
-	b := newBqSession(t, nil, "--api", endpoint, "--project_id", project, bqToken)
+	b := newBqSession(t, nil, "--api", endpoint, "--project_id", project, bqToken(t))
 	out := b.must("query", "--use_legacy_sql=false", "--format=json", "SELECT partition_id, storage_tier, total_rows FROM "+d+
 		".INFORMATION_SCHEMA.PARTITIONS WHERE table_name = 'ut' AND partition_id = '__UNPARTITIONED__' ORDER BY storage_tier")
 	var bqRows []map[string]string

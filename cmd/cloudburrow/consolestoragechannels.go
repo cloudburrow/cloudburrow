@@ -61,7 +61,7 @@ func (p storageProvider) listChannels(ctx context.Context, bucket string) ([]cha
 	if err != nil {
 		return nil, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +148,7 @@ func (p storageProvider) actOnChannels(ctx context.Context, path []string, actio
 		return true, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return true, err
 	}

@@ -279,7 +279,7 @@ func runInventoryCasesIn(t *testing.T, h *Harness, rmEndpoint string, e invEnv, 
 		fh := h.For(t)
 		psEndpoint := fh.Endpoint(EnvPubSub)
 		t.Setenv("PUBSUB_EMULATOR_HOST", psEndpoint)
-		ps, err := pubsub.NewClient(ctx, e.project)
+		ps, err := pubsub.NewClient(ctx, e.project, instanceGRPC())
 		if err != nil {
 			t.Fatal(err)
 		}

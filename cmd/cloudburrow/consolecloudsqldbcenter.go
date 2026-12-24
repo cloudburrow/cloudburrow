@@ -54,7 +54,7 @@ func (p cloudSQLInstancesProvider) dbCenterOf(ctx context.Context, project, name
 	if err != nil {
 		return c
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return c
 	}

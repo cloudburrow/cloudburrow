@@ -2282,18 +2282,15 @@ jobs:
 
           # The official Python client against the same server (#516). No
           # instance means no `cloudburrow env`: env.json stands in for it, in
-          # its format, with a fixture service account made from the throwaway
-          # key, so the suite's credentials guard holds as it does on an
-          # instance.
+          # its format, naming the server's own ADC fixture (--credentials),
+          # whose token_uri is the server: every call needs a credential it
+          # issued (#3413), as on an instance. The signed URL test signs with
+          # the throwaway key, whose certificate the server holds.
           python3 - "$RUNNER_TEMP" <<'PY'
           import json, sys
           t = sys.argv[1]
-          sa = {"type": "service_account", "project_id": "cloudburrow-ci", "private_key_id": "fixture",
-                "private_key": open(t + "/sign-key.pem").read(), "client_id": "1",
-                "client_email": "signer@cloudburrow-ci.iam.gserviceaccount.com", "token_uri": "http://127.0.0.1:1/token"}
-          json.dump(sa, open(t + "/fixture-sa.json", "w"))
           json.dump({"STORAGE_EMULATOR_HOST": "http://127.0.0.1:4443", "GOOGLE_CLOUD_PROJECT": "cloudburrow-ci",
-                     "GOOGLE_APPLICATION_CREDENTIALS": t + "/fixture-sa.json"}, open(t + "/env.json", "w"))
+                     "GOOGLE_APPLICATION_CREDENTIALS": t + "/storage-credentials/credentials.json"}, open(t + "/env.json", "w"))
           PY
           CLOUDBURROW_ENV_JSON="$RUNNER_TEMP/env.json" \
             CLOUDBURROW_TEST_SIGNING_KEY="$RUNNER_TEMP/sign-key.pem" CLOUDBURROW_TEST_SIGNING_EMAIL=signer@cloudburrow-ci.iam.gserviceaccount.com \
@@ -2306,13 +2303,16 @@ jobs:
           # the probe writes a noncurrent and a live version, the server is
           # stopped and started on the same --data-dir, and the probe reads
           # both back.
+          # The server issues its own credentials here too (#3413), kept
+          # across the restarts in their own directory.
           persist() {
-            ./bin/cloudburrow storage-server --listen 127.0.0.1:4444 --data-dir "$RUNNER_TEMP/gcs-data" --mode "${1:-persistent}" >> storage-persist.log 2>&1 &
+            ./bin/cloudburrow storage-server --listen 127.0.0.1:4444 --data-dir "$RUNNER_TEMP/gcs-data" --mode "${1:-persistent}" \
+              --credentials "$RUNNER_TEMP/persist-credentials" >> storage-persist.log 2>&1 &
             PERSIST=$!
             for _ in $(seq 1 50); do curl -s -m 2 -o /dev/null 'http://127.0.0.1:4444/storage/v1/b?project=p' && break; sleep 0.2; done
           }
           probe() {
-            CLOUDBURROW_TEST_STORAGE=http://127.0.0.1:4444 \
+            CLOUDBURROW_TEST_STORAGE=http://127.0.0.1:4444 CLOUDBURROW_TEST_CREDENTIALS="$RUNNER_TEMP/persist-credentials/credentials.json" \
               CLOUDBURROW_TEST_STORAGE_VERSIONING_PROBE="$1:$RUNNER_TEMP/versioning-probe.json" \
               CLOUDBURROW_TEST_STORAGE_RESTART_PROBE="$2:$RUNNER_TEMP/restart-probe.json" \
               test_bin "$COMPAT_TEST" test/compat -timeout 2m -count=1 -v -run '^(TestStorageVersioningPersistentMode|TestStorageAcrossRestart)$' | tee -a versioning-restart.log
@@ -3660,7 +3660,7 @@ jobs:
             # the ingress port is the gateway `env` reports. Storage, Pub/Sub
             # and Run from scripts/compat-env.sh, as for the compat shards;
             # the other two are test/e2e's own.
-            ACCEPTANCE_COMPAT=$(scripts/compat-env.sh --strict --plain --only STORAGE,PUBSUB,RUN --env-json env.json \
+            ACCEPTANCE_COMPAT=$(scripts/compat-env.sh --strict --plain --only STORAGE,PUBSUB,RUN,CREDENTIALS --env-json env.json \
               --cli "$PWD/bin/cloudburrow" -- "${CB[@]}")
             mapfile -t ACCEPTANCE_ENV <<< "$ACCEPTANCE_COMPAT"
             ACCEPTANCE_ENV+=(

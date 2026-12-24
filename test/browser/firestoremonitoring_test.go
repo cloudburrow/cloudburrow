@@ -28,7 +28,7 @@ func TestFirestoreOnMonitoringChartsItsCallsAndContainer(t *testing.T) {
 	project := uniqueProject(t)
 	ctx := context.Background()
 	t.Setenv("FIRESTORE_EMULATOR_HOST", addr)
-	client, err := firestore.NewClient(ctx, project)
+	client, err := firestore.NewClient(ctx, project, instanceEmulator(t, "FIRESTORE_EMULATOR_HOST"))
 	if err != nil {
 		t.Fatal(err)
 	}

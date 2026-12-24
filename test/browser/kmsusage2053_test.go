@@ -128,7 +128,7 @@ func TestKMSUsageTrackingAndControlsThroughTheBrowser(t *testing.T) {
 	p.clickText(".modal.is-open label", "Google-initiated system operation")
 	p.run(chromedp.Click(chromedp.CSS(`.modal.is-open button[type="submit"]`)))
 	p.waitFor(`document.querySelector(".modal") === null`)
-	rest, err := cloudkms.NewService(ctx, option.WithEndpoint("http://"+strings.TrimPrefix(kmsAddr(t), "http://")+"/"), option.WithoutAuthentication())
+	rest, err := cloudkms.NewService(ctx, option.WithEndpoint("http://"+strings.TrimPrefix(kmsAddr(t), "http://")+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

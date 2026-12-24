@@ -40,6 +40,9 @@ import (
 	"cloud.google.com/go/pubsub/v2"
 	"cloud.google.com/go/storage"
 	"google.golang.org/api/iterator"
+	"google.golang.org/api/option"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 )
 
 func main() {
@@ -146,13 +149,17 @@ func writeLogLines(marker string) {
 	fmt.Fprintf(os.Stderr, `{"severity":"WARNING","message":"json line %s","marker":%q}`+"\n", marker, marker)
 }
 
-// probe lists a bucket and publishes to a topic with clients built with no
-// options, and reports what it used.
+// probe lists a bucket and publishes to a topic with clients configured by
+// the environment alone, plus the pod's token, and reports what it used.
 func probe(ctx context.Context, bucket, topic string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 
-	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics())
+	// Under the emulator variables the clients send no credential, so the
+	// pod's token from its metadata server is added: every call needs one
+	// (#3413).
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(),
+		option.WithHTTPClient(&http.Client{Transport: apiauth.PodTransport(nil, os.Getenv("STORAGE_EMULATOR_HOST"))}))
 	if err != nil {
 		return "", fmt.Errorf("storage.NewClient: %w", err)
 	}
@@ -171,7 +178,7 @@ func probe(ctx context.Context, bucket, topic string) (string, error) {
 	}
 
 	project := os.Getenv("GOOGLE_CLOUD_PROJECT")
-	pc, err := pubsub.NewClient(ctx, project)
+	pc, err := pubsub.NewClient(ctx, project, option.WithGRPCDialOption(apiauth.PodDial()))
 	if err != nil {
 		return "", fmt.Errorf("pubsub.NewClient: %w", err)
 	}

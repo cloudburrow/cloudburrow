@@ -119,12 +119,12 @@ func (x colabExecutor) client(ctx context.Context) (*storage.Client, error) {
 }
 
 // runAsAuth is a run's credentials (#2173): the bearer token of the
-// identity it executes as, else none (the instance's own).
+// identity it executes as, else the instance's own (#3413).
 func runAsAuth(ctx context.Context) option.ClientOption {
 	if tok := vertexai.RunAsToken(ctx); tok != "" {
 		return option.WithTokenSource(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: tok, TokenType: "Bearer"}))
 	}
-	return option.WithoutAuthentication()
+	return ownerREST()
 }
 
 func (x colabExecutor) ReadObject(ctx context.Context, bucket, object string, generation int64) ([]byte, error) {

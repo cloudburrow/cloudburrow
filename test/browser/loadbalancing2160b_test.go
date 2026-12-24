@@ -22,8 +22,8 @@ import (
 // proxies) and Certificate Manager's edits.
 
 // lb3Compute calls the instance's Compute Engine JSON API (the loopback
-// endpoint in CLOUDBURROW_TEST_COMPUTE, without credentials, as the API
-// takes them locally) at projects/PROJECT/rel; it skips where the
+// endpoint in CLOUDBURROW_TEST_COMPUTE, with the instance's token, as the
+// API needs one, #3413) at projects/PROJECT/rel; it skips where the
 // variable is unset.
 func lb3Compute(t *testing.T, method, project, rel string, body any) map[string]any {
 	t.Helper()
@@ -38,7 +38,7 @@ func lb3Compute(t *testing.T, method, project, rel string, body any) map[string]
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := instanceHTTP.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

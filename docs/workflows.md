@@ -17,8 +17,9 @@ gcloud workflows run hello --data '{"name":"burrow"}' --location us-central1
 
 With the official Go clients, point `cloud.google.com/go/workflows/apiv1`
 and `cloud.google.com/go/workflows/executions/apiv1` at
-`$CLOUDBURROW_WORKFLOWS_ENDPOINT` with `option.WithEndpoint` and
-`option.WithoutAuthentication`.
+`$CLOUDBURROW_WORKFLOWS_ENDPOINT` with `option.WithEndpoint`, and send the instance's token on
+each call, as every call needs a credential the instance issued (#3413,
+[credentials.md](credentials.md#go-clients)).
 
 ## What a workflow can reach: local only
 

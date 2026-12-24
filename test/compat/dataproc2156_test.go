@@ -51,7 +51,7 @@ func dataprocEnv(t *testing.T) (*Harness, string, string) {
 }
 
 func dataprocGRPC() []option.ClientOption {
-	return []option.ClientOption{option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
+	return []option.ClientOption{option.WithoutAuthentication(), instanceGRPC(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 }
 
 // dataprocWordCount reads the dataset's words through Google's BigQuery
@@ -91,7 +91,7 @@ func TestDataprocServerlessBatches(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer g.Close()
-	r, err := dataproc.NewBatchControllerRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	r, err := dataproc.NewBatchControllerRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestDataprocServerlessBatches(t *testing.T) {
 		t.Errorf("driver output at %s: %q", b.RuntimeInfo.OutputUri, output.String())
 	}
 	// Its lines in Cloud Logging.
-	ac, err := logadmin.NewClient(ctx, "projects/"+project, option.WithEndpoint(h.Endpoint(EnvLogging)), option.WithoutAuthentication(),
+	ac, err := logadmin.NewClient(ctx, "projects/"+project, option.WithEndpoint(h.Endpoint(EnvLogging)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -428,7 +428,7 @@ func TestDataprocServerlessSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer sc.Close()
-	rc, err := dataproc.NewSessionControllerRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	rc, err := dataproc.NewSessionControllerRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -514,7 +514,7 @@ func TestDataprocServerlessSessions(t *testing.T) {
 	}
 
 	// A Spark Connect query, on the endpoint's host and port.
-	conn, err := grpc.NewClient("passthrough:///"+strings.TrimPrefix(endpoint, "sc://"), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient("passthrough:///"+strings.TrimPrefix(endpoint, "sc://"), grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

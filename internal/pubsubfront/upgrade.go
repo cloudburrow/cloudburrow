@@ -27,7 +27,9 @@ import (
 	"golang.org/x/net/http2"
 	"google.golang.org/grpc"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/apienable"
+	"github.com/cloudburrow/cloudburrow/internal/frontready"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
 )
 
@@ -57,6 +59,10 @@ func (f *Front) httpServer(grpcSrv *grpc.Server) *frontHTTP {
 	// Disabled APIs (#1914): refused before the front serves a call.
 	// CloudBurrow's own state calls pass (StateHeader).
 	h := apienable.Gate(nil, "pubsub.googleapis.com", f.Handler(grpcSrv), apienable.Options{Skip: stateCallHTTP})
+	// Every call needs a credential the instance issued (#3413), the
+	// CLI's state calls too, but the readiness probe.
+	h = apiauth.Wrap(h, apiauth.Options{Service: "pubsub.googleapis.com",
+		Open: func(r *http.Request) bool { return r.URL.Path == frontready.Path }})
 	s.Server = &http.Server{
 		// The Host and Origin checks (#1587) come before an Upgrade: h2c
 		// is taken, so the request asking for it is checked like any

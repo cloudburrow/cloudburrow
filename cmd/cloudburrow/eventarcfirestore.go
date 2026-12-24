@@ -105,7 +105,7 @@ func diffDocuments(prev, cur map[string]*firestorepb.Document, changed func(name
 }
 
 func firestoreClient(ctx context.Context, addr string) (*firestore.Client, error) {
-	return firestore.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	return firestore.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 }
 

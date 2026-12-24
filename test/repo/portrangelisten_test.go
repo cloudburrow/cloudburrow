@@ -37,6 +37,7 @@ var listensOutsideTheRange = map[string]string{
 	"internal/pubsubfront/run.go":             "in-pod Pub/Sub front (--listen and --relay, fixed pod ports)",
 	"internal/callfront/callfront.go":         "in-pod call front (--listen and --mongo-listen, fixed pod ports)",
 	"internal/bigqueryfront/run.go":           "in-pod BigQuery front (--listen and --read-listen, fixed pod ports)",
+	"internal/bigqueryfront/storageproxy.go":  "in-pod BigQuery front's Cloud Storage proxy for its emulator (--storage-proxy-listen, a fixed port on the pod's loopback, #3413)",
 	"internal/redistlsfront/front.go":         "in-pod Memorystore TLS front (--listen, fixed pod ports)",
 	"internal/dmstunnel/dmstunnel.go":         "in-pod Database Migration Service tunnel (--listen, a fixed pod port)",
 	"internal/ipsec/main.go":                  "cloudburrow-ipsec, the Cloud VPN gateway's in-pod IKEv2 daemon (#2383): UDP 500 and 4500, fixed pod ports",

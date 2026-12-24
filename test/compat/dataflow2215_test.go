@@ -47,7 +47,7 @@ func dataflowEnv(t *testing.T) (*Harness, string, dataflowClients) {
 	t.Helper()
 	h := New(t)
 	addr := h.Endpoint(EnvDataflow)
-	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	ctx := h.Context()
 	var c dataflowClients

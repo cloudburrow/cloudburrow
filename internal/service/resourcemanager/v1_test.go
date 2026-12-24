@@ -10,6 +10,8 @@ import (
 	crmv1 "google.golang.org/api/cloudresourcemanager/v1"
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // The v1 surface gcloud and Terraform use, through the official v1 client,
@@ -18,7 +20,7 @@ func TestV1ProjectsThroughTheOfficialClient(t *testing.T) {
 	reg, srv, v3 := startAPI(t)
 	ctx := context.Background()
 	c, err := crmv1.NewService(ctx, option.WithEndpoint("http://"+srv.Addr()+"/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+		apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

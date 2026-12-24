@@ -1,5 +1,8 @@
 """Firestore through the official google-cloud-firestore client, configured
-by FIRESTORE_EMULATOR_HOST alone. Skipped where the instance does not run
+by FIRESTORE_EMULATOR_HOST. The channel the client dials
+presents the instance's token, as every call needs (#3413): conftest makes
+every loopback plaintext channel do so (_present_on_channels), in place of
+the "Bearer owner" the client sends, which is no credential. Skipped where the instance does not run
 Firestore."""
 
 from google.cloud import firestore

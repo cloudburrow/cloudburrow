@@ -80,7 +80,7 @@ func TestComputeOpsAgentWritesLogsAndMetrics(t *testing.T) {
 	}
 	id := fmt.Sprint(vm.GetId())
 
-	ac, err := logadmin.NewClient(ctx, "projects/"+p, option.WithEndpoint(logAddr), option.WithoutAuthentication(),
+	ac, err := logadmin.NewClient(ctx, "projects/"+p, option.WithEndpoint(logAddr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -112,7 +112,7 @@ func TestComputeOpsAgentWritesLogsAndMetrics(t *testing.T) {
 		t.Fatalf("no syslog entry with %q from the Ops Agent; serial port:\n%s", marker, out.GetContents())
 	}
 
-	mc, err := monitoring.NewMetricClient(ctx, option.WithEndpoint(monAddr), option.WithoutAuthentication(),
+	mc, err := monitoring.NewMetricClient(ctx, option.WithEndpoint(monAddr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

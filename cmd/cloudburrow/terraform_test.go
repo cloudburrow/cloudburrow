@@ -55,8 +55,10 @@ func TestTheTerraformProviderNeverPointsAtGoogle(t *testing.T) {
 			if set+len(skipped) != rows+22 {
 				t.Errorf("%v: %d set and %d named as skipped, want every enabled service accounted for", services, set, len(skipped))
 			}
-			if override != strings.Contains(body, "credentials = null") {
-				t.Errorf("credentials is cleared only in an override (override=%v):\n%s", override, body)
+			// The wrapper signs in with credentials (#3413), so an override
+			// clears the module's access_token, and only an override does.
+			if override != strings.Contains(body, "access_token = null") {
+				t.Errorf("access_token is cleared only in an override (override=%v):\n%s", override, body)
 			}
 		}
 	}

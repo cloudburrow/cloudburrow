@@ -34,7 +34,7 @@ const EnvLogging = "CLOUDBURROW_TEST_LOGGING"
 func TestLoggingWriteAndRead(t *testing.T) {
 	h := New(t)
 	ctx := h.Context()
-	opts := []option.ClientOption{option.WithEndpoint(h.Endpoint(EnvLogging)), option.WithoutAuthentication(),
+	opts := []option.ClientOption{option.WithEndpoint(h.Endpoint(EnvLogging)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	parent := "projects/" + h.Project()
 	c, err := logging.NewClient(ctx, parent, opts...)
@@ -111,7 +111,7 @@ func TestLoggingWriteAndRead(t *testing.T) {
 func TestConsoleDeleteLogIsSeenByTheOfficialClient(t *testing.T) {
 	h := New(t)
 	ctx := h.Context()
-	opts := []option.ClientOption{option.WithEndpoint(h.Endpoint(EnvLogging)), option.WithoutAuthentication(),
+	opts := []option.ClientOption{option.WithEndpoint(h.Endpoint(EnvLogging)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	parent := "projects/" + h.Project()
 	c, err := logging.NewClient(ctx, parent, opts...)

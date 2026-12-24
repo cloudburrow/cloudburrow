@@ -57,7 +57,7 @@ func alloyDBPeered(t *testing.T, h *Harness, project string) *net.IPNet {
 		return nil
 	}
 	ctx := context.Background()
-	gaddrs, err := computeapi.NewGlobalAddressesRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	gaddrs, err := computeapi.NewGlobalAddressesRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

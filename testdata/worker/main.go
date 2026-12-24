@@ -58,8 +58,10 @@ func main() {
 		log.Printf("received push for object %q", object)
 
 		ctx := r.Context()
+		// Default credentials: on Cloud Run, the service's account's token
+		// from the metadata server (GCE_METADATA_HOST), as every call to
+		// the instance needs one (#3413).
 		client, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(),
-			option.WithoutAuthentication(),
 			option.WithEndpoint(endpoint+"/storage/v1/"))
 		if err != nil {
 			log.Printf("storage client: %v", err)

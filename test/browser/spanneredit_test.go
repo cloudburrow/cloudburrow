@@ -38,7 +38,7 @@ func TestSpannerEditInstanceAndDropProtectionThroughThePage(t *testing.T) {
 		t.Skipf("%s is not set: every change is read back through the Admin API itself", envSpanner)
 	}
 	ctx := context.Background()
-	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	instAdmin, err := instance.NewInstanceAdminClient(ctx, opts...)
 	if err != nil {
@@ -153,7 +153,7 @@ func TestSpannerCreateInstanceThroughTheListScreen(t *testing.T) {
 		t.Skipf("%s is not set: the instance is read back through the Admin API itself", envSpanner)
 	}
 	ctx := context.Background()
-	instAdmin, err := instance.NewInstanceAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	instAdmin, err := instance.NewInstanceAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

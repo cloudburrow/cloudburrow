@@ -18,6 +18,8 @@ import (
 
 	"cloud.google.com/go/logging/apiv2/loggingpb"
 	"google.golang.org/protobuf/encoding/protojson"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 )
 
 // The service account files a pod is given.
@@ -135,7 +137,10 @@ func NewWriter(endpoint string) (*Writer, error) {
 	if strings.HasSuffix(h, "googleapis.com") || strings.HasSuffix(h, "google.com") {
 		return nil, fmt.Errorf("the Cloud Logging endpoint %q is Google's: the agent writes only to the instance's", endpoint)
 	}
-	return &Writer{Endpoint: strings.TrimSuffix(endpoint, "/"), Client: &http.Client{Timeout: 30 * time.Second}}, nil
+	// Cloud Logging needs a credential the instance issued (#3413): the
+	// pod's, as the Logging agent's on a GKE node.
+	return &Writer{Endpoint: strings.TrimSuffix(endpoint, "/"),
+		Client: &http.Client{Timeout: 30 * time.Second, Transport: apiauth.PodTransport(nil, endpoint)}}, nil
 }
 
 // Write sends one request. A refusal that a retry cannot change (a 4xx

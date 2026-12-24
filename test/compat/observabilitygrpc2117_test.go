@@ -32,7 +32,7 @@ func observabilityGRPCClient(t *testing.T, h *Harness, endpoint string) *obs.Cli
 	if endpoint == "" {
 		t.Fatal("no Logging endpoint")
 	}
-	c, err := obs.NewClient(h.Context(), option.WithEndpoint(endpoint), option.WithoutAuthentication(),
+	c, err := obs.NewClient(h.Context(), option.WithEndpoint(endpoint), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("observability.NewClient: %v", err)

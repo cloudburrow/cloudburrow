@@ -47,7 +47,7 @@ func TestV1Beta1PredictionClientOnCustomContainers2623(t *testing.T) {
 	v1 := predictionClientAt(t, h, EnvPrediction)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	pc, err := aiplatformbeta.NewPredictionClient(ctx, option.WithEndpoint(h.Endpoint(EnvPrediction)), option.WithoutAuthentication(),
+	pc, err := aiplatformbeta.NewPredictionClient(ctx, option.WithEndpoint(h.Endpoint(EnvPrediction)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("v1beta1 NewPredictionClient: %v", err)
@@ -281,7 +281,7 @@ func TestEmbedContentThroughTheV1Beta1PredictionClient2623(t *testing.T) {
 	v1 := predictionClientAt(t, h, EnvEmbeddings)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	pc, err := aiplatformbeta.NewPredictionClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	pc, err := aiplatformbeta.NewPredictionClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("v1beta1 NewPredictionClient: %v", err)

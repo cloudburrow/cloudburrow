@@ -3,17 +3,18 @@ package vertexai
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 func languageCall(t *testing.T, gen Generator, verb, body string) (int, map[string]any) {
 	t.Helper()
 	srv := httptest.NewServer(NewServer(gen).Handler())
 	defer srv.Close()
-	resp, err := http.Post(srv.URL+"/v1/documents:"+verb, "application/json", strings.NewReader(body))
+	resp, err := apiauthtest.Client().Post(srv.URL+"/v1/documents:"+verb, "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}

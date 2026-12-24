@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // TestComputePortSortsHTTPSMetadataConnections2179: the Compute port as
@@ -31,7 +33,7 @@ func TestComputePortSortsHTTPSMetadataConnections2179(t *testing.T) {
 	if b, _ := io.ReadAll(bufio.NewReader(c)); len(b) != 0 {
 		t.Fatalf("a hello naming no Shielded VM was answered: %q", b)
 	}
-	resp, err := http.Get("http://" + addr + "/compute/v1/projects/p/zones/us-central1-a/instances")
+	resp, err := apiauthtest.Client().Get("http://" + addr + "/compute/v1/projects/p/zones/us-central1-a/instances")
 	if err != nil {
 		t.Fatal(err)
 	}

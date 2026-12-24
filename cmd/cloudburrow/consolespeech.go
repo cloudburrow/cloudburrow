@@ -67,7 +67,7 @@ func (s speechSvc) withClient(ctx context.Context, fn func(*speech.Client) error
 	if addr == "" {
 		return errors.New("the local AI endpoint, which serves Speech-to-Text, is not running")
 	}
-	c, err := speech.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := speech.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		return fmt.Errorf("connect to Speech-to-Text: %w", err)

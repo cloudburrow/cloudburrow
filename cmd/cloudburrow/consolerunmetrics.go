@@ -118,7 +118,7 @@ func runMetricsClient(ctx context.Context) (*monitoringclient.MetricClient, erro
 	if addr == "" {
 		return nil, errors.New("Cloud Monitoring is not served on this instance")
 	}
-	return monitoringclient.NewMetricClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	return monitoringclient.NewMetricClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 }
 

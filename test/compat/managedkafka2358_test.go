@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -50,12 +49,12 @@ func mkClients(t *testing.T, h *Harness) map[string]*managedkafka.Client {
 	t.Helper()
 	addr := h.Endpoint(EnvManagedKafka)
 	ctx := h.Context()
-	g, err := managedkafka.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	g, err := managedkafka.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := managedkafka.NewRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	r, err := managedkafka.NewRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +183,7 @@ func mkKafka(t *testing.T, h *Harness, cluster *mkpb.Cluster, mech sasl.Mechanis
 // reads it (bootstrapAddress, the host; gcloud appends :9092).
 func mkBootstrap(t *testing.T, h *Harness, cluster *mkpb.Cluster) string {
 	t.Helper()
-	resp, err := http.Get("http://" + h.Endpoint(EnvManagedKafka) + "/v1/" + cluster.GetName())
+	resp, err := instanceHTTP.Get("http://" + h.Endpoint(EnvManagedKafka) + "/v1/" + cluster.GetName())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +318,7 @@ func TestManagedKafkaClusterTopicsAndGroups(t *testing.T) {
 			Rack        string `json:"rack"`
 		} `json:"brokerDetails"`
 	}{}
-	resp, err := http.Get("http://" + h.Endpoint(EnvManagedKafka) + "/v1/" + cl.GetName() + "?view=CLUSTER_VIEW_FULL")
+	resp, err := instanceHTTP.Get("http://" + h.Endpoint(EnvManagedKafka) + "/v1/" + cl.GetName() + "?view=CLUSTER_VIEW_FULL")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -36,6 +36,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 
 	"github.com/cloudburrow/cloudburrow/internal/firestoreadmin/mql"
 )
@@ -54,6 +55,7 @@ const (
 type MongoServer struct {
 	a        *Admin
 	upstream string
+	dial     []grpc.DialOption
 	logf     func(string, ...any)
 
 	connOnce sync.Once
@@ -84,9 +86,12 @@ type mongoCursor struct {
 
 // NewMongoServer is the endpoint over a, whose documents it reads and
 // writes through the Firestore documents API at upstream: the front's own
-// port, so its writes are kept as every other call's are.
-func (a *Admin) NewMongoServer(upstream string, logf func(string, ...any)) *MongoServer {
-	s := &MongoServer{a: a, upstream: upstream, logf: logf, cursors: map[int64]*mongoCursor{}, sessions: map[string]*mongoSession{}}
+// port, so its writes are kept as every other call's are. dial adds to its
+// connection there the credential that port needs (#3413): the front
+// passes apiauth.PodDial, the pod's own token, since the server has
+// authenticated its own callers already (mongoauth.go).
+func (a *Admin) NewMongoServer(upstream string, logf func(string, ...any), dial ...grpc.DialOption) *MongoServer {
+	s := &MongoServer{a: a, upstream: upstream, logf: logf, dial: dial, cursors: map[int64]*mongoCursor{}, sessions: map[string]*mongoSession{}}
 	a.mu.Lock()
 	a.mongoServer = s
 	a.mu.Unlock()
@@ -95,7 +100,17 @@ func (a *Admin) NewMongoServer(upstream string, logf func(string, ...any)) *Mong
 
 func (s *MongoServer) docs() (firestorepb.FirestoreClient, error) {
 	s.connOnce.Do(func() {
-		conn, err := grpc.NewClient(s.upstream, grpc.WithTransportCredentials(insecure.NewCredentials()))
+		// The commands call as the emulator's owner (asOwner), which the
+		// front's port refuses (#3413): there the call presents dial's
+		// credential instead, and the front sends the emulator its owner.
+		opts := append([]grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials()),
+			grpc.WithChainUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoker grpc.UnaryInvoker, o ...grpc.CallOption) error {
+				return invoker(withoutOwner(ctx), method, req, reply, cc, o...)
+			}),
+			grpc.WithChainStreamInterceptor(func(ctx context.Context, desc *grpc.StreamDesc, cc *grpc.ClientConn, method string, streamer grpc.Streamer, o ...grpc.CallOption) (grpc.ClientStream, error) {
+				return streamer(withoutOwner(ctx), desc, cc, method, o...)
+			})}, s.dial...)
+		conn, err := grpc.NewClient(s.upstream, opts...)
 		if err != nil {
 			s.connErr = err
 			return
@@ -103,6 +118,17 @@ func (s *MongoServer) docs() (firestorepb.FirestoreClient, error) {
 		s.client = firestorepb.NewFirestoreClient(conn)
 	})
 	return s.client, s.connErr
+}
+
+// withoutOwner is ctx without asOwner's authorization.
+func withoutOwner(ctx context.Context) context.Context {
+	md, ok := metadata.FromOutgoingContext(ctx)
+	if !ok || len(md.Get("authorization")) == 0 {
+		return ctx
+	}
+	md = md.Copy()
+	md.Delete("authorization")
+	return metadata.NewOutgoingContext(ctx, md)
 }
 
 // Serve serves l until ctx ends.

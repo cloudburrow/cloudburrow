@@ -585,7 +585,7 @@ case "$cmd" in
       rc=1
     else
     (
-      eval "$("$root/scripts/compat-env.sh" --only CONSOLE,CONTROL,ADMIN_TOKEN,CLUSTER --cli "$cli" -- "${WALK[@]}" 2>/dev/null)"
+      eval "$("$root/scripts/compat-env.sh" --only CONSOLE,CONTROL,ADMIN_TOKEN,CLUSTER,CREDENTIALS --cli "$cli" -- "${WALK[@]}" 2>/dev/null)"
       export CLOUDBURROW_TEST_BYOC_ARTIFACTS=$artifacts
       export CLOUDBURROW_TEST_BYOC_WALKTHROUGH=$fakes CLOUDBURROW_TEST_BYOC_INSTANCE_DIR=$wstate/$name \
         CLOUDBURROW_TEST_REMOTE_STANDIN="cb-remotehost-$pa" CLOUDBURROW_TEST_REMOTE_STANDIN_2="cb-remotehost-$pb"

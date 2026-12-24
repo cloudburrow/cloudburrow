@@ -54,7 +54,7 @@ type subscriptionActivity struct {
 // readSubscriptionActivity reads the front's clock and one subscription's
 // idle time.
 func readSubscriptionActivity(ctx context.Context, endpoint, name string) subscriptionActivity {
-	conn, err := grpc.NewClient(endpoint, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(endpoint, grpc.WithTransportCredentials(insecure.NewCredentials()), ownerDial())
 	if err != nil {
 		return subscriptionActivity{err: err}
 	}

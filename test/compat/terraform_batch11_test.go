@@ -202,7 +202,7 @@ func TestTerraformBigtableSchemaBundle(t *testing.T) {
 	ctx := h.Context()
 	const id, cluster, table = "tf-bt-bundle", "tf-bt-bundle-c1", "tfbundle"
 	t.Cleanup(func() { _ = iac.DeleteInstance(h.Context(), id) })
-	ac, err := bigtable.NewAdminClient(ctx, h.Project(), id)
+	ac, err := bigtable.NewAdminClient(ctx, h.Project(), id, instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}

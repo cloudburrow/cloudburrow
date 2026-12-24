@@ -11,6 +11,8 @@ import (
 	"google.golang.org/api/bigtableadmin/v2"
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // TestRESTAdmin drives the admin REST API (#1440) through the official
@@ -29,7 +31,7 @@ func TestRESTAdmin(t *testing.T) {
 		ClusterId: "rest-inst-c1", Zone: "us-central1-b", NumNodes: 1, StorageType: bigtable.SSD}); err != nil {
 		t.Fatalf("CreateInstance: %v", err)
 	}
-	svc, err := bigtableadmin.NewService(ctx, option.WithEndpoint("http://"+addr+"/"), option.WithoutAuthentication())
+	svc, err := bigtableadmin.NewService(ctx, option.WithEndpoint("http://"+addr+"/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +102,7 @@ func TestRESTAdmin(t *testing.T) {
 	if _, err := svc.Projects.Instances.Tables.Undelete(inst+"/tables/rest-table", &bigtableadmin.UndeleteTableRequest{}).Context(ctx).Do(); httpCode(err) != http.StatusNotFound {
 		t.Errorf("Tables.Undelete of a table never deleted: %v, want 404", err)
 	}
-	resp, err := http.Get("http://" + addr + "/v2/projects/p/nowhere")
+	resp, err := apiauthtest.Client().Get("http://" + addr + "/v2/projects/p/nowhere")
 	if err != nil {
 		t.Fatal(err)
 	}

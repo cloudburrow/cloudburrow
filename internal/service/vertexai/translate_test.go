@@ -3,10 +3,11 @@ package vertexai
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // echoTranslator answers every prompt with its last line upper-cased, and
@@ -28,7 +29,7 @@ func translationCall(t *testing.T, gen Generator, verb, body string) (int, map[s
 	t.Helper()
 	srv := httptest.NewServer(NewServer(gen).Handler())
 	defer srv.Close()
-	resp, err := http.Post(srv.URL+"/v3/projects/p/locations/us-central1:"+verb, "application/json", strings.NewReader(body))
+	resp, err := apiauthtest.Client().Post(srv.URL+"/v3/projects/p/locations/us-central1:"+verb, "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}

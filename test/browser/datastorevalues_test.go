@@ -37,7 +37,7 @@ func TestDatastoreAddRemoveAndBlobValuesThroughTheBrowser(t *testing.T) {
 	ctx := context.Background()
 
 	t.Setenv("DATASTORE_EMULATOR_HOST", addr)
-	client, err := datastore.NewClient(ctx, project)
+	client, err := datastore.NewClient(ctx, project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestDatastoreStaleValueActionIsRefusedAndWholeArrayExcludedThroughTheBrowse
 	ctx := context.Background()
 
 	t.Setenv("DATASTORE_EMULATOR_HOST", addr)
-	client, err := datastore.NewClient(ctx, project)
+	client, err := datastore.NewClient(ctx, project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func TestDatastoreExcludedValueBeforeAnIndexedOneIsRefusedThroughTheBrowser(t *t
 	ctx := context.Background()
 
 	t.Setenv("DATASTORE_EMULATOR_HOST", addr)
-	client, err := datastore.NewClient(ctx, project)
+	client, err := datastore.NewClient(ctx, project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

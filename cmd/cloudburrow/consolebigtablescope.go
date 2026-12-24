@@ -179,7 +179,7 @@ func newConsoleBigtableClient(ctx context.Context, endpoint, project, instance s
 		return nil, err
 	}
 	c, err := localclient.BigtableWithConfig(ctx, project, instance, consoleBigtableConfig,
-		option.WithGRPCConn(conn), option.WithoutAuthentication())
+		option.WithGRPCConn(conn), option.WithoutAuthentication(), ownerGRPC())
 	if err != nil {
 		_ = conn.Close()
 		return nil, err
@@ -194,7 +194,7 @@ func dialConsoleBigtable(endpoint string) (*grpc.ClientConn, error) {
 		return nil, fmt.Errorf("bigtable: no endpoint")
 	}
 	return grpc.NewClient("passthrough:///"+endpoint,
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithTransportCredentials(insecure.NewCredentials()), ownerDial(),
 		grpc.WithDefaultCallOptions(grpc.MaxCallSendMsgSize(1<<28), grpc.MaxCallRecvMsgSize(1<<28)))
 }
 

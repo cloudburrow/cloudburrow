@@ -298,7 +298,7 @@ func (s *storageRequestScraper) Flush(ctx context.Context) {
 		if err != nil {
 			return
 		}
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := ownerHTTP().Do(req)
 		if err != nil {
 			return
 		}
@@ -332,7 +332,7 @@ func (s *storageRequestScraper) restarted(ctx context.Context, after uint64) uin
 	if err != nil {
 		return after
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return after
 	}

@@ -35,12 +35,12 @@ func analyticsHubClients(t *testing.T, h *Harness) (g, r *analyticshub.Client) {
 	t.Helper()
 	addr := h.Endpoint(EnvAnalyticsHub)
 	ctx := context.Background()
-	g, err := analyticshub.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	g, err := analyticshub.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err = analyticshub.NewRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	r, err = analyticshub.NewRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func subscriberProject(t *testing.T, h *Harness, prefix string) (*bigquery.Clien
 	t.Cleanup(func() {
 		_, _ = pc.DeleteProject(context.Background(), &rmpb.DeleteProjectRequest{Name: "projects/" + id})
 	})
-	c, err := bigquery.NewClient(ctx, id, option.WithEndpoint(h.Endpoint(EnvBigQuery)), option.WithoutAuthentication())
+	c, err := bigquery.NewClient(ctx, id, option.WithEndpoint(h.Endpoint(EnvBigQuery)), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

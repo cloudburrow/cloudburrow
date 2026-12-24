@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -44,12 +45,12 @@ func TestConsoleBigtableTableAndCellActions(t *testing.T) {
 	ctx := h.Context()
 	project := h.Project()
 
-	admin, err := bigtable.NewAdminClient(ctx, project, "cloudburrow")
+	admin, err := bigtable.NewAdminClient(ctx, project, "cloudburrow", instanceConn(t, os.Getenv("BIGTABLE_EMULATOR_HOST")))
 	if err != nil {
 		t.Fatalf("NewAdminClient: %v", err)
 	}
 	defer admin.Close()
-	client, err := localclient.Bigtable(ctx, project, "cloudburrow")
+	client, err := localclient.Bigtable(ctx, project, "cloudburrow", instanceConn(t, os.Getenv("BIGTABLE_EMULATOR_HOST")))
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}

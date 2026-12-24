@@ -452,7 +452,7 @@ func TestVMIdentityThroughALoadBalancerAndSecureWebProxy(t *testing.T) {
 // (cloudburrowAddress), "" when its JSON names none.
 func lbHostAddress(t *testing.T, addr, rel string) string {
 	t.Helper()
-	resp, err := http.Get("http://" + addr + "/compute/v1/" + rel)
+	resp, err := instanceHTTP.Get("http://" + addr + "/compute/v1/" + rel)
 	if err != nil {
 		return ""
 	}

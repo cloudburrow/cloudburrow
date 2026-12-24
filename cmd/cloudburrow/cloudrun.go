@@ -20,6 +20,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/grafeas"
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
 	"github.com/cloudburrow/cloudburrow/internal/lifecycle"
+	"github.com/cloudburrow/cloudburrow/internal/metadata"
 	"github.com/cloudburrow/cloudburrow/internal/pubsubfront"
 	"github.com/cloudburrow/cloudburrow/internal/registry"
 	"github.com/cloudburrow/cloudburrow/internal/telemetry"
@@ -309,6 +310,19 @@ func (r *runService) Start(ctx context.Context) error {
 	addr := net.JoinHostPort(r.cfg.BindAddress, strconv.Itoa(r.cfg.Endpoints.Run))
 	r.server = grpctransport.New(addr)
 	r.server.Gate(r.apiGate, "run.googleapis.com")
+	// Every call needs a credential the instance issued (#3413), but for
+	// the paths Google serves without one or that answer their own
+	// challenge (the registry's, signed upload URLs, webhooks).
+	r.server.Authenticate("", runadapter.OpenPath, nil)
+	// The push endpoints of Cloud Build's and Eventarc's subscriptions
+	// take the OIDC token the instance's Pub/Sub sends (#3413): an ID
+	// token the instance signed, for the endpoint.
+	if c, ok := r.tokens.(*metadata.Credentials); ok && c != nil {
+		runadapter.UsePushTokenVerifier(func(tok string) (string, bool) {
+			_, aud, ok := c.IDTokenClaims(tok, time.Now())
+			return aud, ok
+		})
+	}
 	r.server.Observe(r.calls)
 	if r.tracing != nil {
 		r.server.ServerOptions(r.tracing.ServerOptions()...)

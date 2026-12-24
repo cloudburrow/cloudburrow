@@ -47,7 +47,7 @@ func (p bigqueryProvider) readGovernanceTags(ctx context.Context, datasetID, tab
 	if err != nil {
 		return nil, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("cannot reach BigQuery: %w", err)
 	}

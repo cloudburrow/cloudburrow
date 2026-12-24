@@ -28,6 +28,7 @@ import (
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/grpchttp"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
@@ -562,6 +563,8 @@ type Server struct {
 	services []extraService
 	// unguarded are served before the Host check (HandleUnguarded).
 	unguarded []extraJSON
+	// open are requests served without a credential (#3413).
+	open []func(*http.Request) bool
 	// wrapJSON wrap this port's own JSON APIs, not the extras (WrapJSON).
 	wrapJSON []func(http.Handler) http.Handler
 
@@ -634,6 +637,16 @@ func (s *Server) HandleService(pkg string, match func(*http.Request) bool, impls
 // not. It must be called before Start.
 func (s *Server) HandleUnguarded(match func(*http.Request) bool, h http.Handler) {
 	s.unguarded = append(s.unguarded, extraJSON{match: match, h: h})
+}
+
+// Open serves the requests match accepts without a credential (#3413):
+// the host's own queries the fronts in the cluster make (a credential's
+// check, an IAM decision, whether an API is enabled), each of which either
+// judges a credential it is handed or answers what any caller of the
+// service would learn. Every other request needs a credential this
+// instance issued. It must be called before Start.
+func (s *Server) Open(match func(*http.Request) bool) {
+	s.open = append(s.open, match)
 }
 
 // WrapJSON wraps the JSON APIs this port serves itself (Resource
@@ -829,7 +842,22 @@ func (s *Server) Start(ctx context.Context) error {
 			return fmt.Errorf("bind Resource Manager address %s: %w", s.addr, err)
 		}
 	}
-	guarded := hostguard.Wrap(sysparams.Wrap(both, sysparams.Options{})) // #1954
+	open := append([]func(*http.Request) bool(nil), s.open...)
+	// Every call needs a credential the instance issued (#3413), gRPC
+	// and JSON alike, except a SCIM tenant's provisioning, which its own
+	// SCIM tokens authenticate (#2068), and what Open names.
+	checked := apiauth.Wrap(sysparams.Wrap(both, sysparams.Options{}), apiauth.Options{Open: func(r *http.Request) bool { // #1954
+		if IsScimPath(r.URL.Path) {
+			return true
+		}
+		for _, o := range open {
+			if o(r) {
+				return true
+			}
+		}
+		return false
+	}})
+	guarded := hostguard.Wrap(checked)
 	unguarded := s.unguarded
 	top := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for _, e := range unguarded {

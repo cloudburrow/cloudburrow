@@ -75,6 +75,16 @@ func (m *SecureSourceManagerServer) serveGit(builds *CloudBuildServer, w http.Re
 	}
 	project, location, id := parts[0], parts[1], strings.TrimSuffix(parts[2], ".git")
 	repo, dir, ok := lookupSSMRepo(project, location, id)
+	// Every git request needs a credential the instance issued, but a
+	// fetch of a repository allUsers may fetch (#3413, pkgauth.go); a
+	// caller without one is not told whether the repository exists.
+	repoName := ""
+	if ok {
+		repoName = repo.GetName()
+	}
+	if !gitAllowed(w, r, repoName) {
+		return
+	}
 	if !ok {
 		http.Error(w, "repository not found", http.StatusNotFound)
 		return

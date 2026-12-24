@@ -391,6 +391,22 @@ func (s *Server) verifyPolicySignature(fields map[string]string) error {
 	return nil
 }
 
+// policySigner is the account whose signature verifyPolicySignature
+// accepted, "" for an unsigned form.
+func (s *Server) policySigner(fields map[string]string) string {
+	if fields["x-goog-signature"] != "" {
+		id, _, _ := strings.Cut(fields["x-goog-credential"], "/")
+		if strings.Contains(fields["x-goog-algorithm"], "HMAC") {
+			return s.hmacAccount(id)
+		}
+		return id
+	}
+	if fields["signature"] != "" {
+		return fields["googleaccessid"]
+	}
+	return ""
+}
+
 var filenameVar = regexp.MustCompile(`\$\{filename\}`)
 
 // xmlFormPost is POST /{bucket} with multipart/form-data: an HTML form or
@@ -515,6 +531,19 @@ func (s *Server) xmlFormPost(w http.ResponseWriter, r *http.Request, bucket stri
 	if err := validObjectName(key); err != nil {
 		writeXMLFromError(w, r, err, bucket)
 		return
+	}
+	if anonymous(r) {
+		// Without a bearer credential (authorizeXML left it here), the
+		// upload is its policy's signer's, checked under enforcement, or
+		// unsigned the anonymous caller's, checked as allUsers (#3413).
+		ar := r
+		if signer := s.policySigner(fields); signer != "" {
+			ar = withSigner(r, signer)
+		}
+		if err := s.authorize(ar, target{bucket: bucket, object: key}, "storage.objects.create"); err != nil {
+			writeXMLDenial(w, r, err)
+			return
+		}
 	}
 	body := part
 	if pol != nil && pol.hasRange {

@@ -94,7 +94,7 @@ func TestProxylessGRPCClientTLSOverXDSOverTLS(t *testing.T) {
 	ctx, opts := l.ctx, computeOpts(t, h)
 
 	// The bootstrap, as GRPC_XDS_BOOTSTRAP would hold it.
-	resp, err := http.Get("http://" + l.compute + "/cloudburrow/xds/bootstrap?project=" + l.project + "&network=default")
+	resp, err := instanceHTTP.Get("http://" + l.compute + "/cloudburrow/xds/bootstrap?project=" + l.project + "&network=default")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -41,10 +41,11 @@ period's start, at midnight UTC-8. Email alerts are not sent.
 The clock is CloudBurrow's own extension on the Resource Manager port, for tests:
 
 ```sh
+# every call needs a credential the instance issued (#3413): gcloud's, after `cloudburrow gcloud-setup`
 # publish what is due after 6 hours
-curl -X POST http://127.0.0.1:9007/cloudburrow/v1/clock:advance -d '{"duration": "21600s"}'
+curl -X POST -H "Authorization: Bearer $(gcloud auth print-access-token)" http://127.0.0.1:9007/cloudburrow/v1/clock:advance -d '{"duration": "21600s"}'
 # a message every minute from now on
-curl -X POST http://127.0.0.1:9007/cloudburrow/v1/clock:advance -d '{"duration": "0s", "budgetNotificationInterval": "60s"}'
+curl -X POST -H "Authorization: Bearer $(gcloud auth print-access-token)" http://127.0.0.1:9007/cloudburrow/v1/clock:advance -d '{"duration": "0s", "budgetNotificationInterval": "60s"}'
 ```
 
 `GET /cloudburrow/v1/clock` reads the clock and the interval. The console's Budgets & alerts page

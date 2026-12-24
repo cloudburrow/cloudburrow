@@ -104,7 +104,7 @@ func (p bigqueryProvider) scope(project string) string {
 
 func (p bigqueryProvider) client(ctx context.Context) (*bigquery.Client, error) {
 	c, err := bigquery.NewClient(ctx, p.project,
-		option.WithEndpoint("http://"+p.endpoint), option.WithoutAuthentication())
+		option.WithEndpoint("http://"+p.endpoint), ownerREST())
 	if err != nil {
 		return nil, fmt.Errorf("cannot reach BigQuery: %w", err)
 	}

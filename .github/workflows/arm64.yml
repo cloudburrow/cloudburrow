@@ -359,7 +359,7 @@ jobs:
           # mean env fell back to configuration. An assignment, not
           # eval "$(...)", so a failure fails the step.
           ./bin/cloudburrow env "${CB[@]}" --format json > env.json
-          COMPAT_ENV=$(scripts/compat-env.sh --strict --only STORAGE,PUBSUB --env-json env.json \
+          COMPAT_ENV=$(scripts/compat-env.sh --strict --only STORAGE,PUBSUB,CREDENTIALS --env-json env.json \
             --cli "$PWD/bin/cloudburrow" -- "${CB[@]}")
           eval "$COMPAT_ENV"
 

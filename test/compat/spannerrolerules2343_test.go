@@ -127,7 +127,7 @@ func TestSpannerRoleRules2343(t *testing.T) {
 	// REVOKE of part of a GRANT, and a refusal through the driver
 	parts := strings.Split(pgdb, "/")
 	c, err := localclient.SpannerSQL(spannerdriver.ConnectorConfig{Host: f.addr, Project: parts[1], Instance: parts[3], Database: parts[5],
-		Params: map[string]string{"use_plain_text": "true"}})
+		Params: map[string]string{"use_plain_text": "true"}, Configurator: spannerSQLInstanceCreds3413})
 	if err != nil {
 		t.Fatalf("localclient.SpannerSQL: %v", err)
 	}

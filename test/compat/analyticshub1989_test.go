@@ -196,7 +196,7 @@ func TestIAMEnforcementAnalyticsHub(t *testing.T) {
 func TestAnalyticsHubEgressStorageReadAndQueryResults(t *testing.T) {
 	h := New(t)
 	g, _ := analyticsHubClients(t, h)
-	rc, err := bqstorage.NewBigQueryReadClient(h.Context(), option.WithEndpoint(h.Endpoint(EnvBigQueryStorage)), option.WithoutAuthentication(),
+	rc, err := bqstorage.NewBigQueryReadClient(h.Context(), option.WithEndpoint(h.Endpoint(EnvBigQueryStorage)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

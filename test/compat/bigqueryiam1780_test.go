@@ -59,7 +59,7 @@ func TestBigQueryPerProjectIAM1780(t *testing.T) {
 		_, _ = pc.DeleteProject(context.Background(), &rmpb.DeleteProjectRequest{Name: "projects/" + other})
 		_, _ = adminDo(t, http.MethodPost, fmt.Sprintf("http://%s/admin/purge?project=%s", control, other), "", nil)
 	})
-	ocl, err := bigquery.NewClient(ctx, other, option.WithEndpoint(endpoint), option.WithoutAuthentication())
+	ocl, err := bigquery.NewClient(ctx, other, option.WithEndpoint(endpoint), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

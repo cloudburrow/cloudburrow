@@ -561,6 +561,9 @@ func BuiltinStorageBackend(namespace, image string, persistent, pubsub bool, sig
 		args = append(args, "--pubsub-emulator", InClusterPubSubHost(namespace))
 		egress = append(egress, "pubsub")
 	}
+	// The probe gets the server's own readiness path, which needs no
+	// credential: every API call does (#3413), and a kubelet probe
+	// presents none.
 	return Backend{
 		Name:          "storage",
 		Image:         image,
@@ -570,7 +573,7 @@ func BuiltinStorageBackend(namespace, image string, persistent, pubsub bool, sig
 		MountPath:     "/data",
 		ClaimName:     "storage-data",
 		OwnsClaim:     true,
-		ReadinessPath: "/storage/v1/b?project=_",
+		ReadinessPath: frontready.Path,
 		PullPolicy:    "Never",
 		EgressTo:      egress,
 	}
@@ -1012,10 +1015,19 @@ spec:
 		for _, p := range b.EgressPorts {
 			fmt.Fprintf(&sb, "    - ports:\n        - protocol: TCP\n          port: %d\n", p)
 		}
+		// The metadata server, which the node's relay serves its pods at
+		// 169.254.169.254:80 (cluster.ServeMetadataOnNode): the pod's
+		// token, which its calls of the instance's services present
+		// (#3413), is fetched there.
+		fmt.Fprintf(&sb, "    - to:\n        - ipBlock:\n            cidr: %s/32\n      ports:\n        - protocol: TCP\n          port: 80\n", metadataIP)
 	}
 
 	return sb.String()
 }
+
+// metadataIP is where a pod reaches the metadata server: its node's
+// relay, as internal/cluster's MetadataIP names it.
+const metadataIP = "169.254.169.254"
 
 // writeEnv renders a container's env, in sorted order so the same
 // backend produces the same manifest on every run.

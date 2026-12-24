@@ -1,5 +1,7 @@
 """Pub/Sub through the official google-cloud-pubsub client, configured by
-PUBSUB_EMULATOR_HOST alone."""
+PUBSUB_EMULATOR_HOST. The channel the client dials
+presents the instance's token, as every call needs (#3413): conftest makes
+every loopback plaintext channel do so (_present_on_channels)."""
 
 from google.cloud import pubsub_v1
 

@@ -881,6 +881,8 @@ func playgroundFor(d consoleDeps) *console.Playground {
 		Addr:      d.localAI.Addr,
 		Model:     d.localAI.Model(),
 		Publisher: "unknown",
+		// The local AI port needs the instance's credential (#3413).
+		Client: ownerHTTP(),
 	}
 	if d.cfg.LocalAI.Embeddings {
 		p.EmbeddingModel = localai.EmbeddingGemmaONNXID
@@ -917,7 +919,8 @@ func predictionFor(d consoleDeps) *console.Prediction {
 			runAddr:        runAddrOf(d.run),
 			defaultProject: d.cfg.DefaultProject(),
 		}},
-		Ingress: d.ingress,
+		Ingress:  d.ingress,
+		AIClient: ownerHTTP(),
 	}
 }
 

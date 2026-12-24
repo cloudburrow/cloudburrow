@@ -124,7 +124,7 @@ func (p pubsubSubscriptionsProvider) ActAtResult(ctx context.Context, project st
 // time and the subscriptions its sweep deleted. self is the page's
 // subscription, which the result names if it was one of them.
 func advancePubSubClock(ctx context.Context, endpoint, self string, d time.Duration) (*console.Listing, error) {
-	conn, err := grpc.NewClient(endpoint, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(endpoint, grpc.WithTransportCredentials(insecure.NewCredentials()), ownerDial())
 	if err != nil {
 		return nil, err
 	}

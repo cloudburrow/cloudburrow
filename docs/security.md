@@ -1,7 +1,12 @@
 # Local security model
 
-CloudBurrow is an unauthenticated emulator. It stores IAM policies without enforcing them, apart
-from the local checks [ADR-0006](adr/0006-iam-policy-surface.md) lists; its credentials authorise nothing, and
+Every CloudBurrow service API needs a credential the instance issued (#3413): a call without one,
+or with a token the instance did not mint, is Google's 401 `UNAUTHENTICATED`, on every port and
+whatever `--iam-enforcement` says; what Google serves anonymously (`allUsers` reads, signed URLs,
+an unauthenticated Cloud Run invoke, Firebase client calls under Security Rules, health, token and
+certificate endpoints) stays open ([credentials.md](credentials.md)). It stores IAM policies
+without enforcing them unless `--iam-enforcement=on`, apart from the local checks
+[ADR-0006](adr/0006-iam-policy-surface.md) lists; its credentials authorise nothing at Google, and
 its Secret Manager and Cloud KMS are not secret stores ([status.md](status.md)). What it does
 defend is the developer's machine: the instance's state, the admin API that wipes it, and the
 console's terminal, which is a shell. This page describes who can reach CloudBurrow's ports, what
@@ -88,7 +93,8 @@ pin in `dependencies.json` moves without them, and the compat test
 a `google_dns_managed_zone` and run `gcloud dns managed-zones list` (Cloud DNS, which no instance
 serves; Workflows until #1986) with egress to Google blocked, and see the refusal.
 `TestEnvRefusesAnUnservedGcloudAPILocally` runs `gcloud dns managed-zones list` in a shell
-that only ran `eval "$(cloudburrow env)"` (a fresh gcloud configuration, credentials disabled),
+that only ran `eval "$(cloudburrow env)"` (a fresh gcloud configuration, with only the credential
+`env` exports),
 behind a proxy that fails the test on any request off the machine, and sees the refusal.
 
 What no configuration can redirect, and so only an egress block (a proxy or firewall) stops:
@@ -131,11 +137,12 @@ What no configuration can redirect, and so only an egress block (a proxy or fire
   lookup opt-in, and `env` exports the switch as off, so with 2.63.0 or later nothing is looked up
   ([below](#the-auth-libraries-regional-access-boundary-lookup-1981)). Upgrade google-auth, or
   only an egress block stops those versions.
-- **gcloud with a real account under `env`.** `env` exports `CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true`
-  (#2040), as `gcloud-setup` writes `auth/disable_credentials`, so gcloud sends no credential and
-  loads none for its requests; a command that refreshes one anyway does so at the exported
-  `CLOUDSDK_AUTH_TOKEN_HOST`, the instance (#2034). Turning credentials back on with
-  `CLOUDSDK_AUTH_DISABLE_CREDENTIALS=false` brings back the lookup below (docs/credentials.md).
+- **gcloud with a real account under `env`.** `env` exports `CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE`
+  (#3413), gcloud-setup's `authorized_user` credential, so gcloud sends that credential and not
+  your account's, and refreshes it only at the exported `CLOUDSDK_AUTH_TOKEN_HOST`, the instance
+  (#2034). Before #3413 `env` exported `CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true` (#2040) and gcloud
+  sent none. Unsetting the override brings back your own account for a command, and with it the
+  lookup below (docs/credentials.md).
 - **Hard-coded Google URLs in the provider**, which `unpointedResources` refuses by resource
   type and `--intercept-hardcoded` serves locally (#1578). One is not a resource: under `TF_LOG`
   at `DEBUG` or `TRACE` hashicorp/google asks `https://openidconnect.googleapis.com/v1/userinfo`
@@ -186,9 +193,10 @@ now:
   (#1981). No property moves that host: `_regional_access_boundary_utils._get_domain` builds it
   from the constant `googleapis.com`, and `api_endpoint_overrides/iamcredentials`, which `env`
   already exports, reaches only `google.auth.iam`'s `generateAccessToken`, `signBlob` and
-  `generateIdToken` URLs (`iam_endpoint.py`). So `env` exports `CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true`,
-  as `gcloud-setup` and the console terminal set it: no credential is loaded, so no lookup starts,
-  and CloudBurrow serves the unauthenticated request.
+  `generateIdToken` URLs (`iam_endpoint.py`). So the fixture is never gcloud's credential: `env`
+  exports `CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE` naming gcloud-setup's `authorized_user` credential
+  (#3413; before it, `CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true`, and CloudBurrow served the
+  unauthenticated request, which every API now refuses), for which no lookup starts (below).
   **A command that needs credentials on** (`gcloud compute start-iap-tunnel`, `gcloud compute ssh
   --tunnel-through-iap`, #2303) makes no lookup either: gcloud-setup's `auth/credential_file_override`
   is not the fixture but an `authorized_user` credential of its own (`gcloud-credentials.json` in
@@ -391,9 +399,12 @@ So it is off by default, as the user decided (2026-11-23):
   the Pub/Sub and Firestore emulators' `Access-Control-Allow-Credentials: true`. CloudBurrow sets
   no cookies, so the header grants nothing, and the Firebase web SDK may depend on it.
 - **Another local user** can reach the loopback ports as a browser page cannot: the service APIs
-  are unauthenticated by design (ADR-0004). The admin API's token and the owner-only instance
-  directory keep that user from wiping, exporting or faulting the instance, and from reading its
-  keys. The state root (`~/.cloudburrow`) may stay `0755`; it lists instance names only.
+  need a credential the instance issued (#3413, ADR-0004 as amended), and that user cannot read one:
+  the ADC key, gcloud's credential and the metadata key sit in the owner-only instance directory,
+  and the metadata server mints no token to a program on the host (#3388). What Google serves
+  anonymously (`allUsers` reads, signed URLs, unauthenticated invokes) is open to them too. The
+  admin API's token and the owner-only instance directory keep that user from wiping, exporting or
+  faulting the instance, and from reading its keys. The state root (`~/.cloudburrow`) may stay `0755`; it lists instance names only.
 - **The gaps ADR-0004 records**: kubectl's own listener behind a guarded tunnel (where a front
   serves the port, BigQuery's, Bigtable's, Pub/Sub's, Spanner's, Firestore's and Datastore's, the
   front's own check now covers it, #1587), multicast DNS on

@@ -281,7 +281,7 @@ func TestBigQueryRangeInAStruct(t *testing.T) {
 	h := New(t)
 	_, project := bigqueryClient(t, h)
 	ctx := h.Context()
-	svc, err := bq.NewService(ctx, option.WithEndpoint(h.Endpoint(EnvBigQuery)), option.WithoutAuthentication())
+	svc, err := bq.NewService(ctx, option.WithEndpoint(h.Endpoint(EnvBigQuery)), instanceREST())
 	if err != nil {
 		t.Fatalf("bigquery/v2 NewService: %v", err)
 	}

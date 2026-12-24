@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	gcsbuiltin "github.com/cloudburrow/cloudburrow/internal/service/storage"
 )
 
@@ -25,7 +26,7 @@ func TestConsoleStorageChannels(t *testing.T) {
 	if _, err := p.Create(ctx, "p", map[string]string{"name": "watched"}); err != nil {
 		t.Fatal(err)
 	}
-	resp, err := http.Post(h.URL+"/storage/v1/b/watched/o/watch?prefix=logs/&matchGlob=**.json", "application/json",
+	resp, err := apiauthtest.Client().Post(h.URL+"/storage/v1/b/watched/o/watch?prefix=logs/&matchGlob=**.json", "application/json",
 		strings.NewReader(`{"id":"console-ch","type":"web_hook","address":"http://127.0.0.1:9/hook"}`))
 	if err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("watchAll: %v %v", resp, err)

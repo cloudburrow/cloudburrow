@@ -30,7 +30,7 @@ func gkeClockAdvance(t *testing.T, h *Harness, d time.Duration) time.Time {
 	if addr == "" {
 		t.Fatal("no Kubernetes Engine endpoint")
 	}
-	res, err := http.Post("http://"+strings.TrimPrefix(addr, "http://")+"/cloudburrow/v1/clock:advance", "application/json",
+	res, err := instanceHTTP.Post("http://"+strings.TrimPrefix(addr, "http://")+"/cloudburrow/v1/clock:advance", "application/json",
 		strings.NewReader(fmt.Sprintf(`{"duration": "%ds"}`, int64(d/time.Second))))
 	if err != nil {
 		t.Fatal(err)

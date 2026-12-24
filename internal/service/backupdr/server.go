@@ -44,6 +44,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
 	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/sysparams"
@@ -318,7 +319,7 @@ func (s *Server) Start(context.Context) error {
 	if s.Wrap != nil {
 		h = s.Wrap(h)
 	}
-	s.srv = &http.Server{Handler: hostguard.Wrap(sysparams.Wrap(h, sysparams.Options{})), ReadHeaderTimeout: 10 * time.Second}
+	s.srv = &http.Server{Handler: hostguard.Wrap(apiauth.Wrap(sysparams.Wrap(h, sysparams.Options{}), apiauth.Options{Service: "backupdr.googleapis.com"})), ReadHeaderTimeout: 10 * time.Second}
 	s.stop = make(chan struct{})
 	go func() { _ = s.srv.Serve(ln) }()
 	go s.schedule(s.stop)

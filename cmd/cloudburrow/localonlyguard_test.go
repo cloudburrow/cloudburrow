@@ -115,7 +115,7 @@ func TestTerraformWritesGoogleBetaWhenTheModuleUsesIt(t *testing.T) {
 	write("provider \"google-beta\" {\n  project = \"x\"\n}\n")
 	files, _ = terraformProviderFiles(cfg, dir)
 	if o := unaligned(files["cloudburrow_providers_override.tf"]); !strings.Contains(o, `provider "google-beta" {`) ||
-		!strings.Contains(o, "credentials = null") || !strings.HasPrefix(o, generatedMarker) {
+		!strings.Contains(o, "access_token = null") || !strings.HasPrefix(o, generatedMarker) {
 		t.Errorf("google-beta configured by the module: no override block:\n%s", o)
 	}
 	if p := files["cloudburrow_providers.tf"]; !strings.Contains(p, `provider "google" {`) || strings.Contains(p, "google-beta") {

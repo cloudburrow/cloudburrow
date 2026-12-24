@@ -78,7 +78,7 @@ func (f storageSourceFetcher) fetch(ctx context.Context, bucket, object string, 
 	if err != nil {
 		return nil, "", apierror.InvalidArgument("storage_source: %v", err)
 	}
-	resp, err := f.client.Do(req)
+	resp, err := f.client.Do(withOwner(req))
 	if err != nil {
 		return nil, "", apierror.FailedPrecondition("read gs://%s/%s from this instance's Cloud Storage: %v", bucket, object, err)
 	}
@@ -112,7 +112,7 @@ func (f storageSourceFetcher) Put(ctx context.Context, project, bucket, object s
 			return 0, "", err
 		}
 		req.Header.Set("Content-Type", "text/plain; charset=utf-8")
-		resp, err := f.client.Do(req)
+		resp, err := f.client.Do(withOwner(req))
 		if err != nil {
 			return 0, "", err
 		}
@@ -128,7 +128,7 @@ func (f storageSourceFetcher) Put(ctx context.Context, project, bucket, object s
 			return rerr
 		}
 		req.Header.Set("Content-Type", "application/json")
-		if resp, rerr := f.client.Do(req); rerr == nil {
+		if resp, rerr := f.client.Do(withOwner(req)); rerr == nil {
 			resp.Body.Close()
 		}
 		code, msg, err = put()

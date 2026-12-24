@@ -48,7 +48,7 @@ func TestFirestoreDocumentCRUD(t *testing.T) {
 	t.Setenv("FIRESTORE_EMULATOR_HOST", addr)
 	ctx := h.Context()
 
-	c, err := firestore.NewClient(ctx, h.Project())
+	c, err := firestore.NewClient(ctx, h.Project(), instanceConn(t, addr))
 	if err != nil {
 		t.Fatalf("firestore.NewClient: %v", err)
 	}
@@ -135,7 +135,7 @@ func TestDatastoreEntityCRUD(t *testing.T) {
 	t.Setenv("DATASTORE_EMULATOR_HOST", addr)
 	ctx := h.Context()
 
-	c, err := datastore.NewClient(ctx, h.Project())
+	c, err := datastore.NewClient(ctx, h.Project(), instanceGRPC())
 	if err != nil {
 		t.Fatalf("datastore.NewClient: %v", err)
 	}
@@ -203,7 +203,7 @@ func TestBigtableTableAndRows(t *testing.T) {
 	ctx := h.Context()
 
 	const instanceID = "cb-instance"
-	admin, err := bigtable.NewAdminClient(ctx, h.Project(), instanceID)
+	admin, err := bigtable.NewAdminClient(ctx, h.Project(), instanceID, instanceConn(t, addr))
 	if err != nil {
 		t.Fatalf("NewAdminClient: %v", err)
 	}
@@ -218,7 +218,7 @@ func TestBigtableTableAndRows(t *testing.T) {
 		t.Fatalf("CreateColumnFamily: %v", err)
 	}
 
-	c, err := localclient.Bigtable(ctx, h.Project(), instanceID)
+	c, err := localclient.Bigtable(ctx, h.Project(), instanceID, instanceConn(t, addr))
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}
@@ -271,7 +271,7 @@ func TestSpannerSchemaAndQuery(t *testing.T) {
 
 	opts := []option.ClientOption{
 		option.WithEndpoint(addr),
-		option.WithoutAuthentication(),
+		option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
 	}
 

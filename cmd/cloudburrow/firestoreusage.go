@@ -18,7 +18,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/monitoring"
 )
 
-var firestoreUsageClient = &http.Client{Timeout: 10 * time.Second}
+var firestoreUsageClient = ownerHTTPWith(&http.Client{Timeout: 10 * time.Second})
 
 // firestoreUsage reads the front at addr's minutes since since.
 func firestoreUsage(ctx context.Context, addr string, since time.Time) ([]firestoreadmin.UsageMinute, error) {

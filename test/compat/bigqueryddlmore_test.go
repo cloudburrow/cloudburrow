@@ -47,7 +47,7 @@ func TestBigQueryDDLMoreOptionsAndWholeAlter(t *testing.T) {
 	c, project := bigqueryClient(t, h)
 	ds := validationDataset(t, h, c)
 	ctx := h.Context()
-	svc, err := bq.NewService(ctx, option.WithEndpoint(h.Endpoint(EnvBigQuery)), option.WithoutAuthentication())
+	svc, err := bq.NewService(ctx, option.WithEndpoint(h.Endpoint(EnvBigQuery)), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestBigQueryRangeInARecordReadsBack(t *testing.T) {
 	c, project := bigqueryClient(t, h)
 	ds := validationDataset(t, h, c)
 	ctx := h.Context()
-	svc, err := bq.NewService(ctx, option.WithEndpoint(h.Endpoint(EnvBigQuery)), option.WithoutAuthentication())
+	svc, err := bq.NewService(ctx, option.WithEndpoint(h.Endpoint(EnvBigQuery)), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -442,7 +442,7 @@ func TestBigQueryStructFieldDataPolicies(t *testing.T) {
 	c, project := bigqueryClient(t, h)
 	ds := validationDataset(t, h, c)
 	ctx := h.Context()
-	svc, err := bq.NewService(ctx, option.WithEndpoint(h.Endpoint(EnvBigQuery)), option.WithoutAuthentication())
+	svc, err := bq.NewService(ctx, option.WithEndpoint(h.Endpoint(EnvBigQuery)), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

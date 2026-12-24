@@ -21,6 +21,9 @@ export CLOUDBURROW_TEST_PUBSUB=127.0.0.1:<pubsub port>
 export CLOUDBURROW_TEST_STORAGE_INCLUSTER=storage.cloudburrow.svc.cluster.local:4443
 export CLOUDBURROW_TEST_KUBECONFIG=~/.cloudburrow/e2e/kubeconfig
 export CLOUDBURROW_TEST_CLUSTER=cloudburrow-e2e
+# The ADC fixture `cloudburrow env` names as GOOGLE_APPLICATION_CREDENTIALS: every API
+# call presents a token the instance mints for it (#3413).
+export CLOUDBURROW_TEST_CREDENTIALS=~/.cloudburrow/e2e/credentials.json
 
 make test-e2e
 ```

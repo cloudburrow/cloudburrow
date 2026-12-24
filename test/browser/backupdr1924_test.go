@@ -5,7 +5,6 @@ package browser
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -31,7 +30,7 @@ func TestBackupDRRestoreToANewInstanceAndJobsThroughThePages(t *testing.T) {
 	needService(t, "backupdr")
 	needService(t, "cloudsql-instances")
 	bdr, err := backupdr.NewService(context.Background(), option.WithEndpoint("http://"+endpoint(t, envBackupDR)+"/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+		option.WithHTTPClient(instanceHTTP))
 	if err != nil {
 		t.Fatal(err)
 	}

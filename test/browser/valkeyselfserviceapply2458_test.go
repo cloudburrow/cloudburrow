@@ -45,7 +45,7 @@ func TestValkeySelfServiceApplyThroughThePage2458(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	c, err := memorystore.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := memorystore.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +77,7 @@ func TestValkeySelfServiceApplyThroughThePage2458(t *testing.T) {
 		}
 		return inst
 	}
-	res, err := http.Post("http://"+addr+"/cloudburrow/v1/"+name+":setMaintenanceVersion", "application/json",
+	res, err := instanceHTTP.Post("http://"+addr+"/cloudburrow/v1/"+name+":setMaintenanceVersion", "application/json",
 		bytes.NewBufferString(`{"maintenanceVersion":"`+browserPreviousRedisRelease+`","api":"memorystore"}`))
 	if err != nil {
 		t.Fatal(err)

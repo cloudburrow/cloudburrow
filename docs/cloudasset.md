@@ -6,8 +6,7 @@ It is on the Resource Manager port (`--port-resourcemanager`, default `9007`), J
 
 ```go
 c, err := asset.NewRESTClient(ctx,
-	option.WithEndpoint("http://"+os.Getenv("CLOUDBURROW_RESOURCEMANAGER_ENDPOINT")),
-	option.WithoutAuthentication())
+	option.WithEndpoint("http://"+os.Getenv("CLOUDBURROW_RESOURCEMANAGER_ENDPOINT"))) // application default credentials: the fixture after cloudburrow env (#3413)
 ```
 
 `cloudburrow gcloud-setup` writes the `cloudasset` override, so `gcloud asset` works unchanged. `cloudburrow terraform` sets `cloud_asset_custom_endpoint` for the feed resources. The provider hard-codes the URL of the `google_cloud_asset_search_all_resources` data source, so that data source needs `--intercept-hardcoded`.

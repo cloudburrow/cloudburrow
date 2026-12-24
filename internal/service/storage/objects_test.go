@@ -14,6 +14,8 @@ import (
 
 	gcs "cloud.google.com/go/storage"
 	"google.golang.org/api/option"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 func sdkBucket(t *testing.T, name string) (*gcs.Client, *gcs.BucketHandle, *httptest.Server) {
@@ -124,7 +126,7 @@ func TestStorageRangedReads(t *testing.T) {
 	c, bh, h := sdkBucket(t, "ranges")
 	body := []byte("0123456789abcdefghij")
 	write(t, bh.Object("r"), body, nil)
-	jsonClient, err := gcs.NewClient(context.Background(), gcs.WithDisabledClientMetrics(), option.WithEndpoint(h.URL+"/storage/v1/"), option.WithoutAuthentication(), gcs.WithJSONReads())
+	jsonClient, err := gcs.NewClient(context.Background(), gcs.WithDisabledClientMetrics(), option.WithEndpoint(h.URL+"/storage/v1/"), apiauthtest.REST(), gcs.WithJSONReads())
 	if err != nil {
 		t.Fatal(err)
 	}

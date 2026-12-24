@@ -16,8 +16,9 @@ import (
 // userinfo endpoint does, without the Metadata-Flavor header: a token this
 // instance minted, by the Authorization header or an access_token
 // parameter, GET or POST, is its account's sub, email and email_verified;
-// "owner" is the instance's account; a token without the email scope is
-// sub alone; an unknown token, or none, is 401 invalid_token.
+// the instance's own token is the instance's account; a token without the
+// email scope is sub alone; an unknown token, none, or "owner", which no
+// API accepts since #3413, is 401 invalid_token.
 func TestUserinfo(t *testing.T) {
 	creds, err := LoadOrCreate(t.TempDir(), "p", "http://127.0.0.1/token")
 	if err != nil {
@@ -60,7 +61,7 @@ func TestUserinfo(t *testing.T) {
 		name, method, tok, form string
 		email                   string // "" for none
 	}{
-		{"owner", http.MethodGet, "owner", "", creds.Email},
+		{"instance", http.MethodGet, creds.MintOwnerAccessToken(time.Hour), "", creds.Email},
 		{"minted", http.MethodGet, minted, "", other},
 		{"access_token parameter", http.MethodGet, "", "access_token=" + url.QueryEscape(minted), other},
 		{"POST form", http.MethodPost, "", "access_token=" + url.QueryEscape(minted), other},
@@ -91,14 +92,14 @@ func TestUserinfo(t *testing.T) {
 	if a["sub"] != b["sub"] {
 		t.Errorf("one account's sub differs between tokens: %v %v", a["sub"], b["sub"])
 	}
-	for _, tok := range []string{"", "cbl_notminted"} {
+	for _, tok := range []string{"", "cbl_notminted", "owner"} {
 		code, h, m := call(http.MethodGet, tok, "")
 		if code != http.StatusUnauthorized || m["error"] != "invalid_request" || m["error_description"] != "Invalid Credentials" ||
 			!strings.Contains(h.Get("WWW-Authenticate"), `error="invalid_token"`) {
 			t.Errorf("token %q: %d %v %q, want 401 invalid_request Invalid Credentials", tok, code, m, h.Get("WWW-Authenticate"))
 		}
 	}
-	if code, _, _ := call(http.MethodDelete, "owner", ""); code != http.StatusMethodNotAllowed {
+	if code, _, _ := call(http.MethodDelete, minted, ""); code != http.StatusMethodNotAllowed {
 		t.Errorf("DELETE: %d, want 405", code)
 	}
 }

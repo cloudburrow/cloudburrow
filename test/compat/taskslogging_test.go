@@ -72,7 +72,7 @@ func TestTasksStackdriverLoggingConfig(t *testing.T) {
 	}
 	tg.await(t, 1, 15*time.Second)
 
-	ac, err := logadmin.NewClient(ctx, "projects/"+h.Project(), option.WithEndpoint(logEndpoint), option.WithoutAuthentication(),
+	ac, err := logadmin.NewClient(ctx, "projects/"+h.Project(), option.WithEndpoint(logEndpoint), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

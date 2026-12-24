@@ -11,6 +11,8 @@ import (
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 	sqladminapi "google.golang.org/api/sqladmin/v1"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 func sqlServerClient(t *testing.T, prov Provisioner, state string) (*Server, *sqladminapi.Service) {
@@ -18,7 +20,7 @@ func sqlServerClient(t *testing.T, prov Provisioner, state string) (*Server, *sq
 	srv := NewServer("", newFake())
 	srv.EnableInstanceWrites(prov, state)
 	ts := serve(t, srv)
-	svc, err := sqladminapi.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
+	svc, err := sqladminapi.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

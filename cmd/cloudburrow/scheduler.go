@@ -234,7 +234,7 @@ func (s *schedulerService) publish(ctx context.Context, topic string, data []byt
 func publishLocal(ctx context.Context, f *netfwd.Forwarder, topic string, data []byte, attrs map[string]string) error {
 	project := strings.TrimPrefix(topic, "projects/")
 	project, _, _ = strings.Cut(project, "/")
-	c, err := pubsub.NewClient(ctx, project, option.WithEndpoint(f.HostAddr()), option.WithoutAuthentication(),
+	c, err := pubsub.NewClient(ctx, project, option.WithEndpoint(f.HostAddr()), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		return err

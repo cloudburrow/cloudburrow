@@ -21,6 +21,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/apienable"
 )
 
@@ -224,7 +225,10 @@ func (s *storageRead) server() *grpc.Server {
 		grpc.ForceServerCodec(frameCodec{}),
 		grpc.UnknownServiceHandler(s.handle),
 		// Disabled APIs (#1914), by the call's routing headers.
-		grpc.StreamInterceptor(apienable.StreamInterceptor(nil, "bigquerystorage.googleapis.com")),
+		// Every call needs a credential the instance issued (#3413),
+		// before whether the API is enabled.
+		grpc.ChainStreamInterceptor(apiauth.StreamInterceptor("bigquerystorage.googleapis.com", nil),
+			apienable.StreamInterceptor(nil, "bigquerystorage.googleapis.com")),
 		grpc.MaxRecvMsgSize(math.MaxInt32), grpc.MaxSendMsgSize(math.MaxInt32),
 	)
 }

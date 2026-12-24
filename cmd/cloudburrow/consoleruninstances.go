@@ -71,7 +71,7 @@ func (p runInstancesProvider) withClient(ctx context.Context, fn func(*runclient
 	if addr == "" {
 		return errors.New("the Cloud Run adapter is not running")
 	}
-	c, err := runclient.NewInstancesClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := runclient.NewInstancesClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		return fmt.Errorf("connect to Cloud Run: %w", err)

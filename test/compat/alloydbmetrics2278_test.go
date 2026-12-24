@@ -33,7 +33,7 @@ import (
 // instance's AlloyDB metrics.
 func alloyDBMonitoring(t *testing.T, h *Harness) *monitoring.MetricClient {
 	t.Helper()
-	mc, err := monitoring.NewMetricClient(h.Context(), option.WithEndpoint(h.Endpoint(envSQLMonitoring)), option.WithoutAuthentication(),
+	mc, err := monitoring.NewMetricClient(h.Context(), option.WithEndpoint(h.Endpoint(envSQLMonitoring)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -314,7 +314,7 @@ func TestAlloyDBReadPoolAutoscaling2278(t *testing.T) {
 	h := New(t)
 	c := alloyDBClients(t, h)["grpc"]
 	mc := alloyDBMonitoring(t, h)
-	rs, err := adbrest.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvAlloyDB)+"/"), option.WithoutAuthentication())
+	rs, err := adbrest.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvAlloyDB)+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

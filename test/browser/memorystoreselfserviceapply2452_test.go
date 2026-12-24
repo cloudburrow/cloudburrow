@@ -46,7 +46,7 @@ func TestMemorystoreSelfServiceApplyThroughThePage2452(t *testing.T) {
 		t.Skipf("%s and %s are not set: the instance and cluster are made and read back through the admin API itself", envMemorystoreAdmin, envMemorystoreProject)
 	}
 	ctx := context.Background()
-	v1, err := redisrest.NewService(ctx, option.WithEndpoint("http://"+addr+"/"), option.WithoutAuthentication())
+	v1, err := redisrest.NewService(ctx, option.WithEndpoint("http://"+addr+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestMemorystoreSelfServiceApplyThroughThePage2452(t *testing.T) {
 	}
 	setRelease := func(name, release string) {
 		t.Helper()
-		res, err := http.Post("http://"+addr+"/cloudburrow/v1/"+name+":setMaintenanceVersion", "application/json",
+		res, err := instanceHTTP.Post("http://"+addr+"/cloudburrow/v1/"+name+":setMaintenanceVersion", "application/json",
 			bytes.NewBufferString(`{"maintenanceVersion":"`+release+`"}`))
 		if err != nil {
 			t.Fatal(err)

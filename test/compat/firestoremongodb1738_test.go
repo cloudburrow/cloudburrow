@@ -104,7 +104,7 @@ func TestFirestoreMongoDBTransactions(t *testing.T) {
 		t.Errorf("after the commit alice and bob have %d and %d, want 70 and 30", a, b)
 	}
 	t.Setenv("FIRESTORE_EMULATOR_HOST", h.Endpoint(EnvFirestore))
-	fs, err := firestore.NewClientWithDatabase(ctx, h.Project(), "mongo-txn")
+	fs, err := firestore.NewClientWithDatabase(ctx, h.Project(), "mongo-txn", instanceConn(t, h.Endpoint(EnvFirestore)))
 	if err != nil {
 		t.Fatalf("NewClientWithDatabase: %v", err)
 	}

@@ -88,7 +88,7 @@ type datastoreForeignEntity struct {
 // rawDatastore is the emulator's Datastore v1 API. done closes it.
 func (p datastoreProvider) rawDatastore() (c datastorepb.DatastoreClient, done func(), err error) {
 	conn, err := grpc.NewClient(p.endpoint, grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithUnaryInterceptor(datastoreDatabaseInterceptor))
+		grpc.WithUnaryInterceptor(datastoreDatabaseInterceptor), ownerDial())
 	if err != nil {
 		return nil, nil, fmt.Errorf("cannot reach Datastore: %w", err)
 	}

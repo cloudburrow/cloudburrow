@@ -38,7 +38,7 @@ import (
 // repository snapshots are read back with.
 func dataformStorage(t *testing.T, h *Harness) *storage.Client {
 	t.Helper()
-	c, err := storage.NewClient(h.Context(), storage.WithDisabledClientMetrics(), option.WithoutAuthentication(),
+	c, err := storage.NewClient(h.Context(), storage.WithDisabledClientMetrics(), instanceREST(),
 		option.WithEndpoint(runShardEndpoint(h, "CLOUDBURROW_TEST_RUN_STORAGE", EnvStorage)+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)

@@ -17,6 +17,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/calllog"
 	"github.com/cloudburrow/cloudburrow/internal/frontstate"
 )
@@ -87,7 +88,7 @@ func TestNamedDatastoreDatabasesAreKeptForThePurge(t *testing.T) {
 	dbs.SawResource("projects/gone/databases/(default)")
 	dbs.SawResource("projects/kept/databases/other")
 	body := `{"databaseId":"by-rest","mutations":[]}`
-	resp, err := http.Post(front.URL+"/v1/projects/gone:commit", "application/json", strings.NewReader(body))
+	resp, err := apiauthtest.Client().Post(front.URL+"/v1/projects/gone:commit", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +97,7 @@ func TestNamedDatastoreDatabasesAreKeptForThePurge(t *testing.T) {
 		t.Errorf("the emulator got %q, want the body whole, %q", gotBody, body)
 	}
 	pbBody, _ := proto.Marshal(&pb.LookupRequest{ProjectId: "gone", DatabaseId: "by-proto"})
-	resp, err = http.Post(front.URL+"/v1/projects/gone:lookup", "application/x-protobuf", bytes.NewReader(pbBody))
+	resp, err = apiauthtest.Client().Post(front.URL+"/v1/projects/gone:lookup", "application/x-protobuf", bytes.NewReader(pbBody))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +114,7 @@ func TestNamedDatastoreDatabasesAreKeptForThePurge(t *testing.T) {
 	t.Cleanup(again.Close)
 	forget := func(url, project string) []string {
 		t.Helper()
-		resp, err := http.Post(url+frontstate.DatastoreForgetPath+"?project="+project, "", nil)
+		resp, err := apiauthtest.Client().Post(url+frontstate.DatastoreForgetPath+"?project="+project, "", nil)
 		if err != nil || resp.StatusCode != http.StatusOK {
 			t.Fatalf("forget %s = %v, %v", project, resp, err)
 		}

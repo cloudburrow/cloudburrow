@@ -168,7 +168,7 @@ func (p runProvider) ActAt(ctx context.Context, project string, path []string, a
 	}
 	c, err := runclient.NewRevisionsClient(ctx,
 		option.WithEndpoint(p.runEndpoint()),
-		option.WithoutAuthentication(),
+		option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
 	)
 	if err != nil {

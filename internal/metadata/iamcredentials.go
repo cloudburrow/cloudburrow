@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 )
 
 // IAM Credentials (#303): iamcredentials.googleapis.com's generateAccessToken,
@@ -50,6 +52,16 @@ func (s *Server) iamCredentials(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodPost {
 		iamError(w, http.StatusMethodNotAllowed, "INVALID_ARGUMENT", verb+" requires POST")
+		return
+	}
+	// Every IAM Credentials call needs a credential this instance issued
+	// (#3413), as Google's does, before anything else is decided.
+	if tok, present := apiauth.BearerOf(apiauth.Authorization(r)); tok == "" || !s.bearerAccepted(tok) {
+		err := apiauth.Invalid()
+		if !present {
+			err = apiauth.Missing("iamcredentials.googleapis.com", "google.iam.credentials.v1.IAMCredentials."+iamMethodName(verb))
+		}
+		apiauth.WriteJSON(w, err, apiauth.StatusEnvelope)
 		return
 	}
 	var body struct {
@@ -338,4 +350,19 @@ func userManagedAccount(email string) bool {
 	_, domain, ok := strings.Cut(strings.ToLower(email), "@")
 	p, isIAM := strings.CutSuffix(domain, ".iam.gserviceaccount.com")
 	return ok && isIAM && p != "" && !strings.HasPrefix(p, "gcp-sa-")
+}
+
+// bearerAccepted reports whether this instance issued tok (#3385).
+func (s *Server) bearerAccepted(tok string) bool {
+	_, ok := s.creds.BearerAccount(tok, time.Now())
+	return ok
+}
+
+// iamMethodName is IAM Credentials' RPC name for a REST verb:
+// generateAccessToken is GenerateAccessToken.
+func iamMethodName(verb string) string {
+	if verb == "" {
+		return ""
+	}
+	return strings.ToUpper(verb[:1]) + verb[1:]
 }

@@ -562,7 +562,7 @@ func bigqueryQueryREST(ctx context.Context, addr, method, path string, body, out
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return assetUnavailable("reach the instance's BigQuery: %v", err)
 	}

@@ -13,7 +13,8 @@ The API is gRPC and JSON on one port, `--port-monitoring` (default `9033`). `env
 c, err := monitoring.NewMetricClient(ctx,
 	option.WithEndpoint(os.Getenv("CLOUDBURROW_MONITORING_ENDPOINT")),
 	option.WithoutAuthentication(),
-	option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+	option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+	withToken) // withToken: the instance's token on each call, credentials.md#go-clients (#3413)
 ```
 
 OpenTelemetry's Google Cloud exporter takes the same endpoint and options.

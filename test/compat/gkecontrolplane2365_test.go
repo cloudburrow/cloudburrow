@@ -396,7 +396,7 @@ spec:
 		TargetTags: []string{nodeTag}, Denied: []*computepb.Denied{{IPProtocol: proto.String("tcp"), Ports: []string{"18080"}}}})
 	e.eventually("a deny of the node subnet, node to node", func() bool { return e.open("h0", nodeIPs[1], "18080") }, false)
 
-	ac, err := logadmin.NewClient(ctx, "projects/"+p, option.WithEndpoint(logAddr), option.WithoutAuthentication(),
+	ac, err := logadmin.NewClient(ctx, "projects/"+p, option.WithEndpoint(logAddr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

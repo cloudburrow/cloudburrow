@@ -29,7 +29,7 @@ import (
 func scheduleClusterMaintenance(t *testing.T, h *Harness, name, api string) {
 	t.Helper()
 	url := "http://" + h.Endpoint(EnvMemorystoreAdmin) + "/cloudburrow/v1/" + name + ":scheduleMaintenance"
-	res, err := http.Post(url, "application/json", bytes.NewBufferString(`{"api":"`+api+`"}`))
+	res, err := instanceHTTP.Post(url, "application/json", bytes.NewBufferString(`{"api":"`+api+`"}`))
 	if err != nil {
 		t.Fatal(err)
 	}

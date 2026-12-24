@@ -24,12 +24,12 @@ func kmsClients(t *testing.T, h *Harness) map[string]*kms.KeyManagementClient {
 	t.Helper()
 	ctx := h.Context()
 	addr := h.Endpoint(EnvKMS)
-	g, err := kms.NewKeyManagementClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	g, err := kms.NewKeyManagementClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := kms.NewKeyManagementRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	r, err := kms.NewKeyManagementRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -27,8 +27,11 @@ Flags of storage-server:
     	notificationConfigs cannot be created (501)
   -credentials directory
     	make this server its own credential issuer: it keeps a key there and
-    	writes an ADC fixture, credentials.json, whose tokens the methods that
-    	need a credential accept (default: they refuse every caller)
+    	writes an ADC fixture, credentials.json, whose tokens every method
+    	needs (#3413; default: every caller is refused)
+  -credentials-project id
+    	with -credentials: the project of the issuer's own account (default
+    	cloudburrow-local)
 
 Flags:
   -accept-alloydb-omni-terms

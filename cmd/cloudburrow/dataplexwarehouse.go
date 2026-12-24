@@ -30,7 +30,7 @@ func (w dataplexWarehouse) client(ctx context.Context, project string) (*bigquer
 	if f == nil || f.HostAddr() == "" {
 		return nil, status.Error(codes.FailedPrecondition, "BigQuery has not started on this instance")
 	}
-	return bigquery.NewClient(ctx, project, option.WithEndpoint("http://"+f.HostAddr()), option.WithoutAuthentication())
+	return bigquery.NewClient(ctx, project, option.WithEndpoint("http://"+f.HostAddr()), ownerREST())
 }
 
 // dpError keeps BigQuery's HTTP status as a gRPC code.

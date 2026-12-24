@@ -11,6 +11,8 @@ import (
 
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"google.golang.org/protobuf/types/known/durationpb"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // #926: an answer over the size the front holds whole reaches the client. A
@@ -40,7 +42,7 @@ func TestRESTOversizedAnswersPassThrough(t *testing.T) {
 	up.answer(http.MethodGet, "/v1/projects/"+project+"/subscriptions", list.String())
 	fx.front.setPolicy(subName("s4999"), &pubsubpb.ExpirationPolicy{Ttl: durationpb.New(DefaultTTL * 2)})
 
-	resp, err := http.Get("http://" + fx.addr + "/v1/projects/" + project + "/subscriptions")
+	resp, err := apiauthtest.Client().Get("http://" + fx.addr + "/v1/projects/" + project + "/subscriptions")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +73,7 @@ func TestRESTOversizedAnswersPassThrough(t *testing.T) {
 
 	one := fmt.Sprintf(`{"name":%q,"labels":{"pad":%q}}`, subName("big"), strings.Repeat("y", maxRESTBody))
 	up.answer(http.MethodGet, "/v1/projects/"+project+"/subscriptions/big", one)
-	resp, err = http.Get("http://" + fx.addr + "/v1/projects/" + project + "/subscriptions/big")
+	resp, err = apiauthtest.Client().Get("http://" + fx.addr + "/v1/projects/" + project + "/subscriptions/big")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +86,7 @@ func TestRESTOversizedAnswersPassThrough(t *testing.T) {
 	// An oversized answer that is not a list ends in a failed read, never a
 	// short answer that looks whole.
 	up.answer(http.MethodGet, "/v1/projects/"+project+"/subscriptions", `["`+strings.Repeat("z", maxRESTBody)+`"]`)
-	resp, err = http.Get("http://" + fx.addr + "/v1/projects/" + project + "/subscriptions")
+	resp, err = apiauthtest.Client().Get("http://" + fx.addr + "/v1/projects/" + project + "/subscriptions")
 	if err == nil {
 		_, err = io.ReadAll(resp.Body)
 		_ = resp.Body.Close()

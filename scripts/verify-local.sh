@@ -388,7 +388,7 @@ run_shard() {
   if [ "$shard" = acceptance ]; then
     local ACCEPTANCE_ENV=() line
     while IFS= read -r line; do [ -z "$line" ] || ACCEPTANCE_ENV+=("$line"); done < <(
-      scripts/compat-env.sh --plain --only STORAGE,PUBSUB,RUN --env-json "$WORK/env.json" --cli "$CLI" -- "${CB[@]}")
+      scripts/compat-env.sh --plain --only STORAGE,PUBSUB,RUN,CREDENTIALS --env-json "$WORK/env.json" --cli "$CLI" -- "${CB[@]}")
     ACCEPTANCE_ENV+=(
       "CLOUDBURROW_TEST_STORAGE_INCLUSTER=$(grep -oE 'storage +host [^ ]+ +in-cluster [^ ]+' "$UPLOG" | head -1 | awk '{print $NF}' || true)"
       "CLOUDBURROW_TEST_INGRESS=$(jq -r '.CLOUDBURROW_INGRESS // empty | sub("^.*:"; "")' "$WORK/env.json")"

@@ -23,7 +23,7 @@ const datastoreProbeProject = "cb-datastore-probe"
 func datastoreClient(t *testing.T, h *Harness, project string) *datastore.Client {
 	t.Helper()
 	t.Setenv("DATASTORE_EMULATOR_HOST", h.Endpoint(EnvDatastore))
-	c, err := datastore.NewClient(h.Context(), project)
+	c, err := datastore.NewClient(h.Context(), project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

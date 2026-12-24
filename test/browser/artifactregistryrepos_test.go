@@ -28,7 +28,7 @@ func arClient(t *testing.T) *artifactregistry.Client {
 	if addr == "" {
 		t.Skipf("%s is not set: the repository is read back through the Artifact Registry API itself", envRun)
 	}
-	c, err := artifactregistry.NewClient(context.Background(), option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := artifactregistry.NewClient(context.Background(), option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

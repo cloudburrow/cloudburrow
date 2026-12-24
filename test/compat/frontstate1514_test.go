@@ -231,7 +231,7 @@ func TestBigtableFrontRestartKeepsItsState(t *testing.T) {
 	}
 	// A logical view belongs to an instance the front keeps.
 	keptParent := fmt.Sprintf("projects/%s/instances/%s", h.Project(), keptInstance)
-	lvAdmin, err := bigtable.NewAdminClient(ctx, h.Project(), keptInstance)
+	lvAdmin, err := bigtable.NewAdminClient(ctx, h.Project(), keptInstance, instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +400,7 @@ func TestFirestoreFrontRestartKeepsItsState(t *testing.T) {
 // through the endpoint firestoreClient set.
 func firestoreDatabaseClient(t *testing.T, h *Harness, id string) *firestore.Client {
 	t.Helper()
-	c, err := firestore.NewClientWithDatabase(h.Context(), h.Project(), id)
+	c, err := firestore.NewClientWithDatabase(h.Context(), h.Project(), id, instanceConn(t, h.Endpoint(EnvFirestore)))
 	if err != nil {
 		t.Fatalf("firestore.NewClientWithDatabase(%s): %v", id, err)
 	}

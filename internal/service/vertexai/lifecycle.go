@@ -14,6 +14,7 @@ import (
 	"golang.org/x/net/http2/h2c"
 	"google.golang.org/grpc"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/grpchttp"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
 	"github.com/cloudburrow/cloudburrow/internal/portrange"
@@ -111,11 +112,15 @@ func (s *Server) Start(ctx context.Context) error {
 // goes to PredictionService, everything else to the JSON routes. h2c accepts
 // the prior-knowledge HTTP/2 an insecure gRPC client speaks.
 func (s *Server) mixedHandler(g *grpc.Server) http.Handler {
+	// Every call on the port needs a credential the instance issued
+	// (#3413); Handler alone is the routes, for a caller in the process.
+	auth := apiauth.Options{Service: "aiplatform.googleapis.com"}
 	jsonAPI := s.Handler()
 	if s.lis.wrapJSON != nil {
 		jsonAPI = s.lis.wrapJSON(jsonAPI)
 	}
-	grpcAPI := hostguard.Wrap(g)
+	jsonAPI = hostguard.Wrap(apiauth.Wrap(jsonAPI, auth))
+	grpcAPI := hostguard.Wrap(apiauth.Wrap(g, auth))
 	both := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
 			grpcAPI.ServeHTTP(w, r)

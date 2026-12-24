@@ -185,10 +185,42 @@ func (s *Server) WithPods(r PodResolver) *Server {
 // short, since an address is reused once its pod is gone.
 const podCacheTTL = 10 * time.Second
 
+// ServicePodResolver reports whether the pod at ip in the kind cluster
+// named cluster is one of the instance's own service pods (a front the
+// instance deployed, #3413), whose tokens are minted as a service's
+// (IssuedToken.Service).
+type ServicePodResolver func(ctx context.Context, cluster string, ip netip.Addr) bool
+
+// WithServicePods tells, to the metadata server, which pods are the
+// instance's own services. It is set before Start.
+func (s *Server) WithServicePods(r ServicePodResolver) *Server {
+	s.servicePods = r
+	return s
+}
+
 type podEntry struct {
-	email string
-	ok    bool
-	at    time.Time
+	email   string
+	ok      bool
+	service bool
+	at      time.Time
+}
+
+// servicePod reports whether r is a pod's, answered as its node's account
+// (no account host of its own), that is one of the instance's own
+// service pods.
+func (s *Server) servicePod(r *http.Request) bool {
+	p, ok := podOf(r)
+	if !ok || s.servicePods == nil {
+		return false
+	}
+	if _, ok := s.workloadAccount(r); ok {
+		return false
+	}
+	s.podAccount(r, p)
+	s.podMu.Lock()
+	e := s.podCache[p.Cluster+"/"+p.IP.String()]
+	s.podMu.Unlock()
+	return e.service && !e.ok
 }
 
 // podAccount is the account a pod's request is answered as: its own, or
@@ -203,8 +235,12 @@ func (s *Server) podAccount(r *http.Request, p podCaller) string {
 		if !hit || time.Since(e.at) > podCacheTTL {
 			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 			email, ok := s.pods(ctx, p.Cluster, p.IP)
+			service := false
+			if !ok && s.servicePods != nil {
+				service = s.servicePods(ctx, p.Cluster, p.IP)
+			}
 			cancel()
-			e = podEntry{email: email, ok: ok, at: time.Now()}
+			e = podEntry{email: email, ok: ok, service: service, at: time.Now()}
 			s.podMu.Lock()
 			if s.podCache == nil {
 				s.podCache = map[string]podEntry{}

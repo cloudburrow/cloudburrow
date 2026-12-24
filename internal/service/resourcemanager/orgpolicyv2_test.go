@@ -3,7 +3,6 @@ package resourcemanager
 import (
 	"context"
 	"errors"
-	"net/http"
 	"strconv"
 	"strings"
 	"testing"
@@ -20,6 +19,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	opol "github.com/cloudburrow/cloudburrow/internal/orgpolicy"
 )
 
@@ -46,12 +46,12 @@ func TestOrgPolicyV2(t *testing.T) {
 	reg, srv, _ := startAPI(t)
 	ctx := context.Background()
 	g, err := orgpolicy.NewClient(ctx, option.WithEndpoint(srv.Addr()), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), option.WithGRPCDialOption(apiauthtest.DialOption()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = g.Close() })
-	j, err := orgpolicy.NewRESTClient(ctx, option.WithEndpoint("http://"+srv.Addr()), option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+	j, err := orgpolicy.NewRESTClient(ctx, option.WithEndpoint("http://"+srv.Addr()), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

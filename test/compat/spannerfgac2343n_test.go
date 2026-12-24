@@ -20,10 +20,17 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/localclient"
 	spannerdriver "github.com/googleapis/go-sql-spanner"
 	"google.golang.org/api/iterator"
+	"google.golang.org/api/option"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
 )
+
+// spannerSQLInstanceCreds3413 is a database/sql connector's Configurator
+// that makes its client present the instance's token (#3413).
+func spannerSQLInstanceCreds3413(_ *spanner.ClientConfig, opts *[]option.ClientOption) {
+	*opts = append(*opts, instanceGRPC())
+}
 
 // fgacClient is a Go client on db whose sessions carry role ("" for none).
 func fgacClient(t *testing.T, f *spannerAdminFixture, db, role string) *spanner.Client {
@@ -420,7 +427,8 @@ func TestSpannerPostgreSQLFineGrainedAccessControl(t *testing.T) {
 		if role != "" {
 			p["database_role"] = role
 		}
-		c, err := localclient.SpannerSQL(spannerdriver.ConnectorConfig{Host: f.addr, Project: parts[1], Instance: parts[3], Database: parts[5], Params: p})
+		c, err := localclient.SpannerSQL(spannerdriver.ConnectorConfig{Host: f.addr, Project: parts[1], Instance: parts[3], Database: parts[5], Params: p,
+			Configurator: spannerSQLInstanceCreds3413})
 		if err != nil {
 			t.Fatalf("localclient.SpannerSQL: %v", err)
 		}

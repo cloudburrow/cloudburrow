@@ -36,7 +36,7 @@ func TestKMSDefaultKeyAccessJustificationsPolicies(t *testing.T) {
 	addr := h.Endpoint(EnvKMS)
 	shardEndpoint(h, envLoggingResourceManager, EnvResourceManager)
 	ctx := h.Context()
-	js, err := cloudkms.NewService(ctx, option.WithEndpoint("http://"+addr+"/"), option.WithoutAuthentication())
+	js, err := cloudkms.NewService(ctx, option.WithEndpoint("http://"+addr+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

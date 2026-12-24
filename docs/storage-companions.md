@@ -9,12 +9,13 @@ the CLI process whenever `storage` is enabled, each on its own port, JSON only:
 | Storage Insights v1, inventory reports and datasets (`storageinsights.googleapis.com`) | `--port-storageinsights` | `9036` | `CLOUDBURROW_STORAGEINSIGHTS_ENDPOINT`, `CLOUDSDK_API_ENDPOINT_OVERRIDES_STORAGEINSIGHTS` |
 | Storage Transfer Service v1 (`storagetransfer.googleapis.com`) | `--port-storagetransfer` | `9037` | `CLOUDBURROW_STORAGETRANSFER_ENDPOINT`, `CLOUDSDK_API_ENDPOINT_OVERRIDES_TRANSFER` (gcloud's property is `transfer`) |
 
-Use the official clients' REST transports with the endpoint and no credentials:
+Use the official clients' REST transports with the endpoint and application default credentials,
+which after `eval "$(cloudburrow env)"` are the instance's fixture: every call needs a credential
+the instance issued (#3413, [credentials.md](credentials.md)).
 
 ```go
 c, err := storagetransfer.NewRESTClient(ctx,
-	option.WithEndpoint("http://"+os.Getenv("CLOUDBURROW_STORAGETRANSFER_ENDPOINT")),
-	option.WithoutAuthentication())
+	option.WithEndpoint("http://"+os.Getenv("CLOUDBURROW_STORAGETRANSFER_ENDPOINT")))
 ```
 
 `cloudburrow terraform` sets `storage_transfer_custom_endpoint` and `storage_insights_custom_endpoint`,
@@ -32,7 +33,7 @@ starts at this machine's time and only moves forward, through a CloudBurrow exte
 three ports:
 
 ```sh
-curl -X POST http://$CLOUDBURROW_STORAGETRANSFER_ENDPOINT/cloudburrow/v1/clock:advance -d '{"duration":"86400s"}'
+curl -X POST -H "Authorization: Bearer $(gcloud auth print-access-token)" http://$CLOUDBURROW_STORAGETRANSFER_ENDPOINT/cloudburrow/v1/clock:advance -d '{"duration":"86400s"}'
 ```
 
 The call runs every transfer and writes every report that the new time makes due before it answers.

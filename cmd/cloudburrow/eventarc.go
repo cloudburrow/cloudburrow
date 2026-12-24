@@ -46,7 +46,7 @@ func (e eventTransport) pubsubClient(ctx context.Context, project string) (*pubs
 	if f == nil || f.HostAddr() == "" {
 		return nil, errors.New("Pub/Sub has not started on this instance: start it with --services run,storage,pubsub")
 	}
-	return pubsub.NewClient(ctx, project, option.WithEndpoint(f.HostAddr()), option.WithoutAuthentication(),
+	return pubsub.NewClient(ctx, project, option.WithEndpoint(f.HostAddr()), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 }
 
@@ -83,7 +83,10 @@ func (e eventTransport) DeleteTopic(ctx context.Context, topic string) error {
 
 // CreatePushSubscription makes the subscription as Eventarc configures a
 // trigger's: a 600-second ack deadline, a day's retention and a 10 to 600
-// second exponential backoff between attempts.
+// second exponential backoff between attempts. Its pushes carry an OIDC
+// token of s.ServiceAccount ("" the Pub/Sub service agent) for the
+// endpoint, the credential the Run port's push endpoints take (#3413,
+// runadapter.PushAuthorized).
 func (e eventTransport) CreatePushSubscription(ctx context.Context, s runadapter.PushSubscription) error {
 	c, err := e.pubsubClient(ctx, eventProject(s.Name))
 	if err != nil {
@@ -92,7 +95,8 @@ func (e eventTransport) CreatePushSubscription(ctx context.Context, s runadapter
 	defer c.Close()
 	_, err = c.SubscriptionAdminClient.CreateSubscription(ctx, &pubsubpb.Subscription{
 		Name: s.Name, Topic: s.Topic, Labels: s.Labels,
-		PushConfig:               &pubsubpb.PushConfig{PushEndpoint: s.Endpoint},
+		PushConfig: &pubsubpb.PushConfig{PushEndpoint: s.Endpoint, AuthenticationMethod: &pubsubpb.PushConfig_OidcToken_{
+			OidcToken: &pubsubpb.PushConfig_OidcToken{ServiceAccountEmail: s.ServiceAccount}}},
 		AckDeadlineSeconds:       600,
 		MessageRetentionDuration: durationpb.New(24 * time.Hour),
 		RetryPolicy:              &pubsubpb.RetryPolicy{MinimumBackoff: durationpb.New(10 * time.Second), MaximumBackoff: durationpb.New(600 * time.Second)},
@@ -133,7 +137,7 @@ func (e eventTransport) CreateNotification(ctx context.Context, bucket, topic, e
 		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := e.client.Do(req)
+	resp, err := e.client.Do(withOwner(req))
 	if err != nil {
 		return "", err
 	}
@@ -160,7 +164,7 @@ func (e eventTransport) DeleteNotification(ctx context.Context, bucket, id strin
 	if err != nil {
 		return err
 	}
-	resp, err := e.client.Do(req)
+	resp, err := e.client.Do(withOwner(req))
 	if err != nil {
 		return err
 	}

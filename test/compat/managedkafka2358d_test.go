@@ -30,7 +30,7 @@ import (
 // fields the v1 proto lacks: public clusters and the brokers' disk.
 func mkDiscovery(t *testing.T, h *Harness) *mkrest.Service {
 	t.Helper()
-	svc, err := mkrest.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvManagedKafka)+"/"), option.WithoutAuthentication())
+	svc, err := mkrest.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvManagedKafka)+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

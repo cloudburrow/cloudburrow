@@ -48,7 +48,7 @@ func (p runProvider) eventarcClient(ctx context.Context) (*eventarc.Client, erro
 	if p.runEndpoint() == "" {
 		return nil, errors.New("the Cloud Run adapter is not running")
 	}
-	c, err := eventarc.NewClient(ctx, option.WithEndpoint(p.runEndpoint()), option.WithoutAuthentication(),
+	c, err := eventarc.NewClient(ctx, option.WithEndpoint(p.runEndpoint()), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		return nil, fmt.Errorf("connect to Eventarc: %w", err)

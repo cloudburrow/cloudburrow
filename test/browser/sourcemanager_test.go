@@ -30,7 +30,7 @@ func TestCloudRunSourceManagerThroughThePage(t *testing.T) {
 		t.Skipf("%s is not set: the repository is read back through the Secure Source Manager API itself", envRun)
 	}
 	ctx := context.Background()
-	c, err := securesourcemanager.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := securesourcemanager.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

@@ -21,7 +21,7 @@ import (
 func advanceBigQueryClock(t *testing.T, h *Harness, d time.Duration) time.Time {
 	t.Helper()
 	body, _ := json.Marshal(map[string]float64{"seconds": d.Seconds()})
-	resp, err := http.Post(strings.TrimSuffix(h.Endpoint(EnvBigQuery), "/")+"/cloudburrow/bigquery/v2/clock:advance",
+	resp, err := instanceHTTP.Post(strings.TrimSuffix(h.Endpoint(EnvBigQuery), "/")+"/cloudburrow/bigquery/v2/clock:advance",
 		"application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatalf("clock:advance: %v", err)

@@ -202,7 +202,7 @@ func TestArtifactRegistryConfigAndMetadata(t *testing.T) {
 	})
 
 	// ExportArtifact copies the version's files, by tag, to Cloud Storage.
-	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithoutAuthentication(),
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), instanceREST(),
 		option.WithEndpoint(runShardEndpoint(h, "CLOUDBURROW_TEST_RUN_STORAGE", EnvStorage)+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)

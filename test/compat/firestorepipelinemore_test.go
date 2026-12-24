@@ -31,7 +31,7 @@ func TestFirestorePipelinesMore(t *testing.T) {
 	ctx := h.Context()
 	enterpriseDatabase(t, h, "piped-more")
 	t.Setenv("FIRESTORE_EMULATOR_HOST", h.Endpoint(EnvFirestore))
-	c, err := firestore.NewClientWithDatabase(ctx, h.Project(), "piped-more")
+	c, err := firestore.NewClientWithDatabase(ctx, h.Project(), "piped-more", instanceConn(t, h.Endpoint(EnvFirestore)))
 	if err != nil {
 		t.Fatalf("NewClientWithDatabase: %v", err)
 	}

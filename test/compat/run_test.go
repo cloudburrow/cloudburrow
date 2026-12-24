@@ -48,7 +48,7 @@ func runClient(t *testing.T, h *Harness) *run.ServicesClient {
 
 // runClientOptions are the options every Cloud Run client here uses.
 func runClientOptions(h *Harness) []option.ClientOption {
-	return []option.ClientOption{option.WithEndpoint(h.Endpoint(EnvRun)), option.WithoutAuthentication(),
+	return []option.ClientOption{option.WithEndpoint(h.Endpoint(EnvRun)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 }
 

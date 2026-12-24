@@ -98,7 +98,7 @@ func TestStorageGRPCResumesABrokenWrite(t *testing.T) {
 		}
 		return err
 	}
-	g, err := localclient.StorageGRPC(h.Context(), option.WithEndpoint(addr), option.WithoutAuthentication(),
+	g, err := localclient.StorageGRPC(h.Context(), option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
 		option.WithGRPCDialOption(grpc.WithChainStreamInterceptor(streamInt)),
 		option.WithGRPCDialOption(grpc.WithChainUnaryInterceptor(unaryInt)))

@@ -12,6 +12,8 @@ import (
 
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // fakeProv runs each created instance as a fake engine.
@@ -103,7 +105,7 @@ func TestInstanceWritesThroughTheGoClient(t *testing.T) {
 	state := filepath.Join(dir, "instances.json")
 	srv.EnableInstanceWrites(prov, state)
 	ts := serve(t, srv)
-	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
+	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

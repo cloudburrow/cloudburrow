@@ -20,6 +20,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/calllog"
 	"github.com/cloudburrow/cloudburrow/internal/frontready"
 )
@@ -39,7 +40,7 @@ func serve(t *testing.T, upstream string) (string, *calllog.Ring) {
 
 func calls(t *testing.T, addr string) []calllog.Call {
 	t.Helper()
-	resp, err := http.Get("http://" + addr + calllog.Path + "?after=0")
+	resp, err := apiauthtest.Client().Get("http://" + addr + calllog.Path + "?after=0")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +66,7 @@ func TestRESTPassesThroughAndIsLogged(t *testing.T) {
 	addr, _ := serve(t, strings.TrimPrefix(up.URL, "http://"))
 	req, _ := http.NewRequest(http.MethodPost, "http://"+addr+"/v1/projects/p/databases/(default)/documents/c?key=secret", strings.NewReader("payload"))
 	req.Header.Set("traceparent", "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := apiauthtest.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +96,7 @@ func TestReadinessFollowsTheEmulator(t *testing.T) {
 	up := httptest.NewServer(http.NotFoundHandler())
 	addr, _ := serve(t, strings.TrimPrefix(up.URL, "http://"))
 	get := func() int {
-		resp, err := http.Get("http://" + addr + frontready.Path)
+		resp, err := apiauthtest.Client().Get("http://" + addr + frontready.Path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -118,7 +119,7 @@ func TestGRPCPassesThroughAndAddedLatency(t *testing.T) {
 	defer fake.Close()
 	addr, _ := serve(t, fake.Addr)
 	dial := func(a string) pubsubpb.PublisherClient {
-		conn, err := grpc.NewClient(a, grpc.WithTransportCredentials(insecure.NewCredentials()))
+		conn, err := grpc.NewClient(a, grpc.WithTransportCredentials(insecure.NewCredentials()), apiauthtest.DialOption())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -193,7 +194,7 @@ func TestRunFrontsASecondPortIntoTheSameLog(t *testing.T) {
 		var err error
 		for range 50 {
 			var resp *http.Response
-			if resp, err = http.Get("http://" + addr + path); err == nil {
+			if resp, err = apiauthtest.Client().Get("http://" + addr + path); err == nil {
 				b, _ := io.ReadAll(resp.Body)
 				resp.Body.Close()
 				return string(b)
@@ -253,7 +254,7 @@ func TestServerRefusesForeignHostAndOrigin(t *testing.T) {
 		if c.origin != "" {
 			req.Header.Set("Origin", c.origin)
 		}
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := apiauthtest.Client().Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}

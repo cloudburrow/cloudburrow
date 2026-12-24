@@ -29,7 +29,7 @@ func firestoreAdmin(t *testing.T, h *Harness) *admin.FirestoreAdminClient {
 	t.Helper()
 	c, err := admin.NewFirestoreAdminClient(h.Context(),
 		option.WithEndpoint(h.Endpoint(EnvFirestore)),
-		option.WithoutAuthentication(),
+		option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("admin.NewFirestoreAdminClient: %v", err)
@@ -80,7 +80,7 @@ func TestFirestoreAdminDatabases(t *testing.T) {
 	}
 
 	t.Setenv("FIRESTORE_EMULATOR_HOST", h.Endpoint(EnvFirestore))
-	fs, err := firestore.NewClientWithDatabase(ctx, h.Project(), "orders")
+	fs, err := firestore.NewClientWithDatabase(ctx, h.Project(), "orders", instanceConn(t, h.Endpoint(EnvFirestore)))
 	if err != nil {
 		t.Fatalf("NewClientWithDatabase: %v", err)
 	}

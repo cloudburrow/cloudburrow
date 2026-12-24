@@ -39,13 +39,13 @@ func TestRedisInstancesV1Beta1(t *testing.T) {
 	if endpoint == "" {
 		t.Skip("no Memorystore admin endpoint")
 	}
-	c, err := redisbeta.NewCloudRedisClient(h.Context(), option.WithEndpoint(endpoint), option.WithoutAuthentication(),
+	c, err := redisbeta.NewCloudRedisClient(h.Context(), option.WithEndpoint(endpoint), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	rest, err := redisbetarest.NewService(h.Context(), option.WithEndpoint("http://"+endpoint+"/"), option.WithoutAuthentication())
+	rest, err := redisbetarest.NewService(h.Context(), option.WithEndpoint("http://"+endpoint+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

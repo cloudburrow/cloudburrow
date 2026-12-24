@@ -312,7 +312,7 @@ func zeppelinCall(t *testing.T, ctx context.Context, method, u string, body any)
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := (&http.Client{Timeout: 15 * time.Minute}).Do(req)
+	resp, err := (&http.Client{Timeout: 15 * time.Minute, Transport: instanceRoundTripper{}}).Do(req)
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, u, err)
 	}
@@ -464,7 +464,7 @@ func TestDataprocKernelGateway(t *testing.T) {
 			} `json:"spec"`
 		} `json:"kernelspecs"`
 	}
-	resp, err := http.Get(gw + "api/kernelspecs")
+	resp, err := instanceHTTP.Get(gw + "api/kernelspecs")
 	if err != nil {
 		t.Fatal(err)
 	}

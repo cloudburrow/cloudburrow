@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/net/http2"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/store"
 	"github.com/cloudburrow/cloudburrow/internal/transport/rest"
@@ -37,11 +38,11 @@ func TestKMSPortServesJSONBesideGRPC(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer svc.Stop(ctx)
-	h2c := &http.Client{Timeout: 5 * time.Second, Transport: &http2.Transport{AllowHTTP: true,
+	h2c := &http.Client{Timeout: 5 * time.Second, Transport: apiauthtest.Transport(&http2.Transport{AllowHTTP: true,
 		DialTLSContext: func(ctx context.Context, n, a string, _ *tls.Config) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, n, a)
-		}}}
-	for name, cl := range map[string]*http.Client{"HTTP/1.1": http.DefaultClient, "HTTP/2 prior knowledge": h2c} {
+		}})}
+	for name, cl := range map[string]*http.Client{"HTTP/1.1": apiauthtest.Client(), "HTTP/2 prior knowledge": h2c} {
 		resp, err := cl.Post("http://"+svc.Addr()+"/v1/projects/demo-project/locations/global/keyRings/r/cryptoKeys/k/cryptoKeyVersions:importTrustedKeyWrappedCryptoKeyVersion", "application/json",
 			// re-import into an existing version stays UNIMPLEMENTED (#1521)
 			strings.NewReader(`{"importingKey":"k","cryptoKeyVersion":"v"}`))

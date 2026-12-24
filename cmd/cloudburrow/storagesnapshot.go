@@ -48,7 +48,7 @@ func (s *builtinStorageSnapshotter) Export(ctx context.Context, w admin.EntryWri
 	if err != nil {
 		return err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return err
 	}
@@ -104,7 +104,7 @@ func (s *builtinStorageSnapshotter) Import(ctx context.Context, r admin.EntryRea
 		return err
 	}
 	req.Header.Set("Content-Type", "application/x-tar")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return err
 	}

@@ -211,7 +211,7 @@ func TestSourceManagerCodeOwnersMerge(t *testing.T) {
 	r := opResult(t, op, err, &ssmpb.Repository{})
 	work := t.TempDir()
 	run := func(args ...string) (string, error) {
-		out, err := exec.Command("git", append([]string{"-C", work, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...).CombinedOutput()
+		out, err := withGitCredential(exec.Command("git", append([]string{"-C", work, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)).CombinedOutput()
 		return string(out), err
 	}
 	git := func(args ...string) {

@@ -86,7 +86,7 @@ func TestWorkforceIdentityFederationSAML(t *testing.T) {
 		return s
 	}
 
-	sts, err := stsv1.NewService(ctx, option.WithEndpoint(metadataURL(h)+"/"), option.WithoutAuthentication())
+	sts, err := stsv1.NewService(ctx, option.WithEndpoint(metadataURL(h)+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

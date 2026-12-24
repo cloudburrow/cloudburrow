@@ -41,7 +41,7 @@ func TestCloudBuildRepositories2ndGenThroughThePage(t *testing.T) {
 		t.Skipf("%s is not set: every change is read back through Cloud Build itself", envRun)
 	}
 	ctx := context.Background()
-	rm, err := cloudbuildv2.NewRepositoryManagerClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	rm, err := cloudbuildv2.NewRepositoryManagerClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

@@ -27,6 +27,7 @@ import (
 
 	"cloud.google.com/go/spanner"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/localclient"
 )
 
@@ -48,12 +49,13 @@ func run() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 
-	// No credentials anywhere: the emulator takes none, and a pod that needed
-	// them would not be running offline.
+	// The pod's own token, from its metadata server, as an application on
+	// GKE presents: every call to the instance needs one (#3413).
 	opts := []option.ClientOption{
 		option.WithEndpoint(addr),
 		option.WithoutAuthentication(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+		option.WithGRPCDialOption(apiauth.PodDial()),
 	}
 
 	instAdmin, err := instance.NewInstanceAdminClient(ctx, opts...)

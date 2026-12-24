@@ -184,7 +184,7 @@ func uploadSourceMultipart(t *testing.T, h *Harness, meta string, archive []byte
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "multipart/related; boundary="+mw.Boundary())
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := instanceHTTP.Do(req)
 	if err != nil {
 		t.Fatalf("POST %s: %v", u, err)
 	}
@@ -231,7 +231,7 @@ func TestRunUploadSource(t *testing.T) {
 		!strings.HasSuffix(cs.Object, ".tar.gz") {
 		t.Errorf("cloudStorageSource = %+v; want services/upload-svc/... in run-sources-%s-us-central1", cs, h.Project())
 	}
-	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithoutAuthentication(), option.WithEndpoint(storageAddr+"/storage/v1/"))
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), instanceREST(), option.WithEndpoint(storageAddr+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +278,7 @@ func TestGcloudBetaRunDeployRunUpload(t *testing.T) {
 		t.Fatalf("gcloud beta run deploy --run-upload: %v", err)
 	}
 	ctx := runWait(t)
-	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithoutAuthentication(), option.WithEndpoint(storageAddr+"/storage/v1/"))
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), instanceREST(), option.WithEndpoint(storageAddr+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -519,12 +519,12 @@ func TestCallEventTriggeredFunctions(t *testing.T) {
 	defer cancel()
 	loadEventProbe(ctx, t)
 	t.Setenv("PUBSUB_EMULATOR_HOST", pubsubAddr)
-	pc, err := pubsub.NewClient(ctx, h.Project())
+	pc, err := pubsub.NewClient(ctx, h.Project(), instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = pc.Close() })
-	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithoutAuthentication(), option.WithEndpoint(storageAddr+"/storage/v1/"))
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), instanceREST(), option.WithEndpoint(storageAddr+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)
 	}

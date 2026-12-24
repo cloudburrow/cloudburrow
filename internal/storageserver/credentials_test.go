@@ -47,6 +47,9 @@ func startStandalone(t *testing.T, args ...string) string {
 	for i := 0; ; i++ {
 		resp, err := http.Get(base + "/storage/v1/b?project=p")
 		if err == nil {
+			// Read to its end, so the connection goes back to the pool now and no
+			// second one is dialled that the shutdown waits 5s on.
+			_, _ = io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
 			return base
 		}
@@ -116,6 +119,9 @@ func hmacCreate(t *testing.T, base, auth string) int {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Read to its end, so the connection goes back to the pool now and no
+	// second one is dialled that the shutdown waits 5s on.
+	_, _ = io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
 	return resp.StatusCode
 }
@@ -152,6 +158,9 @@ func TestStandaloneServerIssuesItsOwnCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Read to its end, so the connection goes back to the pool now and no
+	// second one is dialled that the shutdown waits 5s on.
+	_, _ = io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("certs: HTTP %d; want 200", resp.StatusCode)
@@ -172,6 +181,9 @@ func TestStandaloneServerWithoutCredentialsRefusesEveryone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Read to its end, so the connection goes back to the pool now and no
+	// second one is dialled that the shutdown waits 5s on.
+	_, _ = io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode == http.StatusOK {
 		t.Errorf("a server without --credentials issued a token")

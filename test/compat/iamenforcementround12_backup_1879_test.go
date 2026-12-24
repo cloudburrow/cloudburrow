@@ -152,7 +152,7 @@ func TestIAMEnforcementStorageCompanions(t *testing.T) {
 	p := newIAMPrincipal(t, h, project, "iosj12")
 	opts := func(addr, token string) []option.ClientOption {
 		if token == "" {
-			return []option.ClientOption{option.WithEndpoint("http://" + stripScheme(addr)), option.WithoutAuthentication()}
+			return []option.ClientOption{option.WithEndpoint("http://" + stripScheme(addr)), instanceREST()}
 		}
 		return []option.ClientOption{option.WithEndpoint("http://" + stripScheme(addr)),
 			option.WithHTTPClient(&http.Client{Transport: &oauth2.Transport{Source: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token})}})}

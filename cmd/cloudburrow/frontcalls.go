@@ -127,7 +127,7 @@ func (s *frontCallScraper) page(ctx context.Context, after uint64) ([]calllog.Ca
 	if err != nil {
 		return nil, false
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return nil, false
 	}

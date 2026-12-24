@@ -901,7 +901,7 @@ func TestTerraformDataprocTemplatesAndPolicy(t *testing.T) {
 	addr := h.Endpoint(EnvDataproc) // skips without it
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	t.Cleanup(cancel)
-	opts := []option.ClientOption{option.WithEndpoint("http://" + addr), option.WithoutAuthentication()}
+	opts := []option.ClientOption{option.WithEndpoint("http://" + addr), instanceREST()}
 	pc, err := dataproc.NewAutoscalingPolicyRESTClient(ctx, opts...)
 	if err != nil {
 		t.Fatal(err)

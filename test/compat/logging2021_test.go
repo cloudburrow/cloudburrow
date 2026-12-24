@@ -35,7 +35,7 @@ func TestMonitoringSinkVolumeAndIngestion(t *testing.T) {
 	h := New(t)
 	c := monitoringClient(t, h)
 	ctx := h.Context()
-	lopts := []option.ClientOption{option.WithEndpoint(h.Endpoint(EnvLogging)), option.WithoutAuthentication(),
+	lopts := []option.ClientOption{option.WithEndpoint(h.Endpoint(EnvLogging)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	parent := "projects/" + h.Project()
 	n := time.Now().UnixNano() % 1e6

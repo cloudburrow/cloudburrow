@@ -27,6 +27,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/cloudburrow/cloudburrow/internal/admin"
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/netfwd"
 	"github.com/cloudburrow/cloudburrow/internal/service/secrets"
 	gcsbuiltin "github.com/cloudburrow/cloudburrow/internal/service/storage"
@@ -94,7 +95,7 @@ func TestPubSubResetsAreScoped(t *testing.T) {
 		c, err := pubsub.NewClient(ctx, project,
 			option.WithEndpoint(fake.Addr),
 			option.WithoutAuthentication(),
-			option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+			option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), apiauthtest.GRPC())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -191,7 +192,7 @@ func TestAKMSProjectResetLeavesOtherProjectsAlone(t *testing.T) {
 	svc := startedKMS(t, kmsConfig(t, "kms"), nil)
 	ctx := context.Background()
 	c, err := kmsapi.NewKeyManagementClient(ctx, option.WithEndpoint(svc.Addr()), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), apiauthtest.GRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,7 +264,7 @@ func TestAKMSProjectResetReportsAStoreFailure(t *testing.T) {
 func TestAKMSResetClearsIamPolicies(t *testing.T) {
 	svc := startedKMS(t, kmsConfig(t, "kms"), nil)
 	ctx := context.Background()
-	conn, err := grpc.NewClient(svc.Addr(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(svc.Addr(), grpc.WithTransportCredentials(insecure.NewCredentials()), apiauthtest.DialOption())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +318,7 @@ func builtinFixture(t *testing.T) (*httptest.Server, func(method, path, body str
 		req, _ := http.NewRequest(method, h.URL+path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Authorization", "Bearer "+storageHostBearer) // hmacKeys.create needs it (#3386)
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := apiauthtest.Client().Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}

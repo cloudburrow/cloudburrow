@@ -200,7 +200,7 @@ func (d docAI) withClient(ctx context.Context, fn func(*documentai.DocumentProce
 	if addr == "" {
 		return errors.New("the local AI endpoint, which serves Document AI, is not running")
 	}
-	c, err := documentai.NewDocumentProcessorClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := documentai.NewDocumentProcessorClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		return fmt.Errorf("connect to Document AI: %w", err)

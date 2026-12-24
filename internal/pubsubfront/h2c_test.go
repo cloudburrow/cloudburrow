@@ -13,6 +13,8 @@ import (
 
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // h2cClient speaks plain-text HTTP/2 with prior knowledge only, as `curl
@@ -20,7 +22,7 @@ import (
 func h2cClient() *http.Client {
 	var p http.Protocols
 	p.SetUnencryptedHTTP2(true)
-	return &http.Client{Transport: &http.Transport{Protocols: &p}}
+	return &http.Client{Transport: apiauthtest.Transport(&http.Transport{Protocols: &p})}
 }
 
 // #909: a REST client speaking plain-text HTTP/2 with prior knowledge

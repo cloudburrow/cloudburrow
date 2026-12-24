@@ -42,7 +42,7 @@ func TestBigQuerySchemalessTable2368(t *testing.T) {
 	h := New(t)
 	c, project := bigqueryClient(t, h) // skips without CLOUDBURROW_TEST_BIGQUERY
 	ctx := h.Context()
-	svc, err := bq.NewService(ctx, option.WithEndpoint(h.Endpoint(EnvBigQuery)), option.WithoutAuthentication())
+	svc, err := bq.NewService(ctx, option.WithEndpoint(h.Endpoint(EnvBigQuery)), instanceREST())
 	if err != nil {
 		t.Fatalf("bigquery/v2 NewService: %v", err)
 	}
@@ -276,7 +276,7 @@ func TestBqSchemalessTable2368(t *testing.T) {
 		t.Fatalf("create dataset: %v", err)
 	}
 	t.Cleanup(func() { _ = ds.DeleteWithContents(h.Context()) })
-	b := newBqSession(t, vars, "--nouse_google_auth", bqToken)
+	b := newBqSession(t, vars, "--nouse_google_auth", bqToken(t))
 	ref := project + ":" + d + ".t"
 
 	b.must("mk", "--table", ref)

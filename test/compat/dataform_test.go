@@ -61,7 +61,7 @@ func dataformBigQuery(t *testing.T, h *Harness) (*bigquery.Client, string) {
 	if project == "" {
 		t.Skipf("%s is not set: the emulator serves one project, and the test must use it", EnvBigQueryProject)
 	}
-	c, err := bigquery.NewClient(h.Context(), project, option.WithEndpoint(endpoint), option.WithoutAuthentication())
+	c, err := bigquery.NewClient(h.Context(), project, option.WithEndpoint(endpoint), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

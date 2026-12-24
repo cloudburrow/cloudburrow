@@ -46,7 +46,7 @@ func TestServiceDirectoryOwnPort2357(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := servicedirectory.NewRegistrationRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	r, err := servicedirectory.NewRegistrationRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestServiceDirectoryOwnPort2357(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rl, err := servicedirectory.NewLookupRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	rl, err := servicedirectory.NewLookupRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestServiceDirectoryOwnPort2357(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b1r, err := sdb1api.NewRegistrationRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	b1r, err := sdb1api.NewRegistrationRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestServiceDirectoryQuotas2357(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := servicedirectory.NewRegistrationRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	r, err := servicedirectory.NewRegistrationRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

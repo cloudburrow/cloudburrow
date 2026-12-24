@@ -31,7 +31,7 @@ func newFirebaseRulesServer(cfg config.Config, firestore func() *netfwd.Forwarde
 	if !firebaseRulesEnabled(cfg) {
 		return nil
 	}
-	emu := firebaserules.HTTPEmulator{Client: &http.Client{Timeout: 30 * time.Second}, Base: func() string {
+	emu := firebaserules.HTTPEmulator{Client: ownerHTTPWith(&http.Client{Timeout: 30 * time.Second}), Base: func() string {
 		if f := firestore(); f != nil && f.HostAddr() != "" {
 			return "http://" + f.HostAddr()
 		}

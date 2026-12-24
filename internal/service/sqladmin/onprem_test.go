@@ -9,6 +9,8 @@ import (
 
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // TestSourceRepresentationInstance (#1501): an instance describing a MySQL
@@ -25,7 +27,7 @@ func TestSourceRepresentationInstance(t *testing.T) {
 	}
 	srv.EnableInstanceWrites(prov, filepath.Join(dir, "instances.json"))
 	ts := serve(t, srv)
-	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
+	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +198,7 @@ func TestSourceRepresentationInstancesPersist(t *testing.T) {
 	srv := NewServer("127.0.0.1:0", namedFake{fake: newFake(), name: "my", version: "MYSQL_8_4"})
 	srv.EnableInstanceWrites(newFakeProv(), state)
 	ts := serve(t, srv)
-	svc, _ := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
+	svc, _ := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), apiauthtest.REST())
 	if _, err := svc.Instances.Insert("proj", &sqladmin.DatabaseInstance{Name: "ext", DatabaseVersion: "MYSQL_8_0",
 		OnPremisesConfiguration: &sqladmin.OnPremisesConfiguration{HostPort: "192.0.2.1:3306", Username: "u"}}).Do(); err != nil {
 		t.Fatal(err)
@@ -208,7 +210,7 @@ func TestSourceRepresentationInstancesPersist(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer srv2.Stop(context.Background())
-	svc2, _ := sqladmin.NewService(context.Background(), option.WithEndpoint("http://"+srv2.Addr()+"/"), option.WithoutAuthentication())
+	svc2, _ := sqladmin.NewService(context.Background(), option.WithEndpoint("http://"+srv2.Addr()+"/"), apiauthtest.REST())
 	l, err := svc2.Instances.List("proj").Do()
 	if err != nil {
 		t.Fatal(err)

@@ -300,7 +300,7 @@ func TestRelayedConnectionsFollowTheEgressFirewall(t *testing.T) {
 	expect("the higher-priority allow for web", tcp, map[string]string{n("web"): "open", n("batch"): "refused"})
 
 	// The firewall logs.
-	ac, err := logadmin.NewClient(ctx, "projects/"+p, option.WithEndpoint(logAddr), option.WithoutAuthentication(),
+	ac, err := logadmin.NewClient(ctx, "projects/"+p, option.WithEndpoint(logAddr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

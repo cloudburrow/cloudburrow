@@ -183,11 +183,11 @@ func (s *Server) CreateService(ctx context.Context, req *runpb.CreateServiceRequ
 	}
 	release := s.holdVolumes(svc.GetTemplate().GetVolumes())
 	defer release()
-	if err := s.ensureGCSFuse(ctx, projectOf(svc.GetName()), svc.GetTemplate().GetVolumes()); err != nil {
+	if err := s.ensureGCSFuse(ctx, projectOf(svc.GetName()), svc.GetTemplate().GetServiceAccount(), svc.GetTemplate().GetVolumes()); err != nil {
 		return nil, err
 	}
 	// Its volumes' claims are bound before its first pod exists (#3356).
-	if err := s.bindClaims(ctx, projectOf(svc.GetName()), svc.GetTemplate().GetVolumes()); err != nil {
+	if err := s.bindClaims(ctx, projectOf(svc.GetName()), svc.GetTemplate().GetServiceAccount(), svc.GetTemplate().GetVolumes()); err != nil {
 		return nil, err
 	}
 	// Cloud Run's K_* names for the revision's pods (#1448, kenv.go), in
@@ -280,10 +280,10 @@ func (s *Server) UpdateService(ctx context.Context, req *runpb.UpdateServiceRequ
 	}
 	release := s.holdVolumes(svc.GetTemplate().GetVolumes())
 	defer release()
-	if err := s.ensureGCSFuse(ctx, projectOf(svc.GetName()), svc.GetTemplate().GetVolumes()); err != nil {
+	if err := s.ensureGCSFuse(ctx, projectOf(svc.GetName()), svc.GetTemplate().GetServiceAccount(), svc.GetTemplate().GetVolumes()); err != nil {
 		return nil, err
 	}
-	if err := s.bindClaims(ctx, projectOf(svc.GetName()), svc.GetTemplate().GetVolumes()); err != nil {
+	if err := s.bindClaims(ctx, projectOf(svc.GetName()), svc.GetTemplate().GetServiceAccount(), svc.GetTemplate().GetVolumes()); err != nil {
 		return nil, err
 	}
 	manifest = kEnvPolicy(s.kn.namespace()) +

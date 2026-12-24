@@ -18,6 +18,8 @@ import (
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/hpack"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // headerBlock is an HPACK block of the given pairs.
@@ -255,7 +257,7 @@ func TestUpgradeToH2C(t *testing.T) {
 	defer c.Close()
 	_ = c.SetDeadline(time.Now().Add(10 * time.Second))
 	_, err = io.WriteString(c, "GET /v1/projects/"+project+"/topics HTTP/1.1\r\nHost: pubsub.cloudburrow.svc.cluster.local:8085\r\n"+
-		"Connection: Upgrade, HTTP2-Settings\r\nUpgrade: h2c\r\nHTTP2-Settings: \r\n\r\n")
+		"Authorization: "+apiauthtest.Bearer()+"\r\nConnection: Upgrade, HTTP2-Settings\r\nUpgrade: h2c\r\nHTTP2-Settings: \r\n\r\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +280,7 @@ func TestUpgradeToH2C(t *testing.T) {
 	var hb bytes.Buffer
 	enc := hpack.NewEncoder(&hb)
 	for _, kv := range [][2]string{{":method", "POST"}, {":scheme", "http"}, {":path", "/google.pubsub.v1.Publisher/GetTopic"},
-		{":authority", "front"}, {"content-type", "application/grpc"}, {"te", "trailers"}} {
+		{":authority", "front"}, {"content-type", "application/grpc"}, {"te", "trailers"}, {"authorization", apiauthtest.Bearer()}} {
 		_ = enc.WriteField(hpack.HeaderField{Name: kv[0], Value: kv[1]})
 	}
 	msg, _ := proto.Marshal(&pubsubpb.GetTopicRequest{Topic: topic})
@@ -345,7 +347,7 @@ func TestAMalformedUpgradeIsServedOverHTTP1(t *testing.T) {
 	req.Header.Set("Connection", "Upgrade, HTTP2-Settings")
 	req.Header.Set("Upgrade", "h2c")
 	req.Header.Set("HTTP2-Settings", "not base64!")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := apiauthtest.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -385,7 +387,7 @@ func TestFrontRefusesForeignHostAndOrigin(t *testing.T) {
 			req.Header.Set("Upgrade", c.upgrade)
 			req.Header.Set("HTTP2-Settings", "")
 		}
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := apiauthtest.Client().Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}

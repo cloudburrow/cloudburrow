@@ -25,7 +25,7 @@ const EnvScheduler = "CLOUDBURROW_TEST_SCHEDULER"
 func schedulerClient(t *testing.T, h *Harness) *scheduler.CloudSchedulerClient {
 	t.Helper()
 	c, err := scheduler.NewCloudSchedulerClient(h.Context(), option.WithEndpoint(h.Endpoint(EnvScheduler)),
-		option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithoutAuthentication(), instanceGRPC(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}

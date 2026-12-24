@@ -85,7 +85,7 @@ func (o *assetOutputs) conn(addr string) (*grpc.ClientConn, error) {
 	if c := o.conns[addr]; c != nil {
 		return c, nil
 	}
-	c, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	c, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()), ownerDial())
 	if err != nil {
 		return nil, err
 	}
@@ -287,7 +287,7 @@ func bigqueryREST(ctx context.Context, addr, method, path string, body, out any)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return err
 	}

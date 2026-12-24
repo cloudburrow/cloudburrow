@@ -51,6 +51,7 @@ import (
 
 	rules "google.golang.org/api/firebaserules/v1"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
 	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/sysparams"
@@ -142,7 +143,7 @@ func (s *Server) Start(ctx context.Context) error {
 		return fmt.Errorf("firebaserules: listen on %s: %w", s.addr, err)
 	}
 	s.ln = ln
-	s.srv = &http.Server{Handler: hostguard.Wrap(sysparams.Wrap(s, sysparams.Options{})), ReadHeaderTimeout: 10 * time.Second}
+	s.srv = &http.Server{Handler: hostguard.Wrap(apiauth.Wrap(sysparams.Wrap(s, sysparams.Options{}), apiauth.Options{Service: "firebaserules.googleapis.com"})), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = s.srv.Serve(ln) }()
 	go s.reapply(context.WithoutCancel(ctx))
 	return nil

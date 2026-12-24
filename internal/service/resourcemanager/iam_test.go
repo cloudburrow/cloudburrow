@@ -21,6 +21,8 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // Project, folder and organization IAM (#1368): stored, never enforced,
@@ -70,7 +72,7 @@ func TestProjectIAMThroughTheOfficialClients(t *testing.T) {
 	}
 
 	// v1, which gcloud projects and Terraform call: the same policy.
-	v1, err := crmv1.NewService(ctx, option.WithEndpoint("http://"+srv.Addr()), option.WithoutAuthentication())
+	v1, err := crmv1.NewService(ctx, option.WithEndpoint("http://"+srv.Addr()), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +136,7 @@ func TestFolderAndOrganizationIAM(t *testing.T) {
 	reg, srv, _ := startAPI(t)
 	ctx := context.Background()
 	opts := []option.ClientOption{option.WithEndpoint(srv.Addr()), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), option.WithGRPCDialOption(apiauthtest.DialOption())}
 	fc, err := resourcemanager.NewFoldersClient(ctx, opts...)
 	if err != nil {
 		t.Fatal(err)
@@ -174,14 +176,14 @@ func TestFolderAndOrganizationIAM(t *testing.T) {
 		t.Errorf("organization TestIamPermissions = %v, %v", r, err)
 	}
 
-	v2, err := crmv2.NewService(ctx, option.WithEndpoint("http://"+srv.Addr()), option.WithoutAuthentication())
+	v2, err := crmv2.NewService(ctx, option.WithEndpoint("http://"+srv.Addr()), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if p, err := v2.Folders.GetIamPolicy(f.Name, &crmv2.GetIamPolicyRequest{}).Context(ctx).Do(); err != nil || len(p.Bindings) != 1 {
 		t.Errorf("v2 folders getIamPolicy = %+v, %v", p, err)
 	}
-	v1, err := crmv1.NewService(ctx, option.WithEndpoint("http://"+srv.Addr()), option.WithoutAuthentication())
+	v1, err := crmv1.NewService(ctx, option.WithEndpoint("http://"+srv.Addr()), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

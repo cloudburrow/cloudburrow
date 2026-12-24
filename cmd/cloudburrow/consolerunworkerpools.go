@@ -89,7 +89,7 @@ func (p runWorkerPoolsProvider) withClients(ctx context.Context,
 	if addr == "" {
 		return errors.New("the Cloud Run adapter is not running")
 	}
-	opts := append([]option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+	opts := append([]option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}, consoleBearer()...)
 	wc, err := runclient.NewWorkerPoolsClient(ctx, opts...)
 	if err != nil {

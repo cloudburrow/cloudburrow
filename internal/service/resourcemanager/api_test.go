@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +20,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
 	"github.com/cloudburrow/cloudburrow/internal/store"
 	grpcx "github.com/cloudburrow/cloudburrow/internal/transport/grpc"
@@ -40,7 +40,7 @@ func startAPI(t *testing.T) (*Registry, *Server, *resourcemanager.ProjectsClient
 	})
 	c, err := resourcemanager.NewProjectsClient(context.Background(),
 		option.WithEndpoint(srv.Addr()), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), option.WithGRPCDialOption(apiauthtest.DialOption()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestHierarchyThroughTheOfficialClients(t *testing.T) {
 	_, srv, pc := startAPI(t)
 	ctx := context.Background()
 	opts := []option.ClientOption{option.WithEndpoint(srv.Addr()), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), option.WithGRPCDialOption(apiauthtest.DialOption())}
 	fc, err := resourcemanager.NewFoldersClient(ctx, opts...)
 	if err != nil {
 		t.Fatal(err)
@@ -325,7 +325,7 @@ func TestHierarchyThroughTheOfficialClients(t *testing.T) {
 func TestProjectsOverREST(t *testing.T) {
 	_, srv, _ := startAPI(t)
 	c, err := resourcemanager.NewProjectsRESTClient(context.Background(),
-		option.WithEndpoint("http://"+srv.Addr()), option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+		option.WithEndpoint("http://"+srv.Addr()), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -374,7 +374,7 @@ func TestInterposeSeesEachCall(t *testing.T) {
 	})
 	c, err := resourcemanager.NewProjectsClient(context.Background(),
 		option.WithEndpoint(srv.Addr()), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), option.WithGRPCDialOption(apiauthtest.DialOption()))
 	if err != nil {
 		t.Fatal(err)
 	}

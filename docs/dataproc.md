@@ -20,12 +20,14 @@ cloudburrow up --services bigquery,storage,logging,dataproc
 
 `--port-dataproc` (default `9066`) serves gRPC and JSON on one port.
 `cloudburrow env` exports `CLOUDBURROW_DATAPROC_ENDPOINT`. No client
-library reads it: pass it to `option.WithEndpoint` with
-`option.WithoutAuthentication()`.
+library reads it: pass it to `option.WithEndpoint` with `option.WithoutAuthentication()`, a
+plaintext channel and the instance's token on each call (#3413,
+[credentials.md](credentials.md#go-clients)).
 
 ```go
 c, err := dataproc.NewBatchControllerClient(ctx, option.WithEndpoint(os.Getenv("CLOUDBURROW_DATAPROC_ENDPOINT")),
-	option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+	option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+	withToken) // withToken: the instance's token on each call, credentials.md#go-clients (#3413)
 ```
 
 ## Where workloads run

@@ -147,7 +147,7 @@ func assetGetJSON(ctx context.Context, u string, out any) bool {
 	if err != nil {
 		return false
 	}
-	resp, err := (&http.Client{Timeout: time.Minute}).Do(req)
+	resp, err := ownerHTTPWith(&http.Client{Timeout: time.Minute}).Do(req)
 	if err != nil {
 		return false
 	}
@@ -541,7 +541,7 @@ func (w storageObjectWriter) writeAt(ctx context.Context, base, bucket, name, co
 		return err
 	}
 	req.Header.Set("Content-Type", contentType)
-	resp, err := w.client.Do(req)
+	resp, err := w.client.Do(withOwner(req))
 	if err != nil {
 		return err
 	}
@@ -608,7 +608,7 @@ func (w *analysisBigQuery) client(ctx context.Context) (*bigquery.Client, error)
 		return nil, errors.New("BigQuery has not started on this instance")
 	}
 	return bigquery.NewClient(ctx, w.project, option.WithEndpoint("http://"+f.HostAddr()),
-		option.WithHTTPClient(&http.Client{Timeout: 2 * time.Minute}))
+		option.WithHTTPClient(ownerHTTPWith(&http.Client{Timeout: 2 * time.Minute})))
 }
 
 func bqStrings(names ...string) bigquery.Schema {

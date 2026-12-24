@@ -1,18 +1,24 @@
 // Firestore through the official @google-cloud/firestore client, configured by
-// FIRESTORE_EMULATOR_HOST alone: the client reads it, opens a plaintext
-// channel and sends the emulator's "owner" token instead of credentials.
+// FIRESTORE_EMULATOR_HOST: the client reads it, opens a plaintext channel and
+// sends the emulator's "owner" token instead of credentials, which is none.
+// Every call needs a credential the instance issued (#3413), so the client
+// is given the instance's as its Authorization header, which takes
+// precedence over "owner".
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import { Firestore } from '@google-cloud/firestore';
 
-import { skipUnless, suffix } from './guard.mjs';
+import { instanceToken, skipUnless, suffix } from './guard.mjs';
 
 const skip = skipUnless('FIRESTORE_EMULATOR_HOST');
 
 async function withCollection(prefix, fn) {
-  const db = new Firestore({ projectId: process.env.GOOGLE_CLOUD_PROJECT });
+  const db = new Firestore({
+    projectId: process.env.GOOGLE_CLOUD_PROJECT,
+    customHeaders: { Authorization: `Bearer ${await instanceToken('firestore.googleapis.com')}` },
+  });
   const coll = db.collection(`node-${prefix}-${suffix()}`);
   try {
     await fn(db, coll);

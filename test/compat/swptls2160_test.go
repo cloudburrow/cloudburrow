@@ -234,7 +234,7 @@ func TestSecureWebProxyTLSInspectionThroughTheGoClients(t *testing.T) {
 			_ = op.Wait(context.Background())
 		}
 	})
-	resp, err := http.Get("http://" + computeAddr + "/v1/" + gw.GetName())
+	resp, err := instanceHTTP.Get("http://" + computeAddr + "/v1/" + gw.GetName())
 	if err != nil {
 		t.Fatal(err)
 	}

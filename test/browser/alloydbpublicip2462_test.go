@@ -38,7 +38,7 @@ func TestAlloyDBPublicIPThroughThePage2462(t *testing.T) {
 	read := func() {
 		t.Helper()
 		in.State, in.PublicIPAddress, in.NetworkConfig = "", "", netConfig{}
-		if r, err := http.Get("http://" + endpoint(t, envAlloyDBBrowser) + "/v1/" + instance); err == nil {
+		if r, err := instanceHTTP.Get("http://" + endpoint(t, envAlloyDBBrowser) + "/v1/" + instance); err == nil {
 			_ = json.NewDecoder(r.Body).Decode(&in)
 			r.Body.Close()
 		}

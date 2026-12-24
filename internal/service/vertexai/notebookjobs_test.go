@@ -17,6 +17,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // fakeExecutor is a NotebookExecutor over maps.
@@ -412,12 +414,12 @@ func TestNotebookTemplateIAM(t *testing.T) {
 	// REST: POST :getIamPolicy and :testIamPermissions with no body.
 	h := httptest.NewServer(http.HandlerFunc(s.serveNotebookREST))
 	defer h.Close()
-	resp, err := http.Post(h.URL+"/v1/"+name+":getIamPolicy?options.requestedPolicyVersion=3", "application/json", nil)
+	resp, err := apiauthtest.Client().Post(h.URL+"/v1/"+name+":getIamPolicy?options.requestedPolicyVersion=3", "application/json", nil)
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("REST getIamPolicy = %v, %v", resp, err)
 	}
 	resp.Body.Close()
-	resp, err = http.Post(h.URL+"/v1/"+name+":testIamPermissions?permissions=aiplatform.notebookRuntimeTemplates.apply", "application/json", nil)
+	resp, err = apiauthtest.Client().Post(h.URL+"/v1/"+name+":testIamPermissions?permissions=aiplatform.notebookRuntimeTemplates.apply", "application/json", nil)
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("REST testIamPermissions = %v, %v", resp, err)
 	}

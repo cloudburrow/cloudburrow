@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"testing"
@@ -50,7 +51,7 @@ func newBigtableChangeStream(t *testing.T, ctx context.Context, h *Harness, proj
 	// The instance is the job's project's (the BigQuery emulator's one
 	// project, which the job runs in).
 	t.Setenv("BIGTABLE_EMULATOR_HOST", h.Endpoint(EnvBigtable))
-	iac, err := bigtable.NewInstanceAdminClient(ctx, project)
+	iac, err := bigtable.NewInstanceAdminClient(ctx, project, instanceConn(t, os.Getenv("BIGTABLE_EMULATOR_HOST")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +67,7 @@ func newBigtableChangeStream(t *testing.T, ctx context.Context, h *Harness, proj
 		RoutingConfig: &bigtable.SingleClusterRoutingConfig{ClusterID: cluster, AllowTransactionalWrites: true}}); err != nil {
 		t.Fatalf("CreateAppProfile: %v", err)
 	}
-	admin, err := bigtable.NewAdminClient(ctx, project, cs.instance)
+	admin, err := bigtable.NewAdminClient(ctx, project, cs.instance, instanceConn(t, os.Getenv("BIGTABLE_EMULATOR_HOST")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +76,7 @@ func newBigtableChangeStream(t *testing.T, ctx context.Context, h *Harness, proj
 		Families: map[string]bigtable.GCPolicy{"cf": bigtable.NoGcPolicy()}}); err != nil {
 		t.Fatalf("CreateTable with a change stream: %v", err)
 	}
-	if cs.client, err = localclient.Bigtable(ctx, project, cs.instance); err != nil {
+	if cs.client, err = localclient.Bigtable(ctx, project, cs.instance, instanceConn(t, os.Getenv("BIGTABLE_EMULATOR_HOST"))); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cs.client.Close() })

@@ -53,7 +53,7 @@ func (t headerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 func bigqueryClientWith(t *testing.T, h *Harness, project string, headers map[string]string) *bigquery.Client {
 	t.Helper()
 	c, err := bigquery.NewClient(h.Context(), project, option.WithEndpoint(h.Endpoint(EnvBigQuery)),
-		option.WithHTTPClient(&http.Client{Transport: headerTransport{base: http.DefaultTransport, h: headers}}))
+		option.WithHTTPClient(&http.Client{Transport: headerTransport{base: instanceRoundTripper{}, h: headers}}))
 	if err != nil {
 		t.Fatalf("bigquery.NewClient: %v", err)
 	}

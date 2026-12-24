@@ -39,7 +39,7 @@ func TestSpeechV1AdaptationResources(t *testing.T) {
 	// whisper.cpp takes about 25 s a transcription: longer than h.Context().
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	ad, err := speechv1.NewAdaptationClient(ctx, opts...)
 	if err != nil {

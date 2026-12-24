@@ -77,7 +77,7 @@ func TestCloudRunFunctionsEventarcTriggersDeliverThroughTheBrowser(t *testing.T)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	opts := []option.ClientOption{option.WithEndpoint(runAddr), option.WithoutAuthentication(),
+	opts := []option.ClientOption{option.WithEndpoint(runAddr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	rc, err := run.NewServicesClient(ctx, opts...)
 	if err != nil {
@@ -94,7 +94,7 @@ func TestCloudRunFunctionsEventarcTriggersDeliverThroughTheBrowser(t *testing.T)
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ec.Close() })
-	sm, err := secretmanager.NewClient(ctx, option.WithEndpoint(smAddr), option.WithoutAuthentication(),
+	sm, err := secretmanager.NewClient(ctx, option.WithEndpoint(smAddr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -253,12 +253,12 @@ func TestCloudRunFunctionsEventarcTriggersDeliverThroughTheBrowser(t *testing.T)
 	// Firestore and Datastore mode: a new document and entity each round,
 	// until the probe has one (a write before the watch's first snapshot
 	// is not a change).
-	fsc, err := firestore.NewClient(ctx, project)
+	fsc, err := firestore.NewClient(ctx, project, instanceEmulator(t, "FIRESTORE_EMULATOR_HOST"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = fsc.Close() })
-	dsc, err := datastore.NewClient(ctx, project)
+	dsc, err := datastore.NewClient(ctx, project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -295,7 +295,7 @@ func TestSecureWebProxyThroughTheGoClients(t *testing.T) {
 	}
 
 	// Where the proxy listens: the gateway's JSON names it.
-	resp, err := http.Get("http://" + computeAddr + "/v1/" + gw.GetName())
+	resp, err := instanceHTTP.Get("http://" + computeAddr + "/v1/" + gw.GetName())
 	if err != nil {
 		t.Fatal(err)
 	}

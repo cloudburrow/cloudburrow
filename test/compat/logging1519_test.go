@@ -21,7 +21,7 @@ import (
 // (saved queries, log scopes) and of the IAMPolicy mixin on log views.
 func loggingJSONService(t *testing.T, h *Harness) *logging.Service {
 	t.Helper()
-	svc, err := logging.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvLogging)+"/"), option.WithoutAuthentication())
+	svc, err := logging.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvLogging)+"/"), instanceREST())
 	if err != nil {
 		t.Fatalf("logging.NewService: %v", err)
 	}

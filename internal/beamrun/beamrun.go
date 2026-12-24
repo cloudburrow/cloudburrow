@@ -352,8 +352,10 @@ type Docker struct {
 	Live func() map[string]string
 	// Tmp holds each job's directory ("": the system's).
 	Tmp string
-	// Token is the access token the job's clients send.
-	Token func() string
+	// Token mints an access token of account, a job's service account,
+	// which every call of the job's clients presents (#3413, authfront.go):
+	// a job fails when it is nil or mints none.
+	Token func(account string) (string, error)
 	// Registry is the instance's Artifact Registry address on the host
 	// (host:port), which a Flex Template's image is read from; nil or ""
 	// for none. RegistryToken is the token it is read with.
@@ -553,7 +555,11 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 	if err := d.firestoreMongo(job.Project, dir, live); err != nil {
 		return failed(err.Error())
 	}
-	relayIP, stopNet, err := d.jobNetwork(ctx, network, relay, dir, image, label, live, vpcTarget, private...)
+	cred, err := d.credential(job.Project, job.ServiceAccount)
+	if err != nil {
+		return failed(err.Error())
+	}
+	relayIP, stopNet, err := d.jobNetwork(ctx, network, relay, dir, image, label, live, cred, vpcTarget, private...)
 	cleanup = append(cleanup, stopNet)
 	if err != nil {
 		return failed(err.Error())
@@ -997,7 +1003,15 @@ func pythonVersions() []string {
 // which relays it to its target; privateServices puts its address in the
 // workers' namespace. vpcTarget, when not "", is the host address the
 // relay's vpcTunnelPort carries the job's VPC tunnel to (vpc.go).
-func (d *Docker) jobNetwork(ctx context.Context, network, relay, dir, image, label string, live map[string]string, vpcTarget string, private ...PrivateService) (relayIP string, stop func(), err error) {
+//
+// Each instance API port the relay reaches is the job's auth front of it
+// (authfront.go), which gives the job's calls cred's token: the relay's
+// plain and TLS routes to the instance's HTTP and gRPC ports, and the
+// Google hosts' (";host", ";pkg" and gRPC ones), whose TLS the relay ends.
+// The metadata server's port, which mints the job's tokens itself, a
+// ";tls" route (Firestore with MongoDB compatibility's wire protocol),
+// the private services and the VPC tunnel are relayed as they are.
+func (d *Docker) jobNetwork(ctx context.Context, network, relay, dir, image, label string, live map[string]string, cred *jobCredential, vpcTarget string, private ...PrivateService) (relayIP string, stop func(), err error) {
 	var cleanup []func()
 	stop = func() {
 		for i := len(cleanup) - 1; i >= 0; i-- {
@@ -1011,12 +1025,15 @@ func (d *Docker) jobNetwork(ctx context.Context, network, relay, dir, image, lab
 	}
 	var routes, targets []string
 	ports := []int{}
+	// front marks the targets reached through the job's auth front.
+	front := map[int]bool{}
 	for _, r := range []struct {
 		name string
 		port int
 	}{{"storage", storagePort}, {"pubsub", pubsubPort}, {"bigquery", bigqueryPort}, {"dataflow", dataflowPort},
 		{"datastore", datastorePort}, {"bigtable", bigtablePort}, {"spanner", spannerPort}, {"registry", registryPort}} {
 		if a := live[r.name]; a != "" {
+			front[len(targets)] = true
 			targets = append(targets, a)
 			ports = append(ports, r.port)
 		}
@@ -1047,16 +1064,19 @@ func (d *Docker) jobNetwork(ctx context.Context, network, relay, dir, image, lab
 	withTLS := (live["bigquery"] != "" && live["bigquery-storage"] != "") || live["spanner"] != "" || live["bigtable"] != "" || len(google) > 0
 	if live["bigquery"] != "" && live["bigquery-storage"] != "" {
 		tlsPorts[len(targets)] = true
+		front[len(targets)] = true
 		targets = append(targets, live["bigquery-storage"])
 		ports = append(ports, bigqueryPort)
 	}
 	if live["spanner"] != "" {
 		tlsPorts[len(targets)] = true
+		front[len(targets)] = true
 		targets = append(targets, live["spanner"])
 		ports = append(ports, spannerPort)
 	}
 	if live["bigtable"] != "" {
 		tlsPorts[len(targets)] = true
+		front[len(targets)] = true
 		targets = append(targets, live["bigtable"])
 		ports = append(ports, bigtablePort)
 	}
@@ -1068,6 +1088,9 @@ func (d *Docker) jobNetwork(ctx context.Context, network, relay, dir, image, lab
 	for _, h := range google {
 		tlsPorts[len(targets)] = true
 		sni[len(targets)] = h
+		// A ";tls" route's endpoint speaks MongoDB's wire protocol over
+		// TLS, not HTTP.
+		front[len(targets)] = live[mongoHostKey+h] == ""
 		targets = append(targets, googleHostTarget(live, h))
 		ports = append(ports, googleTLSPort)
 	}
@@ -1079,7 +1102,12 @@ func (d *Docker) jobNetwork(ctx context.Context, network, relay, dir, image, lab
 		targets = append(targets, vpcTarget)
 		ports = append(ports, vpcTunnelPort)
 	}
-	host, stopHost, err := d.hostTargets(ctx, targets...)
+	fronted, stopFronts, err := authFronts(live, targets, front, cred, d.logf)
+	if err != nil {
+		return "", stop, err
+	}
+	cleanup = append(cleanup, stopFronts)
+	host, stopHost, err := d.hostTargets(ctx, fronted...)
 	if err != nil {
 		return "", stop, err
 	}
@@ -1184,16 +1212,12 @@ func (d *Docker) privateServices(ctx context.Context, js, psa, dir, image, label
 	return d.waitLog(ctx, psa, "ready", 2*time.Minute)
 }
 
+// The clients hold no token: the job's auth fronts give each call the
+// job's (jobNetwork).
 func (d *Docker) clientEnv(job Job, dir, relayIP string) []string {
-	token := "cloudburrow-dataflow"
-	if d.Token != nil {
-		if t := d.Token(); t != "" {
-			token = t
-		}
-	}
 	host := relayName
 	env := []string{
-		"-e", "CB_DATAFLOW=1", "-e", "CB_PROJECT=" + job.Project, "-e", "CB_ACCESS_TOKEN=" + token,
+		"-e", "CB_DATAFLOW=1", "-e", "CB_PROJECT=" + job.Project,
 		"-e", "PYTHONPATH=/cb/py", "-e", "CB_DRAIN=/cb/ctl/drain",
 		"-e", fmt.Sprintf("STORAGE_EMULATOR_HOST=http://%s:%d", host, storagePort),
 		"-e", fmt.Sprintf("PUBSUB_EMULATOR_HOST=%s:%d", relayIP, pubsubPort),

@@ -43,7 +43,7 @@ func TestCloudRunBuildConsoleRound3ThroughThePages(t *testing.T) {
 		t.Skipf("%s is not set: what the pages do is read back through the Cloud Build API itself", envRun)
 	}
 	ctx := context.Background()
-	c, err := cloudbuild.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := cloudbuild.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

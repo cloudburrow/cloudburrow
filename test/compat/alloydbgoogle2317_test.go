@@ -276,7 +276,7 @@ func alloyDBCheckBigQueryFDW(ctx context.Context, t *testing.T, h *Harness, pg *
 	if project == "" {
 		t.Skipf("%s is not set: BigQuery serves the instance's project", EnvBigQueryProject)
 	}
-	bq, err := bigquery.NewClient(ctx, project, option.WithEndpoint(endpoint), option.WithoutAuthentication())
+	bq, err := bigquery.NewClient(ctx, project, option.WithEndpoint(endpoint), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

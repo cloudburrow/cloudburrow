@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/callfront"
 	"github.com/cloudburrow/cloudburrow/internal/calllog"
 	"github.com/cloudburrow/cloudburrow/internal/firestoreadmin"
@@ -25,7 +26,7 @@ func TestConsoleFirestoreTextIndexAndExplain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.NewMongoServer(l.Addr().String(), t.Logf)
+	a.NewMongoServer(l.Addr().String(), t.Logf, apiauthtest.DialOption())
 	srv := callfront.Server(callfront.HandlerWith(docsAddr, &calllog.Ring{}, t.Logf, a), t.Logf)
 	go func() { _ = srv.Serve(l) }()
 	t.Cleanup(func() { _ = srv.Close() })

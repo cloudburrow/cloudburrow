@@ -37,7 +37,7 @@ func TestMemorystoreValkeyMigrationThroughThePage(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
-	c, err := memorystore.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := memorystore.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

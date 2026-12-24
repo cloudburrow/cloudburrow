@@ -7,7 +7,12 @@ import (
 	"os"
 
 	"cloud.google.com/go/firestore"
+	"google.golang.org/api/option"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 )
 
 // firestoreProbe writes a document and reads it back with the official
@@ -19,8 +24,17 @@ func firestoreProbe(ctx context.Context, q url.Values) (string, error) {
 	if err := os.Setenv("FIRESTORE_EMULATOR_HOST", q.Get("endpoint")); err != nil {
 		return "", err
 	}
-	c, err := firestore.NewClient(ctx, q.Get("project"))
+	// The client dials the emulator host itself with "Bearer owner", which
+	// is no credential (#3413): a connection presenting the pod's token
+	// from its metadata server replaces it.
+	conn, err := grpc.NewClient("passthrough:///"+q.Get("endpoint"),
+		grpc.WithTransportCredentials(insecure.NewCredentials()), apiauth.PodDial())
 	if err != nil {
+		return "", err
+	}
+	c, err := firestore.NewClient(ctx, q.Get("project"), option.WithGRPCConn(conn))
+	if err != nil {
+		_ = conn.Close()
 		return "", err
 	}
 	defer c.Close()

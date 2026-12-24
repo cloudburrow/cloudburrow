@@ -37,7 +37,7 @@ func newDataplexClients(t *testing.T, h *Harness) map[string]dataplexClients {
 // newDataplexClientsAt are the clients on the Resource Manager port at ep.
 func newDataplexClientsAt(t *testing.T, h *Harness, ep string) map[string]dataplexClients {
 	t.Helper()
-	rest := []option.ClientOption{option.WithEndpoint("http://" + ep), option.WithoutAuthentication(), option.WithHTTPClient(&http.Client{})}
+	rest := []option.ClientOption{option.WithEndpoint("http://" + ep), instanceREST()}
 	var g, r dataplexClients
 	var err error
 	if g.lakes, err = dataplex.NewClient(h.Context(), rmOptionsAt(ep)...); err != nil {

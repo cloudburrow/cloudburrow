@@ -571,13 +571,10 @@ func (h *HTTPCaller) connector(ctx context.Context, name string, args map[string
 	}
 	var auth any
 	switch {
-	case api == "firestore":
-		// The local Firestore is Google's emulator, which parses a bearer
-		// token as a JWT and takes "owner" as the admin's, as the admin
-		// SDKs' emulator mode sends: the workflow's service account acts
-		// as a server client does, not under security rules.
-		hdr["Authorization"] = "Bearer owner"
 	case h.Tokens != nil:
+		// Firestore too (#3413): its front verifies the service account's
+		// token and sends the emulator its own owner token, so the
+		// workflow acts as a server client does, not under security rules.
 		auth = map[string]any{"type": "OAuth2"}
 	}
 	resp, err := h.send(ctx, m.httpMethod, base+p, hdr, params, body, auth, timeout, hasBody)

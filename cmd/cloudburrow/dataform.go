@@ -212,7 +212,7 @@ func (s *dataformService) linkToken(ctx context.Context, link string) (string, e
 	if addr == "" {
 		return "", errors.New("Developer Connect is not served on this instance")
 	}
-	c, err := developerconnect.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := developerconnect.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		return "", err

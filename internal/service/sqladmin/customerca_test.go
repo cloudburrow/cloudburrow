@@ -20,6 +20,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/service/privateca"
 )
 
@@ -213,7 +214,7 @@ func TestSQLCustomerManagedCA(t *testing.T) {
 	defer srv.Stop(ctx)
 	connAddr := srv.conn.ln.Addr().String()
 	api := "http://" + srv.Addr() + "/"
-	svc, err := sqladmin.NewService(ctx, option.WithEndpoint(api), option.WithoutAuthentication())
+	svc, err := sqladmin.NewService(ctx, option.WithEndpoint(api), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

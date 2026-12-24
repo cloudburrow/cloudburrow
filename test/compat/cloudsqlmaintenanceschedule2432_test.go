@@ -67,7 +67,7 @@ func TestCloudSQLMaintenanceScheduleAndRestore2432(t *testing.T) {
 	g.must("sql", "instances", "patch", dst, "--project", project, "--maintenance-window-day=SUN", "--maintenance-window-hour=3", "--quiet")
 	behind := time.Now()
 	url := "http://" + h.Endpoint(EnvSQLAdmin) + "/cloudburrow/v1/projects/" + project + "/instances/" + dst + ":setMaintenanceVersion"
-	res, err := http.Post(url, "application/json", bytes.NewBufferString(`{"maintenanceVersion":"`+old+`"}`))
+	res, err := instanceHTTP.Post(url, "application/json", bytes.NewBufferString(`{"maintenanceVersion":"`+old+`"}`))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -109,7 +109,7 @@ func TestBigQueryPartitionLast(t *testing.T) {
 	}
 
 	// A nested selectedFields of a partition.
-	svc, err := bq.NewService(ctx, option.WithEndpoint(h.Endpoint(EnvBigQuery)), option.WithoutAuthentication())
+	svc, err := bq.NewService(ctx, option.WithEndpoint(h.Endpoint(EnvBigQuery)), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

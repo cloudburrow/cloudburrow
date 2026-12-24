@@ -38,7 +38,7 @@ func TestCloudBuildDependenciesAndPoolMachineTypesThroughThePages(t *testing.T) 
 	addr := strings.TrimPrefix(strings.TrimSpace(os.Getenv(envRun)), "http://")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	t.Cleanup(cancel)
-	c, err := cloudbuild.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := cloudbuild.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

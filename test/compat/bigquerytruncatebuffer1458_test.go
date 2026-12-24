@@ -161,7 +161,7 @@ func TestBigQueryPartitionTruncateKeepsStreamingBuffer(t *testing.T) {
 
 	// bq: `query --replace` and `cp -f` into today's partition of tbct.
 	endpoint := strings.TrimSuffix(h.Endpoint(EnvBigQuery), "/")
-	b := newBqSession(t, nil, "--api", endpoint, "--project_id", project, bqToken)
+	b := newBqSession(t, nil, "--api", endpoint, "--project_id", project, bqToken(t))
 	b.must("query", "--use_legacy_sql=false", "--replace", "--destination_table", d+".tbct$"+todayDec,
 		fmt.Sprintf("SELECT 70 AS n, DATE '%s' AS d", today))
 	want("bq query --replace of tbct$"+todayDec, "tbct", "1", "2", "60", "70")

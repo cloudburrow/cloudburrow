@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -35,7 +34,7 @@ func cloudQuotasClients(t *testing.T, h *Harness) (map[string]*cloudquotas.Clien
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := cloudquotas.NewRESTClient(h.Context(), option.WithEndpoint("http://"+ep), option.WithoutAuthentication(), option.WithHTTPClient(&http.Client{}))
+	r, err := cloudquotas.NewRESTClient(h.Context(), option.WithEndpoint("http://"+ep), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +42,7 @@ func cloudQuotasClients(t *testing.T, h *Harness) (map[string]*cloudquotas.Clien
 	if err != nil {
 		t.Fatal(err)
 	}
-	ar, err := cloudquotas.NewQuotaAdjusterSettingsManagerRESTClient(h.Context(), option.WithEndpoint("http://"+ep), option.WithoutAuthentication(), option.WithHTTPClient(&http.Client{}))
+	ar, err := cloudquotas.NewQuotaAdjusterSettingsManagerRESTClient(h.Context(), option.WithEndpoint("http://"+ep), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

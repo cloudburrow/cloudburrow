@@ -250,7 +250,7 @@ func TestGcloudSQLPointInTimeClone(t *testing.T) {
 // CloudBurrow extension: the log already kept is d older.
 func advanceSQLClock(t *testing.T, h *Harness, d time.Duration) {
 	t.Helper()
-	res, err := http.Post("http://"+h.Endpoint(EnvSQLAdmin)+"/cloudburrow/v1/clock:advance", "application/json",
+	res, err := instanceHTTP.Post("http://"+h.Endpoint(EnvSQLAdmin)+"/cloudburrow/v1/clock:advance", "application/json",
 		strings.NewReader(fmt.Sprintf(`{"duration":"%ds"}`, int64(d/time.Second))))
 	if err != nil {
 		t.Fatal(err)

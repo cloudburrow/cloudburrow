@@ -34,7 +34,7 @@ func cloudIdentity(t *testing.T, h *Harness, rm string) *ci.Service {
 	if rm == "" {
 		t.Skip("no Resource Manager endpoint")
 	}
-	svc, err := ci.NewService(h.Context(), option.WithEndpoint("http://"+strings.TrimPrefix(rm, "http://")+"/"), option.WithoutAuthentication())
+	svc, err := ci.NewService(h.Context(), option.WithEndpoint("http://"+strings.TrimPrefix(rm, "http://")+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

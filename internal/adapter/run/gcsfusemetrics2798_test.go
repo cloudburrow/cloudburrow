@@ -23,7 +23,7 @@ func TestGCSFusePodExportsMetricsToTheInstancesCloudMonitoring2798(t *testing.T)
 		"experimental-enable-otel-metrics=true", "experimental-enable-otel-logging"}
 	for _, opt := range opts {
 		g := &runpb.GCSVolumeSource{Bucket: "data", MountOptions: []string{opt}}
-		m, err := gcsFusePod("cloudburrow", "test", "http://s:1", "proj-metrics", g, relay)
+		m, err := gcsFusePod("cloudburrow", "test", "http://s:1", "proj-metrics", "", g, relay)
 		if err != nil {
 			t.Fatalf("%s: %v", opt, err)
 		}
@@ -38,12 +38,14 @@ func TestGCSFusePodExportsMetricsToTheInstancesCloudMonitoring2798(t *testing.T)
 				t.Errorf("%s: pod lacks %q:\n%s", opt, want, m)
 			}
 		}
-		m, err = gcsFusePod("cloudburrow", "test", "http://s:1", "proj-metrics", g, nil)
+		m, err = gcsFusePod("cloudburrow", "test", "http://s:1", "proj-metrics", "", g, nil)
 		if err != nil {
 			t.Fatalf("%s without the relay: %v", opt, err)
 		}
 		name, _, _ := strings.Cut(opt, "=")
-		for _, not := range []string{"--" + name, "GCE_METADATA_HOST", "hostAliases"} {
+		// The mounter still names the metadata server, for its token
+		// (#3413), but at 169.254.169.254, never a project's host.
+		for _, not := range []string{"--" + name, "cloudburrow-project-", "hostAliases"} {
 			if strings.Contains(m, not) {
 				t.Errorf("%s: the pod without the relay has %s:\n%s", opt, not, m)
 			}
@@ -62,7 +64,8 @@ func TestGCSFusePodExportsMetricsToTheInstancesCloudMonitoring2798(t *testing.T)
 	// A project the metadata host cannot name keeps the instance's
 	// metadata server.
 	g := &runpb.GCSVolumeSource{Bucket: "data", MountOptions: []string{"stackdriver-export-interval=10s"}}
-	if m, _ := gcsFusePod("cloudburrow", "test", "http://s:1", "", g, relay); strings.Contains(m, "GCE_METADATA_HOST") {
+	if m, _ := gcsFusePod("cloudburrow", "test", "http://s:1", "", "", g, relay); strings.Contains(m, "cloudburrow-project-") ||
+		!strings.Contains(m, "- name: GCE_METADATA_HOST\n          value: \"169.254.169.254\"\n") {
 		t.Errorf("a pod without a project names a project's metadata host:\n%s", m)
 	}
 }

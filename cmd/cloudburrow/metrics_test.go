@@ -22,6 +22,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/console"
 	"github.com/cloudburrow/cloudburrow/internal/lifecycle"
@@ -86,7 +87,7 @@ func TestCreateTaskCallsAreCounted(t *testing.T) {
 	t.Cleanup(func() { _ = srv.Stop(context.Background()) })
 	ctx := context.Background()
 	c, err := cloudtasks.NewClient(ctx, option.WithEndpoint(srv.Addr()), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), apiauthtest.GRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +110,7 @@ func TestCreateTaskCallsAreCounted(t *testing.T) {
 
 	h := httptest.NewServer(metricsHandler(reg))
 	defer h.Close()
-	resp, err := http.Get(h.URL)
+	resp, err := apiauthtest.Client().Get(h.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +165,7 @@ func TestMetricsAreServedOnTheControlPortOnly(t *testing.T) {
 
 	_, secretsAddr, _ := startObservedSecrets(t)
 	for addr, want := range map[string]int{control.Addr(): http.StatusOK, secretsAddr: http.StatusNotFound} {
-		resp, err := http.Get("http://" + addr + "/metrics")
+		resp, err := apiauthtest.Client().Get("http://" + addr + "/metrics")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -194,7 +195,7 @@ func TestMetricsStorageIsMeasured(t *testing.T) {
 	}
 	h := httptest.NewServer(srv)
 	defer h.Close()
-	resp, _ := http.Post(h.URL+"/storage/v1/b?project=p", "application/json", strings.NewReader(`{"name":"measured"}`))
+	resp, _ := apiauthtest.Client().Post(h.URL+"/storage/v1/b?project=p", "application/json", strings.NewReader(`{"name":"measured"}`))
 	resp.Body.Close()
 	var b strings.Builder
 	_ = reg.Write(&b)

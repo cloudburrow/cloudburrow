@@ -28,12 +28,12 @@ func workbenchClients(t *testing.T, h *Harness) (string, map[string]*notebooks.N
 	t.Helper()
 	addr := runShardEndpoint(h, envRunLocalAI, EnvPrediction)
 	ctx := h.Context()
-	g, err := notebooks.NewNotebookClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	g, err := notebooks.NewNotebookClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("notebooks.NewNotebookClient: %v", err)
 	}
-	r, err := notebooks.NewNotebookRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	r, err := notebooks.NewNotebookRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatalf("notebooks.NewNotebookRESTClient: %v", err)
 	}

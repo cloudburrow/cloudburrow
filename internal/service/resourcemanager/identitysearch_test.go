@@ -10,13 +10,15 @@ import (
 	admin "google.golang.org/api/admin/directory/v1"
 	ci "google.golang.org/api/cloudidentity/v1"
 	"google.golang.org/api/googleapi"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // signIn2103 signs a user in on a device, with reported attributes.
 func signIn2103(t *testing.T, url string, in map[string]any) *ci.GoogleAppsCloudidentityDevicesV1DeviceUser {
 	t.Helper()
 	b, _ := json.Marshal(in)
-	resp, err := http.Post(url+"/cloudburrow/v1/devices:signIn", "application/json", bytes.NewReader(b))
+	resp, err := apiauthtest.Client().Post(url+"/cloudburrow/v1/devices:signIn", "application/json", bytes.NewReader(b))
 	if err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("sign in: %v %v", resp, err)
 	}

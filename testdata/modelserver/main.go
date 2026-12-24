@@ -22,6 +22,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 )
 
 type model struct {
@@ -119,7 +120,18 @@ func load(uri string) (model, error) {
 		host = "http://" + host
 	}
 	obj := strings.TrimSuffix(dir, "/") + "/model.json"
-	resp, err := http.Get(host + "/storage/v1/b/" + url.PathEscape(bucket) + "/o/" + url.PathEscape(obj) + "?alt=media")
+	// The pod's token from its metadata server, as the serving container
+	// of a Vertex AI endpoint presents: every call needs one (#3413).
+	tok, err := metadataToken()
+	if err != nil {
+		return model{}, err
+	}
+	req, err := http.NewRequest(http.MethodGet, host+"/storage/v1/b/"+url.PathEscape(bucket)+"/o/"+url.PathEscape(obj)+"?alt=media", nil)
+	if err != nil {
+		return model{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return model{}, err
 	}
@@ -130,6 +142,29 @@ func load(uri string) (model, error) {
 	}
 	var m model
 	return m, json.Unmarshal(b, &m)
+}
+
+// metadataToken is the access token the pod's metadata server
+// (GCE_METADATA_HOST, else 169.254.169.254) mints for its account.
+func metadataToken() (string, error) {
+	req, err := http.NewRequest(http.MethodGet, "http://"+envOr("GCE_METADATA_HOST", "169.254.169.254")+
+		"/computeMetadata/v1/instance/service-accounts/default/token", nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Metadata-Flavor", "Google")
+	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
+	if err != nil {
+		return "", fmt.Errorf("the metadata server's token: %w", err)
+	}
+	defer resp.Body.Close()
+	var body struct {
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil || resp.StatusCode != http.StatusOK || body.AccessToken == "" {
+		return "", fmt.Errorf("the metadata server's token: status %d, %v", resp.StatusCode, err)
+	}
+	return body.AccessToken, nil
 }
 
 func envOr(k, d string) string {

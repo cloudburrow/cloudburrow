@@ -55,7 +55,7 @@ func writeTables(t *testing.T, h *Harness) (*bigquery.Client, string, [2]*bigque
 }
 
 func storageWriteOptions(h *Harness) []option.ClientOption {
-	return []option.ClientOption{option.WithEndpoint(h.Endpoint(EnvBigQueryStorage)), option.WithoutAuthentication(),
+	return []option.ClientOption{option.WithEndpoint(h.Endpoint(EnvBigQueryStorage)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 }
 

@@ -31,7 +31,7 @@ func rmOptions(h *Harness) []option.ClientOption {
 // rmOptionsAt is rmOptions at endpoint, for a test outside the Resource
 // Manager suite that reads it under its own shard's variable.
 func rmOptionsAt(endpoint string) []option.ClientOption {
-	return []option.ClientOption{option.WithEndpoint(endpoint), option.WithoutAuthentication(),
+	return []option.ClientOption{option.WithEndpoint(endpoint), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 }
 
