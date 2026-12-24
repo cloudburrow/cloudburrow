@@ -41,7 +41,7 @@ func TestTerraformSetsRun(t *testing.T) {
 
 func TestEnvTerraformExportsRun(t *testing.T) {
 	var out bytes.Buffer
-	writeTerraformEnv(&out, formatsConfig(t, "run"))
+	writeTerraformEnv(&out, formatsConfig(t, "run"), nil)
 	if !strings.Contains(out.String(), `GOOGLE_CLOUD_RUN_V2_CUSTOM_ENDPOINT="http://127.0.0.1:9004/v2/"`) {
 		t.Errorf("GOOGLE_CLOUD_RUN_V2_CUSTOM_ENDPOINT is not the local endpoint:\n%s", out.String())
 	}

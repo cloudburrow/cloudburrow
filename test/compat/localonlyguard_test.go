@@ -95,7 +95,7 @@ func TestGcloudRefusesAnUnservedAPILocally(t *testing.T) {
 // dns.googleapis.com (the test used Workflows until #1986 served it). gcloud
 // runs in the tools container, whose network fails the test on any request
 // bound off the machine. gcloud presents the credential `env` names (the
-// instance's fixture as auth/credential_file_override), as every call needs
+// authorized_user CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE names), as every call needs
 // one (#3413): with no account it would stop before sending anything ("You
 // do not currently have an active account selected"), which would prove
 // nothing.

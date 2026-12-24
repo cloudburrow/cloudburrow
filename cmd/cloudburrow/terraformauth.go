@@ -17,16 +17,17 @@ import (
 
 // How `cloudburrow terraform` signs the provider in.
 //
-// Without IAM enforcement every call is served, and the provider presents
-// terraformAccessToken. Under --iam-enforcement=on a served API answers a
-// bearer token this instance did not mint with 401 UNAUTHENTICATED, as
-// Google does, so "owner" cannot be sent: the provider signs in as a
-// principal, with the credentials the user names, the way hashicorp/google
-// reads them, in its order:
+// Every API this instance serves answers a call without a credential the
+// instance issued with Google's 401 (#3413), whatever --iam-enforcement
+// says, so the provider always signs in as a principal: with the
+// credentials the user names, the way hashicorp/google reads them, in its
+// order:
 //
 //  1. GOOGLE_OAUTH_ACCESS_TOKEN: an access token, sent as access_token
 //     (one this instance minted, such as gcloud auth print-access-token
-//     with the local configuration).
+//     with the local configuration). The literal "owner", which `env
+//     --format terraform` exported before #3413, is no credential: it is
+//     ignored, as though unset (staleOwnerToken).
 //  2. GOOGLE_CREDENTIALS, GOOGLE_CLOUD_KEYFILE_JSON, GCLOUD_KEYFILE_JSON,
 //     then GOOGLE_APPLICATION_CREDENTIALS: a service account key file (a
 //     path or its JSON), sent as credentials. The provider signs a JWT with
@@ -36,6 +37,13 @@ import (
 //     endpoint, as every key the IAM API here creates has.
 //  3. None: the instance's own credentials fixture (the account `env`
 //     exports), which holds every permission, as the project's owner.
+//
+// A key file rather than a fixed token is what the wrapper writes by
+// default: the provider re-exchanges it as its token nears expiry, so an
+// apply longer than a token's life keeps working, and the generated
+// provider block holds only the file's path (the key stays in the
+// instance's directory, mode 0600). Terraform keeps no provider
+// configuration in its state.
 //
 // A file that would have the provider reach Google is refused before
 // Terraform runs: a key whose token_uri is another host, an authorized_user
@@ -51,8 +59,36 @@ type terraformAuth struct {
 	credentials string
 }
 
-// terraformOwnerAuth is the provider's sign-in without enforcement.
-var terraformOwnerAuth = terraformAuth{accessToken: terraformAccessToken}
+// legacyOwnerToken is the bearer `env --format terraform` exported, and the
+// wrapper sent, before #3413. No API here accepts it.
+const legacyOwnerToken = "owner"
+
+// staleOwnerToken reports whether getenv's GOOGLE_OAUTH_ACCESS_TOKEN is
+// legacyOwnerToken, left in a shell by an earlier `env --format terraform`.
+func staleOwnerToken(getenv func(string) string) bool {
+	return strings.TrimSpace(getenv("GOOGLE_OAUTH_ACCESS_TOKEN")) == legacyOwnerToken
+}
+
+// terraformFixturePath is the provider's sign-in as the instance's own
+// credentials fixture, by the path `env` and terraformFixtureAuth write it
+// to, without writing it: for rendering a block.
+func terraformFixturePath(cfg config.Config) terraformAuth {
+	return terraformAuth{credentials: filepath.Join(cfg.InstanceDir(), metadata.CredentialsFileName)}
+}
+
+// terraformFixtureAuth is the provider's sign-in as the instance's own
+// credentials fixture, written (mode 0600) if it is not yet.
+func terraformFixtureAuth(cfg config.Config) (terraformAuth, error) {
+	creds, err := metadata.LoadOrCreate(cfg.InstanceDir(), cfg.DefaultProject(), tokenURI(cfg))
+	if err != nil {
+		return terraformAuth{}, err
+	}
+	path, err := creds.WriteADC(cfg.InstanceDir())
+	if err != nil {
+		return terraformAuth{}, err
+	}
+	return terraformAuth{credentials: path}, nil
+}
 
 // terraformCredentialVars are the provider's credentials variables, in its
 // order of precedence.
@@ -61,9 +97,8 @@ var terraformCredentialVars = []string{"GOOGLE_CREDENTIALS", "GOOGLE_CLOUD_KEYFI
 // impersonationArg finds impersonate_service_account set in a module.
 var impersonationArg = regexp.MustCompile(`(?m)^\s*impersonate_service_account\s*=`)
 
-// terraformEnforcedAuth is the provider's sign-in on an instance enforcing
-// IAM, from getenv and the module in dir, and a cleanup that removes any
-// file it wrote.
+// terraformEnforcedAuth is the provider's sign-in, from getenv and the
+// module in dir, and a cleanup that removes any file it wrote.
 func terraformEnforcedAuth(cfg config.Config, dir string, getenv func(string) string) (terraformAuth, func(), error) {
 	none := func() {}
 	if getenv("GOOGLE_IMPERSONATE_SERVICE_ACCOUNT") != "" || moduleImpersonates(dir) {
@@ -71,7 +106,7 @@ func terraformEnforcedAuth(cfg config.Config, dir string, getenv func(string) st
 			"iamcredentials.googleapis.com, which no endpoint argument points here; sign in as the service account " +
 			"with a key file (GOOGLE_CREDENTIALS) or an access token (GOOGLE_OAUTH_ACCESS_TOKEN) instead")
 	}
-	if tok := strings.TrimSpace(getenv("GOOGLE_OAUTH_ACCESS_TOKEN")); tok != "" {
+	if tok := strings.TrimSpace(getenv("GOOGLE_OAUTH_ACCESS_TOKEN")); tok != "" && tok != legacyOwnerToken {
 		return terraformAuth{accessToken: tok}, none, nil
 	}
 	for _, v := range terraformCredentialVars {
@@ -115,102 +150,8 @@ func terraformEnforcedAuth(cfg config.Config, dir string, getenv func(string) st
 		return terraformAuth{credentials: path}, cleanup, nil
 	}
 	// The instance's own fixture, as `env` writes it.
-	creds, err := metadata.LoadOrCreate(cfg.InstanceDir(), cfg.DefaultProject(), tokenURI(cfg))
-	if err != nil {
-		return terraformAuth{}, none, err
-	}
-	path, err := creds.WriteADC(cfg.InstanceDir())
-	if err != nil {
-		return terraformAuth{}, none, err
-	}
-	return terraformAuth{credentials: path}, none, nil
-}
-
-// iamCredentialsData finds a data source that calls the IAM Credentials
-// API with the provider's own token (#1578): generateAccessToken,
-// generateIdToken given target_service_account, and signJwt. That API
-// authenticates the caller whatever --iam-enforcement says, as Google's
-// does (internal/metadata/serviceaccounts.go), so "owner" gets 401.
-var iamCredentialsData = regexp.MustCompile(`(?m)^\s*data\s+"google_service_account_(access_token|id_token|jwt)"`)
-
-// moduleCallsIAMCredentials reports whether a .tf file in dir declares one
-// of iamCredentialsData's data sources: the provider then signs in as a
-// principal (terraformEnforcedAuth), the instance's owner by default,
-// though the instance does not enforce IAM.
-func moduleCallsIAMCredentials(dir string) bool {
-	files, _ := filepath.Glob(filepath.Join(dir, "*.tf"))
-	for _, f := range files {
-		if strings.HasPrefix(filepath.Base(f), "cloudburrow_providers") {
-			continue
-		}
-		if b, err := os.ReadFile(f); err == nil && iamCredentialsData.Match(b) {
-			return true
-		}
-	}
-	return false
-}
-
-// payloadReaders are the resources and data sources whose reads return a
-// secret's payload (#3385): a secret version, which the provider reads back
-// with AccessSecretVersion, global or regional, the version access data
-// sources, and a rendered Parameter Manager version, which carries the
-// payloads of the secrets it references. With them are the resources whose
-// create or read answers other credential material, which needs a
-// credential this instance issued too (#3386): a service account key
-// (privateKeyData), an API key (getKeyString), an HMAC key (secret), a
-// Cloud SQL client certificate (its private key), a Memorystore for Redis
-// instance (getAuthString, when AUTH is on), a GKE cluster (its client
-// certificate's key, when one is issued) and a Firestore user's
-// credentials (its generated password).
-var payloadReaders = regexp.MustCompile(`(?m)^\s*(resource|data)\s+"google_(secret_manager_(regional_)?secret_version(_access)?|parameter_manager_(regional_)?parameter_version_render|` +
-	`service_account_key|apikeys_key|storage_hmac_key|sql_ssl_cert|redis_instance|container_cluster|firestore_user_creds)"`)
-
-// secretReferences are the arguments by which a resource has the instance
-// read a secret for it, which needs a credential this instance issued too
-// (#3393): a Cloud Run service's, job's or worker pool's secret_key_ref or
-// secret volume, a Cloud Function's secret_environment_variables or
-// secret_volumes, a build trigger's available_secrets, secret_env or
-// webhook secret, a Dataform repository's token, SSH key or .npmrc
-// variables, a Datastream profile's secret_manager_stored_password, a
-// Managed Kafka Connect cluster's secret_paths, a Cloud Build connection's
-// token versions, and a workflow source calling Secret Manager.
-var secretReferences = regexp.MustCompile(`(?m)^\s*(secret_key_ref|secret_environment_variables|secret_volumes|available_secrets|secret_env|` +
-	`[a-z_]*_secret_version(_name)?|secret_manager_stored_password|secret_paths)\s*[={]|(?m)^\s*secret\s*[={]|secretmanager\.`)
-
-// moduleReadsPayloads reports whether a .tf file in dir, or in a module
-// under it (a local module's directory, or one `init` fetched into
-// .terraform/modules), declares one of payloadReaders, or has the
-// instance read a secret (secretReferences): Secret Manager
-// serves a payload only to a credential this instance issued (#3385), so the
-// provider then signs in as a principal (terraformEnforcedAuth), the
-// instance's owner by default, though the instance does not enforce IAM.
-func moduleReadsPayloads(dir string) bool {
-	found := false
-	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			// An unreadable directory is skipped; a file error skips the
-			// file.
-			if d != nil && d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if d.IsDir() {
-			if path != dir && (d.Name() == "providers" && filepath.Base(filepath.Dir(path)) == ".terraform") {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !strings.HasSuffix(path, ".tf") || strings.HasPrefix(d.Name(), "cloudburrow_providers") {
-			return nil
-		}
-		if b, err := os.ReadFile(path); err == nil && (payloadReaders.Match(b) || secretReferences.Match(b)) {
-			found = true
-			return filepath.SkipAll
-		}
-		return nil
-	})
-	return found
+	a, err := terraformFixtureAuth(cfg)
+	return a, none, err
 }
 
 // moduleImpersonates reports whether a .tf file in dir sets
@@ -240,7 +181,7 @@ func checkLocalKeyFile(cfg config.Config, body []byte) error {
 		return fmt.Errorf("is not a credentials file: %v", err)
 	}
 	if f.Type != "service_account" {
-		return fmt.Errorf("is a %q credentials file; under IAM enforcement the provider signs in here with a "+
+		return fmt.Errorf("is a %q credentials file; the provider signs in here with a "+
 			"service account key this instance issued, or GOOGLE_OAUTH_ACCESS_TOKEN", f.Type)
 	}
 	u, err := url.Parse(f.TokenURI)

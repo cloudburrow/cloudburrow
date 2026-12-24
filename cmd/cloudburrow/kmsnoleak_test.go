@@ -25,6 +25,7 @@ import (
 	"google.golang.org/protobuf/types/known/wrapperspb"
 
 	"github.com/cloudburrow/cloudburrow/internal/admin"
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/metrics"
 	"github.com/cloudburrow/cloudburrow/internal/store"
@@ -76,12 +77,12 @@ func TestKMSNeverEchoesPlaintextAADOrCiphertext(t *testing.T) {
 	}
 	defer svc.Stop(ctx)
 	g, err := kmsapi.NewKeyManagementClient(ctx, option.WithEndpoint(svc.Addr()), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), apiauthtest.GRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer g.Close()
-	rc, err := kmsapi.NewKeyManagementRESTClient(ctx, option.WithEndpoint("http://"+svc.Addr()), option.WithoutAuthentication())
+	rc, err := kmsapi.NewKeyManagementRESTClient(ctx, option.WithEndpoint("http://"+svc.Addr()), option.WithHTTPClient(apiauthtest.Client()))
 	if err != nil {
 		t.Fatal(err)
 	}

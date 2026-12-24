@@ -274,7 +274,7 @@ func (p *WorkerPoolsServer) CreateWorkerPool(ctx context.Context, req *runpb.Cre
 	}
 	release := s.holdVolumes(spec.GetTemplate().GetVolumes())
 	defer release()
-	if err := s.ensureGCSFuse(ctx, projectOf(w.name), spec.GetTemplate().GetVolumes()); err != nil {
+	if err := s.ensureGCSFuse(ctx, projectOf(w.name), spec.GetTemplate().GetServiceAccount(), spec.GetTemplate().GetVolumes()); err != nil {
 		return nil, err
 	}
 	if err := s.loadLocalImages(ctx, w.name, spec.GetTemplate().GetContainers()); err != nil {
@@ -430,7 +430,7 @@ func (p *WorkerPoolsServer) UpdateWorkerPool(ctx context.Context, req *runpb.Upd
 	}
 	release := s.holdVolumes(spec.GetTemplate().GetVolumes())
 	defer release()
-	if err := s.ensureGCSFuse(ctx, projectOf(w.name), spec.GetTemplate().GetVolumes()); err != nil {
+	if err := s.ensureGCSFuse(ctx, projectOf(w.name), spec.GetTemplate().GetServiceAccount(), spec.GetTemplate().GetVolumes()); err != nil {
 		return nil, err
 	}
 	if err := s.loadLocalImages(ctx, w.name, spec.GetTemplate().GetContainers()); err != nil {

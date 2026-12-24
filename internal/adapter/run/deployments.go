@@ -244,7 +244,7 @@ spec:
 	}
 	// Cloud Run's 10 s from SIGTERM to SIGKILL (instanceshutdown.go).
 	fmt.Fprintf(&b, "    spec:\n      terminationGracePeriodSeconds: %d\n", shutdownGrace)
-	o := containerRender{project: projectOf(w.name), secrets: s.secrets, batch: true,
+	o := containerRender{project: projectOf(w.name), serviceAccount: p.serviceAccount, secrets: s.secrets, batch: true,
 		injected: s.injectedFor(projectOf(w.name), p.serviceAccount), volumes: p.volumes}
 	if len(cloudSQLVolumes(p.volumes)) > 0 {
 		// A service's and a job's are served (#1346); no proxy is rendered

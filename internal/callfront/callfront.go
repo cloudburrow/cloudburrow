@@ -496,7 +496,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			// Its documents calls go through this front's own port, so
 			// they are logged, gated and exported as every other call.
 			_, port, _ := net.SplitHostPort(*listen)
-			ms := fa.NewMongoServer(net.JoinHostPort("127.0.0.1", port), logger.Printf)
+			ms := fa.NewMongoServer(net.JoinHostPort("127.0.0.1", port), logger.Printf, apiauth.PodDial())
 			go func() {
 				if err := ms.Serve(ctx, ml); err != nil {
 					logger.Printf("firestore mongodb: %v", err)
@@ -549,6 +549,11 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// Both ports carry the intercepts: Spanner's REST port is the
 		// same API as its gRPC one.
 		var h http.Handler = HandlerWith(p[1], ring, logger.Printf, icpt)
+		if *service == "firestore" || *service == "datastore" {
+			// The emulator reads a bearer token as a JWT (#3413): a
+			// caller's, verified at the port, is sent as its owner.
+			h = firestoreadmin.EmulatorAuth(h)
+		}
 		if docs != nil {
 			h = docs.Wrap(h)
 		}

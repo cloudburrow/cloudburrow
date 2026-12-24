@@ -194,7 +194,7 @@ func dialConsoleBigtable(endpoint string) (*grpc.ClientConn, error) {
 		return nil, fmt.Errorf("bigtable: no endpoint")
 	}
 	return grpc.NewClient("passthrough:///"+endpoint,
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithTransportCredentials(insecure.NewCredentials()), ownerDial(),
 		grpc.WithDefaultCallOptions(grpc.MaxCallSendMsgSize(1<<28), grpc.MaxCallRecvMsgSize(1<<28)))
 }
 

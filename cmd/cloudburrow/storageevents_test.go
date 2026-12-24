@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/admin"
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	gcsbuiltin "github.com/cloudburrow/cloudburrow/internal/service/storage"
 )
 
@@ -36,7 +37,7 @@ func send(t *testing.T, method, url, body string, hdr map[string]string) (*http.
 	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := apiauthtest.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

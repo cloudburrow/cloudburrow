@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc"
 
 	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/console"
 )
 
@@ -115,7 +116,7 @@ func TestConsoleSourceManagerRound3(t *testing.T) {
 	work := t.TempDir()
 	git := func(args ...string) {
 		t.Helper()
-		out, err := exec.Command("git", append([]string{"-C", work, "-c", "user.name=Ada", "-c", "user.email=ada@example.com"}, args...)...).CombinedOutput()
+		out, err := exec.Command("git", append([]string{"-C", work, "-c", "http.extraHeader=Authorization: " + apiauthtest.Bearer(), "-c", "user.name=Ada", "-c", "user.email=ada@example.com"}, args...)...).CombinedOutput()
 		if err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}

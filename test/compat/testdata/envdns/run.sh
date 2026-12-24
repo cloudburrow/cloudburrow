@@ -54,13 +54,14 @@ for client in "$@"; do
       export CLOUDSDK_CONFIG=$(mktemp -d)
       CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true g pubsub-topics "$gcloud" pubsub topics list
       ;;
-    # The service-account fixture as gcloud's credential
-    # (auth/credential_file_override) in place of the authorized_user `env`
-    # names: with credentials on, as every API call needs (#3413), gcloud's
-    # own google-auth starts the Regional Access Boundary lookup (#1981,
-    # #2040), the test's known lookup.
+    # gcloud's credential (auth/credential_file_override) as `env` names
+    # it (#3413), in a fresh configuration: an authorized_user refreshed at
+    # the instance's token endpoint, never the service-account fixture,
+    # whose Regional Access Boundary google-auth would look up at
+    # iamcredentials.googleapis.com (#1981, #2040).
     gcloud-fixture)
-      export CLOUDSDK_CONFIG=$(mktemp -d) CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=$GOOGLE_APPLICATION_CREDENTIALS
+      [ -n "${CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE:-}" ] || { echo "FAIL setup: env named no gcloud credential"; exit 1; }
+      export CLOUDSDK_CONFIG=$(mktemp -d)
       g storage-ls "$gcloud" storage ls
       ;;
     # Under gcloud-setup's configuration alone (EGRESS_GCLOUD_CONFIG, as

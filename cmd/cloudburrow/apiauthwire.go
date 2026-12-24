@@ -179,3 +179,15 @@ func frontQuery(r *http.Request) bool {
 	}
 	return faultgate.IsPath(r.URL.Path)
 }
+
+// runnerAuth checks the credential on a runner the CLI hosts for the
+// BigQuery front (the ONNX runner, the TensorFlow converter, the Spark
+// runner, the TimesFM broker; #3413). They are CloudBurrow's own APIs, not
+// Google's, but a pod reaches them through cloudburrow-host and they run
+// work, so they take only a credential the instance issued: the front's
+// pod token, the host's owner token. open names a readiness path served
+// without one (nil: none). A refusal is Google's 401 for BigQuery, the API
+// they serve.
+func runnerAuth(h http.Handler, open func(*http.Request) bool) http.Handler {
+	return apiauth.Wrap(h, apiauth.Options{Service: "bigquery.googleapis.com", Open: open})
+}

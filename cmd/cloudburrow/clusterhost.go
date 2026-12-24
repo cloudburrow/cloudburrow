@@ -25,6 +25,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/images"
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
 	"github.com/cloudburrow/cloudburrow/internal/portrange"
+	"github.com/cloudburrow/cloudburrow/internal/registry"
 	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
 )
 
@@ -568,9 +569,16 @@ ports:
 // registryMirrorHosts is the containerd hosts.toml that sends a pull from
 // one {region}-docker.pkg.dev to this instance's registry at addr: as its
 // server, so a failed pull never falls back to Google, and as a mirror, so
-// containerd names the registry it was asked for in the ns parameter.
+// containerd names the registry it was asked for in the ns parameter. Its
+// header gives every pull the node pull key (registry.NodePullHeader), the
+// credential that makes it the cluster's own pull (#3413): a request
+// without it is anonymous.
 func registryMirrorHosts(addr string) string {
-	return fmt.Sprintf("server = \"http://%s\"\n\n[host.\"http://%s\"]\n  capabilities = [\"pull\", \"resolve\"]\n", addr, addr)
+	s := fmt.Sprintf("server = \"http://%s\"\n\n[host.\"http://%s\"]\n  capabilities = [\"pull\", \"resolve\"]\n", addr, addr)
+	if key := registry.NodePullKey(); key != "" {
+		s += fmt.Sprintf("  [host.\"http://%s\".header]\n    %s = [%q]\n", addr, registry.NodePullHeader, key)
+	}
+	return s
 }
 
 // registryMirror writes registryMirrorHosts into every node's

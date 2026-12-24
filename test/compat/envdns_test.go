@@ -276,15 +276,14 @@ func TestEnvResolvesNoGoogleName(t *testing.T) {
 		{client: "python", withEnv: true, want: []string{"python adc", "python metadata"}},
 		{client: "node", withEnv: true, want: []string{"node adc", "node metadata"}},
 		{client: "java", withEnv: true, want: []string{"java adc", "java metadata"}},
-		// The service-account fixture as gcloud's credential, in place of
-		// the authorized_user `env` and gcloud-setup name (#2303, #3385,
-		// #3413), which has no boundary: gcloud's bundled google-auth
-		// looks up the account's Regional Access Boundary at
-		// iamcredentials.googleapis.com, a host no property moves (#2040).
-		// Credentials are on, as every call needs one (#3413), so that
-		// lookup is the known one here.
-		{client: "gcloud-fixture", withEnv: true, want: []string{"gcloud storage-ls"},
-			known: "iamcredentials.googleapis.com", issue: "#2040"},
+		// gcloud's credential as `env` names it
+		// (CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE, #3413): an
+		// authorized_user refreshed at the instance's token endpoint, as
+		// gcloud-setup's configuration loads (#2303, #3385). It has no
+		// Regional Access Boundary, so gcloud's bundled google-auth looks
+		// nothing up at iamcredentials.googleapis.com (#2040), as a
+		// service account's credential would.
+		{client: "gcloud-fixture", withEnv: true, want: []string{"gcloud storage-ls"}},
 		// gtoken's hard-coded token URL: a program's own getAccessToken()
 		// for a service-account key. No variable, fixture field or
 		// universe moves it (#2040); another fixture type would lose the

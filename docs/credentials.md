@@ -840,26 +840,34 @@ why `cloudburrow env` exports both sets rather than choosing one.
 
 No Python client reads an emulator variable for Cloud Tasks or Secret Manager. Setting
 `client_options={"api_endpoint": ...}` is **not enough**: the client still builds a TLS channel,
-and CloudBurrow's gRPC ports are plaintext. Pass a transport built on an insecure channel to
+and CloudBurrow's gRPC ports are plaintext. Pass a transport built on a plaintext channel to
 `CLOUDBURROW_TASKS_ENDPOINT` or `CLOUDBURROW_SECRETMANAGER_ENDPOINT`, which `cloudburrow env`
-exports:
+exports. Every call needs a credential the instance issued (#3413), so the channel carries the
+token application default credentials give (`google.auth.default()`, the fixture, refreshed at
+its `token_uri`, the instance's token endpoint; the metadata server mints none to a program on
+your machine, #3388) as call credentials. `grpc.local_channel_credentials()` is gRPC's plaintext
+transport for a loopback address that may carry them; `grpc.insecure_channel` may not:
 
 ```python
 import os, grpc
+import google.auth, google.auth.transport.grpc, google.auth.transport.requests
 from google.cloud import tasks_v2
 from google.cloud.tasks_v2.services.cloud_tasks.transports import CloudTasksGrpcTransport
 
-channel = grpc.insecure_channel(os.environ["CLOUDBURROW_TASKS_ENDPOINT"])
+creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+plugin = google.auth.transport.grpc.AuthMetadataPlugin(creds, google.auth.transport.requests.Request())
+channel = grpc.secure_channel(os.environ["CLOUDBURROW_TASKS_ENDPOINT"], grpc.composite_channel_credentials(
+    grpc.local_channel_credentials(), grpc.metadata_call_credentials(plugin)))
 client = tasks_v2.CloudTasksClient(transport=CloudTasksGrpcTransport(channel=channel))
 ```
 
 Secret Manager is the same, with `SecretManagerServiceGrpcTransport` from
-`google.cloud.secretmanager_v1.services.secret_manager_service.transports`. The transport carries
-the channel, so no credentials are sent; reading a payload needs one (#3385), so
-`access_secret_version` passes `metadata=[("authorization", f"Bearer {token}")]` with the token
-application default credentials give (`google.auth.default()`, the fixture; the metadata server
-mints none to a program on your machine, #3388). The complete examples in
-[examples/python.md](examples/python.md) are run by the Python suite.
+`google.cloud.secretmanager_v1.services.secret_manager_service.transports`; a payload needed the
+credential first (#3385), now every call does. The clients that read an emulator variable
+(Pub/Sub, Firestore, Datastore, Bigtable, Spanner) dial a plaintext channel with no credential
+(Firestore's `Bearer owner` is none), so give them such a channel, or, for Cloud Storage, pass
+`credentials=creds`. The complete examples in [examples/python.md](examples/python.md) are run by
+the Python suite.
 
 ## Cloud Run v2 from code
 
@@ -886,13 +894,26 @@ Each Node client finds the instance its own way, and only two of them read the v
 default credentials resolve to the fixture rather than to your own login; the suite's guard
 (`test/compat-node/guard.mjs`) refuses to run unless they do.
 
-| Service | What the client needs | Credentials it sends |
+Every call needs a credential the instance issued (#3413). google-auth-library's service account
+client ignores the fixture's `token_uri` and would exchange at `oauth2.googleapis.com`, so send
+what it gives without a token endpoint: a self-signed JWT of the fixture's account for the API's
+audience, which Google's APIs, and the instance, accept in place of an access token:
+
+```js
+import { GoogleAuth } from 'google-auth-library';
+
+const adc = await new GoogleAuth().getClient();
+const headers = await adc.getRequestHeaders('https://cloudtasks.googleapis.com/');
+const authorization = typeof headers.get === 'function' ? headers.get('authorization') : headers.Authorization;
+```
+
+| Service | What the client needs | How it sends the credential |
 |---|---|---|
-| Pub/Sub | `PUBSUB_EMULATOR_HOST`, read by the client | none: a plaintext channel |
-| Firestore | `FIRESTORE_EMULATOR_HOST`, read by the client | the emulator's `Bearer owner` token |
-| Cloud Storage | `apiEndpoint` set to the value of `STORAGE_EMULATOR_HOST`, **with the variable unset** | none: `authClient: new PassThroughClient()` (`@google-cloud/storage` 9 authenticates a custom endpoint too) |
-| Cloud Tasks | `apiEndpoint` and `port` from `CLOUDBURROW_TASKS_ENDPOINT`, and `sslCreds: grpc.credentials.createInsecure()` | none: a plaintext channel |
-| Secret Manager | the same, from `CLOUDBURROW_SECRETMANAGER_ENDPOINT` | none on the channel; `accessSecretVersion` sends application default credentials' bearer (the fixture's self-signed JWT) as `otherArgs.headers.authorization` (#3385, [examples/node.md](examples/node.md)) |
+| Pub/Sub | `PUBSUB_EMULATOR_HOST`, read by the client | the `grpc.callInvocationTransformer` option below: the client's own channel is plaintext and carries none |
+| Firestore | `FIRESTORE_EMULATOR_HOST`, read by the client | `customHeaders: { Authorization: authorization }`, which takes precedence over the emulator's `Bearer owner`, which is no credential |
+| Cloud Storage | `apiEndpoint` set to the value of `STORAGE_EMULATOR_HOST`, **with the variable unset** | `authClient`: an `OAuth2Client` holding the JWT (`@google-cloud/storage` 9 authenticates a custom endpoint too) |
+| Cloud Tasks | `apiEndpoint` and `port` from `CLOUDBURROW_TASKS_ENDPOINT`, and `sslCreds: grpc.credentials.createInsecure()` | the `grpc.callInvocationTransformer` option below |
+| Secret Manager | the same, from `CLOUDBURROW_SECRETMANAGER_ENDPOINT` | the same ([examples/node.md](examples/node.md)) |
 
 **`@google-cloud/storage` cannot use `STORAGE_EMULATOR_HOST` as exported** (found in #589). It
 uses the variable verbatim as the JSON API's base URL, so `POST /b` reaches the XML API and gets
@@ -902,24 +923,28 @@ client's own source advises, and take it out of the environment, where the clien
 read it. Since `@google-cloud/storage` 9 the client authenticates every request, custom endpoint
 or not, and ignores `useAuthWithCustomEndpoint`
 ([googleapis/google-cloud-node#9873](https://github.com/googleapis/google-cloud-node/issues/9873)):
-with application default credentials it would fetch a token from `oauth2.googleapis.com`. Give it
-google-auth-library's `PassThroughClient`, which sends none:
+with application default credentials as they are it would fetch a token from
+`oauth2.googleapis.com`. Give it an `OAuth2Client` holding the JWT, which it sends as is:
 
 ```js
 import { Storage } from '@google-cloud/storage';
-import { PassThroughClient } from 'google-auth-library';
+import { GoogleAuth, OAuth2Client } from 'google-auth-library';
+
+const adc = await new GoogleAuth().getClient();
+const headers = await adc.getRequestHeaders('https://storage.googleapis.com/');
+const authorization = typeof headers.get === 'function' ? headers.get('authorization') : headers.Authorization;
+const authClient = new OAuth2Client();
+authClient.setCredentials({ access_token: authorization.slice('Bearer '.length) });
 
 const apiEndpoint = process.env.STORAGE_EMULATOR_HOST;
 delete process.env.STORAGE_EMULATOR_HOST;
-const storage = new Storage({
-  apiEndpoint,
-  projectId: process.env.GOOGLE_CLOUD_PROJECT,
-  authClient: new PassThroughClient(),
-});
+const storage = new Storage({ apiEndpoint, projectId: process.env.GOOGLE_CLOUD_PROJECT, authClient });
 ```
 
 Setting `apiEndpoint` alone is not enough for Cloud Tasks and Secret Manager: the client still
-builds a TLS channel, and CloudBurrow's gRPC ports are plaintext.
+builds a TLS channel, and CloudBurrow's gRPC ports are plaintext. gRPC refuses call credentials
+on a plaintext channel, so set the credential as each call's `authorization` metadata through
+`@grpc/grpc-js`'s `callInvocationTransformer`, which `google-gax` passes to the channel:
 
 ```js
 import { CloudTasksClient } from '@google-cloud/tasks';
@@ -930,6 +955,10 @@ const client = new CloudTasksClient({
   apiEndpoint: endpoint.hostname,
   port: Number(endpoint.port),
   sslCreds: grpc.credentials.createInsecure(),
+  'grpc.callInvocationTransformer': (call) => {
+    if (call.metadata.get('authorization').length === 0) call.metadata.set('authorization', authorization);
+    return call;
+  },
 });
 ```
 

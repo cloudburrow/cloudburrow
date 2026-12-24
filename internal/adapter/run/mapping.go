@@ -259,7 +259,7 @@ metadata:
 	if t := tmpl.GetTimeout(); t != nil && t.GetSeconds() > 0 {
 		fmt.Fprintf(&b, "      timeoutSeconds: %d\n", t.GetSeconds())
 	}
-	o := containerRender{project: projectOf(svc.GetName()), secrets: secrets, injected: injected, volumes: tmpl.GetVolumes(),
+	o := containerRender{project: projectOf(svc.GetName()), serviceAccount: tmpl.GetServiceAccount(), secrets: secrets, injected: injected, volumes: tmpl.GetVolumes(),
 		cloudSQL: sql}
 	if err := renderVolumes(&b, tmpl.GetVolumes(), o); err != nil {
 		return "", err
@@ -275,7 +275,7 @@ metadata:
 	renderTraffic(&b, svc.GetTraffic(), func(rev string) string { return kRevisionName(svc.GetName(), kname, rev) })
 	// The claims its NFS (#1448) and Cloud Storage (#1474) volumes mount,
 	// applied first.
-	return nfsClaims(namespace, instance, tmpl.GetVolumes()) + gcsClaims(namespace, instance, projectOf(svc.GetName()), tmpl.GetVolumes()) + b.String(), nil
+	return nfsClaims(namespace, instance, tmpl.GetVolumes()) + gcsClaims(namespace, instance, projectOf(svc.GetName()), tmpl.GetServiceAccount(), tmpl.GetVolumes()) + b.String(), nil
 }
 
 // containerRender is what differs between rendering a Knative revision's
@@ -283,6 +283,9 @@ metadata:
 type containerRender struct {
 	// project resolves a bare secret ID in a secretKeyRef.
 	project string
+	// serviceAccount is the template's account ("": the default), which
+	// with project names a Cloud Storage volume's mount (#3413).
+	serviceAccount string
 	secrets SecretResolver
 	// batch is a batch/v1 Job's pod: Kubernetes requires each container
 	// to be named there, and a failing container's log tail is kept as its

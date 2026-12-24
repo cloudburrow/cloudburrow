@@ -3654,7 +3654,7 @@ jobs:
             # the ingress port is the gateway `env` reports. Storage, Pub/Sub
             # and Run from scripts/compat-env.sh, as for the compat shards;
             # the other two are test/e2e's own.
-            ACCEPTANCE_COMPAT=$(scripts/compat-env.sh --strict --plain --only STORAGE,PUBSUB,RUN --env-json env.json \
+            ACCEPTANCE_COMPAT=$(scripts/compat-env.sh --strict --plain --only STORAGE,PUBSUB,RUN,CREDENTIALS --env-json env.json \
               --cli "$PWD/bin/cloudburrow" -- "${CB[@]}")
             mapfile -t ACCEPTANCE_ENV <<< "$ACCEPTANCE_COMPAT"
             ACCEPTANCE_ENV+=(

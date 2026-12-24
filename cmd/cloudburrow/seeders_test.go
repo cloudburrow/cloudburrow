@@ -22,6 +22,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/pubsubfront"
 	"github.com/cloudburrow/cloudburrow/internal/service/secrets"
 	"github.com/cloudburrow/cloudburrow/internal/service/storage"
@@ -553,7 +554,7 @@ func TestStorageSeedAcceptsLabels(t *testing.T) {
 	if err := s.Seed(context.Background(), doc); err != nil {
 		t.Fatal(err)
 	}
-	resp, err := http.Get(srv.URL + "/storage/v1/b/labelled?prettyPrint=false")
+	resp, err := apiauthtest.Client().Get(srv.URL + "/storage/v1/b/labelled?prettyPrint=false")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -595,7 +596,7 @@ func TestStorageSeedCreatesBucketsAndObjectsOnceOnBuiltin(t *testing.T) {
 	if err := seed(json.RawMessage(`{"buckets": [{"name": "assets", "labels": {"env": "dev"}}]}`)); err != nil {
 		t.Fatal(err)
 	}
-	resp, err := http.Post(srv.URL+"/storage/v1/b/assets/notificationConfigs", "application/json", strings.NewReader(`{"topic":"projects/dev-project/topics/t"}`))
+	resp, err := apiauthtest.Client().Post(srv.URL+"/storage/v1/b/assets/notificationConfigs", "application/json", strings.NewReader(`{"topic":"projects/dev-project/topics/t"}`))
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("notification config: %v %v", resp, err)
 	}
@@ -605,7 +606,7 @@ func TestStorageSeedCreatesBucketsAndObjectsOnceOnBuiltin(t *testing.T) {
 		{"name": "dir/bin", "contentBase64": "AAEC"}
 	]}]}`)
 	get := func(path string) string {
-		r, err := http.Get(srv.URL + path)
+		r, err := apiauthtest.Client().Get(srv.URL + path)
 		if err != nil {
 			t.Fatal(err)
 		}

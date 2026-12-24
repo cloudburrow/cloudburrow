@@ -47,6 +47,13 @@ func newONNXRunner(cfg config.Config, out io.Writer) *onnxRunnerService {
 
 func (s *onnxRunnerService) Name() string { return "onnx-runner" }
 
+// onnxRunnerStatus is the runner's readiness, GET /v1/status, served
+// without a credential (#3413): it reports only whether ONNX Runtime
+// loads and how many models are cached.
+func onnxRunnerStatus(r *http.Request) bool {
+	return r.Method == http.MethodGet && r.URL.Path == "/v1/status"
+}
+
 // Start binds the port. ONNX Runtime not loading does not stop `up`: the
 // runner answers each model 501 with the reason, which is said here too.
 func (s *onnxRunnerService) Start(context.Context) error {
@@ -60,7 +67,7 @@ func (s *onnxRunnerService) Start(context.Context) error {
 	s.ln = ln
 	// Loopback-only, but a rebound or cross-site page reaches loopback
 	// too (#676); the front names cloudburrow-host, which Wrap accepts.
-	s.srv = &http.Server{Handler: hostguard.Wrap(s.runner), ReadHeaderTimeout: 10 * time.Second}
+	s.srv = &http.Server{Handler: hostguard.Wrap(runnerAuth(s.runner, onnxRunnerStatus)), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = s.srv.Serve(ln) }()
 	if err := s.engine.Init(); err != nil {
 		fmt.Fprintf(s.out, "BigQuery ML: ONNX Runtime did not load, so imported ONNX models are 501: %v\n", err)

@@ -34,7 +34,7 @@ func TestTerraformSetsKMS(t *testing.T) {
 
 func TestEnvTerraformExportsKMS(t *testing.T) {
 	var out bytes.Buffer
-	writeTerraformEnv(&out, formatsConfig(t, "storage,kms"))
+	writeTerraformEnv(&out, formatsConfig(t, "storage,kms"), nil)
 	if !strings.Contains(out.String(), `GOOGLE_KMS_CUSTOM_ENDPOINT="http://127.0.0.1:9018/v1/"`) {
 		t.Errorf("GOOGLE_KMS_CUSTOM_ENDPOINT is not the local endpoint:\n%s", out.String())
 	}

@@ -83,7 +83,10 @@ func (e eventTransport) DeleteTopic(ctx context.Context, topic string) error {
 
 // CreatePushSubscription makes the subscription as Eventarc configures a
 // trigger's: a 600-second ack deadline, a day's retention and a 10 to 600
-// second exponential backoff between attempts.
+// second exponential backoff between attempts. Its pushes carry an OIDC
+// token of s.ServiceAccount ("" the Pub/Sub service agent) for the
+// endpoint, the credential the Run port's push endpoints take (#3413,
+// runadapter.PushAuthorized).
 func (e eventTransport) CreatePushSubscription(ctx context.Context, s runadapter.PushSubscription) error {
 	c, err := e.pubsubClient(ctx, eventProject(s.Name))
 	if err != nil {
@@ -92,7 +95,8 @@ func (e eventTransport) CreatePushSubscription(ctx context.Context, s runadapter
 	defer c.Close()
 	_, err = c.SubscriptionAdminClient.CreateSubscription(ctx, &pubsubpb.Subscription{
 		Name: s.Name, Topic: s.Topic, Labels: s.Labels,
-		PushConfig:               &pubsubpb.PushConfig{PushEndpoint: s.Endpoint},
+		PushConfig: &pubsubpb.PushConfig{PushEndpoint: s.Endpoint, AuthenticationMethod: &pubsubpb.PushConfig_OidcToken_{
+			OidcToken: &pubsubpb.PushConfig_OidcToken{ServiceAccountEmail: s.ServiceAccount}}},
 		AckDeadlineSeconds:       600,
 		MessageRetentionDuration: durationpb.New(24 * time.Hour),
 		RetryPolicy:              &pubsubpb.RetryPolicy{MinimumBackoff: durationpb.New(10 * time.Second), MaximumBackoff: durationpb.New(600 * time.Second)},

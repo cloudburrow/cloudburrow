@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"sort"
@@ -34,6 +35,8 @@ import (
 	"cloud.google.com/go/bigquery"
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 )
 
 func bigqueryProbe(ctx context.Context, q url.Values) (string, error) {
@@ -57,7 +60,10 @@ func bigqueryProbe(ctx context.Context, q url.Values) (string, error) {
 	if endpoint == "" || project == "" || dataset == "" {
 		return "", fmt.Errorf("need CLOUDBURROW_BIGQUERY_ENDPOINT (%q), ?project= and ?dataset=", endpoint)
 	}
-	c, err := bigquery.NewClient(ctx, project, option.WithEndpoint(endpoint), option.WithoutAuthentication())
+	// The pod's token, so the refusals below are BigQuery's own and not
+	// the 401 every call without a credential gets (#3413).
+	c, err := bigquery.NewClient(ctx, project, option.WithEndpoint(endpoint),
+		option.WithHTTPClient(&http.Client{Transport: apiauth.PodTransport(nil, endpoint)}))
 	if err != nil {
 		return "", fmt.Errorf("bigquery.NewClient: %w", err)
 	}

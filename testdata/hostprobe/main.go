@@ -127,7 +127,8 @@ func run() error {
 		return fmt.Errorf("read the secret the host wrote: %w", err)
 	}
 
-	tc, err := cloudtasks.NewClient(ctx, opts(tasksAddr)...)
+	// Every call needs a credential (#3413): the same token.
+	tc, err := cloudtasks.NewClient(ctx, append(opts(tasksAddr), option.WithGRPCDialOption(grpc.WithPerRPCCredentials(bearer(tok))))...)
 	if err != nil {
 		return err
 	}

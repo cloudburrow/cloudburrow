@@ -48,7 +48,7 @@ func TestDeveloperConnectLinkSCM2771(t *testing.T) {
 	work := t.TempDir()
 	must := func(args ...string) string {
 		t.Helper()
-		out, err := exec.Command("git", append([]string{"-C", work, "-c", "user.name=Ada", "-c", "user.email=ada@example.com"}, args...)...).CombinedOutput()
+		out, err := withGitCredential(exec.Command("git", append([]string{"-C", work, "-c", "user.name=Ada", "-c", "user.email=ada@example.com"}, args...)...)).CombinedOutput()
 		if err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}

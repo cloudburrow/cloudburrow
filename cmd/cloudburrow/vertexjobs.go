@@ -181,12 +181,15 @@ func (p colabPipelines) FetchTemplate(ctx context.Context, uri string) ([]byte, 
 	if err != nil {
 		return nil, err
 	}
-	if tok := vertexai.RunAsToken(ctx); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
-	} else if req.URL.Host == p.addr("run") {
-		// The instance's own Artifact Registry, as the instance's own
-		// credentials (#3413); a URL elsewhere never gets them.
-		withOwner(req)
+	// The instance's own Artifact Registry is read as the run's account,
+	// else as the instance's own credentials (#3413); a URL elsewhere,
+	// which the template_uri's author chose, gets neither.
+	if req.URL.Host == p.addr("run") {
+		if tok := vertexai.RunAsToken(ctx); tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		} else {
+			withOwner(req)
+		}
 	}
 	resp, err := client.Do(req)
 	if err != nil {

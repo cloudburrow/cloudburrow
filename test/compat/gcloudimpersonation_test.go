@@ -138,9 +138,10 @@ func newEnvGcloudSession(t *testing.T, vars map[string]string, rec *iamRecorder)
 // (#2040) and names gcloud's credential instead
 // (CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE, gcloud-setup's authorized_user),
 // refreshed at the exported CLOUDSDK_AUTH_TOKEN_HOST, this instance's token
-// endpoint (#2034): as exported, and with the ADC fixture as
-// auth/credential_file_override in its place, gcloud impersonates through
-// the IAM Credentials override, which refuses generateAccessToken. Without
+// endpoint (#2034): as exported gcloud impersonates through the IAM
+// Credentials override, which refuses generateAccessToken. The
+// service-account fixture is never gcloud's credential: google-auth would
+// look up its Regional Access Boundary at Google (#2040). Without
 // that credential gcloud has no source credential and fails before any
 // request. A request bound off the machine, such as a refresh at
 // oauth2.googleapis.com, fails the test.
@@ -218,11 +219,6 @@ func TestGcloudImpersonationThroughEnv(t *testing.T) {
 		if got := rec.seen(); len(got) != 0 {
 			t.Errorf("gcloud reached the IAM Credentials override with no source credential: %v", got)
 		}
-	})
-
-	t.Run("fixture as credential_file_override", func(t *testing.T) {
-		rec := newIAMRecorder(t, override)
-		refused(t, newEnvGcloudSession(t, vars, rec), rec, "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE="+fixture)
 	})
 }
 

@@ -194,13 +194,20 @@ func (s *Server) renderSplits(ctx context.Context, w workload, spec *runpb.Worke
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, splitManifest{name: splitDeploymentName(w, sh.revID), manifest: dep, serviceAccount: t.GetServiceAccount()})
+		out = append(out, splitManifest{name: splitDeploymentName(w, sh.revID), manifest: dep, serviceAccount: t.GetServiceAccount(),
+			volumes: t.GetVolumes()})
 	}
 	return out, nil
 }
 
 // splitManifest is a split revision's rendered Deployment.
-type splitManifest struct{ name, manifest, serviceAccount string }
+type splitManifest struct {
+	name, manifest, serviceAccount string
+	// volumes are the split revision's: its Cloud Storage volumes are
+	// mounted under its own account's mounters (#3413), which may not be
+	// the current template's.
+	volumes []*runpb.Volume
+}
 
 // revisionReplicaSet finds a revision's ReplicaSet, preferring the pool's
 // own (the one its Deployment created) over a split's.
@@ -240,6 +247,9 @@ func (s *Server) writeSplits(ctx context.Context, w workload, splits []splitMani
 	keep := map[string]bool{}
 	for _, sp := range splits {
 		if err := s.ensureWorkloadMetadata(ctx, projectOf(w.name), sp.serviceAccount); err != nil {
+			return err
+		}
+		if err := s.ensureGCSFuse(ctx, projectOf(w.name), sp.serviceAccount, sp.volumes); err != nil {
 			return err
 		}
 		if err := s.kn.Kube.Apply(ctx, sp.manifest, k8s.ApplyOptions{}); err != nil {

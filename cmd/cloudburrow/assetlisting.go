@@ -85,7 +85,7 @@ func (o *assetOutputs) conn(addr string) (*grpc.ClientConn, error) {
 	if c := o.conns[addr]; c != nil {
 		return c, nil
 	}
-	c, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	c, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()), ownerDial())
 	if err != nil {
 		return nil, err
 	}

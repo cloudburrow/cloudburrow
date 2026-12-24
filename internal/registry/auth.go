@@ -1,12 +1,14 @@
 package registry
 
 import (
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -75,8 +77,8 @@ type Auth struct {
 	// repository resource (projects/P/locations/L/repositories/R): nil,
 	// ErrUnauthenticated or a *DeniedError. bearer is AnonymousToken for
 	// a request with no credentials, and "" for the cluster's own pulls
-	// (containerd's, through the mirror: Cloud Run's service agent),
-	// which are the instance's account.
+	// (containerd's, through the mirror, with the node pull key: Cloud
+	// Run's service agent), which are the instance's account.
 	Authorize func(bearer, permission, resource string) error
 	// Required reports whether a request with no credentials is asked
 	// for them (--iam-enforcement=on), as Google's registry asks for a
@@ -160,20 +162,50 @@ func (h *Handler) credentials(r *http.Request) (bearer string, present bool, err
 	return "", true, ErrUnauthenticated
 }
 
+// NodePullHeader carries the node pull key (#3413): the header every
+// node's containerd sends the registry, from the hosts.toml the instance
+// writes into /etc/containerd/certs.d (cmd/cloudburrow's
+// registryMirrorHosts). It is not Authorization, which containerd fills
+// with a pod's imagePullSecrets' credentials, taken as they are.
+const NodePullHeader = "X-Cloudburrow-Node-Pull-Key"
+
+// nodePullKey is the key a node's pull carries; "" until `up` sets it,
+// when no request is a cluster pull.
+var nodePullKey atomic.Pointer[string]
+
+// UseNodePullKey sets the key a cluster node's pull presents. "" makes no
+// request a cluster pull.
+func UseNodePullKey(key string) { nodePullKey.Store(&key) }
+
+// NodePullKey is the key a cluster node's pull presents, "" for none.
+func NodePullKey() string {
+	if k := nodePullKey.Load(); k != nil {
+		return *k
+	}
+	return ""
+}
+
 // clusterPull reports whether r is a pull by a cluster node's containerd,
 // which reaches the registry as a mirror of {location}-docker.pkg.dev and
 // so names that registry in the ns parameter (clusterhost.go's
-// hosts.toml). Google's pull for a Cloud Run revision (or a Vertex AI
-// prediction container) is its service agent's, not an anonymous one, so
-// the node's pull is the instance's account, as it was before anonymous
-// requests became allUsers. Only a pull is: the mirror has only the pull
-// and resolve capabilities.
+// hosts.toml), and presents the node pull key that hosts.toml gives it.
+// Google's pull for a Cloud Run revision (or a Vertex AI prediction
+// container) is its service agent's, not an anonymous one, so the node's
+// pull is the instance's account. Only a pull is: the mirror has only the
+// pull and resolve capabilities. A request that only names the mirror's
+// ns, from the host or a pod, without the key, is not one (#3413): it is
+// anonymous, allUsers alone.
 func clusterPull(r *http.Request) bool {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		return false
 	}
 	ns := r.URL.Query().Get("ns")
-	return LocationOf(ns) != "" && strings.HasSuffix(strings.ToLower(ns), "-docker.pkg.dev")
+	if LocationOf(ns) == "" || !strings.HasSuffix(strings.ToLower(ns), "-docker.pkg.dev") {
+		return false
+	}
+	key := NodePullKey()
+	got := r.Header.Get(NodePullHeader)
+	return key != "" && subtle.ConstantTimeCompare([]byte(got), []byte(key)) == 1
 }
 
 func cutScheme(v, scheme string) (string, bool) {

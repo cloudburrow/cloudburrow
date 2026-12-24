@@ -73,7 +73,7 @@ func TestSourceManagerContentIssuesPullsAndRules(t *testing.T) {
 	work := t.TempDir()
 	git := func(args ...string) (string, error) {
 		cmd := exec.Command("git", append([]string{"-C", work, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
-		out, err := cmd.CombinedOutput()
+		out, err := withGitCredential(cmd).CombinedOutput()
 		return strings.TrimSpace(string(out)), err
 	}
 	must := func(args ...string) string {

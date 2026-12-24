@@ -2,6 +2,7 @@ package run
 
 import (
 	"context"
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -71,7 +72,7 @@ func TestRemoteRepositoryPullThrough(t *testing.T) {
 	srv := httptest.NewServer(RegistryHandlerOr(http.NotFoundHandler()))
 	t.Cleanup(srv.Close)
 	base := srv.URL + "/us-central1-npm.pkg.dev/remote-unit/cache"
-	resp, err := http.Get(base + "/left-pad")
+	resp, err := apiauthtest.Client().Get(base + "/left-pad")
 	if err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("packument through the remote repository = %v, %v", resp, err)
 	}
@@ -79,7 +80,7 @@ func TestRemoteRepositoryPullThrough(t *testing.T) {
 	if len(repoFilesOf(parent+"/repositories/cache")) != 0 {
 		t.Error("the packument alone cached a file")
 	}
-	resp, err = http.Get(base + "/left-pad/-/left-pad-1.0.0.tgz")
+	resp, err = apiauthtest.Client().Get(base + "/left-pad/-/left-pad-1.0.0.tgz")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +93,7 @@ func TestRemoteRepositoryPullThrough(t *testing.T) {
 		t.Errorf("the remote repository did not keep the tarball it pulled: %+v", repoFilesOf(parent+"/repositories/cache"))
 	}
 	req, _ := http.NewRequest(http.MethodPut, base+"/other", strings.NewReader("{}"))
-	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != http.StatusMethodNotAllowed {
+	if resp, err := apiauthtest.Client().Do(req); err != nil || resp.StatusCode != http.StatusMethodNotAllowed {
 		t.Errorf("a publish to the remote repository = %v, %v; want 405", resp, err)
 	}
 	if err := create("virt", &arpb.Repository{Format: arpb.Repository_NPM, Mode: arpb.Repository_VIRTUAL_REPOSITORY,

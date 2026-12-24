@@ -558,17 +558,17 @@ func (p spannerProvider) countDatabases(ctx context.Context, dbAdmin *database.D
 	}
 }
 
-// emulatorOwner sends the owner token the Firestore emulator expects.
-//
-// It authenticates nothing: the emulator accepts the literal string and grants
-// admin access to whoever presents it, which is why it is safe here and would
-// be catastrophic anywhere else. RequireTransportSecurity is false because the
-// endpoint is a local plaintext tunnel, and a credential that insisted on TLS
-// would simply refuse to be sent.
+// emulatorOwner sends the instance's owner token (#3413) on the console's
+// Firestore and Datastore calls. The front checks it (apiauth) and sends a
+// server library's call to the emulator as its "owner"
+// (firestoreadmin.ClientAuth), so the console reads past Security Rules as
+// a server library does. RequireTransportSecurity is false because the
+// endpoint is a local plaintext tunnel, and a credential that insisted on
+// TLS would simply refuse to be sent.
 type emulatorOwner struct{}
 
-func (emulatorOwner) GetRequestMetadata(context.Context, ...string) (map[string]string, error) {
-	return map[string]string{"authorization": "Bearer owner"}, nil
+func (emulatorOwner) GetRequestMetadata(ctx context.Context, uri ...string) (map[string]string, error) {
+	return ownerPerRPC{}.GetRequestMetadata(ctx, uri...)
 }
 
 func (emulatorOwner) RequireTransportSecurity() bool { return false }

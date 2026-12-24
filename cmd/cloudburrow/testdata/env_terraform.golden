@@ -1,7 +1,8 @@
 # eval "$(cloudburrow env --format terraform)" before running terraform.
-# The token authorises nothing: CloudBurrow checks none.
+# The provider signs in with this instance's credentials, accepted by it alone.
 export GOOGLE_PROJECT="golden"
-export GOOGLE_OAUTH_ACCESS_TOKEN="owner"
+unset GOOGLE_OAUTH_ACCESS_TOKEN
+export GOOGLE_CREDENTIALS="/host/only/adc.json"
 export GOOGLE_STORAGE_CUSTOM_ENDPOINT="http://127.0.0.1:9001/storage/v1/"
 export GOOGLE_STORAGE_CONTROL_CUSTOM_ENDPOINT="http://127.0.0.1:9001/v2/"
 export GOOGLE_PUBSUB_CUSTOM_ENDPOINT="http://127.0.0.1:9002/v1/"
