@@ -34,8 +34,13 @@ func useConsoleSession() {
 		return
 	}
 	addr := stripScheme(strings.TrimSpace(raw))
-	http.DefaultTransport = &consoleSessionTransport{base: http.DefaultTransport, console: addr}
+	consoleSessions = &consoleSessionTransport{base: http.DefaultTransport, console: addr}
+	http.DefaultTransport = consoleSessions
 }
+
+// consoleSessions is the suite's console session, or nil when the harness
+// names no console.
+var consoleSessions *consoleSessionTransport
 
 type consoleSessionTransport struct {
 	base    http.RoundTripper
@@ -110,6 +115,22 @@ func (c *consoleSessionTransport) session(renew bool) (*http.Cookie, error) {
 	return cookie, nil
 }
 
+// consoleSessionCookie is the suite's console session cookie, for a
+// connection http.DefaultTransport does not carry, such as the terminal's
+// WebSocket (#3392).
+func consoleSessionCookie(t *testing.T) *http.Cookie {
+	t.Helper()
+	c := consoleSessions
+	if c == nil {
+		t.Fatalf("%s is not set: the console session is unknown", EnvConsole)
+	}
+	cookie, err := c.session(false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cookie
+}
+
 // mintConsoleSignIn asks POST /admin/console/signin, with the admin token,
 // for a one-time console sign-in link.
 func mintConsoleSignIn(rt http.RoundTripper) (string, error) {
@@ -118,13 +139,18 @@ func mintConsoleSignIn(rt http.RoundTripper) (string, error) {
 		return "", fmt.Errorf("%s is not set: no sign-in link can be minted", EnvControl)
 	}
 	control := stripScheme(strings.TrimSpace(rawControl))
-	token := strings.TrimSpace(os.Getenv(EnvAdminToken))
-	if token == "" && os.Getenv(EnvCLI) != "" {
+	// The instance's file first, when the suite knows its directory: every
+	// `up` makes a new admin token, so after a restart the variable is stale.
+	token := ""
+	if os.Getenv(EnvCLI) != "" {
 		if dir := instanceDirOf(cliArgs()); dir != "" {
 			if b, err := os.ReadFile(filepath.Join(dir, "admin-token")); err == nil {
 				token = strings.TrimSpace(string(b))
 			}
 		}
+	}
+	if token == "" {
+		token = strings.TrimSpace(os.Getenv(EnvAdminToken))
 	}
 	if control == "" || token == "" {
 		return "", fmt.Errorf("%s and %s are needed to mint a sign-in link", EnvControl, EnvAdminToken)
