@@ -670,12 +670,15 @@ func mkConnectClients(t *testing.T, h *Harness) (*managedkafka.ManagedKafkaConne
 	t.Helper()
 	addr := h.Endpoint(EnvManagedKafka)
 	ctx := h.Context()
+	// A Connect cluster's secret files need a credential this instance
+	// issued (#3393).
 	g, err := managedkafka.NewManagedKafkaConnectClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), instanceCreds(t, h))
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := managedkafka.NewManagedKafkaConnectRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	r, err := managedkafka.NewManagedKafkaConnectRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication(),
+		option.WithHTTPClient(instanceHTTPClient(t, h)))
 	if err != nil {
 		t.Fatal(err)
 	}

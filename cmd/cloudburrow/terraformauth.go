@@ -165,9 +165,22 @@ func moduleCallsIAMCredentials(dir string) bool {
 var payloadReaders = regexp.MustCompile(`(?m)^\s*(resource|data)\s+"google_(secret_manager_(regional_)?secret_version(_access)?|parameter_manager_(regional_)?parameter_version_render|` +
 	`service_account_key|apikeys_key|storage_hmac_key|sql_ssl_cert|redis_instance|container_cluster|firestore_user_creds)"`)
 
+// secretReferences are the arguments by which a resource has the instance
+// read a secret for it, which needs a credential this instance issued too
+// (#3393): a Cloud Run service's, job's or worker pool's secret_key_ref or
+// secret volume, a Cloud Function's secret_environment_variables or
+// secret_volumes, a build trigger's available_secrets, secret_env or
+// webhook secret, a Dataform repository's token, SSH key or .npmrc
+// variables, a Datastream profile's secret_manager_stored_password, a
+// Managed Kafka Connect cluster's secret_paths, a Cloud Build connection's
+// token versions, and a workflow source calling Secret Manager.
+var secretReferences = regexp.MustCompile(`(?m)^\s*(secret_key_ref|secret_environment_variables|secret_volumes|available_secrets|secret_env|` +
+	`[a-z_]*_secret_version(_name)?|secret_manager_stored_password|secret_paths)\s*[={]|(?m)^\s*secret\s*[={]|secretmanager\.`)
+
 // moduleReadsPayloads reports whether a .tf file in dir, or in a module
 // under it (a local module's directory, or one `init` fetched into
-// .terraform/modules), declares one of payloadReaders: Secret Manager
+// .terraform/modules), declares one of payloadReaders, or has the
+// instance read a secret (secretReferences): Secret Manager
 // serves a payload only to a credential this instance issued (#3385), so the
 // provider then signs in as a principal (terraformEnforcedAuth), the
 // instance's owner by default, though the instance does not enforce IAM.
@@ -191,7 +204,7 @@ func moduleReadsPayloads(dir string) bool {
 		if !strings.HasSuffix(path, ".tf") || strings.HasPrefix(d.Name(), "cloudburrow_providers") {
 			return nil
 		}
-		if b, err := os.ReadFile(path); err == nil && payloadReaders.Match(b) {
+		if b, err := os.ReadFile(path); err == nil && (payloadReaders.Match(b) || secretReferences.Match(b)) {
 			found = true
 			return filepath.SkipAll
 		}

@@ -35,6 +35,9 @@ func runClient(t *testing.T, h *Harness) *run.ServicesClient {
 		option.WithEndpoint(endpoint),
 		option.WithoutAuthentication(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+		// A service naming a secret needs a credential this instance
+		// issued (#3393), as a workload's client library presents.
+		instanceCreds(t, h),
 	)
 	if err != nil {
 		t.Fatalf("run.NewServicesClient: %v", err)

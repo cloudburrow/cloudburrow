@@ -2380,11 +2380,11 @@ func runFormTemplate(values map[string]string) (*runpb.RevisionTemplate, error) 
 // servicesClient is the Cloud Run client the console deploys through: the
 // adapter's own endpoint, as an SDK would reach it.
 func (p runProvider) servicesClient(ctx context.Context) (*runclient.ServicesClient, error) {
-	c, err := runclient.NewServicesClient(ctx,
+	c, err := runclient.NewServicesClient(ctx, append([]option.ClientOption{
 		option.WithEndpoint(p.runEndpoint()),
 		option.WithoutAuthentication(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
-	)
+	}, consoleBearer()...)...)
 	if err != nil {
 		return nil, fmt.Errorf("connect to Cloud Run: %w", err)
 	}

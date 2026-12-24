@@ -180,6 +180,11 @@ func buildConsole(d consoleDeps) *console.Server {
 	if d.cfg.Endpoints.Console < 0 {
 		return nil
 	}
+	// Its Cloud Run, Cloud Functions and Cloud Build clients present the
+	// instance's token, which a configuration naming a secret needs (#3393).
+	if d.token != nil {
+		consoleToken.Store(&d.token)
+	}
 
 	kubeconfig := d.cfg.KubeconfigPath()
 	// One source, read by the dashboard's panel and joined onto the Pods

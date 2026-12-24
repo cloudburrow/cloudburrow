@@ -2692,6 +2692,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	ownerActAsGuarded{tasks: tasksSvc, scheduler: schedulerSvc, workflows: workflowsSvc, run: runSvc}.use(creds)
 	credentialGuarded{apiKeys: apiKeysSrv, memorystore: memorystoreAdminSvc, workstations: workstationsSvc,
 		gke: gkeSvc, sqlAdmin: sqlAdminSrv}.use(instanceBearer(creds))
+	// Having the instance read a secret, or use one it holds, needs a
+	// credential it issued (#3393, secretrefguard.go): outermost of all.
+	secretGuarded{run: runSvc, dataform: dataformSvc, datastream: datastreamSvc, managedKafka: managedKafkaSvc,
+		workflows: workflowsSvc, sqlAdmin: sqlAdminSrv}.use(instanceBearer(creds))
 	// Last: ready hooks run once everything above has started, and shutdown
 	// hooks run first, before anything they use is stopped.
 	if seedPlan != nil {

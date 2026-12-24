@@ -109,11 +109,11 @@ func (p runJobsProvider) clients(ctx context.Context) (*runclient.JobsClient, *r
 	if p.endpoint() == "" {
 		return nil, nil, errors.New("the Cloud Run adapter is not running")
 	}
-	opts := []option.ClientOption{
+	opts := append([]option.ClientOption{
 		option.WithEndpoint(p.endpoint()),
 		option.WithoutAuthentication(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
-	}
+	}, consoleBearer()...)
 	jc, err := runclient.NewJobsClient(ctx, opts...)
 	if err != nil {
 		return nil, nil, fmt.Errorf("connect to Cloud Run: %w", err)

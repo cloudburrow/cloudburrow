@@ -88,8 +88,8 @@ func (p functionsProvider) clientOptions() ([]option.ClientOption, error) {
 	if addr == "" {
 		return nil, errors.New("the Cloud Run adapter, which serves Cloud Functions, is not running")
 	}
-	return []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}, nil
+	return append([]option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}, consoleBearer()...), nil
 }
 
 func (p functionsProvider) withClient(ctx context.Context, fn func(*functions.FunctionClient) error) error {

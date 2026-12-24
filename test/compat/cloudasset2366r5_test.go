@@ -619,7 +619,9 @@ func invByNumber(name string, e invEnv) string {
 func invCloudBuild5(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMade {
 	h.Endpoint(EnvRun)
 	cb := cloudBuildClient(ctx, e.t, h)
-	rm, err := cloudbuildv2.NewRepositoryManagerClient(ctx, runClientOptions(h)...)
+	// A connection naming its tokens' secrets needs a credential this
+	// instance issued (#3393).
+	rm, err := cloudbuildv2.NewRepositoryManagerClient(ctx, append(runClientOptions(h), instanceCreds(t, h))...)
 	if err != nil {
 		t.Fatal(err)
 	}

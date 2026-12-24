@@ -46,6 +46,21 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Security: a create, update or run that has the instance read a Secret Manager secret for the
+  caller now needs authentication (#3393), with the same check as Secret Manager's payloads (#3385).
+  **These tokenless calls are now 401 `UNAUTHENTICATED`** (`CREDENTIALS_MISSING`), over gRPC and
+  JSON, and so is a token the instance did not issue, when the request or the stored resource
+  references a secret: Cloud Run services, jobs (and `jobs.run`) and worker pools with `secretKeyRef`
+  env or secret volumes (v2 and v1); Cloud Functions with secret env or volumes (v2 and v1); Cloud
+  Build builds, triggers (create, patch, run), retries and approvals with `availableSecrets` or
+  `secretEnv`, and 2nd-gen connections; Dataform repositories with a git token, SSH key or `.npmrc`
+  secret, and the calls that reach their remote; Datastream profiles with
+  `secretManagerStoredPassword` and the streams using them; Managed Kafka Connect clusters with
+  `secretPaths` and their connectors; workflows calling Secret Manager, and their executions; and
+  Cloud SQL `executeSql` with `passwordSecretVersion`. The same calls naming no secret are unchanged,
+  and resources from earlier state keep running. The official clients after `eval "$(cloudburrow
+  env)"`, gcloud through `gcloud-setup`, `cloudburrow terraform` and the console keep working. See
+  [credentials.md](docs/credentials.md#having-the-instance-read-a-secret-needs-a-credential-3393).
 - Security: every other method whose answer is a credential now needs authentication too (#3386),
   with the same check as Secret Manager's payloads (#3385). **These tokenless calls are now 401
   `UNAUTHENTICATED`** (`CREDENTIALS_MISSING`), over gRPC and JSON, and so is a token the instance did

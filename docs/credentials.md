@@ -241,7 +241,7 @@ where the source credential is the fixture and every call stays on loopback.
 |---|---|
 | **Access tokens** | Opaque `cbl_…` strings, as they are opaque on Google. Deliberately **not** JWTs: making one look verifiable invites someone to try to verify it. The instance keeps each one's SHA-256, with the account it was minted for and its expiry, in `issued-tokens.json` beside the key, so Memorystore's IAM auth can check a client's token (#1614), and Secret Manager can check the caller of a payload read (#3385, below). |
 | **ID tokens** | Real RS256 JWTs, signed with the instance's own key and verifiable against `/certs`. They will **not** verify against Google's public certificates, because Google did not issue them. |
-| **Validation** | None, except a secret's payload (#3385, below), the credential material listed below (#3386), IAM enforcement when it is on, and the IAM sign-in paths of Cloud SQL and Memorystore. Elsewhere CloudBurrow never checks a token, an assertion, a signature or an expiry. The token endpoint checks only that an assertion was *sent*, so a client silently sending none finds out. |
+| **Validation** | None, except a secret's payload (#3385, below), the credential material listed below (#3386), a call that has the instance read a secret (#3393), IAM enforcement when it is on, and the IAM sign-in paths of Cloud SQL and Memorystore. Elsewhere CloudBurrow never checks a token, an assertion, a signature or an expiry. The token endpoint checks only that an assertion was *sent*, so a client silently sending none finds out. |
 | **Authorization** | None by default: no scopes enforcement, and every caller can do everything. With `up --iam-enforcement=on` (#1879) the mapped methods check the account a minted token names against the stored allow policies ([compatibility.md](compatibility.md#iam-enforcement)); the ADC fixture's account and a request with no token are the project owner. |
 
 ## A secret's payload needs a credential (#3385)
@@ -353,6 +353,50 @@ token, so it can still pick the instance's account.
 Configurations made before this change, in kept state, are not rechecked: a task, job or subscription
 that already names the owner keeps minting its tokens. #3402 additionally decides "owner" at the
 invoke check by how a token was minted rather than by its email.
+
+## Having the instance read a secret needs a credential (#3393)
+
+#3385 stops a tokenless caller reading a payload itself. Several services read one for the caller:
+a configuration names a secret, and the instance resolves it and puts the value into a container's
+environment, a build step, a git remote or a database connection. On Google every one of those calls
+is authenticated, and the service agent or the resource's service account reads the secret. So a
+create, update or run whose request, or whose stored configuration, references a Secret Manager
+secret is served only to a caller presenting a bearer credential this instance issued, with the same
+check and the same 401 (`UNAUTHENTICATED`, `CREDENTIALS_MISSING` naming the service and method),
+over gRPC and JSON alike. The same calls naming no secret still serve any caller.
+
+| API | Methods | Secret reference |
+|---|---|---|
+| Cloud Run v2 | `services.create`/`patch`, `jobs.create`/`patch`/`run`, `workerPools.create`/`patch` | `secretKeyRef` env, `secret` volumes |
+| Cloud Run v1 (Knative) | `services.create`/`replaceService`, `jobs.create`/`replaceJob`/`run` | `valueFrom.secretKeyRef`, `secret` volumes |
+| Cloud Functions v2 and v1 | `functions.create`/`patch` | `secretEnvironmentVariables`, `secretVolumes` |
+| Cloud Build | `builds.create`, `triggers.create`/`patch`/`run`, `builds.retry`/`approve` | `availableSecrets`, a step's `secretEnv` |
+| Cloud Build (2nd gen) | `connections.create`/`patch` | token and webhook secret versions |
+| Dataform v1 and v1beta1 | `repositories.create`/`patch`, and every method that reaches a repository's git remote or runs its compilation (fetch, pull, push, commit, compile, invoke) | `authenticationTokenSecretVersion`, `sshAuthenticationConfig`, `npmrcEnvironmentVariablesSecretVersion` |
+| Datastream | `connectionProfiles.create`/`patch`/`discover`, `streams.create`/`patch`/`run`, `objects.startBackfillJob` | `secretManagerStoredPassword`, directly or through a stream's profiles |
+| Managed Kafka Connect | `connectClusters.create`/`patch`, `connectors.create`/`patch` | `secretPaths` |
+| Workflows | `workflows.create`/`patch`, `executions.create`, `triggerPubsubExecution` | source calling `googleapis.secretmanager.*` |
+| Cloud SQL Admin | `instances.executeSql` (v1, v1beta4) | `passwordSecretVersion` |
+
+An update, run or child call is checked against the stored resource as well as the request: running
+a job, or patching a trigger to drop its secrets, needs the credential while the stored resource has
+them. Behind the request check, the in-process readers those services share (Cloud Build's, Cloud
+Build connections', Managed Kafka Connect's, executeSql's, Dataform's and Datastream's) refuse a read
+made on behalf of an uncredentialed request.
+
+What keeps working: the official clients after `eval "$(cloudburrow env)"`, gcloud through
+`gcloud-setup`, `cloudburrow terraform` (which signs in when a module references a secret this way)
+and the console, which sends the instance's token. A client built with no credentials must send the
+metadata server's token for these calls. Resources created before this change, in kept state, are
+not rechecked: a service, job or trigger that already names a secret keeps running, and so do the
+reads the instance makes on its own (a revision's start, a scheduled backfill, a trigger from a
+push).
+
+Not covered yet: the Cloud SQL and AlloyDB model-endpoint integrations (`google_ml`), which read a
+secret from SQL inside the database rather than through an API call (Google checks the service
+agent's `secretmanager.secretAccessor` grant); a workload's own calls (a build step, a Run container
+or a workflow step calling with a token the instance minted for its service account); and a
+workflow source that builds Secret Manager's URL at run time. These are tracked as follow-up issues.
 
 ## Host Docker credentials are never used
 

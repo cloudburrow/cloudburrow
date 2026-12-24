@@ -172,6 +172,16 @@ func TestModuleReadsPayloads(t *testing.T) {
 		{"gke cluster", map[string]string{"main.tf": `resource "google_container_cluster" "c" {}`}, true},
 		{"firestore user creds", map[string]string{"main.tf": `resource "google_firestore_user_creds" "u" {}`}, true},
 		{"service account alone", map[string]string{"main.tf": `resource "google_service_account" "a" {}`}, false},
+		// Resources that have the instance read a secret (#3393).
+		{"run secret env", map[string]string{"main.tf": "resource \"google_cloud_run_v2_service\" \"s\" {\n  template {\n    containers {\n      env {\n        value_source {\n          secret_key_ref {\n            secret = \"s\"\n          }\n        }\n      }\n    }\n  }\n}"}, true},
+		{"run secret volume", map[string]string{"main.tf": "resource \"google_cloud_run_v2_job\" \"j\" {\n  volumes {\n    secret {\n      secret = \"s\"\n    }\n  }\n}"}, true},
+		{"function secret env", map[string]string{"main.tf": "service_config {\n  secret_environment_variables {\n    key = \"A\"\n  }\n}"}, true},
+		{"build available secrets", map[string]string{"main.tf": "build {\n  available_secrets {\n    secret_manager {\n      version_name = \"v\"\n    }\n  }\n}"}, true},
+		{"dataform token", map[string]string{"main.tf": "git_remote_settings {\n  authentication_token_secret_version = \"v\"\n}"}, true},
+		{"datastream password", map[string]string{"main.tf": "postgresql_profile {\n  secret_manager_stored_password = \"v\"\n}"}, true},
+		{"kafka connect", map[string]string{"main.tf": "config {\n  secret_paths = [\"v\"]\n}"}, true},
+		{"workflow connector", map[string]string{"main.tf": "source_contents = <<EOF\n- a:\n    call: googleapis.secretmanager.v1.projects.secrets.versions.accessString\nEOF"}, true},
+		{"run without secrets", map[string]string{"main.tf": "resource \"google_cloud_run_v2_service\" \"s\" {\n  template {\n    containers {\n      image = \"i\"\n    }\n  }\n}"}, false},
 	} {
 		dir := t.TempDir()
 		for name, body := range tc.files {

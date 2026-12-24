@@ -104,8 +104,9 @@ output "version" {
 		if err := json.Unmarshal([]byte(m.must("output", "-json", "version")), &version); err != nil {
 			t.Fatalf("%s, the version output: %v", when, err)
 		}
-		res, err := svc.Instances.ExecuteSql(m.project, name, &sqladmin.ExecuteSqlPayload{User: "postgres", Database: "postgres",
-			PasswordSecretVersion: version, SqlStatement: "SELECT v FROM tfps ORDER BY v"}).Do()
+		// passwordSecretVersion needs a credential this instance issued (#3393).
+		res, err := withBearer(t, h, svc.Instances.ExecuteSql(m.project, name, &sqladmin.ExecuteSqlPayload{User: "postgres", Database: "postgres",
+			PasswordSecretVersion: version, SqlStatement: "SELECT v FROM tfps ORDER BY v"})).Do()
 		if err != nil || res.Status != nil || len(res.Results) != 1 {
 			t.Fatalf("%s, executeSql: %v %+v", when, err, res)
 		}
