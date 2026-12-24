@@ -68,8 +68,27 @@ func TestManagedKafkaResetRemovesConnectWorkers(t *testing.T) {
 
 	brokers, workers := mk.ServerName(cl.GetName()), mk.ConnectServerName(ccName)
 	// The workers reach the metadata server as the project's service agent
-	// through an alias Service of its own.
-	alias := metadata.AccountHostLabel(fmt.Sprintf("service-%d@gcp-sa-managedkafka.iam.gserviceaccount.com", resource.ProjectNumber(project)))
+	// through an alias Service of its own. Its name is an HMAC of the
+	// agent's email under the instance's metadata key (#3388), which this
+	// process does not hold, so the alias is the Service the provisioner
+	// labelled as one and annotated with the agent's email.
+	agent := fmt.Sprintf("service-%d@gcp-sa-managedkafka.iam.gserviceaccount.com", resource.ProjectNumber(project))
+	alias := ""
+	{
+		out, err := kubectlRun(kc, "", time.Minute, "-n", ns, "get", "services", "-l", "managedkafka.cloudburrow.dev/metadata-alias=true",
+			"-o", `jsonpath={range .items[*]}{.metadata.name}{"\t"}{.metadata.annotations.managedkafka\.cloudburrow\.dev/service-account}{"\n"}{end}`)
+		if err != nil {
+			t.Fatalf("kubectl get the metadata aliases: %v: %s", err, out)
+		}
+		for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
+			if name, email, ok := strings.Cut(l, "\t"); ok && email == agent && strings.HasPrefix(name, metadata.AccountHostPrefix) {
+				alias = name
+			}
+		}
+		if alias == "" {
+			t.Fatalf("before the reset, no metadata alias Service in %s names the service agent %s:\n%s", ns, agent, out)
+		}
+	}
 	mine := func(kind string) []string {
 		out, err := kubectlRun(kc, "", time.Minute, "-n", ns, "get", kind, "-o", "name")
 		if err != nil {
