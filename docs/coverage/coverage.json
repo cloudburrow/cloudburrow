@@ -8227,7 +8227,7 @@
         "tests": [
           "test/compat/colabenterprise2105_test.go:199 TestColabEnterpriseRuntimes",
           "test/compat/terraform_colab1578_test.go:118 TestTerraformColabEnterprise",
-          "test/compat/workbench2198b_test.go:266 TestColabEnterpriseRuntimeJupyterServer"
+          "test/compat/workbench2198b_test.go:276 TestColabEnterpriseRuntimeJupyterServer"
         ]
       },
       {
@@ -8284,7 +8284,7 @@
         "tests": [
           "test/compat/colabenterprise2105_test.go:199 TestColabEnterpriseRuntimes",
           "test/compat/terraform_colab1578_test.go:118 TestTerraformColabEnterprise",
-          "test/compat/workbench2198b_test.go:266 TestColabEnterpriseRuntimeJupyterServer"
+          "test/compat/workbench2198b_test.go:276 TestColabEnterpriseRuntimeJupyterServer"
         ]
       },
       {
@@ -8331,7 +8331,7 @@
           "test/compat/colabenterprise2105_test.go:199 TestColabEnterpriseRuntimes",
           "test/compat/pipelines2173_test.go:356 TestIAMEnforcementVertexAIRunIdentity",
           "test/compat/terraform_colab1578_test.go:118 TestTerraformColabEnterprise",
-          "test/compat/workbench2198b_test.go:266 TestColabEnterpriseRuntimeJupyterServer"
+          "test/compat/workbench2198b_test.go:276 TestColabEnterpriseRuntimeJupyterServer"
         ]
       },
       {
@@ -9409,7 +9409,7 @@
           "test/compat/terraform_colab1578_test.go:304 TestTerraformWorkbenchInstance",
           "test/compat/workbench2173_test.go:58 TestWorkbenchInstances",
           "test/compat/workbench2198_test.go:180 TestWorkbenchJupyterLab",
-          "test/compat/workbench2198b_test.go:363 TestIAMEnforcementWorkbenchProxyBearer",
+          "test/compat/workbench2198b_test.go:373 TestIAMEnforcementWorkbenchProxyBearer",
           "test/compat/workbench2198b_test.go:94 TestWorkbenchJupyterLabBearerAndIdentity"
         ]
       },
