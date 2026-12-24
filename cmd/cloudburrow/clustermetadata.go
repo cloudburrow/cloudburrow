@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -114,10 +115,21 @@ func (m *clusterMetadata) start(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("the nodes' relay token: %w", err)
 	}
+	// The relay also listens on the metadata server's port, where the
+	// pods of an earlier release's workloads dial it (#3388).
+	legacyPort, err := strconv.Atoi(port)
+	if err != nil {
+		return fmt.Errorf("the metadata server's port %q: %w", port, err)
+	}
 	for _, n := range strings.Fields(nodes) {
-		if err := cluster.ServeMetadataOnNode(ctx, m.docker, n, dest, tokenFile); err != nil {
+		if err := cluster.ServeMetadataOnNode(ctx, m.docker, n, dest, tokenFile, legacyPort); err != nil {
 			return fmt.Errorf("serve the metadata server at %s on node %s: %w", cluster.MetadataIP, n, err)
 		}
+	}
+	if found, err := migrateLegacyAccountHosts(ctx, m.docker, m.cfg.KubeconfigPath()); err != nil {
+		fmt.Fprintf(m.out, "  warning: the workloads of an earlier release may not reach their account at the metadata server: %v\n", err)
+	} else if found > 0 {
+		fmt.Fprintf(m.out, "  %d workload account host(s) of an earlier release now reach the metadata server through their node (#3388)\n", found)
 	}
 	if _, err := cluster.SetGoogleDNS(ctx, m.docker, m.cfg.KubeconfigPath(), googleAPIsRelayTarget(m.cfg)); err != nil {
 		return err

@@ -76,8 +76,9 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   (`0600`) in the state directory: a Cloud Run revision's service account, otherwise the project's
   Compute Engine default service account, never the instance's. `cloudburrow env --format
   kubernetes` now sets `GCE_METADATA_HOST=metadata.google.internal`. Workload account hosts
-  (`cloudburrow-sa-…`) are now keyed by the same key; **a Cloud Run revision deployed by an earlier
-  release keeps an old label that is refused, so redeploy it**. IAM Credentials for the instance's
+  (`cloudburrow-sa-…`) are now keyed by the same key. A Cloud Run revision deployed by an earlier
+  release keeps working with no redeploy and no new revision: `up` points its old account host at the
+  node relay, where only its own pods are answered as its account. IAM Credentials for the instance's
   own account now needs that account's credential as its bearer (401 without, 403 with another's).
   A process running as the same macOS user can still read the state directory.
 - Security: a Vertex AI Workbench instance's metadata server now answers its own notebook alone

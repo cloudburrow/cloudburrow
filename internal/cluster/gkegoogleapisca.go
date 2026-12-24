@@ -115,7 +115,7 @@ func (g *GKE) ServeMetadata(ctx context.Context, kind, dest, tokenFile string, d
 		if done[n] {
 			continue
 		}
-		if err := ServeMetadataOnNode(ctx, r, n, dest, tokenFile); err != nil {
+		if err := ServeMetadataOnNode(ctx, r, n, dest, tokenFile, 0); err != nil {
 			return fmt.Errorf("serve the metadata server at %s on node %s: %w", MetadataIP, n, err)
 		}
 		done[n] = true

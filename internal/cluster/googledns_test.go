@@ -1,13 +1,19 @@
 package cluster
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/vmrelay"
 )
 
 // kindCorefile136 is kind's Corefile, as kind v0.31 (CoreDNS 1.14) writes it.
@@ -224,7 +230,7 @@ func TestMetadataNodeScriptParses(t *testing.T) {
 		t.Fatalf("sh -n: %v %s", err, out)
 	}
 	for _, want := range []string{"-I \"$c\" 1 -j CLOUDBURROW-METADATA", "sh " + metadataHoldPath + "\n",
-		"ExecStart=/usr/bin/perl " + metadataRelayPath + " 169.254.169.254:80 $1 " + MetadataRelayTokenPath + "\n",
+		"ExecStart=/usr/bin/perl " + metadataRelayPath + " $LISTEN $1 " + MetadataRelayTokenPath + "\n",
 		"chmod 600 " + MetadataRelayTokenPath + "\n", "systemctl restart " + metadataRelayUnit + "\n",
 		"iptables -I CLOUDBURROW-METADATA-HOLD 1 -d 169.254.169.254/32 -p tcp --dport 80 -j RETURN"} {
 		if !strings.Contains(MetadataNodeScript, want) {
@@ -346,7 +352,9 @@ func TestMetadataHoldIsInstalledBeforeThePods(t *testing.T) {
 	if err := os.WriteFile(root+MetadataRelayTokenPath, []byte("cluster:mac\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(sh, "-c", script, "sh", "10.0.0.1:8080")
+	// With the metadata server's port as pods of an earlier release dial
+	// it (#3388): the relay listens there too, and the hold lets it in.
+	cmd := exec.Command(sh, "-c", script, "sh", "10.0.0.1:8080", "9005")
 	cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "CALLS="+filepath.Join(dir, "calls"))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("the node script: %v %s", err, out)
@@ -366,11 +374,12 @@ func TestMetadataHoldIsInstalledBeforeThePods(t *testing.T) {
 	calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
 	if !strings.Contains(string(calls), "ip addr add 169.254.169.254/32 dev lo") || !strings.Contains(string(calls), "iptables -I INPUT 1 -j CLOUDBURROW-METADATA-HOLD") ||
 		!strings.Contains(string(calls), "systemctl restart "+metadataRelayUnit) ||
-		!strings.Contains(string(calls), "iptables -I CLOUDBURROW-METADATA-HOLD 1 -d 169.254.169.254/32 -p tcp --dport 80 -j RETURN") {
+		!strings.Contains(string(calls), "iptables -I CLOUDBURROW-METADATA-HOLD 1 -d 169.254.169.254/32 -p tcp --dport 80 -j RETURN") ||
+		!strings.Contains(string(calls), "iptables -I CLOUDBURROW-METADATA-HOLD 1 -d 169.254.169.254/32 -p tcp --dport 9005 -j RETURN") {
 		t.Errorf("the hold and the relay did not run:\n%s", calls)
 	}
 	if b, err := os.ReadFile(root + "/etc/systemd/system/" + metadataRelayUnit); err != nil ||
-		!strings.Contains(string(b), "ExecStart=/usr/bin/perl "+root+metadataRelayPath+" 169.254.169.254:80 10.0.0.1:8080 "+root+MetadataRelayTokenPath+"\n") {
+		!strings.Contains(string(b), "ExecStart=/usr/bin/perl "+root+metadataRelayPath+" 169.254.169.254:80,169.254.169.254:9005 10.0.0.1:8080 "+root+MetadataRelayTokenPath+"\n") {
 		t.Errorf("the relay's unit: %q %v", b, err)
 	}
 	if b, err := os.ReadFile(root + metadataRelayPath); err != nil || string(b) != metadataRelayScript {
@@ -378,5 +387,105 @@ func TestMetadataHoldIsInstalledBeforeThePods(t *testing.T) {
 	}
 	if fi, err := os.Stat(root + MetadataRelayTokenPath); err != nil || fi.Mode().Perm() != 0o600 {
 		t.Errorf("the relay token's mode: %v %v, want 0600", fi, err)
+	}
+}
+
+// The node script refuses a legacy port that is not a number, and with
+// none (a GKE cluster's nodes, whose pods never had an account host)
+// listens at port 80 alone.
+func TestMetadataNodeScriptLegacyPort(t *testing.T) {
+	t.Parallel()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	// Only the case statement, which runs before anything touches the node.
+	start := strings.Index(MetadataNodeScript, "LISTEN=")
+	end := strings.Index(MetadataNodeScript, "esac\n")
+	if start < 0 || end < start {
+		t.Fatal("no LISTEN case in the node script")
+	}
+	part := MetadataNodeScript[start:end+len("esac\n")] + `echo "$LISTEN"`
+	for _, tc := range []struct{ port, want string }{{"", "169.254.169.254:80"}, {"80", "169.254.169.254:80"}} {
+		out, err := exec.Command(sh, "-c", part, "sh", "x:1", tc.port).CombinedOutput()
+		if err != nil || strings.TrimSpace(string(out)) != tc.want {
+			t.Errorf("port %q: %q %v, want %s", tc.port, out, err, tc.want)
+		}
+	}
+	if out, err := exec.Command(sh, "-c", part, "sh", "x:1", "9005;id").CombinedOutput(); err == nil {
+		t.Errorf("a port with a command in it was taken: %s", out)
+	}
+}
+
+// The relay itself, run: it listens at every address it is given, and
+// begins each connection to its destination with the PROXY header
+// internal/vmrelay reads, the token in it, and then the client's bytes.
+func TestMetadataRelayRuns(t *testing.T) {
+	t.Parallel()
+	perl, err := exec.LookPath("perl")
+	if err != nil {
+		t.Skip("no perl")
+	}
+	dest, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dest.Close()
+	var ports []string
+	for range 2 {
+		l, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ports = append(ports, l.Addr().String())
+		l.Close()
+	}
+	dir := t.TempDir()
+	f, tok := filepath.Join(dir, "relay.pl"), filepath.Join(dir, "token")
+	if err := os.WriteFile(f, []byte(metadataRelayScript), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(tok, []byte("cluster:mac\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(perl, f, strings.Join(ports, ","), dest.Addr().String(), tok)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	for _, at := range ports {
+		var c net.Conn
+		for i := 0; i < 50; i++ {
+			if c, err = net.Dial("tcp", at); err == nil {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		if err != nil {
+			t.Fatalf("the relay is not listening at %s: %v", at, err)
+		}
+		if _, err := c.Write([]byte("hello")); err != nil {
+			t.Fatal(err)
+		}
+		_ = dest.(*net.TCPListener).SetDeadline(time.Now().Add(10 * time.Second))
+		in, err := dest.Accept()
+		if err != nil {
+			t.Fatalf("nothing relayed from %s: %v", at, err)
+		}
+		_ = in.SetReadDeadline(time.Now().Add(10 * time.Second))
+		br := bufio.NewReader(in)
+		h, err := vmrelay.Read(br)
+		if err != nil {
+			t.Fatalf("the header from %s: %v", at, err)
+		}
+		if h.Token != "cluster:mac" || h.Src.Addr().String() != "127.0.0.1" || h.Dst.String() != at {
+			t.Errorf("the header from %s = %+v", at, h)
+		}
+		body := make([]byte, 5)
+		if _, err := io.ReadFull(br, body); err != nil || string(body) != "hello" {
+			t.Errorf("the bytes after the header: %q %v", body, err)
+		}
+		in.Close()
+		c.Close()
 	}
 }

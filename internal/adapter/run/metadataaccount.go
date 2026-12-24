@@ -180,3 +180,11 @@ spec:
 	}
 	return nil
 }
+
+// MetadataAliasLabel and MetadataAccountAnnotation mark an alias Service
+// and name its account, for up's migration of the aliases of releases
+// before #3388 (cmd/cloudburrow's migrateLegacyAccountHosts).
+const (
+	MetadataAliasLabel        = labelMetadataAlias
+	MetadataAccountAnnotation = annMetadataAccount
+)

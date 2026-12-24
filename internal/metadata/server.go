@@ -390,6 +390,15 @@ func (s *Server) Handler() http.Handler {
 	inner := s.requireFlavor(mux)
 	guarded := hostguard.Wrap(inner, "metadata.google.internal")
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A pod's connection through its node's relay (#3388) carries the
+		// node's token, which no web page on this machine can send, so the
+		// DNS-rebinding defence has nothing to defend against: the pods of
+		// an earlier release dial their account's host of then
+		// (legacyhost.go).
+		if _, ok := podOf(r); ok {
+			inner.ServeHTTP(w, r)
+			return
+		}
 		if _, ok := s.workloadAccount(r); ok {
 			inner.ServeHTTP(w, r)
 			return

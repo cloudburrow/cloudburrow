@@ -103,6 +103,16 @@ func podAccountFromList(list string, label func(string) (string, bool)) (string,
 	return email, true
 }
 
+// newMetadataPods resolves a pod's account host with label, the metadata
+// server's, and then as an earlier release's label that up migrated
+// (metadata.LegacyAccountHost, migrateLegacyAccountHosts): its pods,
+// deployed before #3388, still carry it, and are answered as their account
+// through their node's relay.
 func newMetadataPods(cfg config.Config, label func(string) (string, bool)) *metadataPods {
-	return &metadataPods{cfg: cfg, docker: images.ExecRunner{}, label: label}
+	return &metadataPods{cfg: cfg, docker: images.ExecRunner{}, label: func(l string) (string, bool) {
+		if a, ok := label(l); ok {
+			return a, true
+		}
+		return metadata.LegacyAccountHost(l)
+	}}
 }
