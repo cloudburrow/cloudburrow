@@ -1863,7 +1863,7 @@ compat_shard() {
       # through the instance's tunnel.
       SETUP_TESTS="TestSecretManagerRestartSetup TestTasksRestartSetup TestSchedulerRestartSetup TestStorageAcrossRestart"
       PROBE_TESTS="TestSecretManagerAcrossRestart TestTasksAcrossRestart TestSchedulerAcrossRestart TestStorageAcrossRestart"
-      PROBE_VARS=SECRETS,TASKS,SCHEDULER,STORAGE
+      PROBE_VARS=CREDENTIALS,SECRETS,TASKS,SCHEDULER,STORAGE
       # The Python and Node.js suites, the logs check and the restarts:
       # about 5 minutes in main run 46104074032; plus about 60 s since the
       # suites run in their box (#2174), whose two images are built from the
