@@ -510,6 +510,7 @@ Bigtable, like the others, starts from its pinned image with no network access (
 | `cloudburrow reset` | Destroy managed state, **keeping** the cluster (through the running `up` when there is one) |
 | `cloudburrow seed <file>` | Create the resources in a seed document in the running `up` |
 | `cloudburrow events` | Print the running `up`'s recent admin events |
+| `cloudburrow console` | Open the running `up`'s console in your browser, signed in: the console is served only to a browser signed in to the instance; `--no-browser` prints the one-time link ([credentials.md](credentials.md#the-console-needs-a-signed-in-browser-3392)) |
 | `cloudburrow signin` | Sign your browser in to the running `up`'s OAuth consent screen, which an app's sign-in needs before Allow issues a code ([credentials.md](credentials.md#oauth-consent-needs-a-signed-in-browser-3399)) |
 | `cloudburrow delete` | Destroy the cluster |
 | `cloudburrow onprem` | List, create (`apply -f site.json`), show and delete the on-premises sites Cloud VPN tunnels reach, each a router and hosts on this machine ([compute.md](compute.md#on-premises-sites)) |

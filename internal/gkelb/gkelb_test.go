@@ -172,7 +172,10 @@ func read(t *testing.T, s *compute.Server, rule string) string {
 	}
 	c, err := net.DialTimeout("tcp", addr, 5*time.Second)
 	if err != nil {
-		t.Fatal(err)
+		// Not fatal: a rule whose ports change closes its listener and
+		// reopens it at the same address, so a waitFor retries. No caller
+		// expects this text, so one that reads once still fails.
+		return "dial: " + err.Error()
 	}
 	defer c.Close()
 	_ = c.SetDeadline(time.Now().Add(10 * time.Second))

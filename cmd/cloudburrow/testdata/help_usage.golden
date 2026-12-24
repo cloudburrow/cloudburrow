@@ -42,6 +42,8 @@ Commands:
               (--service, --kind, --since, --limit, --format json)
   signin      Sign your browser in to a running up's OAuth consent screen
               (--no-browser prints the one-time link)
+  console     Open a running up's console in your browser, signed in
+              (--no-browser prints the one-time link)
   delete      Destroy the cluster CloudBurrow created
   gc          List, and with --yes remove, Docker images and volumes past
               CloudBurrow builds left behind (stop and delete remove an

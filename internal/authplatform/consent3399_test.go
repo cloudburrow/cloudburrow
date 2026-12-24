@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/browsersession"
 )
 
 // browserHeaders are what a browser sends when the consent screen's own
@@ -98,7 +100,9 @@ func TestConsentNeedsTheSignedInUsersBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &Endpoints{Store: s, User: "user@example.com", Instance: "demo"}
+	var skew time.Duration // how far the sessions' clock is ahead
+	e := &Endpoints{Store: s, User: "user@example.com", Instance: "demo",
+		Sessions: browsersession.NewWithClock("demo", func() time.Time { return time.Now().Add(skew) })}
 	q := url.Values{"client_id": {c.ClientID}, "redirect_uri": {"http://127.0.0.1:53111/"}, "response_type": {"code"}, "scope": {"email"}, "state": {"st"}}
 
 	// Not signed in: the sign-in page, naming the command, with nothing to submit.
@@ -179,9 +183,7 @@ func TestConsentNeedsTheSignedInUsersBrowser(t *testing.T) {
 		t.Errorf("Allow without fetch metadata = %d", w.Code)
 	}
 	// An expired session is signed out.
-	e.mu.Lock()
-	e.sessions[sid] = time.Now().Add(-time.Second)
-	e.mu.Unlock()
+	skew = SessionTTL + time.Second
 	if w := get(e, q, sid); !strings.Contains(w.Body.String(), `id="oauth-signin"`) {
 		t.Errorf("an expired session got the consent screen")
 	}
