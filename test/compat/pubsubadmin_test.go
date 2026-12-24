@@ -296,9 +296,10 @@ func schemaClient(t *testing.T, h *Harness) *vkit.SchemaClient {
 	t.Helper()
 	// pubsubClient sets PUBSUB_EMULATOR_HOST, which the generated schema
 	// client honours through the same hook as the admin clients: insecure
-	// transport, no credentials.
+	// transport, no credentials; instanceGRPC, applied after, presents the
+	// instance's token (#3413).
 	_ = pubsubClient(t, h)
-	c, err := vkit.NewSchemaClient(h.Context())
+	c, err := vkit.NewSchemaClient(h.Context(), instanceGRPC())
 	if err != nil {
 		t.Fatalf("NewSchemaClient: %v", err)
 	}

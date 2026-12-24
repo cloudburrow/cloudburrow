@@ -9,6 +9,7 @@ import (
 
 	pubsub "cloud.google.com/go/pubsub/v2"
 	pubsubpb "cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -55,7 +56,7 @@ func TestPubSubAdvanceClockReportsWhatExpired(t *testing.T) {
 	front, addr := pubsubBehindFront(t)
 	ctx := context.Background()
 	client := func(project string) *pubsub.Client {
-		c, err := pubsub.NewClient(ctx, project, option.WithEndpoint(addr), option.WithoutAuthentication(),
+		c, err := pubsub.NewClient(ctx, project, option.WithEndpoint(addr), option.WithoutAuthentication(), apiauthtest.GRPC(),
 			option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 		if err != nil {
 			t.Fatal(err)

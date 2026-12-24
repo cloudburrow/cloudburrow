@@ -36,6 +36,7 @@ func TestPubSubRESTOverH2CPriorKnowledge(t *testing.T) {
 		t.Skipf("this curl has no HTTP/2:\n%s", out)
 	}
 	topicName := topic(t, h, c, "h2c-topic") // over gRPC first
+	auth := curlAuthHeader(t, h)
 	sub := "projects/" + h.Project() + "/subscriptions/h2c-sub"
 	t.Cleanup(func() {
 		_ = c.SubscriptionAdminClient.DeleteSubscription(context.Background(), &pubsubpb.DeleteSubscriptionRequest{Subscription: sub})
@@ -43,7 +44,7 @@ func TestPubSubRESTOverH2CPriorKnowledge(t *testing.T) {
 	do := func(method, path, body string) (string, int, map[string]any) {
 		t.Helper()
 		args := []string{"-s", "--http2-prior-knowledge", "-X", method, "-w", "\n%{http_version} %{http_code}",
-			"-H", "Content-Type: application/json", "http://" + h.Endpoint(EnvPubSub) + path}
+			"-H", "Content-Type: application/json", "-H", auth, "http://" + h.Endpoint(EnvPubSub) + path}
 		if body != "" {
 			args = append(args, "--data", body)
 		}
@@ -98,9 +99,10 @@ func TestPubSubRESTOverH2CUpgrade(t *testing.T) {
 		t.Skipf("this curl has no HTTP/2:\n%s", out)
 	}
 	topicName := topic(t, h, c, "h2c-upgrade") // over gRPC
+	auth := curlAuthHeader(t, h)
 	for _, path := range []string{"/v1/" + topicName, "/v1/projects/" + h.Project() + "/topics"} {
 		out, err := exec.CommandContext(ctx, curl, "-sv", "--http2", "-w", "\n%{http_version} %{http_code}",
-			"http://"+h.Endpoint(EnvPubSub)+path).CombinedOutput()
+			"-H", auth, "http://"+h.Endpoint(EnvPubSub)+path).CombinedOutput()
 		if err != nil {
 			t.Fatalf("curl --http2 %s: %v\n%s", path, err, out)
 		}

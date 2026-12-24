@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -368,4 +369,16 @@ func TestSecretPayloadWithTheADCFixture(t *testing.T) {
 	if err != nil || string(got.GetPayload().GetData()) != "dummy-adc" {
 		t.Fatalf("AccessSecretVersion with the ADC fixture = %v, %v", got, err)
 	}
+}
+
+// curlAuthHeader is a curl -H argument presenting the instance's token
+// (#3413) from a file of the test's own, "@file", so the token is in no
+// process's arguments.
+func curlAuthHeader(t *testing.T, h *Harness) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "auth-header")
+	if err := os.WriteFile(path, []byte("Authorization: Bearer "+instanceToken(t, h)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return "@" + path
 }

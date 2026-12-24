@@ -71,7 +71,17 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
     `GOOGLE_OAUTH_ACCESS_TOKEN=owner` and says so. A module's own provider blocks, aliased ones
     and `google-beta` included, are overridden: the wrapper's credential replaces a placeholder
     `access_token` or a `credentials` there, and the other argument is set to null. Before, an
-    aliased provider block got neither the credential nor the instance's endpoints.
+    aliased provider block got neither the credential nor the instance's endpoints. The
+    provider's Bigtable clients, which send no credential in emulator mode, reach the Bigtable
+    port through a loopback front the wrapper runs for the apply, which adds the provider's
+    credential. The env output also exports `GCE_METADATA_HOST`, so the provider's auth library
+    no longer probes `169.254.169.254`. As before, Bigtable tables need `cloudburrow terraform`:
+    the env output does not point the provider's Bigtable clients here.
+  - The instance's own fronts present their pod's metadata token to the other services (Pub/Sub's
+    BigQuery and Cloud Storage exports, BigQuery's loads, CMEK calls of Cloud KMS). The token is
+    marked as a service's, and BigQuery serves it as the instance's account, as it served those
+    tokenless calls before. Pub/Sub's own check of the writing account's roles
+    (`--iam-enforcement=on`) is unchanged.
   - Cloud Run Cloud Storage FUSE volumes now read the bucket as the workload's service account,
     one mount per account, instead of anonymously. Redeploy each service, worker pool and
     instance that mounts a bucket. Until then its old mount gets 401 on a bucket that is not

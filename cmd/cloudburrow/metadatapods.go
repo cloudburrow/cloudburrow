@@ -47,9 +47,57 @@ func (p *metadataPods) resolve(ctx context.Context, clusterName string, ip netip
 	return podAccountFromList(out, p.label)
 }
 
+// service reports whether the pod at ip is one of the instance's own
+// service pods (servicePodFromList).
+func (p *metadataPods) service(ctx context.Context, clusterName string, ip netip.Addr) bool {
+	if clusterName != p.cfg.ClusterName() || !ip.IsValid() {
+		return false
+	}
+	out, err := cluster.PodsWithIP(ctx, p.docker, p.cfg.KubeconfigPath(), ip.String())
+	if err != nil {
+		return false
+	}
+	return servicePodFromList(out)
+}
+
+// servicePodNamespace is where the instance deploys its own services.
+const servicePodNamespace = "cloudburrow"
+
+// servicePodFromList reports whether the one live pod, not on its node's
+// network, in a pod list is one of the instance's own service pods (#3413):
+// in its namespace, carrying its ownership label and an app label, and run
+// by a ReplicaSet (a Deployment the instance applied). The console's
+// terminal pod, which has no app label, is not one, nor is any workload
+// (they name an account host and are answered as their account first).
+func servicePodFromList(list string) bool {
+	var pl podList
+	if json.Unmarshal([]byte(list), &pl) != nil {
+		return false
+	}
+	found, service := 0, false
+	for _, it := range pl.Items {
+		if it.Spec.HostNetwork || (it.Status.Phase != "Running" && it.Status.Phase != "Pending") {
+			continue
+		}
+		found++
+		m := it.Metadata
+		owned := len(m.OwnerReferences) == 1 && m.OwnerReferences[0].Kind == "ReplicaSet"
+		service = m.Namespace == servicePodNamespace && m.Labels["cloudburrow.dev/owned"] == "true" &&
+			m.Labels["app"] != "" && owned
+	}
+	return found == 1 && service
+}
+
 // podList is what podAccountFromList reads of `kubectl get pods -o json`.
 type podList struct {
 	Items []struct {
+		Metadata struct {
+			Namespace       string            `json:"namespace"`
+			Labels          map[string]string `json:"labels"`
+			OwnerReferences []struct {
+				Kind string `json:"kind"`
+			} `json:"ownerReferences"`
+		} `json:"metadata"`
 		Spec struct {
 			HostNetwork    bool `json:"hostNetwork"`
 			InitContainers []struct {

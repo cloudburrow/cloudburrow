@@ -33,6 +33,17 @@ func pushBucket(t *testing.T, h *Harness, suffix string) (bucket string, upload 
 	if err := sc.Bucket(bucket).Create(h.Context(), h.Project(), nil); err != nil {
 		t.Fatalf("create bucket: %v", err)
 	}
+	// A push carries no credential Cloud Storage takes: the bucket lets
+	// allUsers write and replace objects, as it must on Google for an
+	// unauthenticated upload (#3413).
+	pol, err := sc.Bucket(bucket).IAM().Policy(h.Context())
+	if err != nil {
+		t.Fatalf("bucket policy: %v", err)
+	}
+	pol.Add("allUsers", "roles/storage.objectUser")
+	if err := sc.Bucket(bucket).IAM().SetPolicy(h.Context(), pol); err != nil {
+		t.Fatalf("grant allUsers roles/storage.objectUser: %v", err)
+	}
 	t.Cleanup(func() {
 		it := sc.Bucket(bucket).Objects(context.Background(), nil)
 		for o, err := it.Next(); err == nil; o, err = it.Next() {
@@ -61,7 +72,7 @@ func waitForPush(t *testing.T, h *Harness, bucket, object, data string) {
 // TestGcloudPubSubPushSubscription (#908): push subscriptions made by the
 // real gcloud, which speaks REST, are relayed as the official gRPC client's
 // are. Three subscriptions push to the builtin storage server's upload
-// endpoint, which accepts every push: one created with --push-endpoint
+// endpoint, which accepts every push (its bucket lets allUsers write): one created with --push-endpoint
 // (PUT), one created as pull and given the endpoint by `subscriptions
 // update --push-endpoint` (PATCH) and one by `modify-push-config`
 // (:modifyPushConfig). A fourth pushes to an upload into a bucket that does

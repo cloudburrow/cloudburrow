@@ -25,6 +25,13 @@ Flags of storage-server:
   -pubsub-emulator host:port
     	deliver notifications to this Pub/Sub emulator; without it,
     	notificationConfigs cannot be created (501)
+  -credentials directory
+    	be this server's own credential issuer (#3386): keep a key there and
+    	write an ADC fixture, credentials.json, whose token_uri is this server;
+    	every method needs a token it issues (#3413)
+  -credentials-project id
+    	with -credentials: the project of the issuer's own account (default
+    	cloudburrow-local)
 
 Flags:
   -accept-alloydb-omni-terms

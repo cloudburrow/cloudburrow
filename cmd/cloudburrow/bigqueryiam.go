@@ -65,8 +65,9 @@ func (b *bigqueryIAM) payload(now time.Time) bigqueryfront.BigQueryIAM {
 	emails := map[string]bool{}
 	for _, t := range b.creds.LiveTokens(now) {
 		// The instance's own account (the ADC fixture's) is served as
-		// before, with every permission: its tokens are not given.
-		if t.Email == "" || strings.EqualFold(t.Email, b.creds.Email) {
+		// before, with every permission: its tokens are not given, nor
+		// those of its own service pods (IssuedToken.Service, #3413).
+		if t.Email == "" || t.Service || strings.EqualFold(t.Email, b.creds.Email) {
 			continue
 		}
 		m.Tokens = append(m.Tokens, bigqueryfront.BigQueryIAMToken{Hash: t.Hash, Email: strings.ToLower(t.Email), Expires: t.Expires})
@@ -325,7 +326,7 @@ func (b *bigqueryIAM) sync(ctx context.Context, force bool) error {
 // another token and waited again, until the Go SDK's job submission
 // failed with "cannot fetch token" (#2215 round 7).
 func (b *bigqueryIAM) issued(ctx context.Context, t metadata.IssuedToken) {
-	if t.Email == "" || strings.EqualFold(t.Email, b.creds.Email) {
+	if t.Email == "" || t.Service || strings.EqualFold(t.Email, b.creds.Email) {
 		return
 	}
 	sctx, cancel := context.WithTimeout(ctx, 5*time.Second)
