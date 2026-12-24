@@ -140,26 +140,16 @@ func TestWorkbenchJupyterLabBearerAndIdentity(t *testing.T) {
 	if code, _ := get(""); code != http.StatusUnauthorized {
 		t.Errorf("no session and no token = %d, want 401", code)
 	}
-	// The instance's own access token, from its metadata server, as
-	// `gcloud auth print-access-token` gives one.
-	req, _ := http.NewRequest(http.MethodGet, "http://"+meta+"/computeMetadata/v1/instance/service-accounts/default/token", nil)
-	req.Header.Set("Metadata-Flavor", "Google")
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var tok struct {
-		AccessToken string `json:"access_token"`
-	}
-	_ = json.NewDecoder(resp.Body).Decode(&tok)
-	resp.Body.Close()
-	if code, body := get("Bearer " + tok.AccessToken); code != http.StatusOK || !strings.Contains(body, "started") {
+	// The instance's own access token, for application default
+	// credentials, as `gcloud auth print-access-token` gives one: the
+	// metadata server mints none to a program on this machine (#3388).
+	bearer := "Bearer " + instanceToken(t, h)
+	if code, body := get(bearer); code != http.StatusOK || !strings.Contains(body, "started") {
 		t.Errorf("a bearer token = %d %.200s, want the server's status", code, body)
 	}
 
 	// Google's JupyterLab plugins, as on a Workbench VM, read the
 	// instance's gcloud configuration and reach the instance's APIs.
-	bearer := "Bearer " + tok.AccessToken
 	var creds struct {
 		ProjectID   string `json:"project_id"`
 		RegionID    string `json:"region_id"`

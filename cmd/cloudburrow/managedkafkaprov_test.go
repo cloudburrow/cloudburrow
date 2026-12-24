@@ -58,7 +58,7 @@ func TestCloudSQLDNSRule(t *testing.T) {
 func TestManagedKafkaAgentMetadataAccount(t *testing.T) {
 	agent := "service-123@gcp-sa-managedkafka.iam.gserviceaccount.com"
 	label := metadata.AccountHostLabel(agent)
-	if !strings.HasPrefix(label, metadata.AccountHostPrefix) || len(label) != len(metadata.AccountHostPrefix)+16 || label != metadata.AccountHostLabel(strings.ToUpper(agent)) {
+	if !strings.HasPrefix(label, metadata.AccountHostPrefix) || len(label) != len(metadata.AccountHostPrefix)+32 || label != metadata.AccountHostLabel(strings.ToUpper(agent)) {
 		t.Fatalf("label = %q", label)
 	}
 	p := &managedKafkaProvisioner{agents: map[string]string{label: agent}}
