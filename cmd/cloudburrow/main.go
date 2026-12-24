@@ -500,6 +500,10 @@ Flags of storage-server:
   -pubsub-emulator host:port
     	deliver notifications to this Pub/Sub emulator; without it,
     	notificationConfigs cannot be created (501)
+  -credentials directory
+    	make this server its own credential issuer: it keeps a key there and
+    	writes an ADC fixture, credentials.json, whose tokens the methods that
+    	need a credential accept (default: they refuse every caller)
 
 `)
 	case "wait":
