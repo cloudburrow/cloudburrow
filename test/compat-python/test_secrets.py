@@ -13,6 +13,8 @@ import google.auth
 import google.auth.transport.requests
 
 import grpc
+import pytest
+from google.api_core import exceptions
 from google.cloud import secretmanager
 from google.cloud.secretmanager_v1.services.secret_manager_service.transports import SecretManagerServiceGrpcTransport
 
@@ -38,11 +40,13 @@ def test_secret_version_add_and_access(project, suffix):
         client.add_secret_version(parent=secret.name, payload={"data": b"first"})
         client.add_secret_version(parent=secret.name, payload={"data": b"second"})
         auth = [("authorization", f"Bearer {instance_token()}")]
-        try:
+        # The GAPIC client raises google.api_core's exception for the
+        # status, not the grpc.RpcError it wraps: Google's 401
+        # UNAUTHENTICATED with ErrorInfo CREDENTIALS_MISSING.
+        with pytest.raises(exceptions.Unauthenticated) as refused:
             client.access_secret_version(name=f"{secret.name}/versions/latest")
-            raise AssertionError("a payload was served without credentials")
-        except grpc.RpcError as e:
-            assert e.code() == grpc.StatusCode.UNAUTHENTICATED, e
+        assert refused.value.grpc_status_code == grpc.StatusCode.UNAUTHENTICATED, refused.value
+        assert refused.value.reason == "CREDENTIALS_MISSING", refused.value
         latest = client.access_secret_version(name=f"{secret.name}/versions/latest", metadata=auth)
         assert latest.payload.data == b"second"
         first = client.access_secret_version(name=f"{secret.name}/versions/1", metadata=auth)

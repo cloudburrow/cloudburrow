@@ -252,6 +252,10 @@ func TestEnvResolvesNoGoogleName(t *testing.T) {
 	}{
 		{client: "gcloud-env", withEnv: true, want: []string{"gcloud version", "gcloud config-list", "gcloud auth-list", "gcloud storage-ls", "gcloud pubsub-topics"}},
 		{client: "gcloud-setup", want: []string{"gcloud version", "gcloud storage-ls", "gcloud pubsub-topics"}},
+		// Each "metadata" step reads the metadata server's values and
+		// asks it for a token, which it refuses with 403 to a process on
+		// this machine (#3388): the refusal proves the request reached the
+		// instance, not Google.
 		{client: "go", withEnv: true, want: []string{"go oauth2-adc", "go auth-adc", "go metadata"}},
 		{client: "python", withEnv: true, want: []string{"python adc", "python metadata"}},
 		{client: "node", withEnv: true, want: []string{"node adc", "node metadata"}},
