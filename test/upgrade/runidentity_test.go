@@ -182,7 +182,7 @@ func (in runIdentityInstance) verifyRunIdentity(ctx context.Context, t *testing.
 		}
 		revs = append(revs, r.GetName())
 	}
-	if len(revs) != 1 || !strings.HasSuffix(revs[0], "/"+revision) {
+	if len(revs) != 1 || revs[0] != revision {
 		return fmt.Errorf("revisions after the upgrade = %q, want %s alone", revs, revision)
 	}
 	// The pods of a node that restarted with the instance take a moment.
