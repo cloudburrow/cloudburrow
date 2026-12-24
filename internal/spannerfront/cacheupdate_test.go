@@ -5,13 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net/http"
 	"strings"
 	"testing"
 
 	"cloud.google.com/go/spanner/apiv1/spannerpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // TestFetchCacheUpdateIsAnEmptyCache (#1523): one update with the
@@ -49,7 +50,7 @@ func TestFetchCacheUpdateIsAnEmptyCache(t *testing.T) {
 		t.Errorf("FetchCacheUpdate of a malformed name = %v, want InvalidArgument", err)
 	}
 
-	resp, err := http.Post("http://"+addr+"/v1/projects/p/instances/i/databases/d:cacheUpdate", "application/json", strings.NewReader(`{"maxRecipeCount":5}`))
+	resp, err := apiauthtest.Client().Post("http://"+addr+"/v1/projects/p/instances/i/databases/d:cacheUpdate", "application/json", strings.NewReader(`{"maxRecipeCount":5}`))
 	if err != nil {
 		t.Fatal(err)
 	}

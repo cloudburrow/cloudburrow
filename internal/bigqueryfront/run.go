@@ -115,7 +115,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	// The front's calls of the instance's other services present the
 	// pod's credential (#3413), as BigQuery's service agent's on Google.
-	useInstanceHosts(*storage, *storagePublic, *resourceManager, *vertexai, *timesfm, *onnx, *tfconvertAddr, *sparkAddr)
+	defer useInstanceHosts(*storage, *storagePublic, *resourceManager, *vertexai, *timesfm, *onnx, *tfconvertAddr, *sparkAddr)()
 	handler := Wrap(results, WithStorage(*storage), WithStoragePublic(*storagePublic), func(o *options) {
 		o.restarts, o.ids, o.records, o.stateDir, o.logf = watch, ids, records, *stateDir, logger.Printf
 		o.policies, o.hubs, o.resourceManager = policies, hubs, *resourceManager
@@ -195,9 +195,13 @@ func engineLiveness(r *http.Request) bool { return r.URL.Path == EngineLivenessP
 // useInstanceHosts makes the front's HTTP calls of the instance's
 // endpoints (URLs or host:port) present the pod's credential (#3413), and
 // no other host's.
-func useInstanceHosts(hosts ...string) {
+// It returns what puts the transports back, for Run to call when it
+// returns.
+func useInstanceHosts(hosts ...string) (restore func()) {
+	prevService, prevDefault := serviceClient.Transport, http.DefaultTransport
 	serviceClient.Transport = apiauth.PodTransport(serviceTransport, hosts...)
-	http.DefaultTransport = apiauth.PodTransport(http.DefaultTransport, hosts...)
+	http.DefaultTransport = apiauth.PodTransport(prevDefault, hosts...)
+	return func() { serviceClient.Transport, http.DefaultTransport = prevService, prevDefault }
 }
 
 // Proxy is the path from the front to the emulator at upstream: a reverse

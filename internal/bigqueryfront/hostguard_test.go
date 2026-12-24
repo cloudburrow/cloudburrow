@@ -38,6 +38,8 @@ func TestRunGuardsHostAndOrigin(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var out, errOut bytes.Buffer
 	done := make(chan error, 1)
+	// Built before Run, which wraps http.DefaultTransport as it starts.
+	client := apiauthtest.Client()
 	go func() {
 		done <- Run(ctx, []string{"--listen", addr, "--upstream", strings.TrimPrefix(emulator.URL, "http://")}, &out, &errOut)
 	}()
@@ -78,7 +80,7 @@ func TestRunGuardsHostAndOrigin(t *testing.T) {
 		if c.origin != "" {
 			req.Header.Set("Origin", c.origin)
 		}
-		resp, err := apiauthtest.Client().Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			t.Fatalf("%s: %v", c.why, err)
 		}
