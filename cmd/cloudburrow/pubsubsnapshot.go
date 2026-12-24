@@ -87,7 +87,7 @@ func (p *pubsubSnapshotter) clients(ctx context.Context) (*pubsub.Client, *apiv1
 		_ = c.Close()
 		return nil, nil, nil, err
 	}
-	conn, err := grpc.NewClient(p.tunnel.HostAddr(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(p.tunnel.HostAddr(), grpc.WithTransportCredentials(insecure.NewCredentials()), ownerDial())
 	if err != nil {
 		_ = c.Close()
 		_ = sc.Close()

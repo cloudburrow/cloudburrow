@@ -321,7 +321,7 @@ func (o sqlObjects) Create(ctx context.Context, bucket, object string, data []by
 		return err
 	}
 	req.Header.Set("Content-Type", "application/octet-stream")
-	resp, err := o.f.client.Do(req)
+	resp, err := o.f.client.Do(withOwner(req))
 	if err != nil {
 		return fmt.Errorf("write gs://%s/%s: %v", bucket, object, err)
 	}
@@ -352,7 +352,7 @@ func (o sqlObjects) List(ctx context.Context, bucket, prefix string) ([]string, 
 		if err != nil {
 			return nil, err
 		}
-		resp, err := o.f.client.Do(req)
+		resp, err := o.f.client.Do(withOwner(req))
 		if err != nil {
 			return nil, fmt.Errorf("list gs://%s/%s: %v", bucket, prefix, err)
 		}

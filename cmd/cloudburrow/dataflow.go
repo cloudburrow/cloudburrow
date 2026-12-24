@@ -46,6 +46,10 @@ type dataflowService struct {
 	// registryToken is the token a Flex Template's image is read from
 	// the Artifact Registry with; nil reads it with none.
 	registryToken func() string
+	// accountToken mints a job's service account's access token, which
+	// its workers' calls present (beamrun.Docker.Token, #3413); nil fails
+	// every job.
+	accountToken func(account string) (string, error)
 	// private answers the private services addresses on a job's VPC
 	// network (beamrun.Docker.Private); nil for none.
 	private func(project, network, subnetwork, region string) []beamrun.PrivateService
@@ -126,6 +130,7 @@ func (s *dataflowService) Start(ctx context.Context) error {
 		// Registry (Cloud Run's) as the instance's account.
 		Registry:      func() string { return s.liveAddrs()["run"] },
 		RegistryToken: s.registryToken,
+		Token:         s.accountToken,
 		Snapshots:     snaps,
 		Private:       s.private,
 		VPC:           s.vpc,
@@ -394,7 +399,9 @@ func (l dataflowLogger) Log(project, location, jobID, jobName, severity, text st
 	if err != nil {
 		return
 	}
-	client := egress.Client(&http.Client{Timeout: 10 * time.Second})
+	// The instance's own Cloud Logging, the one URL this client is given,
+	// with the owner's token (#3413).
+	client := ownerHTTPWith(egress.Client(&http.Client{Timeout: 10 * time.Second}))
 	resp, err := client.Post("http://"+base+"/v2/entries:write", "application/json", bytes.NewReader(b))
 	if err != nil {
 		slog.Warn("dataflow: a log entry to Cloud Logging failed", "err", err)

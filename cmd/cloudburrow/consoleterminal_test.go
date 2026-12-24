@@ -74,14 +74,16 @@ func TestTerminalEnvIsGcloudSetupAtInClusterAddresses(t *testing.T) {
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_SPANNER":              "http://spanner.cloudburrow.svc.cluster.local:9020/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_FIRESTORE":            "http://firestore.cloudburrow.svc.cluster.local:8080/",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_DATASTORE":            "http://datastore.cloudburrow.svc.cluster.local:8081/",
-		"CLOUDSDK_AUTH_DISABLE_CREDENTIALS":                    "true",
 		"STORAGE_EMULATOR_HOST":                                "http://storage.cloudburrow.svc.cluster.local:4443",
 		"PUBSUB_EMULATOR_HOST":                                 "pubsub.cloudburrow.svc.cluster.local:8085",
-		"GCE_METADATA_HOST":                                    "cloudburrow-host.cloudburrow.svc.cluster.local:9009",
-		"GCE_METADATA_ROOT":                                    "cloudburrow-host.cloudburrow.svc.cluster.local:9009",
-		"GCE_METADATA_IP":                                      "cloudburrow-host.cloudburrow.svc.cluster.local:9009",
-		"CLOUDSDK_METRICS_ENVIRONMENT":                         "cloudburrow",
-		"CLOUDSDK_CORE_CHECK_GCE_METADATA":                     "false",
+		// gcloud signs in as the pod's account, through the node's
+		// metadata relay (#3388), which cloudburrow-host's port does not
+		// mint for (#3413).
+		"GCE_METADATA_HOST":                "metadata.google.internal",
+		"GCE_METADATA_ROOT":                "metadata.google.internal",
+		"GCE_METADATA_IP":                  "169.254.169.254",
+		"CLOUDSDK_METRICS_ENVIRONMENT":     "cloudburrow",
+		"CLOUDSDK_CORE_CHECK_GCE_METADATA": "true",
 	} {
 		if env[name] != want {
 			t.Errorf("%s = %q, want %q", name, env[name], want)
@@ -92,7 +94,7 @@ func TestTerminalEnvIsGcloudSetupAtInClusterAddresses(t *testing.T) {
 		if strings.HasPrefix(name, "CLOUDSDK_API_ENDPOINT_OVERRIDES_") {
 			overrides++
 		}
-		if strings.Contains(name, "CREDENTIALS") && name != "CLOUDSDK_AUTH_DISABLE_CREDENTIALS" {
+		if strings.Contains(name, "CREDENTIALS") {
 			t.Errorf("the terminal is given %s=%s", name, value)
 		}
 		if strings.Contains(value, "127.0.0.1") || strings.Contains(value, "localhost") {
@@ -116,6 +118,11 @@ func TestTerminalEnvIsGcloudSetupAtInClusterAddresses(t *testing.T) {
 	}
 	if hostOnly["CLOUDSDK_API_ENDPOINT_OVERRIDES_STORAGE"] == "" {
 		t.Error("storage lost its override")
+	}
+	// Without the instance's metadata server in the cluster, gcloud takes
+	// nothing from a metadata server.
+	if got := hostOnly["CLOUDSDK_CORE_CHECK_GCE_METADATA"]; got != "false" {
+		t.Errorf("without a metadata server CLOUDSDK_CORE_CHECK_GCE_METADATA = %q, want false", got)
 	}
 }
 

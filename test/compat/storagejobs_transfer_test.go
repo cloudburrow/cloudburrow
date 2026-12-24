@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,7 +30,7 @@ import (
 func transferClient(t *testing.T, h *Harness) *sts.Client {
 	t.Helper()
 	c, err := sts.NewRESTClient(h.Context(), option.WithEndpoint("http://"+stripScheme(h.Endpoint(EnvStorageTransfer))),
-		option.WithoutAuthentication())
+		instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +249,7 @@ func TestStorageTransferBetweenBuckets(t *testing.T) {
 	}
 
 	// The discovery client: the list filter is required, and the service account.
-	hc := &http.Client{}
+	hc := instanceHTTPOver(nil)
 	t.Cleanup(hc.CloseIdleConnections)
 	dc, err := stsv1.NewService(ctx, option.WithEndpoint("http://"+stripScheme(h.Endpoint(EnvStorageTransfer))+"/"),
 		option.WithoutAuthentication(), option.WithHTTPClient(hc))

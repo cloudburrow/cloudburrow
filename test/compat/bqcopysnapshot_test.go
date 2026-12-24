@@ -26,7 +26,7 @@ func TestBqCopySnapshotCloneAndRestore(t *testing.T) {
 	h := New(t)
 	endpoint := strings.TrimSuffix(h.Endpoint(EnvBigQuery), "/")
 	c, project := bigqueryClient(t, h)
-	b := newBqSession(t, nil, "--api", endpoint, "--project_id", project, bqToken)
+	b := newBqSession(t, nil, "--api", endpoint, "--project_id", project, bqToken(t))
 	ctx := h.Context()
 	// bq cp reads the dataset's location before it copies.
 	ds := c.Dataset(strings.ReplaceAll(h.Project(), "-", "_") + "_bqcp")

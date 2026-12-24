@@ -237,6 +237,17 @@ func TestPubSubPushSubscriptionExpiresWithoutSuccessfulPushes(t *testing.T) {
 	if err := sc.Bucket(bucket).Create(ctx, h.Project(), nil); err != nil {
 		t.Fatalf("create bucket: %v", err)
 	}
+	// The push carries no credential (no OIDC token, and Cloud Storage
+	// takes none): the bucket lets allUsers write and replace objects, as
+	// it must on Google for an unauthenticated upload (#3413).
+	pol, err := sc.Bucket(bucket).IAM().Policy(ctx)
+	if err != nil {
+		t.Fatalf("bucket policy: %v", err)
+	}
+	pol.Add("allUsers", "roles/storage.objectUser")
+	if err := sc.Bucket(bucket).IAM().SetPolicy(ctx, pol); err != nil {
+		t.Fatalf("grant allUsers roles/storage.objectUser: %v", err)
+	}
 	t.Cleanup(func() {
 		it := sc.Bucket(bucket).Objects(context.Background(), nil)
 		for o, err := it.Next(); err == nil; o, err = it.Next() {
@@ -340,7 +351,7 @@ func TestPubSubStateSaveAndLoad(t *testing.T) {
 		}
 		return string(out)
 	}
-	sch, err := apiv1.NewSchemaClient(ctx, option.WithEndpoint(h.Endpoint(EnvPubSub)), option.WithoutAuthentication(),
+	sch, err := apiv1.NewSchemaClient(ctx, option.WithEndpoint(h.Endpoint(EnvPubSub)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

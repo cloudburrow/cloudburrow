@@ -61,7 +61,7 @@ const dmsNoPull = "--pull=never"
 
 func dmsClient(t *testing.T, h *Harness) *clouddms.DataMigrationClient {
 	t.Helper()
-	c, err := clouddms.NewDataMigrationClient(h.Context(), option.WithEndpoint(h.Endpoint(EnvDataMigration)), option.WithoutAuthentication(),
+	c, err := clouddms.NewDataMigrationClient(h.Context(), option.WithEndpoint(h.Endpoint(EnvDataMigration)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

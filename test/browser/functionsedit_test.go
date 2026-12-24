@@ -41,7 +41,7 @@ func TestCloudRunFunctionsEditDownloadAndPermissionsThroughThePage(t *testing.T)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	requireAmd64FunctionBuilds(ctx, t)
 	defer cancel()
-	c, err := functionsv1.NewCloudFunctionsClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := functionsv1.NewCloudFunctionsClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

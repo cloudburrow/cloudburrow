@@ -82,6 +82,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"io"
 	"log"
 	"math"
@@ -353,6 +354,11 @@ func (f *Front) Server() *grpc.Server {
 		// Every call is recorded for the CLI's metrics, request log and
 		// traces (calls.go, #1266).
 		grpc.ChainStreamInterceptor(calllog.StreamInterceptor(&f.calls, firstName, isStreamingPull),
+			// Every call needs a credential the instance issued (#3413),
+			// the CLI's state calls too: the connections Serve gives this
+			// server directly (mux.go) pass no HTTP handler, so the check
+			// is here as well as in httpServer's.
+			apiauth.StreamInterceptor("pubsub.googleapis.com", nil),
 			// Disabled APIs (#1914), by the call's routing headers, after
 			// the call log, so a refused call is logged as the client
 			// sees it.

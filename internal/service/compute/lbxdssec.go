@@ -409,7 +409,10 @@ func XDSBootstrapTLS(addr, project, network string, f XDSFiles, meta map[string]
 // provider, when this server has a credential directory and a project is
 // named, else (or with creds=insecure) the plaintext bootstrap. Each
 // node-metadata=KEY=VALUE adds node metadata, as the bootstrap
-// generator's --node-metadata does, and instance-ip sets INSTANCE_IP.
+// generator's --node-metadata does, instance-ip sets INSTANCE_IP, and
+// jwt-token-file=PATH has the TLS bootstrap's client present the JWT in
+// PATH on its xDS calls (withJWTCallCreds). The endpoint, like the xDS
+// API, takes a credential the instance issued (#3413).
 func (s *Server) serveXDSBootstrap(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	project, network := q.Get("project"), q.Get("network")
@@ -429,5 +432,33 @@ func (s *Server) serveXDSBootstrap(w http.ResponseWriter, r *http.Request) {
 			meta[k] = v
 		}
 	}
-	_, _ = w.Write([]byte(XDSBootstrapTLS(r.Host, project, network, f, meta, q.Get("instance-ip"))))
+	_, _ = w.Write([]byte(withJWTCallCreds(XDSBootstrapTLS(r.Host, project, network, f, meta, q.Get("instance-ip")), q.Get("jwt-token-file"))))
+}
+
+// withJWTCallCreds adds to a TLS bootstrap's xDS server the call
+// credentials of gRFC A97 (jwt_token_file, which gRPC reads with
+// GRPC_EXPERIMENTAL_XDS_BOOTSTRAP_CALL_CREDS=true and sends only over
+// TLS), so the client presents the JWT in file on every xDS call: the
+// xDS API takes a credential the instance issued (#3413), such as a
+// self-signed JWT of a service account key the IAM API made. An empty
+// file adds none.
+func withJWTCallCreds(bootstrap, file string) string {
+	if file == "" {
+		return bootstrap
+	}
+	var b map[string]any
+	if json.Unmarshal([]byte(bootstrap), &b) != nil {
+		return bootstrap
+	}
+	servers, _ := b["xds_servers"].([]any)
+	for _, sv := range servers {
+		if m, ok := sv.(map[string]any); ok {
+			m["call_creds"] = []any{map[string]any{"type": "jwt_token_file", "config": map[string]any{"jwt_token_file": file}}}
+		}
+	}
+	out, err := json.Marshal(b)
+	if err != nil {
+		return bootstrap
+	}
+	return string(out)
 }

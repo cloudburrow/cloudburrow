@@ -38,7 +38,7 @@ import (
 // repository snapshots are read back with.
 func dataformStorage(t *testing.T, h *Harness) *storage.Client {
 	t.Helper()
-	c, err := storage.NewClient(h.Context(), storage.WithDisabledClientMetrics(), option.WithoutAuthentication(),
+	c, err := storage.NewClient(h.Context(), storage.WithDisabledClientMetrics(), instanceREST(),
 		option.WithEndpoint(runShardEndpoint(h, "CLOUDBURROW_TEST_RUN_STORAGE", EnvStorage)+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)
@@ -104,6 +104,9 @@ func TestDataformNotebooksTestsAndDataPreparations(t *testing.T) {
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("docker is required: Dataform core and the notebook runtime run in containers")
 	}
+	// The notebook actions run as the Dataform service agent, this
+	// repository having no service account (#3413).
+	grantBigQueryUser(t, h, project, dataformAgentMember(project), "roles/bigquery.dataEditor")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	t.Cleanup(cancel)
 	c, rest := clients["grpc"], clients["rest"]
@@ -463,7 +466,9 @@ func TestDataformV1beta1RemoteBranchesAndTokenStatus(t *testing.T) {
 	t.Cleanup(func() {
 		_ = sm.DeleteSecret(context.Background(), &secretmanagerpb.DeleteSecretRequest{Name: secret.GetName()})
 	})
-	version, err := sm.AddSecretVersion(ctx, &secretmanagerpb.AddSecretVersionRequest{Parent: secret.GetName(), Payload: &secretmanagerpb.SecretPayload{Data: []byte("local-token")}})
+	// The remote's credential: an access token the instance issued, as
+	// Secure Source Manager's Git over HTTPS takes one (#3413).
+	version, err := sm.AddSecretVersion(ctx, &secretmanagerpb.AddSecretVersionRequest{Parent: secret.GetName(), Payload: &secretmanagerpb.SecretPayload{Data: []byte(instanceToken(t, h))}})
 	if err != nil {
 		t.Fatal(err)
 	}

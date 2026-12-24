@@ -9,13 +9,13 @@ import assert from 'node:assert/strict';
 
 import { deleteApp, initializeApp } from 'firebase/app';
 
-import { suffix } from './guard.mjs';
+import { instanceToken, suffix } from './guard.mjs';
 
 // An Enterprise edition database, through the Admin API's REST surface
-// the front serves; deleted when done.
+// the front serves, with the instance's credential (#3413); deleted when done.
 export async function enterpriseDatabase(project, id) {
   const base = `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/${project}/databases`;
-  const headers = { 'content-type': 'application/json', authorization: 'Bearer owner' };
+  const headers = { 'content-type': 'application/json', authorization: `Bearer ${await instanceToken('firestore.googleapis.com')}` };
   const res = await fetch(`${base}?databaseId=${id}`, {
     method: 'POST', headers,
     body: JSON.stringify({ locationId: 'nam5', type: 'FIRESTORE_NATIVE', databaseEdition: 'ENTERPRISE' }),
@@ -30,12 +30,12 @@ export async function enterpriseDatabase(project, id) {
 // and the Firebase SDK is a client SDK. A release per database, as Google
 // names them (cloud.firestore for (default), cloud.firestore/DATABASE for
 // another); deleted when done, which leaves the project denying clients
-// again.
+// again. Every call presents the instance's credential (#3413).
 export async function openRules(project, databases) {
   const addr = process.env.CLOUDBURROW_FIREBASERULES_ENDPOINT;
   assert.ok(addr, '`cloudburrow env` exported no CLOUDBURROW_FIREBASERULES_ENDPOINT');
   const base = `http://${addr}/v1/projects/${project}`;
-  const headers = { 'content-type': 'application/json' };
+  const headers = { 'content-type': 'application/json', authorization: `Bearer ${await instanceToken('firebaserules.googleapis.com')}` };
   const call = async (method, path, body) => {
     const res = await fetch(`${base}${path}`, { method, headers, body: body && JSON.stringify(body) });
     const text = await res.text();

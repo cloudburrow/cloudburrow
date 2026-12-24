@@ -24,7 +24,7 @@ func (p bigqueryProvider) connectionsSummary(ctx context.Context, project string
 		g.Properties = []console.Property{{Label: "Connections", Value: "unavailable: " + err.Error()}}
 		return g
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		g.Properties = []console.Property{{Label: "Connections", Value: "unavailable: " + err.Error()}}
 		return g
@@ -127,7 +127,7 @@ func (p bigqueryProvider) connectionCall(ctx context.Context, method, path strin
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return err
 	}

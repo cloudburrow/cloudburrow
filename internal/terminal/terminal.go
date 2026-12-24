@@ -6,8 +6,9 @@
 // run host commands would be remote code execution for any page that got past
 // the console's origin checks; a pod in the cluster can reach what any other
 // pod can, and nothing of the host's. The pod is given the instance's pod
-// environment and gcloud configuration, and no credential: gcloud's
-// auth/disable_credentials is set, and no host path is mounted.
+// environment and gcloud configuration, and no credential: no host path is
+// mounted, and gcloud signs in through the pod's metadata server as the
+// pod's own account (#3388, #3413), as on Compute Engine.
 //
 // Only this package knows what the pod looks like. It reaches the cluster
 // through the one kubectl runner in internal/k8s (docs/architecture.md §3,

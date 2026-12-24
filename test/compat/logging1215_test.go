@@ -22,7 +22,7 @@ import (
 // instance.
 func loggingAPIClient(t *testing.T, h *Harness) *vlogging.Client {
 	t.Helper()
-	c, err := vlogging.NewClient(h.Context(), option.WithEndpoint(h.Endpoint(EnvLogging)), option.WithoutAuthentication(),
+	c, err := vlogging.NewClient(h.Context(), option.WithEndpoint(h.Endpoint(EnvLogging)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

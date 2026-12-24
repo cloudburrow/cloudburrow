@@ -28,7 +28,7 @@ func alloyDBREST(t *testing.T, h *Harness) *adbrest.Service {
 	if addr == "" {
 		t.Fatal("no AlloyDB endpoint")
 	}
-	svc, err := adbrest.NewService(h.Context(), option.WithEndpoint("http://"+addr+"/"), option.WithoutAuthentication())
+	svc, err := adbrest.NewService(h.Context(), option.WithEndpoint("http://"+addr+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,7 @@ func TestBackupDRAlloyDBRoundTrip(t *testing.T) {
 	rest := alloyDBREST(t, h)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	t.Cleanup(cancel)
-	bdr, err := backupdr.NewRESTClient(ctx, option.WithEndpoint("http://"+h.Endpoint(EnvBackupDR)), option.WithoutAuthentication())
+	bdr, err := backupdr.NewRESTClient(ctx, option.WithEndpoint("http://"+h.Endpoint(EnvBackupDR)), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

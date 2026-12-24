@@ -57,6 +57,15 @@ type IssuedToken struct {
 	// it, never by the email: a token minted for any account that merely
 	// has the owner's email is not the owner's, and names nobody.
 	Owner bool `json:"owner,omitempty"`
+	// Service is set on a token minted for one of the instance's own
+	// service pods (a front, #3413), as Google's service agents act for
+	// a service: it names the pod's account, every API accepts it, and the
+	// fronts that check a minted token's own roles (BigQuery's) serve it
+	// as the instance's account, as
+	// they served the fronts' calls before they presented a credential.
+	// The front has already checked the user's rights where Google's
+	// service checks them (Pub/Sub's export subscriptions, #1998).
+	Service bool `json:"service,omitempty"`
 	// V is the log format: 1 from #3402 on. A token logged by an earlier
 	// release (0) has no Owner flag; one for the owner's email is taken
 	// as the owner's (it was minted when only the instance could have
@@ -117,9 +126,21 @@ func (c *Credentials) issued() *issuedLog {
 // handed out, so a service that checks it already knows it when the
 // client first sends it.
 func (l *issuedLog) record(tok, email string, owner bool, ttl time.Duration, scopes ...string) {
+	l.recordThen(tok, email, owner, ttl, scopes...)()
+}
+
+// recordThen keeps a minted token as record does, and returns the call
+// that tells the hooks, for a caller that must first release a lock a
+// hook may take.
+func (l *issuedLog) recordThen(tok, email string, owner bool, ttl time.Duration, scopes ...string) (notify func()) {
+	return l.recordToken(tok, IssuedToken{Email: email, Owner: owner, Scopes: scopes}, ttl)
+}
+
+// recordToken keeps tok as it describes, minted now for ttl, and returns
+// the call that tells the hooks.
+func (l *issuedLog) recordToken(tok string, it IssuedToken, ttl time.Duration) (notify func()) {
 	issued := time.Now()
-	it := IssuedToken{Hash: TokenHash(tok), Email: email, Expires: issued.Add(ttl), Issued: issued, Scopes: scopes,
-		Owner: owner, V: issuedLogVersion}
+	it.Hash, it.Expires, it.Issued, it.V = TokenHash(tok), issued.Add(ttl), issued, issuedLogVersion
 	l.mu.Lock()
 	now := time.Now()
 	for h, t := range l.tokens {
@@ -131,8 +152,10 @@ func (l *issuedLog) record(tok, email string, owner bool, ttl time.Duration, sco
 	l.saveLocked()
 	hooks := append([]func(IssuedToken){}, l.hooks...)
 	l.mu.Unlock()
-	for _, h := range hooks {
-		h(it)
+	return func() {
+		for _, h := range hooks {
+			h(it)
+		}
 	}
 }
 
@@ -208,6 +231,25 @@ func (c *Credentials) MintAccessTokenFor(email string, ttl time.Duration) string
 	tok := c.MintAccessToken()
 	c.issued().record(tok, email, false, ttl)
 	return tok
+}
+
+// MintServiceAccessTokenFor is MintAccessTokenFor for one of the
+// instance's own service pods (IssuedToken.Service, #3413).
+func (c *Credentials) MintServiceAccessTokenFor(email string, ttl time.Duration) string {
+	tok := c.MintAccessToken()
+	c.issued().recordToken(tok, IssuedToken{Email: email, Service: true}, ttl)()
+	return tok
+}
+
+// MintOwnerAccessTokenThen is MintOwnerAccessToken, the OnIssue hooks
+// told only when notify is called: a caller that keeps the token under a
+// lock stores it and releases the lock first, since a hook may itself
+// call an instance service with that same token (the BigQuery and
+// Firestore fronts' token pushes do, #3413), which would otherwise wait
+// on the lock for ever.
+func (c *Credentials) MintOwnerAccessTokenThen(ttl time.Duration) (tok string, notify func()) {
+	tok = c.MintAccessToken()
+	return tok, c.issued().recordThen(tok, c.Email, true, ttl)
 }
 
 // MintOwnerAccessToken returns an access token for the instance's own

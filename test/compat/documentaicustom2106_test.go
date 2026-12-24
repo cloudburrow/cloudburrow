@@ -57,13 +57,13 @@ func scanPNG(t *testing.T, lines ...string) []byte {
 func datasetClients(t *testing.T, h *Harness) (*documentaibeta.DocumentClient, *documentaibeta.DocumentClient) {
 	t.Helper()
 	addr := h.Endpoint(EnvLocalAI)
-	g, err := documentaibeta.NewDocumentClient(h.Context(), option.WithEndpoint(addr), option.WithoutAuthentication(),
+	g, err := documentaibeta.NewDocumentClient(h.Context(), option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("NewDocumentClient: %v", err)
 	}
 	t.Cleanup(func() { _ = g.Close() })
-	r, err := documentaibeta.NewDocumentRESTClient(h.Context(), option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	r, err := documentaibeta.NewDocumentRESTClient(h.Context(), option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatalf("NewDocumentRESTClient: %v", err)
 	}

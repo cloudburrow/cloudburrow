@@ -29,19 +29,14 @@ import (
 // invalid_token and the body {"error":"invalid_request",
 // "error_description":"Invalid Credentials"}.
 //
-// Here a token is the account this instance minted it for (issued.go), and
-// "owner", the token `cloudburrow terraform` presents without IAM
-// enforcement, is the instance's own account, as everywhere else (iamgate).
-// A minted token with no account (a refresh, or an assertion this
+// Here a token is the account this instance minted it for (issued.go).
+// "owner", which `cloudburrow terraform` presented before #3413, is no
+// token this instance issued, so it is 401 too. A minted token with no account (a refresh, or an assertion this
 // instance's key did not sign) is the instance's account too, the one every
 // call with it is served as.
 
 // UserinfoPath is the OpenID Connect userinfo endpoint's path.
 const UserinfoPath = "/v1/userinfo"
-
-// ownerToken is the bearer `cloudburrow terraform` presents without IAM
-// enforcement: the instance's own account.
-const ownerToken = "owner"
 
 // emailScopes are the scopes that let userinfo name the token's email.
 var emailScopes = []string{"https://www.googleapis.com/auth/userinfo.email", "email"}
@@ -83,9 +78,6 @@ func (s *Server) userinfo(w http.ResponseWriter, r *http.Request) {
 func (s *Server) tokenPrincipal(tok string, now time.Time) (email string, scopes []string, ok bool) {
 	if tok == "" {
 		return "", nil, false
-	}
-	if tok == ownerToken {
-		return s.creds.Email, nil, true
 	}
 	h := TokenHash(tok)
 	for _, t := range s.creds.LiveTokens(now) {

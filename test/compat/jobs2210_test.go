@@ -63,7 +63,7 @@ func pushTrainer(t *testing.T, ctx context.Context, h *Harness) string {
 
 // vertexOpts dials the Vertex AI shard at endpoint.
 func vertexOpts(endpoint string) []option.ClientOption {
-	return []option.ClientOption{option.WithEndpoint(endpoint), option.WithoutAuthentication(),
+	return []option.ClientOption{option.WithEndpoint(endpoint), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 }
 
@@ -425,7 +425,7 @@ func TestPipelineTemplates(t *testing.T) {
 	_, port, _ := net.SplitHostPort(stripScheme(h.Endpoint(EnvRun)))
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:"+port+"/us-central1-kfp.pkg.dev/"+h.Project()+"/"+repo, &body)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := instanceHTTP.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

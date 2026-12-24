@@ -31,7 +31,7 @@ func tasksClient(t *testing.T, h *Harness) *cloudtasks.Client {
 	endpoint := h.Endpoint(EnvTasks)
 	c, err := cloudtasks.NewClient(h.Context(),
 		option.WithEndpoint(endpoint),
-		option.WithoutAuthentication(),
+		option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
 	)
 	if err != nil {

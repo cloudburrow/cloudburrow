@@ -33,12 +33,12 @@ func filestoreClients(t *testing.T, h *Harness) (g, r *filestore.CloudFilestoreM
 	t.Helper()
 	addr := h.Endpoint(EnvFilestore)
 	ctx := context.Background()
-	g, err := filestore.NewCloudFilestoreManagerClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	g, err := filestore.NewCloudFilestoreManagerClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err = filestore.NewCloudFilestoreManagerRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	r, err = filestore.NewCloudFilestoreManagerRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,11 +3,13 @@
 CloudBurrow serves Dataform v1 and v1beta1 (`dataform.googleapis.com`, #2105) with
 `up --services dataform`, gRPC and JSON on `--port-dataform` (default
 `9058`). `cloudburrow env` exports `CLOUDBURROW_DATAFORM_ENDPOINT`; pass it to
-`option.WithEndpoint` with `option.WithoutAuthentication()`:
+`option.WithEndpoint` with `option.WithoutAuthentication()`, a plaintext channel and the
+instance's token on each call (#3413, [credentials.md](credentials.md#go-clients)):
 
 ```go
 c, err := dataform.NewClient(ctx, option.WithEndpoint(os.Getenv("CLOUDBURROW_DATAFORM_ENDPOINT")),
-	option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+	option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+	withToken) // withToken: the instance's token on each call, credentials.md#go-clients (#3413)
 ```
 
 ## How it runs

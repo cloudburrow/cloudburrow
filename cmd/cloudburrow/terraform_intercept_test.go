@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/metadata"
@@ -174,7 +175,7 @@ func TestTerraformInterceptServesUserinfo(t *testing.T) {
 	proxyURL, _ := url.Parse("http://" + ic.listener.Addr().String())
 	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL), TLSClientConfig: &tls.Config{RootCAs: pool}}}
 	req, _ := http.NewRequest(http.MethodGet, "https://openidconnect.googleapis.com/v1/userinfo?alt=json", nil)
-	req.Header.Set("Authorization", "Bearer "+terraformAccessToken)
+	req.Header.Set("Authorization", "Bearer "+creds.MintOwnerAccessToken(time.Hour))
 	resp, err := client.Do(req)
 	if err != nil {
 		t.Fatalf("GET userinfo through the intercept: %v", err)

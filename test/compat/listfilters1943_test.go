@@ -271,7 +271,7 @@ func TestListFiltersBigtableBackups(t *testing.T) {
 		id := id
 		t.Cleanup(func() { _ = admin.DeleteBackup(h.Context(), "c1", id) })
 	}
-	gc, err := btadmin.NewBigtableTableAdminClient(ctx, option.WithEndpoint(h.Endpoint(EnvBigtable)), option.WithoutAuthentication(),
+	gc, err := btadmin.NewBigtableTableAdminClient(ctx, option.WithEndpoint(h.Endpoint(EnvBigtable)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

@@ -31,7 +31,7 @@ func remoteConnectionClient(t *testing.T, h *Harness) (*connection.Client, strin
 	if err != nil || u.Host == "" {
 		t.Fatalf("BigQuery endpoint %q: %v", endpoint, err)
 	}
-	cc, err := connection.NewRESTClient(h.Context(), option.WithEndpoint(u.Scheme+"://"+u.Host), option.WithoutAuthentication())
+	cc, err := connection.NewRESTClient(h.Context(), option.WithEndpoint(u.Scheme+"://"+u.Host), instanceREST())
 	if err != nil {
 		t.Fatalf("connection.NewRESTClient: %v", err)
 	}

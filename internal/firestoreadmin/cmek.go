@@ -37,6 +37,8 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 )
 
 // keyInaccessible is Google's message for a database whose key cannot be
@@ -75,7 +77,8 @@ func (a *Admin) SetKMS(addr string) error {
 	if addr == "" {
 		return nil
 	}
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	// The front's calls present the pod's credential (#3413).
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()), apiauth.PodDial())
 	if err != nil {
 		return err
 	}

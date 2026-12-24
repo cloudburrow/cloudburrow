@@ -345,7 +345,7 @@ spec:
 	wait("logging on -vms")(fws.Patch(ctx, &computepb.PatchFirewallRequest{Project: p, Firewall: prefix + "-vms",
 		FirewallResource: &computepb.Firewall{LogConfig: logOn}}))
 
-	ac, err := logadmin.NewClient(ctx, "projects/"+p, option.WithEndpoint(logAddr), option.WithoutAuthentication(),
+	ac, err := logadmin.NewClient(ctx, "projects/"+p, option.WithEndpoint(logAddr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

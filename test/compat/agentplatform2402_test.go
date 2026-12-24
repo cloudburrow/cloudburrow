@@ -746,7 +746,7 @@ func apUploadAt(t *testing.T, endpoint, version, corpus, name, body string) (int
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := instanceHTTP.Do(req)
 	if err != nil {
 		t.Fatalf("upload: %v", err)
 	}

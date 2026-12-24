@@ -17,8 +17,22 @@ else. Two guards hold for the whole run:
 
 A violation fails the session even if the test that caused it caught the
 exception.
+
+Every service API call needs a credential the instance issued (#3413), as
+every Google API does. The suite's clients present the access token the
+fixture is exchanged for at the instance's token endpoint (its token_uri):
+instance_credentials() for an HTTP client, instance_channel() for a gRPC one.
+The clients that read an emulator variable dial a plaintext channel of their
+own, with no credential (or Firestore's "Bearer owner", which is none), so
+while tests run every grpc.insecure_channel to a loopback target presents the
+token too, where a call sets no authorization of its own (_present_on_channels).
+A test that checks what a caller without a credential is answered uses
+anonymous_channel(); the docs/examples blocks run with the token off
+(no_instance_token()), so a block that sends no credential fails.
 """
 
+import collections
+import contextlib
 import ipaddress
 import json
 import os
@@ -26,6 +40,7 @@ import shlex
 import socket
 import subprocess
 
+import grpc
 import pytest
 
 VIOLATIONS = []
@@ -99,6 +114,114 @@ def load_instance_env():
     return json.loads(out)
 
 
+CLOUD_PLATFORM = "https://www.googleapis.com/auth/cloud-platform"
+_instance_creds = None
+_presenting = True
+
+
+def instance_credentials():
+    """The fixture's credentials, which refresh at the instance's token
+    endpoint: what application default credentials resolve to."""
+    global _instance_creds
+    if _instance_creds is None:
+        import google.auth
+
+        _instance_creds, _ = google.auth.default(scopes=[CLOUD_PLATFORM])
+    return _instance_creds
+
+
+def instance_token():
+    """An access token the instance minted for the fixture's account."""
+    import google.auth.transport.requests
+
+    creds = instance_credentials()
+    if not creds.valid:
+        creds.refresh(google.auth.transport.requests.Request())
+    return creds.token
+
+
+class _CallDetails(collections.namedtuple("_CallDetails", ("method", "timeout", "metadata", "credentials",
+                                                           "wait_for_ready", "compression")),
+                   grpc.ClientCallDetails):
+    pass
+
+
+class _InstanceToken(grpc.UnaryUnaryClientInterceptor, grpc.UnaryStreamClientInterceptor,
+                     grpc.StreamUnaryClientInterceptor, grpc.StreamStreamClientInterceptor):
+    """Sets the instance's token on a call that carries no authorization of
+    its own. "Bearer owner", which Firestore's client sends under
+    FIRESTORE_EMULATOR_HOST, is no credential, so it is replaced."""
+
+    def _details(self, details):
+        md = [(k, v) for k, v in (details.metadata or ()) if not (k.lower() == "authorization" and v == "Bearer owner")]
+        if not any(k.lower() == "authorization" for k, _ in md):
+            md.append(("authorization", f"Bearer {instance_token()}"))
+        return _CallDetails(details.method, details.timeout, md, details.credentials,
+                            getattr(details, "wait_for_ready", None), getattr(details, "compression", None))
+
+    def intercept_unary_unary(self, continuation, details, request):
+        return continuation(self._details(details), request)
+
+    def intercept_unary_stream(self, continuation, details, request):
+        return continuation(self._details(details), request)
+
+    def intercept_stream_unary(self, continuation, details, requests):
+        return continuation(self._details(details), requests)
+
+    def intercept_stream_stream(self, continuation, details, requests):
+        return continuation(self._details(details), requests)
+
+
+def instance_channel(addr, **kwargs):
+    """A plaintext gRPC channel to addr, refusing any non-loopback target, on
+    which every call presents the instance's token."""
+    return grpc.intercept_channel(_real_insecure_channel(channel_target(addr), **kwargs), _InstanceToken())
+
+
+def anonymous_channel(addr, **kwargs):
+    """A plaintext gRPC channel to addr that presents no credential, for a
+    test that checks what such a caller is answered."""
+    return _real_insecure_channel(channel_target(addr), **kwargs)
+
+
+@contextlib.contextmanager
+def no_instance_token():
+    """Channels made inside present no credential of their own."""
+    global _presenting
+    was, _presenting = _presenting, False
+    try:
+        yield
+    finally:
+        _presenting = was
+
+
+_real_insecure_channel = grpc.insecure_channel
+
+
+def _presenting_insecure_channel(target, options=None, compression=None):
+    channel = _real_insecure_channel(target, options=options, compression=compression)
+    host = target.split("///")[-1].rsplit(":", 1)[0]
+    if _presenting and is_loopback(host):
+        channel = grpc.intercept_channel(channel, _InstanceToken())
+    return channel
+
+
+def _present_on_channels():
+    """Make the plaintext channels the emulator-variable clients dial
+    present the instance's token: grpc.insecure_channel, and the modules that
+    bound it by name at import."""
+    import importlib
+
+    grpc.insecure_channel = _presenting_insecure_channel
+    for module in ("google.cloud.datastore._gapic", "google.cloud.bigtable.data._sync_autogen.client"):
+        try:
+            mod = importlib.import_module(module)
+        except ImportError:
+            continue
+        if getattr(mod, "insecure_channel", None) is _real_insecure_channel:
+            mod.insecure_channel = _presenting_insecure_channel
+
+
 def pytest_sessionstart(session):
     try:
         env = load_instance_env()
@@ -132,6 +255,7 @@ def pytest_sessionstart(session):
             channel_target(os.environ[name])
     socket.socket.connect = _guarded_connect
     socket.getaddrinfo = _guarded_getaddrinfo
+    _present_on_channels()
 
 
 def pytest_sessionfinish(session, exitstatus):

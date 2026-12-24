@@ -112,8 +112,12 @@ type NotebookRuntimeOptions struct {
 	IdleDisabled bool
 	Env          map[string]string
 	// Token is the bearer token the runtime's clients use: the identity
-	// a run executes as (runas.go), "" for the instance's own.
+	// a run executes as (runas.go), "" for none.
 	Token string
+	// Account, when Token is "", is the end user whose credentials the
+	// runtime's metadata server gives (a runtime with end-user
+	// credentials, #3413); "" gives none.
+	Account string
 	// Jupyter runs a Workbench instance's JupyterLab (#2198).
 	Jupyter *WorkbenchJupyter
 }
@@ -186,6 +190,10 @@ type notebookStore struct {
 	host      NotebookHost
 	templates map[string]*aiplatformpb.NotebookRuntimeTemplate
 	runtimes  map[string]*runtimeEntry
+	// ownerTemplates are the templates the instance's owner made or last
+	// changed in this run of the instance (eucAllowed); not saved, so a
+	// template not changed since a restart counts as another's.
+	ownerTemplates map[string]bool
 	// defaults are the default template of each project and location
 	// (Set as Default), by parent.
 	defaults map[string]string
@@ -273,7 +281,49 @@ type runtimeEntry struct {
 	// Ran is whether its post-startup script has run once.
 	Ran     bool
 	Message string
+	// EUC is whether the runtime's code has its runtime user's
+	// credentials (end-user credentials, #3413): its template does not
+	// disable them, and the caller that assigned or started it was the
+	// runtime user, or the instance's owner (eucAllowed).
+	EUC bool `json:",omitempty"`
 }
+
+// eucAllowed reports whether the caller of ctx may give rt's code its
+// runtime user's credentials: they are not disabled ("Runtime templates
+// use end-user credential authentication by default ... the credentials
+// of whoever runs the notebook"; with them disabled, the notebook's code
+// authenticates itself; https://docs.cloud.google.com/colab/docs/runtimes,
+// read 2026-12-24), and the caller is the instance's owner, or, with IAM
+// enforcement on (when Caller names a caller), the runtime user itself
+// ("Runtimes are exclusive to a user", the same page). Any other caller,
+// a service account or a pod's workload identity included, assigns or
+// starts a runtime whose code has no credentials: none can obtain
+// another principal's token, the owner's least, this way. A runtime the
+// owner assigns that runs a post-startup script needs a template the
+// owner made or last changed, so no one else's script runs with them.
+func (s *Server) eucAllowed(ctx context.Context, st *notebookStore, rt *aiplatformpb.NotebookRuntime) bool {
+	if rt.GetEucConfig().GetEucDisabled() || rt.GetRuntimeUser() == "" {
+		return false
+	}
+	if s.ownerCaller(ctx) {
+		if rt.GetSoftwareConfig().GetPostStartupScriptConfig().GetPostStartupScript() != "" &&
+			!st.ownerTemplates[rt.GetNotebookRuntimeTemplateRef().GetNotebookRuntimeTemplate()] {
+			return false
+		}
+		return true
+	}
+	// The instance's local user is the owner (LocalUser): only the
+	// owner's credential assigns or starts a runtime as it.
+	c := s.callerOf(ctx)
+	return c != "" && strings.EqualFold(c, rt.GetRuntimeUser()) && !strings.EqualFold(c, LocalUser)
+}
+
+// LocalUser is the instance's local user, the console's: the instance's
+// owner, as a Google Cloud project's console user is its owner. A runtime
+// it runs (end-user credentials) has the owner's credentials, given only
+// to a runtime the owner's own credential assigned or started
+// (eucAllowed).
+const LocalUser = "developer@cloudburrow.local"
 
 func (s *Server) notebooks() *notebookStore {
 	s.mu.Lock()
@@ -587,7 +637,7 @@ func generic() *aiplatformpb.GenericOperationMetadata {
 	return genericMeta(now, now)
 }
 
-func (n *notebookService) CreateNotebookRuntimeTemplate(_ context.Context, req *aiplatformpb.CreateNotebookRuntimeTemplateRequest) (*longrunningpb.Operation, error) {
+func (n *notebookService) CreateNotebookRuntimeTemplate(ctx context.Context, req *aiplatformpb.CreateNotebookRuntimeTemplateRequest) (*longrunningpb.Operation, error) {
 	if _, _, err := parseParent("parent", req.GetParent()); err != nil {
 		return nil, grpcError(err)
 	}
@@ -616,6 +666,7 @@ func (n *notebookService) CreateNotebookRuntimeTemplate(_ context.Context, req *
 	t.Name, t.CreateTime, t.UpdateTime, t.IsDefault, t.ServiceAccount = name, now, now, false, ""
 	t.Etag = templateEtag(t)
 	st.templates[name] = t
+	st.markTemplateMaker(name, n.s.ownerCaller(ctx))
 	st.save()
 	view := templateView(t)
 	st.mu.Unlock()
@@ -712,7 +763,7 @@ func (n *notebookService) DeleteNotebookRuntimeTemplate(_ context.Context, req *
 	return n.s.finished(req.GetName(), &aiplatformpb.DeleteOperationMetadata{GenericMetadata: generic()}, &emptypb.Empty{}, nil)
 }
 
-func (n *notebookService) UpdateNotebookRuntimeTemplate(_ context.Context, req *aiplatformpb.UpdateNotebookRuntimeTemplateRequest) (*aiplatformpb.NotebookRuntimeTemplate, error) {
+func (n *notebookService) UpdateNotebookRuntimeTemplate(ctx context.Context, req *aiplatformpb.UpdateNotebookRuntimeTemplateRequest) (*aiplatformpb.NotebookRuntimeTemplate, error) {
 	in := req.GetNotebookRuntimeTemplate()
 	paths := req.GetUpdateMask().GetPaths()
 	if len(paths) == 0 {
@@ -777,6 +828,7 @@ func (n *notebookService) UpdateNotebookRuntimeTemplate(_ context.Context, req *
 	next.UpdateTime = timestamppb.New(st.now())
 	next.Etag = templateEtag(next)
 	st.templates[next.GetName()] = next
+	st.markTemplateMaker(next.GetName(), n.s.ownerCaller(ctx))
 	st.save()
 	return templateView(next), nil
 }
@@ -931,7 +983,7 @@ func (st *notebookStore) view(e *runtimeEntry) *aiplatformpb.NotebookRuntime {
 	return out
 }
 
-func (n *notebookService) AssignNotebookRuntime(_ context.Context, req *aiplatformpb.AssignNotebookRuntimeRequest) (*longrunningpb.Operation, error) {
+func (n *notebookService) AssignNotebookRuntime(ctx context.Context, req *aiplatformpb.AssignNotebookRuntimeRequest) (*longrunningpb.Operation, error) {
 	project, location, err := parseParent("parent", req.GetParent())
 	if err != nil {
 		return nil, grpcError(err)
@@ -1051,6 +1103,7 @@ func (n *notebookService) AssignNotebookRuntime(_ context.Context, req *aiplatfo
 		rt.SoftwareConfig = proto.Clone(t.SoftwareConfig).(*aiplatformpb.NotebookSoftwareConfig)
 	}
 	e := &runtimeEntry{RT: rt}
+	e.EUC = n.s.eucAllowed(ctx, st, rt)
 	st.runtimes[name] = e
 	st.save()
 	op := n.s.newOp(name)
@@ -1065,10 +1118,23 @@ func runtimesUnavailable() error {
 	return apierror.FailedPrecondition("Colab Enterprise runtimes are not served on this instance: they run on the instance's notebook runtime, which needs Docker and BigQuery (start with --services including bigquery)")
 }
 
+// markTemplateMaker records whether the owner made or last changed a
+// template (eucAllowed); the caller holds st.mu.
+func (st *notebookStore) markTemplateMaker(name string, owner bool) {
+	if st.ownerTemplates == nil {
+		st.ownerTemplates = map[string]bool{}
+	}
+	st.ownerTemplates[name] = owner
+}
+
 // startLocked starts e's runtime on the host; the caller holds st.mu.
 func (st *notebookStore) startLocked(e *runtimeEntry, project string) {
 	e.Running, e.Ready, e.Message = true, false, ""
-	st.host.Start(runtimeKey(e.RT.GetName()), project, optionsOf(e.RT.GetIdleShutdownConfig(), e.RT.GetSoftwareConfig()))
+	o := optionsOf(e.RT.GetIdleShutdownConfig(), e.RT.GetSoftwareConfig())
+	if e.EUC {
+		o.Account = e.RT.GetRuntimeUser()
+	}
+	st.host.Start(runtimeKey(e.RT.GetName()), project, o)
 }
 
 func (s *Server) opView(op string) (*longrunningpb.Operation, error) {
@@ -1202,7 +1268,7 @@ func (n *notebookService) DeleteNotebookRuntime(_ context.Context, req *aiplatfo
 	return n.s.finished(req.GetName(), &aiplatformpb.DeleteOperationMetadata{GenericMetadata: generic()}, &emptypb.Empty{}, nil)
 }
 
-func (n *notebookService) StartNotebookRuntime(_ context.Context, req *aiplatformpb.StartNotebookRuntimeRequest) (*longrunningpb.Operation, error) {
+func (n *notebookService) StartNotebookRuntime(ctx context.Context, req *aiplatformpb.StartNotebookRuntimeRequest) (*longrunningpb.Operation, error) {
 	st := n.s.notebooks()
 	st.mu.Lock()
 	e, err := st.runtime(req.GetName())
@@ -1227,6 +1293,8 @@ func (n *notebookService) StartNotebookRuntime(_ context.Context, req *aiplatfor
 		return nil, grpcError(err)
 	}
 	project, _, _, _ := parseChild("name", "notebookRuntimes", req.GetName())
+	// Whoever starts it now decides, as whoever assigned it did.
+	e.EUC = n.s.eucAllowed(ctx, st, e.RT)
 	st.startLocked(e, project)
 	st.save()
 	st.mu.Unlock()

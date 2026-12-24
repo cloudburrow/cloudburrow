@@ -221,7 +221,7 @@ func TestIAMServiceAccounts(t *testing.T) {
 	}
 
 	// The same over REST.
-	svc, err := iamv1.NewService(ctx, option.WithEndpoint("http://"+strings.TrimPrefix(h.Endpoint(EnvResourceManager), "http://")+"/"), option.WithoutAuthentication())
+	svc, err := iamv1.NewService(ctx, option.WithEndpoint("http://"+strings.TrimPrefix(h.Endpoint(EnvResourceManager), "http://")+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

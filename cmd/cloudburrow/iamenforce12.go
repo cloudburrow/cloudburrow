@@ -40,7 +40,7 @@ func useIAMEnforcement12Tags(e *iameval.Enforcer, storageAddr func() string, reg
 	if e.Scopes == nil {
 		e.Scopes = map[string]func(string) iameval.Scope{}
 	}
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := ownerHTTPWith(&http.Client{Timeout: 5 * time.Second})
 	src := registrySource{reg: reg}
 	e.Scopes["storage.googleapis.com"] = func(resource string) iameval.Scope {
 		g := tagBucketName.FindStringSubmatch(resource)

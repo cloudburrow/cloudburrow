@@ -62,7 +62,7 @@ func TestCloudRunFunctionsRound4ThroughTheBrowser(t *testing.T) {
 	monAddr := strings.TrimPrefix(strings.TrimSpace(os.Getenv(envMonitoring)), "http://")
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
-	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	rc, err := runclient.NewServicesClient(ctx, opts...)
 	if err != nil {
@@ -196,7 +196,7 @@ func TestCloudRunFunctionsRound4ThroughTheBrowser(t *testing.T) {
 	if monAddr == "" {
 		t.Logf("%s is not set: the Metrics tab is checked without reading Cloud Monitoring back", envMonitoring)
 	} else {
-		mc, err := monitoring.NewMetricClient(ctx, option.WithEndpoint(monAddr), option.WithoutAuthentication(),
+		mc, err := monitoring.NewMetricClient(ctx, option.WithEndpoint(monAddr), option.WithoutAuthentication(), instanceGRPC(),
 			option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 		if err != nil {
 			t.Fatal(err)

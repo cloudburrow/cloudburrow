@@ -13,6 +13,8 @@ import (
 
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // pitrFake is a fakeDumper that keeps bases, by the time each was taken.
@@ -75,7 +77,7 @@ func TestPITRRetentionAndFailedBase(t *testing.T) {
 		t.Fatal(err)
 	}
 	ts := serve(t, srv)
-	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
+	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +151,7 @@ func TestPITRRetentionAndFailedBase(t *testing.T) {
 	// A day later, only the newest base is kept, and the window starts a
 	// day before the clock.
 	time.Sleep(10 * time.Millisecond)
-	res, err := http.Post(ts.URL+ClockPath, "application/json", bytes.NewBufferString(`{"duration":"86400s"}`))
+	res, err := apiauthtest.Client().Post(ts.URL+ClockPath, "application/json", bytes.NewBufferString(`{"duration":"86400s"}`))
 	if err != nil || res.StatusCode != http.StatusOK {
 		t.Fatalf("advance the clock: %v %v", err, res)
 	}
@@ -171,7 +173,7 @@ func TestPITRRetentionAndFailedBase(t *testing.T) {
 		DestinationInstanceName: "pit-old", PointInTime: e0.Format(time.RFC3339Nano)}}).Do(); err == nil || !strings.Contains(err.Error(), "400") {
 		t.Errorf("a clone to a time past retention: %v, want 400", err)
 	}
-	res, _ = http.Post(ts.URL+ClockPath, "application/json", bytes.NewBufferString(`{"duration":"-1s"}`))
+	res, _ = apiauthtest.Client().Post(ts.URL+ClockPath, "application/json", bytes.NewBufferString(`{"duration":"-1s"}`))
 	if res.StatusCode != http.StatusBadRequest {
 		t.Errorf("moving the clock back: %d, want 400", res.StatusCode)
 	}

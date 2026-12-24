@@ -17,13 +17,15 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 func startIAMAdmin(t *testing.T) (*Registry, *Server, *admin.IamClient) {
 	t.Helper()
 	reg, srv, _ := startAPI(t)
 	c, err := admin.NewIamClient(context.Background(), option.WithEndpoint(srv.Addr()), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), option.WithGRPCDialOption(apiauthtest.DialOption()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +326,7 @@ func TestCustomRolesOverREST(t *testing.T) {
 	if _, err := reg.Create(Project{ProjectID: "rest-roles"}); err != nil {
 		t.Fatal(err)
 	}
-	svc, err := iamv1.NewService(ctx, option.WithEndpoint("http://"+srv.Addr()+"/"), option.WithoutAuthentication())
+	svc, err := iamv1.NewService(ctx, option.WithEndpoint("http://"+srv.Addr()+"/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,6 +14,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 func shapley(pathCount int32, inputs map[string][]any) *aiplatformpb.ExplanationSpecOverride {
@@ -57,7 +59,7 @@ func TestExplainSampledShapleyOnAScalarModel(t *testing.T) {
 	}
 
 	// The JSON route answers the same.
-	r, err := http.Post(base+"/v1/"+endpointName+":explain", "application/json", strings.NewReader(
+	r, err := apiauthtest.Client().Post(base+"/v1/"+endpointName+":explain", "application/json", strings.NewReader(
 		`{"instances":[3],"explanationSpecOverride":{"parameters":{"sampledShapleyAttribution":{"pathCount":2}},"metadata":{"inputs":{"x":{"inputBaselines":[1]}}}}}`))
 	if err != nil {
 		t.Fatal(err)

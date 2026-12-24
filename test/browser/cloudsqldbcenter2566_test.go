@@ -5,7 +5,6 @@ package browser
 import (
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/url"
 	"testing"
 	"time"
@@ -85,7 +84,7 @@ func TestCloudSQLDatabaseCenterIntegration2566(t *testing.T) {
 	p.waitFor(property + ` !== ""`)
 	p.editAnywhere(map[string]string{"databaseCenterIntegrationEnabled": "false"})
 
-	res, err := http.Get("http://" + endpoint(t, envSQLAdmin) + "/v1/projects/" + project + "/instances/" + name)
+	res, err := instanceHTTP.Get("http://" + endpoint(t, envSQLAdmin) + "/v1/projects/" + project + "/instances/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}

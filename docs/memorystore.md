@@ -89,7 +89,8 @@ OS-assigned port, which the instance's `host` and `port` report.
 
 ```go
 c, _ := redis.NewCloudRedisClient(ctx, option.WithEndpoint(os.Getenv("CLOUDBURROW_MEMORYSTORE_ENDPOINT")),
-	option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+	option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+	withToken) // withToken: the instance's token on each call, credentials.md#go-clients (#3413)
 op, _ := c.CreateInstance(ctx, &redispb.CreateInstanceRequest{
 	Parent: "projects/" + project + "/locations/us-central1", InstanceId: "cache",
 	Instance: &redispb.Instance{Tier: redispb.Instance_BASIC, MemorySizeGb: 2, AuthEnabled: true}})

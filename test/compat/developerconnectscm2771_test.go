@@ -213,7 +213,7 @@ func TestDeveloperConnectLinkSCM2771(t *testing.T) {
 	}
 
 	// The JSON API, with the official REST client.
-	rs, err := dcrest.NewService(ctx, option.WithEndpoint("http://"+h.Endpoint(EnvRun)+"/developerconnect/"), option.WithoutAuthentication())
+	rs, err := dcrest.NewService(ctx, option.WithEndpoint("http://"+h.Endpoint(EnvRun)+"/developerconnect/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

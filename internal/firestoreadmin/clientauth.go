@@ -46,6 +46,23 @@ func ClientAuth(next http.Handler) http.Handler {
 	})
 }
 
+// EmulatorAuth sends every call with a bearer token as the emulator's owner,
+// but a Firebase ID token's, which the emulator evaluates under Security
+// Rules as the user it names (#3413). The front's credential check
+// (internal/apiauth) has verified the caller's token before this, and the
+// IAM gate, when there is one, has read it; the emulator itself takes
+// nothing but a JWT or "owner" (it answers 400 "invalid jwt" to an access
+// token this instance issued), and a caller's own "owner" never reaches
+// it: the check answers it with 401.
+func EmulatorAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok && !firebaseIDToken(strings.TrimSpace(tok)) {
+			r.Header.Set("Authorization", ownerToken)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 // IsClientCall reports a documents call a Firebase client SDK made: the web
 // SDK's WebChannel, a call with a Firebase ID token, or one whose
 // x-goog-api-client names a Firebase SDK and that carries no OAuth access
@@ -80,15 +97,17 @@ func isWebChannel(r *http.Request) bool {
 // isFirebaseClient reports a call made as a Firebase user, or one a
 // Firebase client SDK made with no OAuth access token: an access token
 // names an IAM principal, whose calls are a server library's, whatever
-// x-goog-api-client says. "Bearer owner", the emulator's own account, is no
-// access token.
+// x-goog-api-client says. "Bearer owner", the emulator's own account, is a
+// server library's emulator token, never a client's (#3413): such a call is
+// a server call, which needs a credential this instance issued, so a
+// caller's "owner" cannot reach the emulator as its admin.
 func isFirebaseClient(h http.Header) bool {
 	if tok, ok := strings.CutPrefix(h.Get("Authorization"), "Bearer "); ok {
 		tok = strings.TrimSpace(tok)
 		if firebaseIDToken(tok) {
 			return true
 		}
-		if tok != "" && tok != "owner" {
+		if tok != "" {
 			return false
 		}
 	}

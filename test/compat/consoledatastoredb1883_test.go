@@ -32,12 +32,12 @@ func TestConsoleDatastoreWritesTheChosenDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("DATASTORE_EMULATOR_HOST", dsAddr)
-	dc, err := datastore.NewClientWithDatabase(ctx, project, id)
+	dc, err := datastore.NewClientWithDatabase(ctx, project, id, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = dc.Close() })
-	def, err := datastore.NewClient(ctx, project)
+	def, err := datastore.NewClient(ctx, project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

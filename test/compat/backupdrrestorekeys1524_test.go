@@ -62,12 +62,12 @@ func TestBackupDRRestoreEncryptionKeys1524(t *testing.T) {
 	shardEndpoint(h, envCMEKKMS, EnvKMS)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	t.Cleanup(cancel)
-	bdr, err := backupdr.NewRESTClient(ctx, option.WithEndpoint("http://"+bdrAddr), option.WithoutAuthentication())
+	bdr, err := backupdr.NewRESTClient(ctx, option.WithEndpoint("http://"+bdrAddr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = bdr.Close() })
-	copts := []option.ClientOption{option.WithEndpoint("http://" + computeAddr), option.WithoutAuthentication()}
+	copts := []option.ClientOption{option.WithEndpoint("http://" + computeAddr), instanceREST()}
 	insts, err := computeapi.NewInstancesRESTClient(ctx, copts...)
 	if err != nil {
 		t.Fatal(err)

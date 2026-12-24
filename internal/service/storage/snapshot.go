@@ -55,7 +55,11 @@ func referencedBlobs(records map[string]json.RawMessage) ([]blobRef, map[string]
 	addObject := func(o objectRecord) {
 		if o.Blob != "" {
 			seen[o.Blob] = o.Size
-			crcs[o.Blob] = o.CRC32C
+			// A CMEK object's blob is its ciphertext (cmek.go), whose
+			// checksum is not the object's.
+			if o.KMSKeyVersion == "" {
+				crcs[o.Blob] = o.CRC32C
+			}
 		}
 	}
 	for k, raw := range records {
@@ -156,7 +160,17 @@ func (s *Server) ExportState(w io.Writer) error {
 		if err != nil {
 			return fmt.Errorf("blob %s: %w", b.id, err)
 		}
-		err = writeTarEntry(tw, "blobs/"+b.id, b.size, f)
+		// The entry is the blob as stored: a CMEK object's ciphertext is
+		// longer than the object its record sizes.
+		size, err := f.Seek(0, io.SeekEnd)
+		if err == nil {
+			_, err = f.Seek(0, io.SeekStart)
+		}
+		if err != nil {
+			_ = f.Close()
+			return fmt.Errorf("blob %s: %w", b.id, err)
+		}
+		err = writeTarEntry(tw, "blobs/"+b.id, size, f)
 		_ = f.Close()
 		if err != nil {
 			return err

@@ -10,6 +10,8 @@ import (
 
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 const (
@@ -19,7 +21,7 @@ const (
 
 func setMaintVersion(t *testing.T, url, project, name, mv string) {
 	t.Helper()
-	res, err := http.Post(url+MaintenanceControlPrefix+project+"/instances/"+name+":setMaintenanceVersion", "application/json",
+	res, err := apiauthtest.Client().Post(url+MaintenanceControlPrefix+project+"/instances/"+name+":setMaintenanceVersion", "application/json",
 		bytes.NewBufferString(`{"maintenanceVersion":"`+mv+`"}`))
 	if err != nil {
 		t.Fatal(err)
@@ -43,7 +45,7 @@ func TestSelfServiceMaintenance2416(t *testing.T) {
 	srv := NewServer("", newFake())
 	srv.EnableInstanceWrites(prov, "")
 	ts := serve(t, srv)
-	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
+	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

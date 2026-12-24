@@ -212,7 +212,7 @@ func (p runProvider) buildSource(ctx context.Context, project, service string, v
 		req.BuildType = &runpb.SubmitBuildRequest_DockerBuild_{DockerBuild: &runpb.SubmitBuildRequest_DockerBuild{}}
 	}
 	opts := []option.ClientOption{option.WithEndpoint(p.runEndpoint()), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), ownerGRPC()}
 	bc, err := runclient.NewBuildsClient(ctx, opts...)
 	if err != nil {
 		return "", fmt.Errorf("connect to Cloud Run: %w", err)
@@ -250,7 +250,7 @@ func (p runProvider) uploadSource(ctx context.Context, project, bucket, object s
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return fmt.Errorf("create bucket %s: %w", bucket, err)
 	}
@@ -264,7 +264,7 @@ func (p runProvider) uploadSource(ctx context.Context, project, bucket, object s
 		return err
 	}
 	req.Header.Set("Content-Type", "application/gzip")
-	resp, err = http.DefaultClient.Do(req)
+	resp, err = ownerHTTP().Do(req)
 	if err != nil {
 		return fmt.Errorf("upload the source: %w", err)
 	}

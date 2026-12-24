@@ -22,11 +22,11 @@ func TestServiceGCSVolumeIsTheMountedHostPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rw, ro := gcsHostPath("my-project", s.Template.Volumes[0].GetGcs()), gcsHostPath("my-project", s.Template.Volumes[1].GetGcs())
+	rw, ro := gcsHostPath("my-project", "", s.Template.Volumes[0].GetGcs()), gcsHostPath("my-project", "", s.Template.Volumes[1].GetGcs())
 	if rw == ro {
 		t.Fatalf("a read-only and a read-write mount share %s", rw)
 	}
-	rwc, roc := gcsMountName("my-project", s.Template.Volumes[0].GetGcs()), gcsMountName("my-project", s.Template.Volumes[1].GetGcs())
+	rwc, roc := gcsMountName("my-project", "", s.Template.Volumes[0].GetGcs()), gcsMountName("my-project", "", s.Template.Volumes[1].GetGcs())
 	for _, want := range []string{
 		"kind: PersistentVolume\nmetadata:\n  name: " + rwc,
 		"hostPath:\n    path: " + rw + "\n    type: Directory",
@@ -48,18 +48,18 @@ func TestServiceGCSVolumeIsTheMountedHostPath(t *testing.T) {
 func TestGCSFusePodPointsAtTheInstance(t *testing.T) {
 	t.Parallel()
 	g := &runpb.GCSVolumeSource{Bucket: "data", ReadOnly: true, MountOptions: []string{"only-dir=sub;uid=1000", "noexec"}}
-	m, err := gcsFusePod("cloudburrow", "test", "http://storage.cb.svc.cluster.local:4443", "p", g, nil)
+	m, err := gcsFusePod("cloudburrow", "test", "http://storage.cb.svc.cluster.local:4443", "p", "", g, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
 		`"--custom-endpoint=http://storage.cb.svc.cluster.local:4443/storage/v1/"`,
-		`"--anonymous-access"`, `"--foreground"`, `"-o", "ro"`, `"--only-dir=sub"`, `"--uid=1000"`, `"-o", "noexec"`,
-		`"data", "/mnt/gcsfuse/` + gcsMountName("p", g) + `"`,
+		`"--foreground"`, `"-o", "ro"`, `"--only-dir=sub"`, `"--uid=1000"`, `"-o", "noexec"`,
+		`"data", "/mnt/gcsfuse/` + gcsMountName("p", "", g) + `"`,
 		"image: " + GCSFuseImage,
 		"privileged: true",
 		"mountPropagation: Bidirectional",
-		"path: " + gcsHostPath("p", g) + "\n        type: DirectoryOrCreate",
+		"path: " + gcsHostPath("p", "", g) + "\n        type: DirectoryOrCreate",
 	} {
 		if !strings.Contains(m, want) {
 			t.Errorf("pod lacks %s:\n%s", want, m)
@@ -77,7 +77,7 @@ func TestGCSFusePodTracesToTheInstancesCloudTrace(t *testing.T) {
 	relay := &TraceRelayConfig{IP: "10.96.0.42", Names: []string{"cloudtrace.googleapis.com", "telemetry.googleapis.com"},
 		CAPEM: []byte("-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n")}
 	g := &runpb.GCSVolumeSource{Bucket: "data", MountOptions: []string{"trace-sampling-ratio=1"}}
-	m, err := gcsFusePod("cloudburrow", "test", "http://storage.cb.svc.cluster.local:4443", "proj-a", g, relay)
+	m, err := gcsFusePod("cloudburrow", "test", "http://storage.cb.svc.cluster.local:4443", "proj-a", "", g, relay)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,11 +98,11 @@ func TestGCSFusePodTracesToTheInstancesCloudTrace(t *testing.T) {
 		t.Errorf("the pod with the relay overrides the exporter:\n%s", m)
 	}
 	own := &runpb.GCSVolumeSource{Bucket: "data", MountOptions: []string{"trace-project-id=other"}}
-	if m, _ := gcsFusePod("cloudburrow", "test", "http://s:1", "proj-a", own, relay); strings.Contains(m, "--trace-project-id=proj-a") || !strings.Contains(m, `"--trace-project-id=other"`) {
+	if m, _ := gcsFusePod("cloudburrow", "test", "http://s:1", "proj-a", "", own, relay); strings.Contains(m, "--trace-project-id=proj-a") || !strings.Contains(m, `"--trace-project-id=other"`) {
 		t.Errorf("a mount option's trace-project-id was not kept:\n%s", m)
 	}
 	bare := &runpb.GCSVolumeSource{Bucket: "data", MountOptions: []string{"trace-exporters=gcpexporter"}}
-	m, err = gcsFusePod("cloudburrow", "test", "http://s:1", "proj-a", bare, nil)
+	m, err = gcsFusePod("cloudburrow", "test", "http://s:1", "proj-a", "", bare, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

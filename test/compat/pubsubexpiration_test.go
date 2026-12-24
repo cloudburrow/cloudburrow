@@ -37,7 +37,7 @@ import (
 // It returns the front's time after the advance; an advance of 0 reads it.
 func advancePubSubClock(t *testing.T, h *Harness, d time.Duration) time.Time {
 	t.Helper()
-	conn, err := grpc.NewClient(h.Endpoint(EnvPubSub), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(h.Endpoint(EnvPubSub), grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -315,7 +315,7 @@ func pubsubREST(t *testing.T, h *Harness, method, path, body string) (int, map[s
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := instanceHTTP.Do(req)
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, path, err)
 	}

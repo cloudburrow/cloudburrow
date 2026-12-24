@@ -32,7 +32,7 @@ func TestCloudSQLCommunicationPageOptIn2480(t *testing.T) {
 	control := "http://" + endpoint(t, envSQLAdmin) + "/cloudburrow/v1/projects/" + project + "/maintenanceNotifications"
 	optedIn := func() []string {
 		t.Helper()
-		res, err := http.Get(control)
+		res, err := instanceHTTP.Get(control)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -46,7 +46,7 @@ func TestCloudSQLCommunicationPageOptIn2480(t *testing.T) {
 		return got.Emails
 	}
 	t.Cleanup(func() {
-		res, err := http.Post(control, "application/json", strings.NewReader(`{"email":"`+addr+`","enabled":false}`))
+		res, err := instanceHTTP.Post(control, "application/json", strings.NewReader(`{"email":"`+addr+`","enabled":false}`))
 		if err == nil {
 			res.Body.Close()
 		}

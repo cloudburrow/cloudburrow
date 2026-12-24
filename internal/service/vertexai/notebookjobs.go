@@ -254,7 +254,7 @@ func jobView(j *aiplatformpb.NotebookExecutionJob, view aiplatformpb.NotebookExe
 func (n *notebookService) CreateNotebookExecutionJob(ctx context.Context, req *aiplatformpb.CreateNotebookExecutionJobRequest) (*longrunningpb.Operation, error) {
 	in := req.GetNotebookExecutionJob()
 	j, err := n.s.createJob(req.GetParent(), req.GetNotebookExecutionJobId(), in, "",
-		jobIdentity(in.GetServiceAccount(), in.GetExecutionUser(), n.s.callerOf(ctx)))
+		jobIdentity(in.GetServiceAccount(), in.GetExecutionUser(), n.s.creatorOf(ctx)))
 	if err != nil {
 		return nil, grpcError(err)
 	}

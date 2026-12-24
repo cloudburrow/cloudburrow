@@ -31,7 +31,7 @@ import (
 func pubsubIAMHandle(t *testing.T, h *Harness, resource string) *iam.Handle {
 	t.Helper()
 	pubsubClient(t, h) // skips without CLOUDBURROW_TEST_PUBSUB
-	conn, err := grpc.NewClient(h.Endpoint(EnvPubSub), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(h.Endpoint(EnvPubSub), grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,7 +5,6 @@ package browser
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -34,7 +33,7 @@ func TestStorageIntelligenceThroughThePage(t *testing.T) {
 		ep = "http://" + ep
 	}
 	ctx := context.Background()
-	c, err := control.NewStorageControlRESTClient(ctx, option.WithEndpoint(ep), option.WithoutAuthentication())
+	c, err := control.NewStorageControlRESTClient(ctx, option.WithEndpoint(ep), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +90,7 @@ func TestStorageIntelligenceThroughThePage(t *testing.T) {
 func TestServiceUsageOperationsThroughThePage(t *testing.T) {
 	needService(t, "serviceusage-operations")
 	c, err := su.NewService(context.Background(), option.WithEndpoint("http://"+endpoint(t, envServiceUsage)+"/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+		option.WithHTTPClient(instanceHTTP))
 	if err != nil {
 		t.Fatal(err)
 	}

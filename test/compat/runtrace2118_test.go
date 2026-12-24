@@ -38,7 +38,7 @@ func TestCloudRunRequestTraces(t *testing.T) {
 	loadEnvProbe(ctx, t)
 	tc := traceV1Clients(t, h, traceAddr)["grpc"]
 	// The generated client, as logadmin's Entry has no span ID.
-	lc, err := vlogging.NewClient(ctx, option.WithEndpoint(logAddr), option.WithoutAuthentication(),
+	lc, err := vlogging.NewClient(ctx, option.WithEndpoint(logAddr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

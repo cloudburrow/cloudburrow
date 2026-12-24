@@ -49,7 +49,7 @@ const (
 
 // service is the generated client against the forwarded REST port.
 func (p bigqueryProvider) service(ctx context.Context) (*bqv2.Service, error) {
-	svc, err := bqv2.NewService(ctx, option.WithEndpoint("http://"+p.endpoint), option.WithoutAuthentication())
+	svc, err := bqv2.NewService(ctx, option.WithEndpoint("http://"+p.endpoint), ownerREST())
 	if err != nil {
 		return nil, fmt.Errorf("cannot reach BigQuery: %w", err)
 	}

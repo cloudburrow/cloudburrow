@@ -4,7 +4,6 @@ package compat
 
 import (
 	"fmt"
-	"net/http"
 	"strings"
 	"testing"
 
@@ -32,7 +31,7 @@ type billingClients struct {
 func newBillingClients(t *testing.T, h *Harness) map[string]billingClients {
 	t.Helper()
 	ep := h.Endpoint(EnvResourceManager)
-	rest := []option.ClientOption{option.WithEndpoint("http://" + ep), option.WithoutAuthentication(), option.WithHTTPClient(&http.Client{})}
+	rest := []option.ClientOption{option.WithEndpoint("http://" + ep), instanceREST()}
 	out := map[string]billingClients{}
 	var err error
 	var g, r billingClients

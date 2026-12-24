@@ -41,7 +41,7 @@ func TestFirestorePointInTimeRecoveryThroughTheBrowser(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
-	ac, err := admin.NewFirestoreAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	ac, err := admin.NewFirestoreAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +78,7 @@ func TestFirestorePointInTimeRecoveryThroughTheBrowser(t *testing.T) {
 	p.waitFor(`document.querySelector("#detail-panel").textContent.includes("Point-in-time recovery: on. Retention period: 7 days.")`)
 
 	t.Setenv("FIRESTORE_EMULATOR_HOST", addr)
-	fs, err := firestore.NewClient(ctx, project)
+	fs, err := firestore.NewClient(ctx, project, instanceEmulator(t, "FIRESTORE_EMULATOR_HOST"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestFirestorePointInTimeRecoveryThroughTheBrowser(t *testing.T) {
 	}
 	valueIn := func(database string) any {
 		t.Helper()
-		cl, err := firestore.NewClientWithDatabase(ctx, project, database)
+		cl, err := firestore.NewClientWithDatabase(ctx, project, database, instanceEmulator(t, "FIRESTORE_EMULATOR_HOST"))
 		if err != nil {
 			t.Fatal(err)
 		}

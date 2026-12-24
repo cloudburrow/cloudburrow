@@ -138,6 +138,15 @@ func servePackages(w http.ResponseWriter, r *http.Request) bool {
 	if !ok {
 		return false
 	}
+	// Every format request needs a credential the instance issued, but a
+	// read of a repository allUsers may read (#3413, pkgauth.go).
+	repoName := ""
+	if pr != nil {
+		repoName = pr.repo.GetName()
+	}
+	if !packageAllowed(w, r, repoName) {
+		return true
+	}
 	if pr == nil {
 		http.Error(w, msg, http.StatusNotFound)
 		return true

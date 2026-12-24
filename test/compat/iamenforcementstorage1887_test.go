@@ -23,8 +23,8 @@ import (
 )
 
 // batchGet posts one batch of a GET of each path through the batch
-// endpoint, with token in the outer request only ("" for none), and
-// returns each part's status.
+// endpoint, with token in the outer request only ("" for the instance's
+// own, #3413), and returns each part's status.
 func batchGet(t *testing.T, h *Harness, token string, paths ...string) []int {
 	t.Helper()
 	var body bytes.Buffer
@@ -45,7 +45,7 @@ func batchGet(t *testing.T, h *Harness, token string, paths ...string) []int {
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	hc := &http.Client{}
+	hc := &http.Client{Transport: instanceRoundTripper{}}
 	defer hc.CloseIdleConnections()
 	resp, err := hc.Do(req)
 	if err != nil {

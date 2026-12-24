@@ -421,7 +421,8 @@ They need an explicit endpoint in code:
 c, err := cloudtasks.NewClient(ctx,
     option.WithEndpoint("127.0.0.1:9003"),
     option.WithoutAuthentication(),
-    option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+    option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+    withToken) // withToken: the instance's token on each call, credentials.md#go-clients (#3413)
 ```
 
 That is a real limitation of redirecting Google SDKs locally, not something CloudBurrow can
@@ -583,10 +584,15 @@ Bigtable and Cloud Logging as not kept, whatever `--mode` says.
 
 ## Safety
 
-- **No authentication.** `Authorization` headers are ignored; no credentials are ever read.
+- **Every service API needs a credential the instance issued** (#3413): a call without one, or
+  with a token the instance did not mint, is Google's 401, whatever `--iam-enforcement` says.
+  `eval "$(cloudburrow env)"` gives client libraries and gcloud the instance's credentials; your
+  own Google credentials are never read. What Google serves anonymously (`allUsers` reads, signed
+  URLs, unauthenticated invokes, health and token endpoints) stays open
+  ([credentials.md](credentials.md)).
 - **Loopback by default.** `--allow-remote` (or `CLOUDBURROW_ALLOW_REMOTE=true`) is required to
-  bind anything else, and exposes an unauthenticated emulator plus a cluster to whoever can reach
-  it. A config file cannot confirm it, and a `./cloudburrow.json` in the working directory cannot
+  bind anything else, and exposes the emulator's anonymous paths, every port's parsing, plus a
+  cluster to whoever can reach it. A config file cannot confirm it, and a `./cloudburrow.json` in the working directory cannot
   name a non-loopback address.
 - **A repository's config and hooks need your trust.** `up` refuses a discovered
   `./cloudburrow.json` or `.cloudburrow/hooks` scripts until you have read them and run

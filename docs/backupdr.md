@@ -29,8 +29,7 @@ sets the provider's `backup_dr_custom_endpoint`. No client library reads the var
 
 ```go
 svc, _ := backupdr.NewService(ctx,
-    option.WithEndpoint("http://"+os.Getenv("CLOUDBURROW_BACKUPDR_ENDPOINT")+"/"),
-    option.WithoutAuthentication())
+    option.WithEndpoint("http://"+os.Getenv("CLOUDBURROW_BACKUPDR_ENDPOINT")+"/")) // application default credentials: the fixture after cloudburrow env (#3413)
 ```
 
 Per-method status is generated in [coverage/backupdr.md](coverage/backupdr.md); the claims and

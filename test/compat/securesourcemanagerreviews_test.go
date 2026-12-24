@@ -26,6 +26,7 @@ import (
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 )
@@ -94,8 +95,9 @@ func ssmClientAs(t *testing.T, h *Harness, prefix string) (*securesourcemanager.
 		t.Fatalf("GenerateAccessToken: %v", err)
 	}
 	ts := oauth2.StaticTokenSource(&oauth2.Token{AccessToken: tok.GetAccessToken()})
-	c, err := securesourcemanager.NewClient(h.Context(), append(runClientOptions(h),
-		option.WithGRPCDialOption(grpc.WithPerRPCCredentials(plainTokenCreds{ts})))...)
+	c, err := securesourcemanager.NewClient(h.Context(), option.WithEndpoint(h.Endpoint(EnvRun)),
+		option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+		option.WithGRPCDialOption(grpc.WithPerRPCCredentials(plainTokenCreds{ts})))
 	if err != nil {
 		t.Fatal(err)
 	}

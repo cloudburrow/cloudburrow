@@ -58,7 +58,7 @@ func TestCloudSQLConnectionPoolingMetrics(t *testing.T) {
 	}
 	addr := h.Endpoint(envSQLMonitoring)
 	svc := sqlAdminService(t, h)
-	mc, err := monitoring.NewMetricClient(h.Context(), option.WithEndpoint(addr), option.WithoutAuthentication(),
+	mc, err := monitoring.NewMetricClient(h.Context(), option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

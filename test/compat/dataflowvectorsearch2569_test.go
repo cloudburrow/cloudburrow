@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"os"
 	"sort"
 	"strings"
 	"testing"
@@ -202,7 +203,7 @@ type vectorChangeStream struct {
 func newVectorChangeStream(t *testing.T, ctx context.Context, h *Harness, project, suffix string) vectorChangeStream {
 	t.Helper()
 	t.Setenv("BIGTABLE_EMULATOR_HOST", h.Endpoint(EnvBigtable))
-	iac, err := bigtable.NewInstanceAdminClient(ctx, project)
+	iac, err := bigtable.NewInstanceAdminClient(ctx, project, instanceConn(t, os.Getenv("BIGTABLE_EMULATOR_HOST")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +219,7 @@ func newVectorChangeStream(t *testing.T, ctx context.Context, h *Harness, projec
 		RoutingConfig: &bigtable.SingleClusterRoutingConfig{ClusterID: cluster, AllowTransactionalWrites: true}}); err != nil {
 		t.Fatalf("CreateAppProfile: %v", err)
 	}
-	admin, err := bigtable.NewAdminClient(ctx, project, vs.instance)
+	admin, err := bigtable.NewAdminClient(ctx, project, vs.instance, instanceConn(t, os.Getenv("BIGTABLE_EMULATOR_HOST")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +228,7 @@ func newVectorChangeStream(t *testing.T, ctx context.Context, h *Harness, projec
 		Families: map[string]bigtable.GCPolicy{"cf": bigtable.NoGcPolicy()}}); err != nil {
 		t.Fatalf("CreateTable with a change stream: %v", err)
 	}
-	if vs.client, err = localclient.Bigtable(ctx, project, vs.instance); err != nil {
+	if vs.client, err = localclient.Bigtable(ctx, project, vs.instance, instanceConn(t, os.Getenv("BIGTABLE_EMULATOR_HOST"))); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = vs.client.Close() })

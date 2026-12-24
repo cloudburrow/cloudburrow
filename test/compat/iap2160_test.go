@@ -233,10 +233,11 @@ func TestGcloudStartIAPTunnel(t *testing.T) {
 	}
 	gdir, home := t.TempDir(), t.TempDir()
 	name := gcloudSetup(t, cli, gdir)
-	// gcloud-setup disables credentials (CloudBurrow authenticates no API
-	// call), but a tunnel needs its caller's access token, as IAP does:
-	// gcloud then loads the configuration's credential file and refreshes
-	// it at this instance's token endpoint (auth/token_host).
+	// A tunnel needs its caller's access token, as IAP does, and every
+	// API call one (#3413); auth/disable_credentials is set false in case a
+	// configuration disables them: gcloud then loads the configuration's
+	// credential file and refreshes it at this instance's token endpoint
+	// (auth/token_host).
 	env := append(gcloudTargetEnv(toolEnv()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+name, "HOME="+home,
 		"CLOUDSDK_AUTH_DISABLE_CREDENTIALS=false",
 		// gcloud prints "Listening on port" to stdout, which Python

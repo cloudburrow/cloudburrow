@@ -138,7 +138,7 @@ func TestStorageGRPCSetIamPolicyUpdateMask(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { emptyAndDelete(ctx, j.Bucket(name)) })
-	conn, err := grpc.NewClient(stripScheme(h.Endpoint(EnvStorage)), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(stripScheme(h.Endpoint(EnvStorage)), grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

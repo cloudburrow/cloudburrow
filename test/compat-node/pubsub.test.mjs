@@ -1,6 +1,7 @@
 // Pub/Sub through the official @google-cloud/pubsub client, configured by
-// PUBSUB_EMULATOR_HOST alone: the client reads it and opens a plaintext
-// channel with no credentials.
+// PUBSUB_EMULATOR_HOST: the client reads it and opens a plaintext channel
+// with no credentials, so it is given the instance's (#3413), presented on
+// every call (guard.mjs's presenting).
 
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -8,13 +9,13 @@ import { test } from 'node:test';
 
 import { PubSub, v1 } from '@google-cloud/pubsub';
 
-import { skipUnless, suffix } from './guard.mjs';
+import { instanceToken, presenting, skipUnless, suffix } from './guard.mjs';
 
 const skip = skipUnless('PUBSUB_EMULATOR_HOST');
 const project = () => process.env.GOOGLE_CLOUD_PROJECT;
 
 async function withSubscription(fn) {
-  const pubsub = new PubSub({ projectId: project() });
+  const pubsub = new PubSub({ projectId: project(), ...presenting(await instanceToken('pubsub.googleapis.com')) });
   const s = suffix();
   const [topic] = await pubsub.createTopic(`node-topic-${s}`);
   const [subscription] = await topic.createSubscription(`node-sub-${s}`);

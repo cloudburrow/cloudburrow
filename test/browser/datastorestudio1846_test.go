@@ -32,7 +32,7 @@ func TestDatastoreStudioQueryByGQLIndexesAndImportExportThroughTheBrowser(t *tes
 		t.Skipf("%s and %s are needed: the database is made through the Firestore Admin API and written through Datastore", envFirestore, envDatastore)
 	}
 	ctx := context.Background()
-	ac, err := admin.NewFirestoreAdminClient(ctx, option.WithEndpoint(fsAddr), option.WithoutAuthentication(),
+	ac, err := admin.NewFirestoreAdminClient(ctx, option.WithEndpoint(fsAddr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -49,7 +49,7 @@ func TestDatastoreStudioQueryByGQLIndexesAndImportExportThroughTheBrowser(t *tes
 		t.Fatalf("CreateDatabase: %v", err)
 	}
 	t.Setenv("DATASTORE_EMULATOR_HOST", dsAddr)
-	dc, err := datastore.NewClientWithDatabase(ctx, project, dbID)
+	dc, err := datastore.NewClientWithDatabase(ctx, project, dbID, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

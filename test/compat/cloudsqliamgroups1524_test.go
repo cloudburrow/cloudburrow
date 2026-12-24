@@ -143,7 +143,7 @@ func TestCloudSQLIAMGroupAuthentication(t *testing.T) {
 				drv := fmt.Sprintf("cloudsql-grp-%s-%d-%d", eng.name, sfx, n)
 				opts := connectorOptions(h)
 				if iam {
-					api := oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "cloudburrow", Expiry: time.Now().Add(time.Hour)})
+					api := instanceOAuth2{} // the Admin API calls (#3413)
 					login := oauth2.StaticTokenSource(&oauth2.Token{AccessToken: tok, Expiry: time.Now().Add(50 * time.Minute)})
 					opts = connectorDialOptions(h, cloudsqlconn.WithIAMAuthN(), cloudsqlconn.WithIAMAuthNTokenSources(api, login))
 				}

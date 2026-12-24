@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -48,7 +47,7 @@ func orgPolicyClients(t *testing.T, h *Harness) map[string]*orgpolicy.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := orgpolicy.NewRESTClient(h.Context(), option.WithEndpoint("http://"+ep), option.WithoutAuthentication(), option.WithHTTPClient(&http.Client{}))
+	r, err := orgpolicy.NewRESTClient(h.Context(), option.WithEndpoint("http://"+ep), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

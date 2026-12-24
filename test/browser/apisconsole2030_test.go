@@ -27,7 +27,7 @@ import (
 func TestQuotasThroughThePage(t *testing.T) {
 	needService(t, "serviceusage")
 	rm := endpoint(t, envResourceManager)
-	c, err := cloudquotas.NewRESTClient(context.Background(), option.WithEndpoint("http://"+rm), option.WithoutAuthentication(), option.WithHTTPClient(&http.Client{}))
+	c, err := cloudquotas.NewRESTClient(context.Background(), option.WithEndpoint("http://"+rm), option.WithHTTPClient(instanceHTTP))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,9 +84,9 @@ func TestQuotasThroughThePage(t *testing.T) {
 func TestDomainVerificationThroughThePage(t *testing.T) {
 	needService(t, "serviceusage")
 	rm := endpoint(t, envResourceManager)
-	hc := &http.Client{}
+	hc := &http.Client{Transport: &instanceTransport{}}
 	t.Cleanup(hc.CloseIdleConnections)
-	c, err := sv.NewService(context.Background(), option.WithEndpoint("http://"+rm+"/siteVerification/v1/"), option.WithoutAuthentication(), option.WithHTTPClient(hc))
+	c, err := sv.NewService(context.Background(), option.WithEndpoint("http://"+rm+"/siteVerification/v1/"), option.WithHTTPClient(hc))
 	if err != nil {
 		t.Fatal(err)
 	}

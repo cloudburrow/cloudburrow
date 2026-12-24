@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
-	"net/http"
 	"strconv"
 	"strings"
 	"testing"
@@ -52,7 +51,7 @@ func TestStorageIntelligenceConfigs(t *testing.T) {
 	h := New(t)
 	ctx := h.Context()
 	g := storageControlGRPC(t, h)
-	r, err := control.NewStorageControlRESTClient(ctx, option.WithEndpoint(h.Endpoint(EnvStorage)), option.WithoutAuthentication())
+	r, err := control.NewStorageControlRESTClient(ctx, option.WithEndpoint(h.Endpoint(EnvStorage)), instanceREST())
 	if err != nil {
 		t.Fatalf("NewStorageControlRESTClient: %v", err)
 	}
@@ -309,7 +308,7 @@ resource "google_storage_control_organization_intelligence_config" "o" {
 func capabilitiesV3(t *testing.T, h *Harness) *crmv3.Service {
 	t.Helper()
 	c, err := crmv3.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvResourceManager)+"/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+		option.WithoutAuthentication(), option.WithHTTPClient(instanceHTTP))
 	if err != nil {
 		t.Fatal(err)
 	}

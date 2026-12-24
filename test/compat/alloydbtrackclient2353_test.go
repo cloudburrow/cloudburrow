@@ -27,12 +27,12 @@ func alloyDBBetaClients(t *testing.T, h *Harness) map[string]*alloydbbeta.AlloyD
 	t.Helper()
 	addr := h.Endpoint(EnvAlloyDB)
 	ctx := h.Context()
-	g, err := alloydbbeta.NewAlloyDBAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	g, err := alloydbbeta.NewAlloyDBAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := alloydbbeta.NewAlloyDBAdminRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	r, err := alloydbbeta.NewAlloyDBAdminRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestAlloyDBTrackClientAddress2353(t *testing.T) {
 	v1 := alloyDBClients(t, h)["grpc"] // skips without CLOUDBURROW_TEST_ALLOYDB
 	clients := alloyDBBetaClients(t, h)
 	c, rest := clients["grpc"], clients["rest"]
-	mc, err := monitoring.NewMetricClient(h.Context(), option.WithEndpoint(h.Endpoint(envSQLMonitoring)), option.WithoutAuthentication(),
+	mc, err := monitoring.NewMetricClient(h.Context(), option.WithEndpoint(h.Endpoint(envSQLMonitoring)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

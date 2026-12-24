@@ -48,7 +48,7 @@ func TestBackupDRAlloyDBCMEKVault(t *testing.T) {
 	instDir := instanceDirFrom(t, cliArgs())
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	t.Cleanup(cancel)
-	bdr, err := backupdr.NewRESTClient(ctx, option.WithEndpoint("http://"+h.Endpoint(EnvBackupDR)), option.WithoutAuthentication())
+	bdr, err := backupdr.NewRESTClient(ctx, option.WithEndpoint("http://"+h.Endpoint(EnvBackupDR)), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -52,7 +52,7 @@ func TestRunCloudStorageVolumeMetricsReachTheLocalCloudMonitoring2798(t *testing
 	monAddr := runShardEndpoint(h, "CLOUDBURROW_TEST_RUN_MONITORING", EnvMonitoring)
 	since := time.Now().Unix()
 	sc := storageClient(t, h)
-	mc, err := monitoring.NewMetricClient(h.Context(), option.WithEndpoint(monAddr), option.WithoutAuthentication(),
+	mc, err := monitoring.NewMetricClient(h.Context(), option.WithEndpoint(monAddr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

@@ -190,6 +190,19 @@ func exportedEnv(cfg config.Config, info runtimeInfo, live bool) (config.Config,
 	}
 
 	vars := envVars(cfg, proj, adcPath)
+	// gcloud sends a credential this instance issued (#3413): every API
+	// here answers one without a credential with Google's 401. It is
+	// gcloud-setup's authorized_user, refreshed at CLOUDSDK_AUTH_TOKEN_HOST
+	// (this instance), not the service_account fixture: with a service
+	// account loaded, gcloud 593.0.0's google-auth looks up its Regional
+	// Access Boundary at iamcredentials.googleapis.com, which nothing
+	// redirects or turns off (#2040, #2303).
+	gcloudCred, err := creds.WriteGcloudCredential(cfg.InstanceDir())
+	if err != nil {
+		return cfg, nil, err
+	}
+	vars = append(vars, envVar{"CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE", gcloudCred,
+		"read by gcloud: the instance's own account, refreshed at this instance's token endpoint"})
 	if live && info.DockerHost != "" {
 		// Remote compute (#2209): the developer's docker and kind (a `kind
 		// load`, a `docker ps`) reach the instance's Docker on the host
@@ -279,7 +292,7 @@ func writeEnvFormat(w io.Writer, format string, cfg config.Config, vars []envVar
 	case "json":
 		writeEnvJSON(w, vars)
 	case "terraform":
-		writeTerraformEnv(w, cfg)
+		writeTerraformEnv(w, cfg, vars)
 	case "docker-compose":
 		writeCompose(w, cfg, vars)
 	default:
@@ -370,19 +383,6 @@ func envVars(cfg config.Config, project, adcPath string) []envVar {
 			"read by gcloud: sends no usage statistics to Google"},
 		{"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK", "true",
 			"read by gcloud: does not ask Google for component updates"},
-		// gcloud sends no credential, as gcloud-setup's configuration and
-		// the console terminal set (#2040). With a service account loaded
-		// (the fixture as auth/credential_file_override), gcloud 593.0.0's
-		// bundled google-auth looks up its Regional Access Boundary before
-		// each request, at
-		// iamcredentials.googleapis.com whatever
-		// api_endpoint_overrides/iamcredentials says: the host is built from
-		// the constant googleapis.com (_regional_access_boundary_utils.py
-		// _get_domain), and gcloud's override reaches only google.auth.iam's
-		// generateAccessToken, signBlob and generateIdToken URLs
-		// (iam_endpoint.py). CloudBurrow serves unauthenticated requests.
-		{"CLOUDSDK_AUTH_DISABLE_CREDENTIALS", "true",
-			"read by gcloud: sends no credential (CloudBurrow authenticates nothing), so it never looks up a service account's Regional Access Boundary at Google"},
 		// The auth libraries' own Regional Access Boundary lookup (#1981),
 		// at iamcredentials.googleapis.com/v1/.../allowedLocations, a URL
 		// built from the constant googleapis.com that no endpoint setting
@@ -552,8 +552,8 @@ func envVars(cfg config.Config, project, adcPath string) []envVar {
 	// clients, which the compat suites use, need the endpoint passed in client
 	// options. Other languages' clients are untested.
 	// CLOUDSDK_API_ENDPOINT_OVERRIDES_BIGQUERY is for bq, the Cloud SDK's
-	// BigQuery CLI (#696), and only with --nouse_google_auth and a placeholder
-	// --oauth_access_token: without the first bq reads no gcloud property and
+	// BigQuery CLI (#696), and only with --nouse_google_auth and an
+	// --oauth_access_token, the instance's own (#3413): without the first bq reads no gcloud property and
 	// goes to bigquery.googleapis.com. TestBqThroughTheExportedOverride drives
 	// it; TestBqIgnoresTheOverrideWithoutNouseGoogleAuth pins the failure.
 	// gcloud-setup does not write it. No gcloud command is tested through it.
@@ -561,7 +561,7 @@ func envVars(cfg config.Config, project, adcPath string) []envVar {
 		rest := "http://" + addr(cfg.Endpoints.BigQuery)
 		vars = append(vars,
 			envVar{"CLOUDSDK_API_ENDPOINT_OVERRIDES_BIGQUERY", rest + "/",
-				"read by bq, given --nouse_google_auth --oauth_access_token=unused; client libraries ignore it"},
+				"read by bq, given --nouse_google_auth --oauth_access_token=\"$(gcloud auth print-access-token)\" after gcloud-setup; client libraries ignore it"},
 			envVar{"CLOUDBURROW_BIGQUERY_ENDPOINT", rest,
 				"read by no client library: pass it to option.WithEndpoint, with this instance's project"})
 		if cfg.Endpoints.BigQueryStorage != 0 {
@@ -1171,12 +1171,35 @@ func withLivePorts(cfg config.Config, live map[string]string) config.Config {
 // for the services whose Terraform support is Verified. It is rendered from
 // the same table as `cloudburrow terraform`, so the two cannot disagree about
 // which endpoints are safe to set (#284).
-func writeTerraformEnv(w io.Writer, cfg config.Config) {
+//
+// The provider signs in with the instance's credentials fixture, the file
+// vars name as GOOGLE_APPLICATION_CREDENTIALS, as GOOGLE_CREDENTIALS: a key
+// it exchanges at this instance's token endpoint, again as each token nears
+// expiry (#3413). Only the path is printed, as the other formats print it.
+// GOOGLE_OAUTH_ACCESS_TOKEN is unset, since the provider prefers it to
+// GOOGLE_CREDENTIALS and an earlier version of this output set it to
+// "owner", which no API here accepts.
+func writeTerraformEnv(w io.Writer, cfg config.Config, vars []envVar) {
 	set, skipped := terraformSettings(cfg)
+	creds := terraformFixturePath(cfg).credentials
+	for _, v := range vars {
+		if v.Name == "GOOGLE_APPLICATION_CREDENTIALS" {
+			creds = v.Value
+		}
+	}
 	fmt.Fprintln(w, "# eval \"$(cloudburrow env --format terraform)\" before running terraform.")
-	fmt.Fprintln(w, "# The token authorises nothing: CloudBurrow checks none.")
+	fmt.Fprintln(w, "# The provider signs in with this instance's credentials, accepted by it alone.")
 	fmt.Fprintf(w, "export GOOGLE_PROJECT=%q\n", cfg.DefaultProject())
-	fmt.Fprintf(w, "export GOOGLE_OAUTH_ACCESS_TOKEN=%q\n", terraformAccessToken)
+	fmt.Fprintln(w, "unset GOOGLE_OAUTH_ACCESS_TOKEN")
+	fmt.Fprintf(w, "export GOOGLE_CREDENTIALS=%q\n", creds)
+	// The metadata lookups the provider's auth library makes, even with a
+	// credentials file, go to this instance, as the wrapper's do
+	// (terraformMetadataEnv, #2174): left at metadata.google.internal and
+	// 169.254.169.254, they leave the machine.
+	for _, kv := range terraformMetadataEnv(cfg) {
+		name, value, _ := strings.Cut(kv, "=")
+		fmt.Fprintf(w, "export %s=%q\n", name, value)
+	}
 	for _, e := range set {
 		fmt.Fprintf(w, "export %s=%q\n", e.env, e.url)
 	}
@@ -1209,15 +1232,17 @@ const composeHost = "host.docker.internal"
 // Loopback addresses are rewritten to host.docker.internal, since a
 // container's loopback is the container. Whether the host's bound address
 // is then reachable depends on the Docker engine; docs/configuration.md
-// says which. The credentials fixture is a host path, which does not exist
-// in the container, so it is left out rather than exported broken.
+// says which. The credentials fixture and gcloud's credential are host
+// paths, which do not exist in the container, so they are left out rather
+// than exported broken.
 func writeCompose(w io.Writer, cfg config.Config, vars []envVar) {
 	fmt.Fprintln(w, "# Paste under a service in docker-compose.yml. Generated by `cloudburrow env --format docker-compose`.")
 	fmt.Fprintln(w, "# Loopback addresses are rewritten to host.docker.internal; see docs/configuration.md for when")
-	fmt.Fprintln(w, "# a container can reach them. GOOGLE_APPLICATION_CREDENTIALS is omitted: it names a host path.")
+	fmt.Fprintln(w, "# a container can reach them. GOOGLE_APPLICATION_CREDENTIALS and CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE")
+	fmt.Fprintln(w, "# are omitted: they name host paths.")
 	fmt.Fprintln(w, "environment:")
 	for _, v := range vars {
-		if v.Name == "GOOGLE_APPLICATION_CREDENTIALS" {
+		if v.Name == "GOOGLE_APPLICATION_CREDENTIALS" || v.Name == "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE" {
 			continue
 		}
 		fmt.Fprintf(w, "  %s: %s\n", v.Name, strconv.Quote(toContainerHost(v.Value)))

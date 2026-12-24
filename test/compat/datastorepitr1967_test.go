@@ -50,14 +50,14 @@ func TestDatastorePointInTimeReads(t *testing.T) {
 		PointInTimeRecoveryEnablement: adminpb.Database_POINT_IN_TIME_RECOVERY_ENABLED}); err != nil {
 		t.Fatalf("CreateDatabase %s: %v", id, err)
 	}
-	c, err := datastore.NewClientWithDatabase(ctx, project, id)
+	c, err := datastore.NewClientWithDatabase(ctx, project, id, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c.Close() })
 	// WithReadOptions sets the client's own read options, for every read
 	// after: the reads at an earlier time have a client of their own.
-	rc, err := datastore.NewClientWithDatabase(ctx, project, id)
+	rc, err := datastore.NewClientWithDatabase(ctx, project, id, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestDatastorePointInTimeReads(t *testing.T) {
 	}
 
 	// GQL, through the API itself.
-	conn, err := grpc.NewClient(ep, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(ep, grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,7 +218,7 @@ func TestDatastorePointInTimeReads(t *testing.T) {
 	}
 	contents := func(db string) string {
 		t.Helper()
-		cl, err := datastore.NewClientWithDatabase(ctx, project, db)
+		cl, err := datastore.NewClientWithDatabase(ctx, project, db, instanceGRPC())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -273,7 +273,7 @@ func TestDatastorePointInTimeReads(t *testing.T) {
 	if _, err := dc.Put(ctx, dk, &pitrEntity{V: 2}); err != nil {
 		t.Fatal(err)
 	}
-	drc, err := datastore.NewClient(ctx, project)
+	drc, err := datastore.NewClient(ctx, project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

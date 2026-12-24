@@ -37,7 +37,7 @@ func TestCloudRunGooglePagesThroughTheBrowser(t *testing.T) {
 		t.Skipf("%s is not set: the service is read back through the Cloud Run API itself", envRun)
 	}
 	ctx := context.Background()
-	c, err := run.NewServicesClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := run.NewServicesClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

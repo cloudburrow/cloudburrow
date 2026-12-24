@@ -46,7 +46,7 @@ func (v vertexAPI) at() string {
 
 func (v vertexAPI) opts() []option.ClientOption {
 	return []option.ClientOption{option.WithEndpoint(v.at()), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), ownerGRPC()}
 }
 
 func (v vertexAPI) models(ctx context.Context) (*aiplatform.ModelClient, error) {

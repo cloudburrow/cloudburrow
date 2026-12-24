@@ -38,7 +38,7 @@ func TestObservabilityReports2771(t *testing.T) {
 	h.Endpoint(EnvMonitoring)
 	console := consoleAddr(t, h)
 	ctx := h.Context()
-	svc, err := observability.NewService(ctx, option.WithEndpoint("http://"+logging+"/"), option.WithoutAuthentication())
+	svc, err := observability.NewService(ctx, option.WithEndpoint("http://"+logging+"/"), instanceREST())
 	if err != nil {
 		t.Fatalf("observability.NewService: %v", err)
 	}

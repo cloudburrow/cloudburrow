@@ -174,7 +174,7 @@ func TestBindClaimsGivesUpQuietly3356(t *testing.T) {
 	f := &lateBind{store: &ksvcStore{applied: map[string]string{}}, bindAfter: 1 << 30, reads: map[string]int{}}
 	s := NewServer(&Knative{Kube: k8s.NewWith(f, "k", "", "default")}, "inst", time.Second)
 	start := time.Now()
-	if err := s.bindClaims(context.Background(), "proj-3356", nfsService3356().Template.Volumes); err != nil {
+	if err := s.bindClaims(context.Background(), "proj-3356", "", nfsService3356().Template.Volumes); err != nil {
 		t.Fatalf("bindClaims: %v", err)
 	}
 	if d := time.Since(start); d > 5*time.Second {
@@ -182,7 +182,7 @@ func TestBindClaimsGivesUpQuietly3356(t *testing.T) {
 	}
 	// No volumes, nothing applied or read.
 	f.events = nil
-	if err := s.bindClaims(context.Background(), "proj-3356", nil); err != nil || len(f.events) != 0 {
+	if err := s.bindClaims(context.Background(), "proj-3356", "", nil); err != nil || len(f.events) != 0 {
 		t.Errorf("bindClaims without volumes = %v, events %v", err, f.events)
 	}
 }

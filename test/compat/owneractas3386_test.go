@@ -11,13 +11,13 @@ import (
 
 	"cloud.google.com/go/cloudtasks/apiv2/cloudtaskspb"
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 )
 
 // Naming the instance's own account for a service to mint its tokens
 // needs the owner's credential (#3386): the token it mints would be the
-// owner's, and is sent to whatever target the caller names.
+// owner's, and is sent to whatever target the caller names. Since #3413
+// every call needs a credential the instance issued, so a caller without
+// one is refused before the account is looked at.
 
 // instanceEmail is the instance's own account, as its metadata server
 // names it.
@@ -41,19 +41,14 @@ func instanceEmail(t *testing.T, h *Harness) string {
 	return email
 }
 
-func wantActAsDenied(t *testing.T, what string, err error) {
-	t.Helper()
-	if status.Code(err) != codes.PermissionDenied {
-		t.Fatalf("%s = %v; want PERMISSION_DENIED", what, err)
-	}
-}
-
 // covers: google.cloud.tasks.v2.CloudTasks/CreateTask
 //
 // TestTaskOIDCAsTheOwnerNeedsTheOwner (#3386): a task whose OIDC or OAuth
-// token account is the instance's own account is refused
-// PERMISSION_DENIED without a credential and with a foreign token; with
-// the instance's token it is created; another account needs none.
+// token account is the instance's own account is created only with the
+// instance's token: without a credential, and with a token the instance
+// did not issue, it is refused Google's 401 (#3413), as every call is, so
+// the owner's account is never minted for. Another account is created
+// with the instance's token too.
 func TestTaskOIDCAsTheOwnerNeedsTheOwner(t *testing.T) {
 	h := New(t)
 	c := tasksClient(t, h)
@@ -69,12 +64,13 @@ func TestTaskOIDCAsTheOwnerNeedsTheOwner(t *testing.T) {
 		}
 		return &cloudtaskspb.CreateTaskRequest{Parent: q, Task: &cloudtaskspb.Task{MessageType: &cloudtaskspb.Task_HttpRequest{HttpRequest: hr}}}
 	}
-	_, err := c.CreateTask(ctx, req(owner, false))
-	wantActAsDenied(t, "CreateTask with the owner's OIDC account, no credential", err)
-	_, err = c.CreateTask(ctx, req(owner, true))
-	wantActAsDenied(t, "CreateTask with the owner's OAuth account, no credential", err)
+	const createTask = "google.cloud.tasks.v2.CloudTasks.CreateTask"
+	_, err := c.CreateTask(noCredential(ctx), req(owner, false))
+	wantCredentialRefused(t, "CreateTask with the owner's OIDC account, no credential", err, true, "cloudtasks.googleapis.com", createTask)
+	_, err = c.CreateTask(noCredential(ctx), req(owner, true))
+	wantCredentialRefused(t, "CreateTask with the owner's OAuth account, no credential", err, true, "cloudtasks.googleapis.com", createTask)
 	_, err = c.CreateTask(foreign(ctx), req(owner, false))
-	wantActAsDenied(t, "CreateTask with the owner's OIDC account, a foreign token", err)
+	wantCredentialRefused(t, "CreateTask with the owner's OIDC account, a foreign token", err, false, "", "")
 	task, err := c.CreateTask(authed(t, h, ctx), req(owner, false))
 	if err != nil {
 		t.Fatalf("CreateTask with the owner's account and its token: %v", err)
@@ -82,7 +78,7 @@ func TestTaskOIDCAsTheOwnerNeedsTheOwner(t *testing.T) {
 	_ = c.DeleteTask(context.Background(), &cloudtaskspb.DeleteTaskRequest{Name: task.GetName()})
 	other, err := c.CreateTask(ctx, req("invoker@"+h.Project()+".iam.gserviceaccount.com", false))
 	if err != nil {
-		t.Fatalf("CreateTask with another account, no credential: %v", err)
+		t.Fatalf("CreateTask with another account, the instance's token: %v", err)
 	}
 	_ = c.DeleteTask(context.Background(), &cloudtaskspb.DeleteTaskRequest{Name: other.GetName()})
 }
@@ -90,9 +86,9 @@ func TestTaskOIDCAsTheOwnerNeedsTheOwner(t *testing.T) {
 // covers: google.pubsub.v1.Subscriber/CreateSubscription
 //
 // TestPushOIDCAsTheOwnerNeedsTheOwner (#3386): a push subscription whose
-// OIDC token account is the instance's own account is refused
-// PERMISSION_DENIED without the owner's credential (the Pub/Sub front asks
-// the host); with the instance's token it is created.
+// OIDC token account is the instance's own account is refused Google's
+// 401 without a credential and with a token the instance did not issue
+// (#3413); with the instance's token it is created.
 func TestPushOIDCAsTheOwnerNeedsTheOwner(t *testing.T) {
 	h := New(t)
 	h.Endpoint(EnvMetadata)
@@ -103,10 +99,11 @@ func TestPushOIDCAsTheOwnerNeedsTheOwner(t *testing.T) {
 	sub := "projects/" + h.Project() + "/subscriptions/owner-actas-3386"
 	s := &pubsubpb.Subscription{Name: sub, Topic: tp, PushConfig: &pubsubpb.PushConfig{PushEndpoint: "http://127.0.0.1:1/push",
 		AuthenticationMethod: &pubsubpb.PushConfig_OidcToken_{OidcToken: &pubsubpb.PushConfig_OidcToken{ServiceAccountEmail: owner}}}}
-	_, err := c.SubscriptionAdminClient.CreateSubscription(ctx, s)
-	wantActAsDenied(t, "CreateSubscription with the owner's push account, no credential", err)
+	_, err := c.SubscriptionAdminClient.CreateSubscription(noCredential(ctx), s)
+	wantCredentialRefused(t, "CreateSubscription with the owner's push account, no credential", err, true,
+		"pubsub.googleapis.com", "google.pubsub.v1.Subscriber.CreateSubscription")
 	_, err = c.SubscriptionAdminClient.CreateSubscription(foreign(ctx), s)
-	wantActAsDenied(t, "CreateSubscription with the owner's push account, a foreign token", err)
+	wantCredentialRefused(t, "CreateSubscription with the owner's push account, a foreign token", err, false, "", "")
 	if _, err := c.SubscriptionAdminClient.CreateSubscription(authed(t, h, ctx), s); err != nil {
 		t.Fatalf("CreateSubscription with the owner's push account and its token: %v", err)
 	}

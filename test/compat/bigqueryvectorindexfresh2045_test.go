@@ -58,12 +58,12 @@ func TestBigQueryVectorIndexFirstInAFreshProject(t *testing.T) {
 		_, _ = pc.DeleteProject(context.Background(), &rmpb.DeleteProjectRequest{Name: "projects/" + project})
 		_, _ = adminDo(t, http.MethodPost, fmt.Sprintf("http://%s/admin/purge?project=%s", control, project), "", nil)
 	})
-	c, err := bigquery.NewClient(ctx, project, option.WithEndpoint(endpoint), option.WithoutAuthentication())
+	c, err := bigquery.NewClient(ctx, project, option.WithEndpoint(endpoint), instanceREST())
 	if err != nil {
 		t.Fatalf("bigquery.NewClient(%s): %v", project, err)
 	}
 	t.Cleanup(func() { _ = c.Close() })
-	svc, err := bq.NewService(ctx, option.WithEndpoint(endpoint), option.WithoutAuthentication())
+	svc, err := bq.NewService(ctx, option.WithEndpoint(endpoint), instanceREST())
 	if err != nil {
 		t.Fatalf("bigquery/v2 NewService: %v", err)
 	}

@@ -1,6 +1,6 @@
 # ADR-0004: No authentication, loopback by default, admin separated
 
-- Status: Accepted
+- Status: Accepted; "perform no authentication" superseded for service APIs by #3413 (amendment below)
 - Date: 2026-09-20
 - Issue: #1
 
@@ -22,7 +22,8 @@ beyond the local machine.
 
 ## Decision
 
-**Perform no authentication or authorization.** `Authorization` headers are ignored if
+**Perform no authentication or authorization.** *(Superseded for every service API by #3413,
+below.)* `Authorization` headers are ignored if
 present (except where an amendment below says otherwise: a secret's payload, #3385). CloudBurrow never validates a signature, never contacts Google, and never reads
 application default credentials. Signed URLs, when implemented, are accepted on shape alone
 without signature verification, and the compatibility matrix records that explicitly.
@@ -347,7 +348,15 @@ from 127.0.0.1, indistinguishable from a local process's):
   header (the notebook's address on the instance's `--internal` network, and a token made at the
   instance's start and given to the relay container alone), and every other connection is closed
   unanswered. It names and mints the instance's service account (or the Compute Engine default
-  one), as on a Workbench VM, and never the instance owner's account.
+  one), as on a Workbench VM, and never the instance owner's account. A Colab Enterprise runtime
+  with end-user credentials has one of the same design (#3413), naming and minting its runtime
+  user alone. It has one only when the owner's own credential (or, with IAM enforcement on, the
+  runtime user) assigned or started it. The owner's credentials reach a notebook's code in one case
+  alone, the one Google has: the console user's own notebooks. These are a runtime whose user is the
+  instance's local user (the owner), assigned and started by the owner's credential, and BigQuery
+  Studio's console notebooks. Code reaches either only from the console session or from a template
+  the owner made. Executions run as their service account or execution user. Dataform notebook
+  actions run as their service account or the Dataform service agent.
 
 What this does not protect against: a process running as the same macOS user can read the state
 directory, the metadata key and the ADC key with it, as it can read `~/.config/gcloud`; a pod given
@@ -394,6 +403,43 @@ name that the browser visits receives the cookie, which the console and the docu
 
 **Never load application default credentials.** The compatibility harness (issue #10)
 additionally refuses non-local endpoints, so a misconfigured test cannot reach real GCP.
+
+*Amended by #3413 (the maintainer's decision, 2026-12-24), superseding "perform no
+authentication" for service APIs:* **every service API call needs a credential the instance
+issued**, as every Google API needs one, and a call without one, or with one the instance did not
+issue, is Google's 401 `UNAUTHENTICATED` (`CREDENTIALS_MISSING` naming the service and method when
+there is none; "Request had invalid authentication credentials" otherwise; the older `errors[]`
+envelope, `required` or `authError`, on Compute Engine, BigQuery and Cloud Storage), with
+`WWW-Authenticate: Bearer realm="https://accounts.google.com/"`. There is no flag to turn it off.
+A credential the instance issued is an access token its token endpoint or metadata server minted
+(`up`'s own account, a service account's, a pod's or VM's account through the metadata server)
+or a JWT self-signed by a key the instance holds (`metadata.Credentials.BearerAccount`, #3385).
+
+One check, `internal/apiauth`, sits in front of every port: HTTP middleware inside the Host and
+Origin checks, and gRPC interceptors. On the host the instance's credentials are the verifier; the
+fronts in the cluster (Cloud Storage, Pub/Sub, Bigtable, BigQuery, and the call front of Spanner,
+Firestore and Datastore) ask the host's `credentials:check` on the Resource Manager port and keep
+its answer briefly. The upstream emulators listen on their pod's loopback alone (#1114), so a
+front is the only way in. `--iam-enforcement` stays the authorization layer on top: with it off, an
+authenticated caller is served as before.
+
+What stays without a credential is what Google serves without one: health, readiness and metrics;
+the token endpoint, STS, OAuth and the metadata server's own paths (#3388); public keys and
+certificates; CORS preflights; the questions the fronts ask the host (which carry the credential
+they judge); signed URLs and POST policies; the anonymous caller (`allUsers`) where a policy grants
+it: a public object or website bucket, a public Artifact Registry repository, and an
+unauthenticated Cloud Run or Functions invoke; a Firebase client SDK's documents call, which
+Security Rules govern. The wire protocols (Cloud SQL, AlloyDB, Memorystore, Firestore with
+MongoDB compatibility, Managed Kafka) authenticate as Google's do.
+
+The instance's own callers present the instance's credential: the console's in-process clients,
+controllers and executors the owner's token (#3402), minted again at half its life; a front's calls
+of other services its pod's token from the metadata server, as a service agent's on Google. Neither
+is ever sent to a URL a user chose (a task's or a push subscription's endpoint, a workflow's
+`http` step). Clients outside the instance use `cloudburrow env` (its credentials file) or gcloud as
+`cloudburrow gcloud-setup` configures it. The official SDKs' emulator modes
+(`*_EMULATOR_HOST`) send no credential, so an application using one must attach the instance's
+token itself (docs/credentials.md).
 
 ## Consequences
 

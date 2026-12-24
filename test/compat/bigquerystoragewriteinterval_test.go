@@ -242,7 +242,7 @@ func TestBigQueryStorageWriteIntervals(t *testing.T) {
 	// The Storage Read API, through the Go client's accelerated Table.Read.
 	sc, _ := bigqueryClient(t, h)
 	if err := sc.EnableStorageReadClient(h.Context(),
-		option.WithEndpoint(h.Endpoint(EnvBigQueryStorage)), option.WithoutAuthentication(),
+		option.WithEndpoint(h.Endpoint(EnvBigQueryStorage)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))); err != nil {
 		t.Fatalf("EnableStorageReadClient: %v", err)
 	}

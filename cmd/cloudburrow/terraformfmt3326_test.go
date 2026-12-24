@@ -104,7 +104,7 @@ func canonicalHCL(body string) error {
 // files #3326 found.
 func TestCanonicalHCLRejectsTheOldForm(t *testing.T) {
 	for _, bad := range []string{
-		"provider \"google\" {\n  project      = \"p\"\n  access_token = \"owner\"\n  storage_custom_endpoint = \"http://x/\"\n}\n",
+		"provider \"google\" {\n  project      = \"p\"\n  access_token = \"x\"\n  storage_custom_endpoint = \"http://x/\"\n}\n",
 		"provider \"google\" {\n  a = \"x\" # c\n  bb = \"yy\" # c\n}\n",
 		"provider \"google\" {\n  a  = \"x\" # c\n  bb = \"yy\" # c\n}\n",
 		"provider \"google\" {\n  a = \"x\" \n}\n",
@@ -139,9 +139,10 @@ func TestTerraformProviderFilesAreFmtClean(t *testing.T) {
 		"beta override":   "provider \"google\" {}\nprovider \"google-beta\" {}\n" + beta,
 		"beta split":      "provider \"google\" {}\n" + beta,
 		"beta split back": "provider \"google-beta\" {}\n" + beta,
+		"aliased":         "provider \"google\" {\n  alias = \"eu\"\n}\nprovider \"google-beta\" {\n  alias = \"b\"\n}\n" + beta,
 	}
 	auths := map[string]terraformAuth{
-		"owner":       terraformOwnerAuth,
+		"fixture":     terraformFixturePath(config.Default()),
 		"token":       {accessToken: "cbl_x"},
 		"credentials": {credentials: "/tmp/key.json"},
 	}

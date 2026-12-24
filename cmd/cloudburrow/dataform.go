@@ -66,6 +66,9 @@ type dataformService struct {
 	interpose []grpc.UnaryServerInterceptor
 	requests  func(rest.Request)
 	wrapJSON  func(http.Handler) http.Handler
+	// jsonNames name a refused JSON call's guarded method (#3413,
+	// secretGuarded), given to the server when it is built.
+	jsonNames []func(*http.Request) (service, method string)
 	bigquery  func() *netfwd.Forwarder
 	secrets   *secretsService
 	gitBase   func() string
@@ -79,6 +82,10 @@ type dataformService struct {
 	// actions run on (dataformpipelines.go).
 	storage   func() *netfwd.Forwarder
 	notebooks *nbruntime.Manager
+	// agentToken is an access token of a project's Dataform service
+	// agent, which runs a notebook action with no service account of its
+	// own (#3413, dataformpipelines.go); nil for none.
+	agentToken func(project string) string
 	// runtimeTemplates resolves a Colab Enterprise runtime template's
 	// options (#2105, colabenterprise.go); nil without Vertex AI.
 	runtimeTemplates func(name string) (nbruntime.Options, error)
@@ -160,7 +167,7 @@ func (s *dataformService) Start(ctx context.Context) error {
 		opts.Storage = dataformStorage{tunnel: s.storage}
 	}
 	if s.notebooks != nil {
-		opts.Notebooks = dataformNotebooks{m: s.notebooks, templates: s.runtimeTemplates}
+		opts.Notebooks = dataformNotebooks{m: s.notebooks, templates: s.runtimeTemplates, agent: s.agentToken}
 	}
 	opts.AccountToken = s.accountToken
 	opts.Lineage = s.lineage
@@ -174,6 +181,9 @@ func (s *dataformService) Start(ctx context.Context) error {
 	}
 	s.api = api
 	s.server = grpctransport.New(net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.Dataform)))
+	for _, fn := range s.jsonNames {
+		s.server.NameJSON(fn)
+	}
 	s.server.Observe(s.calls)
 	if s.tracing != nil {
 		s.server.ServerOptions(s.tracing.ServerOptions()...)
@@ -212,7 +222,7 @@ func (s *dataformService) linkToken(ctx context.Context, link string) (string, e
 	if addr == "" {
 		return "", errors.New("Developer Connect is not served on this instance")
 	}
-	c, err := developerconnect.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := developerconnect.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		return "", err

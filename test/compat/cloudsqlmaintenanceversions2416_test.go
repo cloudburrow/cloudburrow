@@ -61,7 +61,7 @@ func TestCloudSQLSelfServiceMaintenance2416(t *testing.T) {
 	}
 
 	url := "http://" + h.Endpoint(EnvSQLAdmin) + "/cloudburrow/v1/projects/" + project + "/instances/" + name + ":setMaintenanceVersion"
-	res, err := http.Post(url, "application/json", bytes.NewBufferString(`{"maintenanceVersion":"`+old+`"}`))
+	res, err := instanceHTTP.Post(url, "application/json", bytes.NewBufferString(`{"maintenanceVersion":"`+old+`"}`))
 	if err != nil {
 		t.Fatal(err)
 	}

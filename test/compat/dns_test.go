@@ -41,7 +41,7 @@ func dnsServiceAt(t *testing.T, addr string) *dnsv1.Service {
 	if addr == "" {
 		t.Fatal("no Compute Engine endpoint for Cloud DNS")
 	}
-	svc, err := dnsv1.NewService(context.Background(), option.WithEndpoint("http://"+addr+"/"), option.WithoutAuthentication())
+	svc, err := dnsv1.NewService(context.Background(), option.WithEndpoint("http://"+addr+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

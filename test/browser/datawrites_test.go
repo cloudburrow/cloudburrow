@@ -679,7 +679,7 @@ func TestDatastoreKeyValueEditPropertyIsANoOp(t *testing.T) {
 	var client *datastore.Client
 	if addr := strings.TrimSpace(os.Getenv(envDatastore)); addr != "" {
 		t.Setenv("DATASTORE_EMULATOR_HOST", strings.TrimPrefix(addr, "http://"))
-		c, err := datastore.NewClient(context.Background(), project)
+		c, err := datastore.NewClient(context.Background(), project, instanceGRPC())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -822,12 +822,12 @@ func TestDatastoreNestedAndForeignKeysThroughTheBrowser(t *testing.T) {
 	ctx := context.Background()
 
 	t.Setenv("DATASTORE_EMULATOR_HOST", addr)
-	client, err := datastore.NewClient(ctx, project)
+	client, err := datastore.NewClient(ctx, project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = client.Close() })
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithPerRPCCredentials(&instanceToken{}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -967,12 +967,12 @@ func TestDatastoreEditValueInsideAnArrayThroughTheBrowser(t *testing.T) {
 	ctx := context.Background()
 
 	t.Setenv("DATASTORE_EMULATOR_HOST", addr)
-	client, err := datastore.NewClient(ctx, project)
+	client, err := datastore.NewClient(ctx, project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = client.Close() })
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithPerRPCCredentials(&instanceToken{}))
 	if err != nil {
 		t.Fatal(err)
 	}

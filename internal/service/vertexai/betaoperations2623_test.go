@@ -12,6 +12,8 @@ import (
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // TestBetaBridgeOperations2623 (#2623): a v1beta1 method bridged to v1
@@ -33,7 +35,7 @@ func TestBetaBridgeOperations2623(t *testing.T) {
 	t.Cleanup(srv.Stop)
 	ctx := context.Background()
 	c, err := aiplatformbeta.NewTensorboardClient(ctx, option.WithEndpoint(lis.Addr().String()), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), option.WithGRPCDialOption(apiauthtest.DialOption()))
 	if err != nil {
 		t.Fatal(err)
 	}

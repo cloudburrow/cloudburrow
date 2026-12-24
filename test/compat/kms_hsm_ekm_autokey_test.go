@@ -32,9 +32,9 @@ import (
 func kmsOptions(h *Harness, variant string) []option.ClientOption {
 	addr := h.Endpoint(EnvKMS)
 	if variant == "rest" {
-		return []option.ClientOption{option.WithEndpoint("http://" + addr), option.WithoutAuthentication()}
+		return []option.ClientOption{option.WithEndpoint("http://" + addr), instanceREST()}
 	}
-	return []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+	return []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 }
 

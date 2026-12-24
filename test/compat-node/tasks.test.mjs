@@ -1,6 +1,7 @@
 // Cloud Tasks through the official @google-cloud/tasks client, over an
 // explicit plaintext channel to CLOUDBURROW_TASKS_ENDPOINT: no Node client
-// reads an emulator variable for it.
+// reads an emulator variable for it. Every call presents the instance's
+// credential (#3413).
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -8,7 +9,7 @@ import { test } from 'node:test';
 import { CloudTasksClient, protos } from '@google-cloud/tasks';
 import { grpc } from 'google-gax';
 
-import { grpcTarget, skipUnless, suffix } from './guard.mjs';
+import { grpcTarget, instanceToken, presenting, skipUnless, suffix } from './guard.mjs';
 
 const skip = skipUnless('CLOUDBURROW_TASKS_ENDPOINT');
 
@@ -16,6 +17,7 @@ test('queue and task create, get and delete', { skip }, async () => {
   const client = new CloudTasksClient({
     ...grpcTarget(process.env.CLOUDBURROW_TASKS_ENDPOINT),
     sslCreds: grpc.credentials.createInsecure(),
+    ...presenting(await instanceToken('cloudtasks.googleapis.com')),
   });
   const parent = `projects/${process.env.GOOGLE_CLOUD_PROJECT}/locations/us-central1`;
   const [queue] = await client.createQueue({ parent, queue: { name: `${parent}/queues/node-${suffix()}` } });

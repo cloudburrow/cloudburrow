@@ -33,7 +33,7 @@ func redisClusterAdminClient(t *testing.T, h *Harness) (*cluster.CloudRedisClust
 		t.Skipf("%s is not set", EnvMemorystoreProject)
 	}
 	c, err := cluster.NewCloudRedisClusterClient(h.Context(), option.WithEndpoint(endpoint),
-		option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithoutAuthentication(), instanceGRPC(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}

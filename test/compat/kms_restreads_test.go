@@ -5,7 +5,6 @@ package compat
 import (
 	"encoding/json"
 	"io"
-	"net/http"
 	"strings"
 	"testing"
 
@@ -92,7 +91,7 @@ func TestKMSReadsAgreeOverREST(t *testing.T) {
 	base := "http://" + h.Endpoint(EnvKMS) + "/v1/"
 	get := func(path string) (int, map[string]any) {
 		t.Helper()
-		resp, err := http.Get(base + path)
+		resp, err := instanceHTTP.Get(base + path)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -67,7 +67,7 @@ func TestCloudAsset2366Round6(t *testing.T) {
 
 func invDocumentAI(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMade {
 	addr := runShardEndpoint(h, envRunLocalAI, EnvLocalAI)
-	dc, err := documentai.NewDocumentProcessorClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	dc, err := documentai.NewDocumentProcessorClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -116,7 +116,7 @@ func invDocumentAI(t *testing.T, h *Harness, ctx context.Context, e invEnv) *inv
 
 func invWorkbench(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMade {
 	addr := runShardEndpoint(h, envRunLocalAI, EnvPrediction)
-	nc, err := notebooks.NewNotebookClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	nc, err := notebooks.NewNotebookClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -168,7 +168,7 @@ func invCloudBuildBuild(t *testing.T, h *Harness, ctx context.Context, e invEnv)
 }
 
 func invStorageTransfer(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMade {
-	c, err := sts.NewRESTClient(ctx, option.WithEndpoint("http://"+stripScheme(h.Endpoint(EnvStorageTransfer))), option.WithoutAuthentication())
+	c, err := sts.NewRESTClient(ctx, option.WithEndpoint("http://"+stripScheme(h.Endpoint(EnvStorageTransfer))), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

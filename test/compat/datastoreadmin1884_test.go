@@ -34,7 +34,7 @@ func datastoreAdminClient(t *testing.T, h *Harness) *dsadmin.DatastoreAdminClien
 	t.Helper()
 	c, err := dsadmin.NewDatastoreAdminClient(h.Context(),
 		option.WithEndpoint(h.Endpoint(EnvDatastore)),
-		option.WithoutAuthentication(),
+		option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("NewDatastoreAdminClient: %v", err)
@@ -132,7 +132,7 @@ func TestDatastoreAdminExportImport(t *testing.T) {
 	}
 	bh := bucket(t, h, sc)
 	t.Setenv("DATASTORE_EMULATOR_HOST", dsAddr)
-	dc, err := datastore.NewClientWithDatabase(ctx, project, id)
+	dc, err := datastore.NewClientWithDatabase(ctx, project, id, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,7 +290,7 @@ func TestFirestoreAdminCopiesADatastoreModeDatabase(t *testing.T) {
 	bh := bucket(t, h, sc)
 	t.Setenv("DATASTORE_EMULATOR_HOST", dsAddr)
 	client := func(id string) *datastore.Client {
-		dc, err := datastore.NewClientWithDatabase(ctx, project, id)
+		dc, err := datastore.NewClientWithDatabase(ctx, project, id, instanceGRPC())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -403,7 +403,7 @@ func TestGcloudDatastoreExportImport(t *testing.T) {
 	bh := bucket(t, h, sc)
 	gc := gcloudAdminSession(t, project, "datastore")
 	t.Setenv("DATASTORE_EMULATOR_HOST", dsAddr)
-	dc, err := datastore.NewClient(ctx, project)
+	dc, err := datastore.NewClient(ctx, project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -35,7 +35,7 @@ const envDataTransfer = "CLOUDBURROW_TEST_DATATRANSFER"
 func TestBigQueryScheduledQueryThroughThePage(t *testing.T) {
 	needService(t, "bigquery")
 	c, err := datatransfer.NewClient(context.Background(), option.WithEndpoint(endpoint(t, envDataTransfer)),
-		option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithoutAuthentication(), instanceGRPC(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -66,7 +66,7 @@ func TestBigQueryParquetExtractOfNativeGeography(t *testing.T) {
 	ds := validationDataset(t, h, c)
 	ctx := h.Context()
 	nc, err := bigquery.NewClient(ctx, project, option.WithEndpoint(h.Endpoint(EnvBigQuery)),
-		option.WithHTTPClient(&http.Client{Transport: nativeGeographyTransport{http.DefaultTransport}}))
+		option.WithHTTPClient(&http.Client{Transport: nativeGeographyTransport{instanceRoundTripper{}}}))
 	if err != nil {
 		t.Fatal(err)
 	}

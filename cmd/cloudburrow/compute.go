@@ -18,6 +18,7 @@ import (
 	rmpb "cloud.google.com/go/resourcemanager/apiv3/resourcemanagerpb"
 	"google.golang.org/grpc"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/authplatform"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/filestoreserver"
@@ -645,13 +646,16 @@ func (s *computeService) Start(ctx context.Context) error {
 		computeGRPCAPI{pkg: "google.cloud.networkconnectivity.v1", g: s.ncGRPC, owns: s.nc.HasOperation, host: "networkconnectivity"},
 		computeGRPCAPI{pkg: "google.cloud.vpcaccess.v1", g: computeGRPCServer(va.Register), owns: func(string) bool { return true }, host: "vpcaccess"})
 	apisGRPC := s.apisGRPC
-	guarded := hostguard.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	// Every call needs a credential the instance issued (#3413), gRPC and
+	// JSON, IAP's tunnel included, but for what Google serves without one
+	// (compute.OpenPath).
+	guarded := hostguard.Wrap(apiauth.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
 			apisGRPC.ServeHTTP(w, r)
 			return
 		}
 		jsonAPI.ServeHTTP(w, r)
-	}))
+	}), apiauth.Options{Envelope: apiauth.V1Envelope, Open: compute.OpenPath}))
 	// IAP TCP forwarding (#2160): gcloud's
 	// --iap-tunnel-url-override=ws://THIS_PORT. gcloud opens the
 	// WebSocket with Origin: bot:iap-tunneler, which is no browser
@@ -664,6 +668,12 @@ func (s *computeService) Start(ctx context.Context) error {
 		}
 		if r.Header.Get("Origin") != iap.TunnelOrigin && !hostguard.CrossSiteAllowed(r) {
 			hostguard.RefuseOrigin(w, r)
+			return
+		}
+		// gcloud opens IAP's tunnel with its credential, as Google's
+		// tunnel needs one (#3413).
+		if err := apiauth.Check(r.Context(), "iap.googleapis.com", "", apiauth.Authorization(r)); err != nil {
+			apiauth.WriteJSON(w, err, apiauth.StatusEnvelope)
 			return
 		}
 		s.tunnel.ServeHTTP(w, r)

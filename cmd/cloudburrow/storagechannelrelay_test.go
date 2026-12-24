@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	gcsbuiltin "github.com/cloudburrow/cloudburrow/internal/service/storage"
 )
 
@@ -31,7 +32,7 @@ func TestStorageChannelRelayDeliversOnTheHost(t *testing.T) {
 	defer h.Close()
 	post := func(path, body string) {
 		t.Helper()
-		resp, err := http.Post(h.URL+path, "application/json", strings.NewReader(body))
+		resp, err := apiauthtest.Client().Post(h.URL+path, "application/json", strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
 		}

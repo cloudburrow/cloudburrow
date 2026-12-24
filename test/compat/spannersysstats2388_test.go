@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"net/url"
 	"strings"
 	"testing"
@@ -418,7 +417,7 @@ FROM (SELECT SPANNER_SYS.DISTRIBUTION_AGG(CASE WHEN T.LATENCY_DISTRIBUTION_JSON_
 			if !strings.Contains(base, "://") {
 				base = "http://" + base
 			}
-			resp, err := http.Get(base + "/cloudburrow/spanner/sys-stats?database=" + url.QueryEscape(c.DatabaseName()))
+			resp, err := instanceHTTP.Get(base + "/cloudburrow/spanner/sys-stats?database=" + url.QueryEscape(c.DatabaseName()))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -442,7 +441,7 @@ FROM (SELECT SPANNER_SYS.DISTRIBUTION_AGG(CASE WHEN T.LATENCY_DISTRIBUTION_JSON_
 			if sample == "" {
 				t.Fatalf("no plan sample of the query in %+v", report.Samples)
 			}
-			resp, err = http.Get(base + "/cloudburrow/spanner/sys-stats?database=" + url.QueryEscape(c.DatabaseName()) + "&fingerprint=" + fp + "&sample=" + sample)
+			resp, err = instanceHTTP.Get(base + "/cloudburrow/spanner/sys-stats?database=" + url.QueryEscape(c.DatabaseName()) + "&fingerprint=" + fp + "&sample=" + sample)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -458,7 +457,7 @@ FROM (SELECT SPANNER_SYS.DISTRIBUTION_AGG(CASE WHEN T.LATENCY_DISTRIBUTION_JSON_
 			// the database/sql driver
 			parts := strings.Split(c.DatabaseName(), "/")
 			conn, err := localclient.SpannerSQL(spannerdriver.ConnectorConfig{Host: addr, Project: parts[1], Instance: parts[3], Database: parts[5],
-				Params: map[string]string{"use_plain_text": "true"}})
+				Params: map[string]string{"use_plain_text": "true"}, Configurator: spannerSQLInstanceCreds3413})
 			if err != nil {
 				t.Fatalf("localclient.SpannerSQL: %v", err)
 			}

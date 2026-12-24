@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
 	"net/url"
 	"os/exec"
 	"strings"
@@ -195,7 +194,7 @@ spec:
 	base := "http://" + monAddr + "/v1/projects/" + project + "/location/global/prometheus/api/v1/"
 	promQuery := func(q string) []any {
 		t.Helper()
-		resp, err := http.Get(base + "query?" + url.Values{"query": {q}}.Encode())
+		resp, err := instanceHTTP.Get(base + "query?" + url.Values{"query": {q}}.Encode())
 		if err != nil {
 			t.Fatal(err)
 		}

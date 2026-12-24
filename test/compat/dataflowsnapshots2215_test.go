@@ -59,7 +59,7 @@ func TestDataflowSnapshots(t *testing.T) {
 	ps := pubsubClient(t, h)
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
-	snaps, err := dataflow.NewSnapshotsV1Beta3Client(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	snaps, err := dataflow.NewSnapshotsV1Beta3Client(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

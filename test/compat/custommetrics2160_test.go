@@ -160,7 +160,7 @@ func TestDeltaXDSThroughTheGoClient(t *testing.T) {
 		return gfrs.Delete(c, &computepb.DeleteGlobalForwardingRuleRequest{Project: l.project, ForwardingRule: l.n("grule")})
 	})
 
-	cc, err := grpc.NewClient(l.compute, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	cc, err := grpc.NewClient(l.compute, grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -229,7 +229,7 @@ func TestSpannerOptimizerOptions2369(t *testing.T) {
 			}
 			brt.Close()
 			// REST executeBatchDml and partitionQuery
-			rc, err := sp.NewRESTClient(ctx, option.WithEndpoint(rest), option.WithoutAuthentication())
+			rc, err := sp.NewRESTClient(ctx, option.WithEndpoint(rest), instanceREST())
 			if err != nil {
 				t.Fatalf("spanner.NewRESTClient: %v", err)
 			}

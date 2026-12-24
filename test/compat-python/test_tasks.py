@@ -1,22 +1,22 @@
 """Cloud Tasks through the official google-cloud-tasks client.
 
 No Python client reads an emulator variable for Cloud Tasks, so the channel
-is built explicitly: plaintext gRPC to CLOUDBURROW_TASKS_ENDPOINT. That is the
-recipe docs/credentials.md gives.
+is built explicitly: plaintext gRPC to CLOUDBURROW_TASKS_ENDPOINT, presenting
+the instance's token, as every call needs (#3413). That is the recipe
+docs/credentials.md gives.
 """
 
 import os
 
-import grpc
 from google.api_core.exceptions import NotFound
 from google.cloud import tasks_v2
 from google.cloud.tasks_v2.services.cloud_tasks.transports import CloudTasksGrpcTransport
 
-from conftest import channel_target
+from conftest import instance_channel
 
 
 def tasks_client():
-    channel = grpc.insecure_channel(channel_target(os.environ["CLOUDBURROW_TASKS_ENDPOINT"]))
+    channel = instance_channel(os.environ["CLOUDBURROW_TASKS_ENDPOINT"])
     return tasks_v2.CloudTasksClient(transport=CloudTasksGrpcTransport(channel=channel))
 
 

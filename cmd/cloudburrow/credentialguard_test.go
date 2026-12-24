@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"cloud.google.com/go/container/apiv1/containerpb"
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/iamcheck"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -252,8 +253,9 @@ func TestGKECredentialGuard(t *testing.T) {
 	}
 }
 
-// storageHostBearer is the token storageHost accepts.
-const storageHostBearer = "cbl_storage-test-token"
+// storageHostBearer is the token storageHost accepts: apiauthtest's, which
+// the port's own check accepts too (#3413).
+var storageHostBearer = apiauthtest.Token()
 
 // storageHost is a host answering the Storage server's credential check
 // (iamcheck.CredentialPath), accepting storageHostBearer only: hmacKeys.create

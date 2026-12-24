@@ -96,7 +96,7 @@ func TestGcloudLogging(t *testing.T) {
 		t.Errorf("logs list = %q", got)
 	}
 
-	ac, err := logadmin.NewClient(ctx, "projects/"+h.Project(), option.WithEndpoint(endpoint), option.WithoutAuthentication(),
+	ac, err := logadmin.NewClient(ctx, "projects/"+h.Project(), option.WithEndpoint(endpoint), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

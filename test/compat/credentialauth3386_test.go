@@ -33,7 +33,9 @@ import (
 // (#3386), as Secret Manager's payloads are (#3385). Each test below calls
 // one with the official client: without a credential (Google's 401
 // CREDENTIALS_MISSING), with a token the instance did not issue (401), and
-// with the instance's own token from its metadata server (served).
+// with the instance's own token from its metadata server (served). The
+// harness's clients present the instance's token (#3413); the calls without
+// one are made with noCredential's context.
 
 // foreign is ctx with a bearer token this instance never issued.
 func foreign(ctx context.Context) context.Context {
@@ -107,14 +109,14 @@ func TestServiceAccountKeyNeedsCredential(t *testing.T) {
 	sa := newServiceAccount(t, h, project, "cred")
 	req := &adminpb.CreateServiceAccountKeyRequest{Name: sa.GetName()}
 	const method = "google.iam.admin.v1.IAM.CreateServiceAccountKey"
-	_, err := c.CreateServiceAccountKey(ctx, req)
+	_, err := c.CreateServiceAccountKey(noCredential(ctx), req)
 	wantCredentialRefused(t, "CreateServiceAccountKey without a credential", err, true, "iam.googleapis.com", method)
 	_, err = c.CreateServiceAccountKey(foreign(ctx), req)
 	wantCredentialRefused(t, "CreateServiceAccountKey with a foreign token", err, false, "", "")
 	keys, err := c.ListServiceAccountKeys(ctx, &adminpb.ListServiceAccountKeysRequest{Name: sa.GetName(),
 		KeyTypes: []adminpb.ListServiceAccountKeysRequest_KeyType{adminpb.ListServiceAccountKeysRequest_USER_MANAGED}})
 	if err != nil || len(keys.GetKeys()) != 0 {
-		t.Fatalf("user-managed keys after the refusals = %v, %v; want none (and list served without a credential)", keys, err)
+		t.Fatalf("user-managed keys after the refusals = %v, %v; want none", keys, err)
 	}
 	key, err := c.CreateServiceAccountKey(authed(t, h, ctx), req)
 	if err != nil || len(key.GetPrivateKeyData()) == 0 {
@@ -124,7 +126,7 @@ func TestServiceAccountKeyNeedsCredential(t *testing.T) {
 		_ = c.DeleteServiceAccountKey(context.Background(), &adminpb.DeleteServiceAccountKeyRequest{Name: key.GetName()})
 	})
 	if got, err := c.GetServiceAccountKey(ctx, &adminpb.GetServiceAccountKeyRequest{Name: key.GetName()}); err != nil || len(got.GetPrivateKeyData()) != 0 {
-		t.Errorf("GetServiceAccountKey without a credential = %v; want served, with no private key", err)
+		t.Errorf("GetServiceAccountKey = %v; want served, with no private key", err)
 	}
 
 	path := credentialsFixture(t)
@@ -146,8 +148,8 @@ func TestServiceAccountKeyNeedsCredential(t *testing.T) {
 //
 // TestAPIKeyStringNeedsCredential (#3386): keys.create's operation and
 // keys.getKeyString answer the key's string. Without a credential they are
-// HTTP 401, and so is operations.get of a create; list and get, which
-// answer no string, are still served; the instance's token reads it.
+// HTTP 401, and so is operations.get of a create, and, as every call
+// without one is (#3413), list and get; the instance's token reads it.
 func TestAPIKeyStringNeedsCredential(t *testing.T) {
 	h := New(t)
 	ctx := h.Context()
@@ -172,11 +174,12 @@ func TestAPIKeyStringNeedsCredential(t *testing.T) {
 	wantHTTP401(t, "keys.getKeyString without a credential", err)
 	_, err = open.Operations.Get(op.Name).Context(ctx).Do()
 	wantHTTP401(t, "operations.get of keys.create without a credential", err)
-	if _, err := open.Projects.Locations.Keys.Get(name).Context(ctx).Do(); err != nil {
-		t.Errorf("keys.get without a credential: %v; want served", err)
-	}
-	if _, err := open.Projects.Locations.Keys.List(parent).Context(ctx).Do(); err != nil {
-		t.Errorf("keys.list without a credential: %v; want served", err)
+	_, err = open.Projects.Locations.Keys.Get(name).Context(ctx).Do()
+	wantHTTP401(t, "keys.get without a credential", err)
+	_, err = open.Projects.Locations.Keys.List(parent).Context(ctx).Do()
+	wantHTTP401(t, "keys.list without a credential", err)
+	if _, err := owner.Projects.Locations.Keys.Get(name).Context(ctx).Do(); err != nil {
+		t.Errorf("keys.get with the instance's token: %v", err)
 	}
 	ks, err := owner.Projects.Locations.Keys.GetKeyString(name).Context(ctx).Do()
 	if err != nil || ks.KeyString == "" {
@@ -195,7 +198,7 @@ func TestHMACSecretNeedsCredential(t *testing.T) {
 	c := storageClient(t, h)
 	sa := "cred3386@" + h.Project() + ".iam.gserviceaccount.com"
 	t.Cleanup(func() { deleteHMACKeys(context.Background(), c, h.Project(), sa) })
-	_, err := c.CreateHMACKey(ctx, h.Project(), sa)
+	_, err := c.CreateHMACKey(noCredential(ctx), h.Project(), sa)
 	wantHTTP401(t, "hmacKeys.create without a credential", err)
 	k, err := authedStorageClient(t, h).CreateHMACKey(ctx, h.Project(), sa)
 	if err != nil || len(k.Secret) != 40 {
@@ -234,7 +237,7 @@ func TestRedisAuthStringNeedsCredential(t *testing.T) {
 	c, project := memorystoreAdminClient(t, h)
 	ctx := h.Context()
 	req := &redispb.GetInstanceAuthStringRequest{Name: "projects/" + project + "/locations/us-central1/instances/no-such-3386"}
-	_, err := c.GetInstanceAuthString(ctx, req)
+	_, err := c.GetInstanceAuthString(noCredential(ctx), req)
 	wantCredentialRefused(t, "GetInstanceAuthString without a credential", err, true, "redis.googleapis.com",
 		"google.cloud.redis.v1.CloudRedis.GetInstanceAuthString")
 	_, err = c.GetInstanceAuthString(foreign(ctx), req)
@@ -255,7 +258,7 @@ func TestWorkstationTokenNeedsCredential(t *testing.T) {
 	ctx := h.Context()
 	req := &wspb.GenerateAccessTokenRequest{Workstation: "projects/" + h.Project() +
 		"/locations/us-central1/workstationClusters/none/workstationConfigs/none/workstations/no-such-3386"}
-	_, err := c.GenerateAccessToken(ctx, req)
+	_, err := c.GenerateAccessToken(noCredential(ctx), req)
 	wantCredentialRefused(t, "GenerateAccessToken without a credential", err, true, "workstations.googleapis.com",
 		"google.cloud.workstations.v1.Workstations.GenerateAccessToken")
 	_, err = c.GenerateAccessToken(foreign(ctx), req)
@@ -277,13 +280,13 @@ func TestFirestoreUserPasswordNeedsCredential(t *testing.T) {
 	ctx := h.Context()
 	db := "projects/" + h.Project() + "/databases/no-such-3386"
 	create := &adminfs.CreateUserCredsRequest{Parent: db, UserCredsId: "cred-user", UserCreds: &adminfs.UserCreds{}}
-	_, err := c.CreateUserCreds(ctx, create)
+	_, err := c.CreateUserCreds(noCredential(ctx), create)
 	wantCredentialRefused(t, "CreateUserCreds without a credential", err, true, "firestore.googleapis.com",
 		"google.firestore.admin.v1.FirestoreAdmin.CreateUserCreds")
 	_, err = c.CreateUserCreds(foreign(ctx), create)
 	wantCredentialRefused(t, "CreateUserCreds with a foreign token", err, false, "", "")
 	reset := &adminfs.ResetUserPasswordRequest{Name: db + "/userCreds/cred-user"}
-	_, err = c.ResetUserPassword(ctx, reset)
+	_, err = c.ResetUserPassword(noCredential(ctx), reset)
 	wantCredentialRefused(t, "ResetUserPassword without a credential", err, true, "firestore.googleapis.com",
 		"google.firestore.admin.v1.FirestoreAdmin.ResetUserPassword")
 	_, err = c.CreateUserCreds(authed(t, h, ctx), create)

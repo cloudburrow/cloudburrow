@@ -40,7 +40,7 @@ func TestMemorystoreRotateServerCAThroughThePage(t *testing.T) {
 		t.Skipf("%s and %s are not set: the rotation is read back through the admin API itself", envMemorystoreAdmin, envMemorystoreProject)
 	}
 	ctx := context.Background()
-	c, err := redisadmin.NewCloudRedisClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := redisadmin.NewCloudRedisClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

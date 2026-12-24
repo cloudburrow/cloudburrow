@@ -55,7 +55,7 @@ func storageReadTypesTable(t *testing.T, h *Harness) (*bigquery.Client, string, 
 		t.Fatalf("insert into %s.types: %v", one.DatasetID, err)
 	}
 	rc, err := bqstorage.NewBigQueryReadClient(h.Context(),
-		option.WithEndpoint(h.Endpoint(EnvBigQueryStorage)), option.WithoutAuthentication(),
+		option.WithEndpoint(h.Endpoint(EnvBigQueryStorage)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("NewBigQueryReadClient: %v", err)
@@ -209,7 +209,7 @@ func TestBigQueryStorageReadOfRepeatedAndRecordColumnsInArrow(t *testing.T) {
 	// The Go client, through the Storage Read API and through REST.
 	sc, _ := bigqueryClient(t, h)
 	if err := sc.EnableStorageReadClient(h.Context(),
-		option.WithEndpoint(h.Endpoint(EnvBigQueryStorage)), option.WithoutAuthentication(),
+		option.WithEndpoint(h.Endpoint(EnvBigQueryStorage)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))); err != nil {
 		t.Fatalf("EnableStorageReadClient: %v", err)
 	}

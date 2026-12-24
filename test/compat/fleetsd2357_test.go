@@ -30,7 +30,7 @@ import (
 func fleetClient(t *testing.T, h *Harness) *gkehub.Service {
 	t.Helper()
 	addr := h.Endpoint(EnvGKE)
-	svc, err := gkehub.NewService(context.Background(), option.WithEndpoint("http://"+addr+"/gkehub/"), option.WithoutAuthentication())
+	svc, err := gkehub.NewService(context.Background(), option.WithEndpoint("http://"+addr+"/gkehub/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

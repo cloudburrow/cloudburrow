@@ -572,7 +572,7 @@ func (o embedObjects) List(ctx context.Context, bucket, prefix string) ([]string
 		if err != nil {
 			return nil, apierror.InvalidArgument("list gs://%s/%s: %v", bucket, prefix, err)
 		}
-		resp, err := o.f.client.Do(req)
+		resp, err := o.f.client.Do(withOwner(req))
 		if err != nil {
 			return nil, apierror.FailedPrecondition("list gs://%s/%s: %v", bucket, prefix, err)
 		}
@@ -605,7 +605,7 @@ func (o embedObjects) bucketMissing(ctx context.Context, bucket string) bool {
 	if err != nil {
 		return false
 	}
-	resp, err := o.f.client.Do(req)
+	resp, err := o.f.client.Do(withOwner(req))
 	if err != nil {
 		return false
 	}

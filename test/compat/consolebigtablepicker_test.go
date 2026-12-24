@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -46,17 +47,17 @@ func TestConsoleBigtableInstancePicker(t *testing.T) {
 		t.Fatalf("CreateInstance: %v", err)
 	}
 	t.Cleanup(func() { _ = iac.DeleteInstance(h.Context(), id) })
-	admin, err := bigtable.NewAdminClient(ctx, project, id)
+	admin, err := bigtable.NewAdminClient(ctx, project, id, instanceConn(t, os.Getenv("BIGTABLE_EMULATOR_HOST")))
 	if err != nil {
 		t.Fatalf("NewAdminClient: %v", err)
 	}
 	defer admin.Close()
-	client, err := localclient.Bigtable(ctx, project, id)
+	client, err := localclient.Bigtable(ctx, project, id, instanceConn(t, os.Getenv("BIGTABLE_EMULATOR_HOST")))
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}
 	defer client.Close()
-	defAdmin, err := bigtable.NewAdminClient(ctx, project, "cloudburrow")
+	defAdmin, err := bigtable.NewAdminClient(ctx, project, "cloudburrow", instanceConn(t, os.Getenv("BIGTABLE_EMULATOR_HOST")))
 	if err != nil {
 		t.Fatalf("NewAdminClient: %v", err)
 	}

@@ -120,7 +120,7 @@ func TestBigQueryDatasetWithoutLocationIsInTheDefault(t *testing.T) {
 func TestBqCopyFromADatasetWithoutLocation(t *testing.T) {
 	h := New(t)
 	vars := bqEnv(t, h)
-	b := newBqSession(t, vars, "--nouse_google_auth", bqToken)
+	b := newBqSession(t, vars, "--nouse_google_auth", bqToken(t))
 	c, project := bigqueryClient(t, h)
 	ctx := h.Context()
 	dataset := strings.ReplaceAll(project, "-", "_") + "_bqcp"

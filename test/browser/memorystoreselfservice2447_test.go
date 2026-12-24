@@ -45,7 +45,7 @@ func TestMemorystoreSelfServiceMaintenanceThroughThePage2447(t *testing.T) {
 		t.Skipf("%s and %s are not set: the instance and cluster are made and read back through the admin API itself", envMemorystoreAdmin, envMemorystoreProject)
 	}
 	ctx := context.Background()
-	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	rc, err := redisadmin.NewCloudRedisClient(ctx, opts...)
 	if err != nil {

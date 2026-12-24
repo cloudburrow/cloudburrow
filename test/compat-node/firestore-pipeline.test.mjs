@@ -14,7 +14,7 @@ import {
 } from '@google-cloud/firestore/pipelines';
 
 import { enterpriseDatabase } from './firestore-edition.mjs';
-import { skipUnless, suffix } from './guard.mjs';
+import { instanceToken, skipUnless, suffix } from './guard.mjs';
 
 const skip = skipUnless('FIRESTORE_EMULATOR_HOST');
 
@@ -22,7 +22,12 @@ test('Firestore pipeline lambdas: array_filter and array_transform', { skip }, a
   const project = process.env.GOOGLE_CLOUD_PROJECT;
   const id = `piped-node-${suffix()}`.toLowerCase().replace(/[^a-z0-9-]/g, '-').slice(0, 60);
   const drop = await enterpriseDatabase(project, id);
-  const db = new Firestore({ projectId: project, databaseId: id });
+  // The instance's credential, which every call needs (#3413), in place of
+  // the emulator's "owner" the client sends.
+  const db = new Firestore({
+    projectId: project, databaseId: id,
+    customHeaders: { Authorization: `Bearer ${await instanceToken('firestore.googleapis.com')}` },
+  });
   try {
     await db.collection('scores').doc('s1').set({
       scores: [1, null, 3], letters: ['a', 'b', 'c'], pair: [10, 20], email: 'john.doe@x.io',

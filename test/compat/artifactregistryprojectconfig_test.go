@@ -22,7 +22,7 @@ func TestArtifactRegistryProjectConfig(t *testing.T) {
 	h := New(t)
 	endpoint := h.Endpoint(EnvRun)
 	ctx := h.Context()
-	svc, err := arapi.NewService(ctx, option.WithEndpoint("http://"+endpoint+"/"), option.WithoutAuthentication())
+	svc, err := arapi.NewService(ctx, option.WithEndpoint("http://"+endpoint+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

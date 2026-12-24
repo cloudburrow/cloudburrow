@@ -2,7 +2,6 @@ package resourcemanager
 
 import (
 	"context"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -17,6 +16,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // TestDenyPoliciesThroughTheOfficialClient (#1886): IAM v2 Policies over
@@ -31,13 +32,13 @@ func TestDenyPoliciesThroughTheOfficialClient(t *testing.T) {
 	}
 	num := strconv.FormatInt(reg.projectNumber("deny-p"), 10)
 	grpcC, err := iam.NewPoliciesClient(ctx, option.WithEndpoint(srv.Addr()), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), option.WithGRPCDialOption(apiauthtest.DialOption()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = grpcC.Close() })
-	restC, err := iam.NewPoliciesRESTClient(ctx, option.WithEndpoint("http://"+srv.Addr()), option.WithoutAuthentication(),
-		option.WithHTTPClient(&http.Client{}))
+	restC, err := iam.NewPoliciesRESTClient(ctx, option.WithEndpoint("http://"+srv.Addr()), apiauthtest.REST(),
+		option.WithHTTPClient(apiauthtest.Client()))
 	if err != nil {
 		t.Fatal(err)
 	}

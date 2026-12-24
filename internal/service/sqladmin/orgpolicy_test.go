@@ -9,6 +9,7 @@ import (
 
 	"cloud.google.com/go/orgpolicy/apiv2/orgpolicypb"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/orgpolicy"
 )
 
@@ -35,7 +36,7 @@ func useOrgPolicies(t *testing.T) {
 func TestOrgPolicyLocationsOnCloudSQL(t *testing.T) {
 	useOrgPolicies(t)
 	ts, _ := fieldsServer(t)
-	resp, err := http.Post(ts.URL+"/v1/projects/proj/instances", "application/json",
+	resp, err := apiauthtest.Client().Post(ts.URL+"/v1/projects/proj/instances", "application/json",
 		strings.NewReader(`{"name":"in-eu","databaseVersion":"POSTGRES_17","region":"europe-west1","settings":{"tier":"db-custom-1-3840"}}`))
 	if err != nil {
 		t.Fatal(err)

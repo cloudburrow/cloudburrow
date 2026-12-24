@@ -17,6 +17,8 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/structpb"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // Exactly-once delivery is refused on a push or export subscription however
@@ -109,7 +111,7 @@ func (fx *fixture) deliver(t *testing.T, sub string) *http.Response {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := http.Post(s.GetPushConfig().GetPushEndpoint(), "application/json", strings.NewReader(`{"message":{"data":"eA=="}}`))
+	resp, err := apiauthtest.Client().Post(s.GetPushConfig().GetPushEndpoint(), "application/json", strings.NewReader(`{"message":{"data":"eA=="}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +200,7 @@ func TestPushRelayRefusesOtherAddresses(t *testing.T) {
 	fx := newFixtureWith(t, true)
 	base := fx.front.relaying()
 	for _, u := range []string{base + "nonsense", base + "!!/!!"} {
-		resp, err := http.Post(u, "application/json", strings.NewReader("{}"))
+		resp, err := apiauthtest.Client().Post(u, "application/json", strings.NewReader("{}"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -207,7 +209,7 @@ func TestPushRelayRefusesOtherAddresses(t *testing.T) {
 			t.Errorf("POST %s = %d, want 404", u, resp.StatusCode)
 		}
 	}
-	resp, err := http.Post(fx.front.relayEndpoint(subName("s"), "http://127.0.0.1:1/x"), "application/json", strings.NewReader("{}"))
+	resp, err := apiauthtest.Client().Post(fx.front.relayEndpoint(subName("s"), "http://127.0.0.1:1/x"), "application/json", strings.NewReader("{}"))
 	if err != nil {
 		t.Fatal(err)
 	}

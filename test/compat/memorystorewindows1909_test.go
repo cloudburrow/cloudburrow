@@ -24,7 +24,7 @@ import (
 // path (not a Memorystore API) and decodes the answer.
 func memorystoreControl(t *testing.T, h *Harness, path, body string) map[string]any {
 	t.Helper()
-	res, err := http.Post("http://"+h.Endpoint(EnvMemorystoreAdmin)+"/cloudburrow/v1/"+path, "application/json", strings.NewReader(body))
+	res, err := instanceHTTP.Post("http://"+h.Endpoint(EnvMemorystoreAdmin)+"/cloudburrow/v1/"+path, "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}

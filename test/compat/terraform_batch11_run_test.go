@@ -39,7 +39,7 @@ func TestTerraformArtifactRegistryProjectConfigAndRepositories(t *testing.T) {
 	endpoint := h.Endpoint(EnvRun) // skips without CLOUDBURROW_TEST_RUN
 	m := newTFModule(t)
 	ctx := h.Context()
-	svc, err := arapi.NewService(ctx, option.WithEndpoint("http://"+endpoint+"/"), option.WithoutAuthentication())
+	svc, err := arapi.NewService(ctx, option.WithEndpoint("http://"+endpoint+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

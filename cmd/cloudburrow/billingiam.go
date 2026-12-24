@@ -130,7 +130,7 @@ func budgetTopicCheck(ctx context.Context, pubsub func() *netfwd.Forwarder, bear
 	if f == nil || f.HostAddr() == "" {
 		return denied
 	}
-	c, err := pubsubapi.NewTopicAdminClient(ctx, option.WithEndpoint(f.HostAddr()), option.WithoutAuthentication(),
+	c, err := pubsubapi.NewTopicAdminClient(ctx, option.WithEndpoint(f.HostAddr()), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
 		option.WithGRPCDialOption(grpc.WithPerRPCCredentials(callerToken(bearer))))
 	if err != nil {

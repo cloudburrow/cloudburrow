@@ -30,11 +30,11 @@ func TestEachProjectHasItsOwnGCSFuseMounter2677(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		pod, err := gcsFusePod("cloudburrow", "test", "http://s:1", project, vol().GetGcs(), testRelay)
+		pod, err := gcsFusePod("cloudburrow", "test", "http://s:1", project, "", vol().GetGcs(), testRelay)
 		if err != nil {
 			t.Fatal(err)
 		}
-		got = append(got, rendered{gcsMountName(project, vol().GetGcs()), m, pod})
+		got = append(got, rendered{gcsMountName(project, "", vol().GetGcs()), m, pod})
 	}
 	a, b := got[0], got[1]
 	if a.name == b.name {

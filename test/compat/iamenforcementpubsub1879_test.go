@@ -33,6 +33,8 @@ func pubsubIAM(t *testing.T, endpoint, token string) iampb.IAMPolicyClient {
 	opts := []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}
 	if token != "" {
 		opts = append(opts, grpc.WithPerRPCCredentials(bearerCreds(token)))
+	} else {
+		opts = append(opts, instanceDialOption())
 	}
 	conn, err := grpc.NewClient(stripScheme(endpoint), opts...)
 	if err != nil {

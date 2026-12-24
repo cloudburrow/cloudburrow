@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -55,7 +56,7 @@ func TestConsoleBigtableCreateAndDeleteTable(t *testing.T) {
 	project := h.Project()
 
 	// The console's Bigtable screen serves one fixed instance, "cloudburrow".
-	admin, err := bigtable.NewAdminClient(ctx, project, "cloudburrow")
+	admin, err := bigtable.NewAdminClient(ctx, project, "cloudburrow", instanceConn(t, os.Getenv("BIGTABLE_EMULATOR_HOST")))
 	if err != nil {
 		t.Fatalf("NewAdminClient: %v", err)
 	}

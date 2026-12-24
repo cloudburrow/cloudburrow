@@ -45,6 +45,9 @@ type managedKafkaService struct {
 	requests  func(rest.Request)
 	// wrapJSON wraps the JSON API (IAM enforcement); nil is none.
 	wrapJSON func(http.Handler) http.Handler
+	// jsonNames name a refused JSON call's guarded method (#3413,
+	// secretGuarded), given to the server when it is built.
+	jsonNames []func(*http.Request) (service, method string)
 	// registryCheck checks the schema registry's JSON calls as interpose
 	// checks gRPC's (IAM enforcement); nil is none.
 	registryCheck grpc.UnaryServerInterceptor
@@ -334,6 +337,9 @@ func (s *managedKafkaService) Start(ctx context.Context) error {
 		}
 	}()
 	srv := grpctransport.New(net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.ManagedKafka)))
+	for _, fn := range s.jsonNames {
+		srv.NameJSON(fn)
+	}
 	s.server.Store(srv)
 	srv.Observe(s.calls)
 	if s.tracing != nil {

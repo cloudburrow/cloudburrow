@@ -54,7 +54,7 @@ func TestRedisClusterOperationsV1Beta1(t *testing.T) {
 	}
 	sc := instanceStorage(t, h)
 	bh := bucket(t, h, sc)
-	svc, err := redisbeta.NewService(h.Context(), option.WithEndpoint("http://"+endpoint+"/"), option.WithoutAuthentication())
+	svc, err := redisbeta.NewService(h.Context(), option.WithEndpoint("http://"+endpoint+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

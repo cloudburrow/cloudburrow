@@ -35,7 +35,7 @@ func TestBigQueryCleanRoomsThroughThePage(t *testing.T) {
 	needService(t, "bigquery")
 	ctx := context.Background()
 	c, err := analyticshub.NewClient(ctx, option.WithEndpoint(endpoint(t, envAnalyticsHub)),
-		option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithoutAuthentication(), instanceGRPC(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestBigQueryCleanRoomsThroughThePage(t *testing.T) {
 	if !strings.Contains(bqAddr, "://") {
 		bqAddr = "http://" + bqAddr
 	}
-	bq, err := bigquery.NewClient(ctx, project, option.WithEndpoint(bqAddr), option.WithoutAuthentication())
+	bq, err := bigquery.NewClient(ctx, project, option.WithEndpoint(bqAddr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

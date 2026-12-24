@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -30,8 +31,8 @@ func buildBeamJava(t *testing.T, ctx context.Context) string {
 }
 
 // runBeamJava runs main of testdata/dataflowjava with args on network
-// (internal/beamrun's relay to the instance), with a fixed access token of
-// the instance (TokenCredentialFactory), as no metadata server is
+// (internal/beamrun's relay to the instance), with the instance's access
+// token (TokenCredentialFactory, CB_ACCESS_TOKEN), as no metadata server is
 // reachable.
 func runBeamJava(t *testing.T, ctx context.Context, network, work, main string, args ...string) string {
 	t.Helper()
@@ -41,12 +42,20 @@ func runBeamJava(t *testing.T, ctx context.Context, network, work, main string, 
 // runBeamJavaEnv is runBeamJava with env (NAME=value) set.
 func runBeamJavaEnv(t *testing.T, ctx context.Context, network, work string, env []string, main string, args ...string) string {
 	t.Helper()
-	run := []string{"run", "--rm", "--pull=never", "--network", network, "-v", work + ":/w:ro"}
+	// The instance's token, for TokenCredentialFactory (#3413), passed
+	// through the environment, never in the arguments.
+	run := []string{"run", "--rm", "--pull=never", "--network", network, "-v", work + ":/w:ro", "-e", "CB_ACCESS_TOKEN"}
 	for _, e := range env {
 		run = append(run, "-e", e)
 	}
 	run = append(append(run, "--entrypoint", "java", beamJavaBuildImage(ctx, t), "-cp", "/w/classes:/w/deps/*", main), args...)
-	out, err := exec.CommandContext(ctx, "docker", run...).CombinedOutput()
+	tok, err := theInstanceToken(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(ctx, "docker", run...)
+	cmd.Env = append(os.Environ(), "CB_ACCESS_TOKEN="+tok)
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("java %s: %v\n%s", main, err, out)
 	}

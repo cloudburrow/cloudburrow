@@ -12,6 +12,8 @@ import (
 
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // newMaintServer is a server with instance writes on a fake provisioner,
@@ -21,7 +23,7 @@ func newMaintServer(t *testing.T) (*Server, string, *sqladmin.Service) {
 	srv := NewServer("", newFake())
 	srv.EnableInstanceWrites(newPoolProv(), "")
 	ts := serve(t, srv)
-	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
+	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +161,7 @@ func (m *fakeMailer) take() []sentNotice {
 func optIn(t *testing.T, url, email string, on bool) []string {
 	t.Helper()
 	b, _ := json.Marshal(map[string]any{"email": email, "enabled": on})
-	res, err := http.Post(url+MaintenanceControlPrefix+"proj/"+NotificationsControlPath, "application/json", bytes.NewReader(b))
+	res, err := apiauthtest.Client().Post(url+MaintenanceControlPrefix+"proj/"+NotificationsControlPath, "application/json", bytes.NewReader(b))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +273,7 @@ func TestMaintenanceNotifications2441(t *testing.T) {
 // cancelEvent removes name's event through the control endpoint.
 func cancelEvent(t *testing.T, url, name string) {
 	t.Helper()
-	res, err := http.Post(url+MaintenanceControlPrefix+"proj/instances/"+name+":cancelMaintenance", "application/json", nil)
+	res, err := apiauthtest.Client().Post(url+MaintenanceControlPrefix+"proj/instances/"+name+":cancelMaintenance", "application/json", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

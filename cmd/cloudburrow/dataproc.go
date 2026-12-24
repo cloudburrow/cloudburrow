@@ -196,7 +196,7 @@ func (d *dataprocStorage) client(ctx context.Context) (*storage.Client, error) {
 	if addr == "" {
 		return nil, errors.New("Cloud Storage is not served by this instance")
 	}
-	return storage.NewClient(ctx, option.WithEndpoint("http://"+addr+"/storage/v1/"), option.WithoutAuthentication(),
+	return storage.NewClient(ctx, option.WithEndpoint("http://"+addr+"/storage/v1/"), ownerREST(),
 		storage.WithJSONReads(), storage.WithDisabledClientMetrics())
 }
 

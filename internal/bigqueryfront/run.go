@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/apienable"
 	"github.com/cloudburrow/cloudburrow/internal/frontready"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
@@ -44,6 +45,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	stateDir := fs.String("state-dir", "", "directory the front keeps what it must not lose to a restart of its own in, restored "+
 		"when it starts: the Storage Write API's streams and the rows they hold (#1115), and the functions it knows of; "+
 		"empty: kept in memory only")
+	storageProxy := fs.String("storage-proxy-listen", "", "loopback address the front proxies --storage on for the emulator's own gs:// reads, adding the pod's credential (#3413); empty: not served")
 	storage := fs.String("storage", "", "the instance's Cloud Storage (http://host:port), which a load's gs:// URIs are read from and an extract job's bucket is looked up in")
 	storagePublic := fs.String("storage-public", "", "the address clients reach that Cloud Storage at (http://host:port), which "+
 		"EXTERNAL_OBJECT_TRANSFORM's signed URLs name (#1786); empty: SIGNED_URL is 501")
@@ -106,7 +108,14 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// Disabled APIs (#1914) are the host's too.
 		apienable.Use(&apienable.Remote{Base: *resourceManager})
 		defer apienable.Use(nil)
+		// Whether a credential is the instance's (#3413) is the host's
+		// to say; without a Resource Manager every call is refused.
+		apiauth.Use(apiauth.Remote(*resourceManager))
+		defer apiauth.Use(nil)
 	}
+	// The front's calls of the instance's other services present the
+	// pod's credential (#3413), as BigQuery's service agent's on Google.
+	defer useInstanceHosts(*storage, *storagePublic, *resourceManager, *vertexai, *timesfm, *onnx, *tfconvertAddr, *sparkAddr)()
 	handler := Wrap(results, WithStorage(*storage), WithStoragePublic(*storagePublic), func(o *options) {
 		o.restarts, o.ids, o.records, o.stateDir, o.logf = watch, ids, records, *stateDir, logger.Printf
 		o.policies, o.hubs, o.resourceManager = policies, hubs, *resourceManager
@@ -136,13 +145,22 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// way, comes here directly. Pods name the Service (ServiceName), and
 	// a kubelet probe the pod's address, which the Host check passes.
 	srv := &http.Server{
-		Handler:           hostguard.WrapService(frontready.Wrap(apienable.Gate(nil, "bigquery.googleapis.com", SystemParams(handler)), ready...), ServiceName),
+		// Every call needs a credential the instance issued (#3413).
+		Handler: hostguard.WrapService(frontready.Wrap(apiauth.Wrap(apienable.Gate(nil, "bigquery.googleapis.com", SystemParams(handler)),
+			apiauth.Options{Service: "bigquery.googleapis.com", Envelope: apiauth.V1Envelope, Open: engineLiveness}), ready...), ServiceName),
 		ReadHeaderTimeout: 30 * time.Second,
 		ErrorLog:          log.New(stderr, "bigquery-front: ", log.LstdFlags|log.LUTC),
 	}
 	logger.Printf("bigquery front: serving %s for the emulator at %s", l.Addr(), *upstream)
-	done := make(chan error, 2)
+	done := make(chan error, 3)
 	go func() { done <- srv.Serve(l) }()
+	if *storageProxy != "" && *storage != "" {
+		stop, err := serveStorageProxy(*storageProxy, *storage, logger.Printf)
+		if err != nil {
+			return err
+		}
+		defer stop()
+	}
 	readCtx, stopRead := context.WithCancel(ctx)
 	defer stopRead()
 	if readL != nil {
@@ -168,6 +186,22 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		_ = srv.Shutdown(sctx)
 		return nil
 	}
+}
+
+// engineLiveness reports the backend container's liveness probe
+// (EngineLivenessPath), which carries no credential.
+func engineLiveness(r *http.Request) bool { return r.URL.Path == EngineLivenessPath }
+
+// useInstanceHosts makes the front's HTTP calls of the instance's
+// endpoints (URLs or host:port) present the pod's credential (#3413), and
+// no other host's.
+// It returns what puts the transports back, for Run to call when it
+// returns.
+func useInstanceHosts(hosts ...string) (restore func()) {
+	prevService, prevDefault := serviceClient.Transport, http.DefaultTransport
+	serviceClient.Transport = apiauth.PodTransport(serviceTransport, hosts...)
+	http.DefaultTransport = apiauth.PodTransport(prevDefault, hosts...)
+	return func() { serviceClient.Transport, http.DefaultTransport = prevService, prevDefault }
 }
 
 // Proxy is the path from the front to the emulator at upstream: a reverse

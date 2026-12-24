@@ -47,6 +47,8 @@ import (
 	"cloud.google.com/go/kms/apiv1/kmspb"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 )
 
 // ErrUsage means the arguments were refused; the reason has been written.
@@ -94,7 +96,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if err != nil || len(wrapped) == 0 {
 		return fmt.Errorf("%s holds no wrapped data key", EnvWrapped)
 	}
-	conn, err := grpc.NewClient(*kmsAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	// The calls present the pod's credential (#3413).
+	conn, err := grpc.NewClient(*kmsAddr, grpc.WithTransportCredentials(insecure.NewCredentials()), apiauth.PodDial())
 	if err != nil {
 		return err
 	}

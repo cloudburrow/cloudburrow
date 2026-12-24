@@ -145,7 +145,7 @@ func TestBigQueryUndeleteKeepsRoutinesTheFrontDidNotSee(t *testing.T) {
 		t.Fatalf("Dataset.Create: %v", err)
 	}
 	t.Cleanup(func() { _ = ds.DeleteWithContents(h.Context()) })
-	direct, err := bigquery.NewClient(ctx, project, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	direct, err := bigquery.NewClient(ctx, project, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatalf("bigquery.NewClient of the emulator: %v", err)
 	}

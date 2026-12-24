@@ -24,6 +24,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/iamcheck"
 	"github.com/cloudburrow/cloudburrow/internal/service/kms"
 	"github.com/cloudburrow/cloudburrow/internal/store"
@@ -37,6 +38,7 @@ type cmekFixture struct {
 	blobs   string
 	kmsAddr string
 	url     string
+	srv     *Server
 }
 
 func newCMEKFixture(t *testing.T, check ...*iamcheck.Client) *cmekFixture {
@@ -69,7 +71,7 @@ func newCMEKFixture(t *testing.T, check ...*iamcheck.Client) *cmekFixture {
 	}
 	h := httptest.NewServer(s)
 	t.Cleanup(h.Close)
-	c, err := gcs.NewClient(context.Background(), gcs.WithDisabledClientMetrics(), option.WithEndpoint(h.URL+"/storage/v1/"), option.WithoutAuthentication())
+	c, err := gcs.NewClient(context.Background(), gcs.WithDisabledClientMetrics(), option.WithEndpoint(h.URL+"/storage/v1/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +81,7 @@ func newCMEKFixture(t *testing.T, check ...*iamcheck.Client) *cmekFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = conn.Close() })
-	return &cmekFixture{client: c, kms: kmspb.NewKeyManagementServiceClient(conn), blobs: dir, kmsAddr: ln.Addr().String(), url: h.URL}
+	return &cmekFixture{client: c, kms: kmspb.NewKeyManagementServiceClient(conn), blobs: dir, kmsAddr: ln.Addr().String(), url: h.URL, srv: s}
 }
 
 func (f *cmekFixture) key(t *testing.T, ring, name string) string {
@@ -356,7 +358,7 @@ func TestCMEKEnforcementConfig(t *testing.T) {
 // Without a Cloud KMS a key is refused rather than ignored.
 func TestCMEKWithoutKMS(t *testing.T) {
 	h := newTestServer(t)
-	c, err := gcs.NewClient(context.Background(), gcs.WithDisabledClientMetrics(), option.WithEndpoint(h.URL+"/storage/v1/"), option.WithoutAuthentication())
+	c, err := gcs.NewClient(context.Background(), gcs.WithDisabledClientMetrics(), option.WithEndpoint(h.URL+"/storage/v1/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -505,5 +507,49 @@ func TestCMEKRelocation(t *testing.T) {
 	}
 	if got, err := get(b.Object("o")); err != nil || string(got) != "moved bytes" {
 		t.Errorf("relocated object = %q, %v", got, err)
+	}
+}
+
+// A CMEK object survives a state save and load (#3413 found it on the
+// demo): the archive holds its ciphertext as stored, longer than the
+// object, and the load checks it against the blob's own hash, not the
+// object's plaintext checksum.
+func TestCMEKObjectSurvivesStateSaveAndLoad(t *testing.T) {
+	f := newCMEKFixture(t)
+	ctx := context.Background()
+	key := f.key(t, "ring", "snap")
+	b := f.client.Bucket("cmek-snap")
+	if err := b.Create(ctx, "p", &gcs.BucketAttrs{Location: "US"}); err != nil {
+		t.Fatal(err)
+	}
+	secret := bytes.Repeat([]byte("sealed-in-the-archive/"), 5000)
+	if _, err := cmekPut(t, b.Object("o"), key, secret); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := f.srv.ExportState(&buf); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	keys, closer, err := DialKMS(f.kmsAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = closer.Close() })
+	dst, err := NewServer(Options{KMS: keys})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dst.ImportState(bytes.NewReader(buf.Bytes())); err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	h := httptest.NewServer(dst)
+	t.Cleanup(h.Close)
+	c, err := gcs.NewClient(ctx, gcs.WithDisabledClientMetrics(), option.WithEndpoint(h.URL+"/storage/v1/"), apiauthtest.REST())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	if got, err := get(c.Bucket("cmek-snap").Object("o")); err != nil || !bytes.Equal(got, secret) {
+		t.Fatalf("after the load = %d bytes, %v; want the %d bytes written", len(got), err, len(secret))
 	}
 }

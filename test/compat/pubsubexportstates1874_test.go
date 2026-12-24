@@ -273,7 +273,7 @@ func TestPubSubBigQuerySubscriptionInTransit(t *testing.T) {
 
 func schemaClient1874(t *testing.T, h *Harness) *vpubsub.SchemaClient {
 	t.Helper()
-	sc, err := vpubsub.NewSchemaClient(h.Context(), option.WithEndpoint(runShardEndpoint(h, envSinkPubSub, EnvPubSub)), option.WithoutAuthentication(),
+	sc, err := vpubsub.NewSchemaClient(h.Context(), option.WithEndpoint(runShardEndpoint(h, envSinkPubSub, EnvPubSub)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

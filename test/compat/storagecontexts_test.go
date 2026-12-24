@@ -192,7 +192,7 @@ func TestStorageObjectContexts(t *testing.T) {
 	}
 
 	// dropContextGroups=custom on the JSON API's copy drops them.
-	hc := &http.Client{}
+	hc := instanceHTTP
 	u := h.Endpoint(EnvStorage) + "/storage/v1/b/" + jb.BucketName() + "/o/json-a/copyTo/b/" + jb.BucketName() + "/o/dropped?dropContextGroups=custom"
 	resp, err := hc.Post(u, "application/json", strings.NewReader(""))
 	if err != nil {

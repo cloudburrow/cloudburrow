@@ -190,7 +190,7 @@ func TestStorageIntelligenceDialogThroughThePage(t *testing.T) {
 		ep = "http://" + ep
 	}
 	ctx := context.Background()
-	c, err := control.NewStorageControlRESTClient(ctx, option.WithEndpoint(ep), option.WithoutAuthentication())
+	c, err := control.NewStorageControlRESTClient(ctx, option.WithEndpoint(ep), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

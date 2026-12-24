@@ -32,7 +32,7 @@ func TestCloudAssetAnalyzeIamPolicyServiceResources(t *testing.T) {
 	f := newAssetFixture(t, h, rmEndpoint, "asr-")
 
 	t.Setenv("PUBSUB_EMULATOR_HOST", psEndpoint)
-	ps, err := pubsub.NewClient(ctx, f.project)
+	ps, err := pubsub.NewClient(ctx, f.project, instanceGRPC())
 	if err != nil {
 		t.Fatalf("pubsub.NewClient: %v", err)
 	}

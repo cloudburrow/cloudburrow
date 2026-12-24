@@ -303,6 +303,8 @@ func TestColabEnterpriseRuntimeJupyterServer(t *testing.T) {
 	})
 	op, err := c.AssignNotebookRuntime(ctx, &aiplatformpb.AssignNotebookRuntimeRequest{Parent: parent, NotebookRuntimeTemplate: tpl.GetName(), NotebookRuntimeId: "lab-" + suffix,
 		NotebookRuntime: &aiplatformpb.NotebookRuntime{DisplayName: "JupyterLab runtime", RuntimeUser: "dev@example.com"}})
+	// Its code runs as its runtime user (end-user credentials, #3413).
+	grantBigQueryUser(t, h, project, "user:dev@example.com")
 	if err != nil {
 		t.Fatalf("AssignNotebookRuntime: %v", err)
 	}

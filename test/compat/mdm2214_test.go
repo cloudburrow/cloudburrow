@@ -166,7 +166,7 @@ func TestAgentPlatformDeploymentMonitoringRuns(t *testing.T) {
 	}
 
 	// The clock, an hour on: the first run is due.
-	resp, err := http.Post("http://"+stripScheme(endpointAddr)+"/cloudburrow/v1/clock:advance", "application/json", strings.NewReader(`{"duration": "3601s"}`))
+	resp, err := instanceHTTP.Post("http://"+stripScheme(endpointAddr)+"/cloudburrow/v1/clock:advance", "application/json", strings.NewReader(`{"duration": "3601s"}`))
 	if err != nil {
 		t.Fatal(err)
 	}

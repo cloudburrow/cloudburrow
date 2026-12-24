@@ -237,6 +237,17 @@ func (e *Enforcer) Authorize(ctx context.Context, svc *Service, bearer, permissi
 	return svc.Deny(permission, resource)
 }
 
+// AnonymousHolds reports whether allUsers holds permission on resource,
+// whatever enforcement: what Google serves a caller without credentials
+// (a public repository's pull, #3413), which needs no credential here
+// either.
+func (e *Enforcer) AnonymousHolds(ctx context.Context, svc *Service, permission, resource string) bool {
+	if e == nil || permission == "" {
+		return false
+	}
+	return e.holds(ctx, svc, Caller{}, permission, resource)
+}
+
 // AuthorizeAnonymous checks a request with no credentials, which is
 // allUsers alone (Cloud Run invoke's and Artifact Registry's registry,
 // ADR-0006): nil when allUsers holds permission on resource (or

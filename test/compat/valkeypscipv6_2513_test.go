@@ -54,18 +54,18 @@ func TestValkeyPscIPv6_2513(t *testing.T) {
 	// is exported only where Memorystore is not, so this ran in no shard
 	// (main CI 47605371460).
 	addr := runShardEndpoint(h, envMemorystoreCompute, EnvCompute) // skips without it
-	opts := []option.ClientOption{option.WithEndpoint("http://" + addr), option.WithoutAuthentication()}
+	opts := []option.ClientOption{option.WithEndpoint("http://" + addr), instanceREST()}
 	beta, vc, project := valkeyBetaClient(t, h) // skips without the admin API
 	endpoint := h.Endpoint(EnvMemorystoreAdmin)
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	rest := "http://" + stripScheme(endpoint) + "/memorystore"
-	v1REST, err := memorystore.NewRESTClient(ctx, option.WithEndpoint(rest), option.WithoutAuthentication())
+	v1REST, err := memorystore.NewRESTClient(ctx, option.WithEndpoint(rest), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = v1REST.Close() })
-	betaREST, err := memorystorebeta.NewRESTClient(ctx, option.WithEndpoint(rest), option.WithoutAuthentication())
+	betaREST, err := memorystorebeta.NewRESTClient(ctx, option.WithEndpoint(rest), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

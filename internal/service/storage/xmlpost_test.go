@@ -89,10 +89,16 @@ func TestStorageXMLServiceAndBucketPutInProcess(t *testing.T) {
 		t.Errorf("GET service without a project = %d %s", resp.StatusCode, body)
 	}
 	// The HMAC key in an Authorization header names the default project.
-	id, _ := hmacKeyFor(t, h.URL)
-	resp, body = xmlDo(t, "GET", h.URL+"/", "", map[string]string{"Authorization": "GOOG4-HMAC-SHA256 Credential=" + id + "/20260101/auto/storage/goog4_request, SignedHeaders=host, Signature=00"})
+	// The header is verified as a V4 signature (#3413): a forged one is
+	// refused.
+	id, secret := hmacKeyFor(t, h.URL)
+	resp, body = xmlDo(t, "GET", h.URL+"/", "", signHMACHeaderV4(h.URL, "GET", "/", id, secret, time.Now()))
 	if resp.StatusCode != 200 || !strings.Contains(body, "<Name>raw</Name>") {
 		t.Errorf("GET service with an HMAC key's project = %d %s", resp.StatusCode, body)
+	}
+	forged := signHMACHeaderV4(h.URL, "GET", "/", id, "not-the-secret", time.Now())
+	if resp, body := xmlDo(t, "GET", h.URL+"/", "", forged); resp.StatusCode != 403 || xmlCode(body) != "SignatureDoesNotMatch" {
+		t.Errorf("GET service with a forged HMAC header = %d %s; want 403 SignatureDoesNotMatch", resp.StatusCode, body)
 	}
 }
 

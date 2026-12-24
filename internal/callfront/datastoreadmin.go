@@ -58,6 +58,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/firestoreadmin"
 	"github.com/cloudburrow/cloudburrow/internal/grpchttp"
@@ -95,7 +96,7 @@ type datastoreAdmin struct {
 func newDatastoreAdmin(dbs *datastoreDatabases, storage string) *datastoreAdmin {
 	a := &datastoreAdmin{dbs: dbs, now: time.Now, ops: map[string]*longrunningpb.Operation{}}
 	if storage != "" {
-		a.gcs = firestoreadmin.NewGCS(strings.TrimSuffix(storage, "/"), &http.Client{Timeout: 5 * time.Minute})
+		a.gcs = firestoreadmin.NewGCS(strings.TrimSuffix(storage, "/"), &http.Client{Timeout: 5 * time.Minute, Transport: apiauth.PodTransport(nil, storage)})
 	}
 	a.grpc = grpchttp.NewServer()
 	adminpb.RegisterDatastoreAdminServer(a.grpc, a)

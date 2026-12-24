@@ -135,7 +135,7 @@ func (s *storageEventScraper) scrape(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return
 	}
@@ -167,7 +167,7 @@ func (s *storageEventScraper) probeRestart(ctx context.Context, after uint64) ui
 	if err != nil {
 		return after
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return after
 	}
@@ -256,7 +256,7 @@ func (s *storageChannelRelay) relayOnce(ctx context.Context) bool {
 	if err != nil {
 		return false
 	}
-	resp, err := s.poll.Do(req)
+	resp, err := s.poll.Do(withOwner(req))
 	if err != nil {
 		return false
 	}
@@ -285,7 +285,7 @@ func (s *storageChannelRelay) relayOnce(ctx context.Context) bool {
 			return false
 		}
 		rep.Header.Set("Content-Type", "application/json")
-		rr, err := s.poll.Do(rep)
+		rr, err := s.poll.Do(withOwner(rep))
 		if err != nil {
 			return false
 		}

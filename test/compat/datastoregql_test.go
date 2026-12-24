@@ -25,7 +25,7 @@ func TestDatastoreGQLAggregation(t *testing.T) {
 	h := New(t)
 	c := datastoreClient(t, h, h.Project())
 	ctx := h.Context()
-	conn, err := grpc.NewClient(h.Endpoint(EnvDatastore), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(h.Endpoint(EnvDatastore), grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

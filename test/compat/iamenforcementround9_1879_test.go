@@ -61,8 +61,9 @@ func waitPast(t *testing.T, what string, call func() error) {
 // datastore.entities.create and update, and the Admin API's index list
 // datastore.indexes.list, each on the database, refused PERMISSION_DENIED
 // "Missing or insufficient permissions." until Cloud Datastore Viewer,
-// then User, is granted on the project; the instance's own account
-// (no token, and the emulator's "owner" token) is never refused.
+// then User, is granted on the project; the instance's own account (its
+// token) is never refused, and the emulator's "owner" token, which is no
+// credential, is refused Google's 401 (#3413).
 func TestIAMEnforcementFirestore(t *testing.T) {
 	h := New(t)
 	addr := h.Endpoint(EnvFirestore)
@@ -123,16 +124,25 @@ func TestIAMEnforcementFirestore(t *testing.T) {
 	p.grant("roles/datastore.user")
 	t.Cleanup(func() { p.revoke("roles/datastore.user") })
 	waitGranted(t, "Commit as a Cloud Datastore User", set)
-	// The Google client's emulator token, "owner", is the instance's own
-	// account.
+	// The Google client's emulator token, "owner", is no credential the
+	// instance issued (#3413): refused Google's 401; the same client given
+	// the instance's token is served as its own account.
 	t.Setenv("FIRESTORE_EMULATOR_HOST", addr)
 	emu, err := firestore.NewClient(ctx, project)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = emu.Close() })
-	if _, err := emu.Collection("widgets").Doc("one").Get(ctx); err != nil {
-		t.Errorf("FIRESTORE_EMULATOR_HOST's client: %v", err)
+	if _, err := emu.Collection("widgets").Doc("one").Get(ctx); status.Code(err) != codes.Unauthenticated {
+		t.Errorf("FIRESTORE_EMULATOR_HOST's client with its \"owner\" token = %v; want UNAUTHENTICATED", err)
+	}
+	emuAuthed, err := firestore.NewClient(ctx, project, instanceConn(t, addr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = emuAuthed.Close() })
+	if _, err := emuAuthed.Collection("widgets").Doc("one").Get(ctx); err != nil {
+		t.Errorf("FIRESTORE_EMULATOR_HOST's client with the instance's token: %v", err)
 	}
 }
 
@@ -261,6 +271,8 @@ func bigtableAs(t *testing.T, addr, token string) []option.ClientOption {
 	dial := []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}
 	if token != "" {
 		dial = append(dial, grpc.WithPerRPCCredentials(bearerCreds(token)))
+	} else {
+		dial = append(dial, instanceDialOption())
 	}
 	conn, err := grpc.NewClient("passthrough:///"+stripScheme(addr), dial...)
 	if err != nil {

@@ -56,15 +56,15 @@ func (b bearerCreds) GetRequestMetadata(context.Context, ...string) (map[string]
 }
 func (bearerCreds) RequireTransportSecurity() bool { return false }
 
-// grpcAs are client options for endpoint calling with token ("" sends no
-// token: the instance's own account).
+// grpcAs are client options for endpoint calling with token ("" the
+// instance's own account's token).
 func grpcAs(endpoint, token string) []option.ClientOption {
 	opts := []option.ClientOption{option.WithEndpoint(endpoint), option.WithoutAuthentication(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
-	if token != "" {
-		opts = append(opts, option.WithGRPCDialOption(grpc.WithPerRPCCredentials(bearerCreds(token))))
+	if token == "" {
+		return append(opts, instanceGRPC())
 	}
-	return opts
+	return append(opts, option.WithGRPCDialOption(grpc.WithPerRPCCredentials(bearerCreds(token))))
 }
 
 // wantDenied checks err is PERMISSION_DENIED with msg, and ErrorInfo
@@ -405,7 +405,7 @@ func TestIAMEnforcementInherited(t *testing.T) {
 
 	// Policy Troubleshooter explains it.
 	base := "http://" + strings.TrimPrefix(rmEndpoint, "http://") + "/"
-	pts, err := pt.NewService(ctx, option.WithEndpoint(base), option.WithoutAuthentication())
+	pts, err := pt.NewService(ctx, option.WithEndpoint(base), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -445,7 +445,7 @@ func TestIAMEnforcementInherited(t *testing.T) {
 	// Policy Analyzer finds the folder's binding at the folder's scope: a
 	// project scope reads only the project's and its descendants' policies
 	// (#2112).
-	as1, err := asset.NewService(ctx, option.WithEndpoint(base), option.WithoutAuthentication())
+	as1, err := asset.NewService(ctx, option.WithEndpoint(base), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -630,7 +630,7 @@ func TestIAMEnforcementJSONTestIamPermissions(t *testing.T) {
 	project := iamProject(t, h, "iejt-")
 	p := newIAMPrincipal(t, h, project, "iejt")
 	restAs := func(token string) []option.ClientOption {
-		hc := &http.Client{}
+		hc := &http.Client{Transport: instanceRoundTripper{}}
 		if token != "" {
 			hc.Transport = &oauth2.Transport{Source: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token})}
 		}

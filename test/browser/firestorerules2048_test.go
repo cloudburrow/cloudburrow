@@ -68,7 +68,7 @@ func rulesDatabase(t *testing.T) (project, addr string) {
 	project = uniqueProject(t)
 	ctx := context.Background()
 	t.Setenv("FIRESTORE_EMULATOR_HOST", addr)
-	c, err := firestore.NewClient(ctx, project)
+	c, err := firestore.NewClient(ctx, project, instanceEmulator(t, "FIRESTORE_EMULATOR_HOST"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestFirestoreRulesUsageAndInsightsThroughThePage(t *testing.T) {
 		t.Errorf("after Publish, an unauthenticated client's get = %d, want 403", code)
 	}
 	t.Setenv("FIRESTORE_EMULATOR_HOST", addr)
-	sc, err := firestore.NewClient(context.Background(), project)
+	sc, err := firestore.NewClient(context.Background(), project, instanceEmulator(t, "FIRESTORE_EMULATOR_HOST"))
 	if err != nil {
 		t.Fatal(err)
 	}

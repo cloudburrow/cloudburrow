@@ -26,7 +26,7 @@ func runV2REST(t *testing.T, h *Harness) *runv2.Service {
 		t.Fatal("no Cloud Run endpoint")
 	}
 	s, err := runv2.NewService(h.Context(), option.WithEndpoint("http://"+ep+"/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+		option.WithoutAuthentication(), option.WithHTTPClient(instanceHTTP))
 	if err != nil {
 		t.Fatalf("runv2.NewService: %v", err)
 	}

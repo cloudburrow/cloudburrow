@@ -4,8 +4,10 @@
 # CB_COLAB is set), as a Colab runtime's kernel is a Jupyter kernel.
 #
 # BigQuery is the instance's: the client's endpoint is CB_BIGQUERY_ENDPOINT,
-# its credentials anonymous (the instance takes every caller to be its one
-# identity) and its project GOOGLE_CLOUD_PROJECT, set for
+# its credentials the runtime's end user's, from the runtime's metadata
+# server at GCE_METADATA_HOST when it has one (every API of the instance
+# needs a credential it issued, #3413; the instance's own are never given),
+# and its project GOOGLE_CLOUD_PROJECT, set for
 # google.cloud.bigquery.Client() and %%bigquery alike. A run that executes
 # as a service account or a user (#2173) is given that identity's bearer
 # token in CB_ACCESS_TOKEN, which the clients send instead. An Apache Spark
@@ -18,20 +20,40 @@ PROJECT = os.environ.get("GOOGLE_CLOUD_PROJECT", "")
 ENDPOINT = os.environ.get("CB_BIGQUERY_ENDPOINT", "")
 TOKEN = os.environ.pop("CB_ACCESS_TOKEN", "")
 DATAPROC = os.environ.get("CB_DATAPROC_ENDPOINT", "")
+METADATA = os.environ.get("GCE_METADATA_HOST", "")
 
 notes = []
 shell = None
 
 
 def run_credentials():
-    """The run's credentials: its identity's token, else anonymous."""
+    """The run's credentials: its identity's token, else its end user's
+    from the runtime's metadata server, else anonymous."""
+    if TOKEN:
+        from google.oauth2.credentials import Credentials
+
+        return Credentials(token=TOKEN)
+    if METADATA:
+        from google.auth import compute_engine
+
+        return compute_engine.Credentials()
     from google.auth.credentials import AnonymousCredentials
 
-    if not TOKEN:
-        return AnonymousCredentials()
-    from google.oauth2.credentials import Credentials
+    return AnonymousCredentials()
 
-    return Credentials(token=TOKEN)
+
+def bearer(creds):
+    """creds' access token, refreshed when it has none or it expired; ""
+    for anonymous credentials."""
+    from google.auth.credentials import AnonymousCredentials
+
+    if isinstance(creds, AnonymousCredentials):
+        return ""
+    if not creds.valid:
+        import google.auth.transport.requests
+
+        creds.refresh(google.auth.transport.requests.Request())
+    return creds.token or ""
 
 
 def setup_bigquery():
@@ -78,23 +100,60 @@ def setup_dataproc():
     bridge (wss://HOST/tcp-over-websocket-bridge/...) with a bearer token
     of Application Default Credentials. Here the Dataproc clients use the
     relay's plaintext gRPC port, the bridge the same port over ws://, and
-    the credentials are local ones the instance takes, as BigQuery's are
-    anonymous.
+    the credentials are the run's, as BigQuery's are: each gRPC call
+    carries their bearer token, which the plaintext channel would not
+    send of itself (#3413).
     """
+    import collections
+
     import grpc
     import google.auth
     from google.auth import credentials as gcreds
     from google.cloud import dataproc_v1
 
+    run = run_credentials()
+
     class LocalCredentials(gcreds.Credentials):
         def __init__(self):
             super().__init__()
-            self.token = TOKEN or "cloudburrow-local"
+            self.token = bearer(run)
 
         def refresh(self, request):
-            self.token = TOKEN or "cloudburrow-local"
+            self.token = bearer(run)
 
     creds = LocalCredentials()
+
+    class Details(
+        collections.namedtuple("Details", ("method", "timeout", "metadata", "credentials", "wait_for_ready", "compression")),
+        grpc.ClientCallDetails,
+    ):
+        pass
+
+    class Authorize(
+        grpc.UnaryUnaryClientInterceptor,
+        grpc.UnaryStreamClientInterceptor,
+        grpc.StreamUnaryClientInterceptor,
+        grpc.StreamStreamClientInterceptor,
+    ):
+        def details(self, d):
+            tok = bearer(run)
+            if not tok:
+                return d
+            md = [kv for kv in (d.metadata or []) if kv[0].lower() != "authorization"]
+            md.append(("authorization", "Bearer " + tok))
+            return Details(d.method, d.timeout, md, d.credentials, getattr(d, "wait_for_ready", None), getattr(d, "compression", None))
+
+        def intercept_unary_unary(self, cont, d, req):
+            return cont(self.details(d), req)
+
+        def intercept_unary_stream(self, cont, d, req):
+            return cont(self.details(d), req)
+
+        def intercept_stream_unary(self, cont, d, reqs):
+            return cont(self.details(d), reqs)
+
+        def intercept_stream_stream(self, cont, d, reqs):
+            return cont(self.details(d), reqs)
 
     def local_default(scopes=None, request=None, quota_project_id=None, default_scopes=None):
         return creds, PROJECT
@@ -108,7 +167,8 @@ def setup_dataproc():
             if kwargs.get("transport") is None:
                 kwargs.pop("credentials", None)
                 kwargs.pop("client_options", None)
-                kwargs["transport"] = cls.get_transport_class("grpc")(channel=grpc.insecure_channel(DATAPROC))
+                channel = grpc.intercept_channel(grpc.insecure_channel(DATAPROC), Authorize())
+                kwargs["transport"] = cls.get_transport_class("grpc")(channel=channel)
             init(self, *args, **kwargs)
 
         cls.__init__ = local_init

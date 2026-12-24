@@ -24,7 +24,7 @@ import (
 func insightsClient(t *testing.T, h *Harness) *si.Client {
 	t.Helper()
 	c, err := si.NewRESTClient(h.Context(), option.WithEndpoint("http://"+stripScheme(h.Endpoint(EnvStorageInsights))),
-		option.WithoutAuthentication())
+		instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

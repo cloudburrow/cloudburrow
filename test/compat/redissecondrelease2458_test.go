@@ -34,7 +34,7 @@ const (
 func setRedisRelease(t *testing.T, h *Harness, name, release string) string {
 	t.Helper()
 	url := "http://" + h.Endpoint(EnvMemorystoreAdmin) + "/cloudburrow/v1/" + name + ":setMaintenanceVersion"
-	res, err := http.Post(url, "application/json", bytes.NewBufferString(`{"maintenanceVersion":"`+release+`"}`))
+	res, err := instanceHTTP.Post(url, "application/json", bytes.NewBufferString(`{"maintenanceVersion":"`+release+`"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,11 +82,11 @@ func TestRedisSecondMaintenanceRelease2458(t *testing.T) {
 	if endpoint == "" {
 		t.Skip("no Memorystore admin endpoint")
 	}
-	v1, err := redisrest.NewService(h.Context(), option.WithEndpoint("http://"+endpoint+"/"), option.WithoutAuthentication())
+	v1, err := redisrest.NewService(h.Context(), option.WithEndpoint("http://"+endpoint+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
-	beta, err := redisbetarest.NewService(h.Context(), option.WithEndpoint("http://"+endpoint+"/"), option.WithoutAuthentication())
+	beta, err := redisbetarest.NewService(h.Context(), option.WithEndpoint("http://"+endpoint+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

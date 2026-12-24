@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/iamcheck"
 	"github.com/cloudburrow/cloudburrow/internal/iameval"
 	"github.com/cloudburrow/cloudburrow/internal/iampolicy"
@@ -26,8 +27,13 @@ func newEnforcedServer(t *testing.T) *httptest.Server {
 	t.Helper()
 	e := &iameval.Enforcer{Eval: &iameval.Evaluator{Source: enforceSource{}}, On: func() bool { return true },
 		CallerOf: func(b string) iameval.Caller {
-			if b == "tok-reader" {
+			switch b {
+			case "tok-reader":
 				return iameval.Caller{Email: enforcedSA}
+			case apiauthtest.Token():
+				// The token every test request presents (testauth_test.go)
+				// is the instance's own account's.
+				return iameval.Caller{Owner: true}
 			}
 			return iameval.Caller{Invalid: true}
 		}}
@@ -57,6 +63,7 @@ func callAs(t *testing.T, method, url, token, body string) (int, string) {
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	// "" is the instance's own token (testauth_test.go).
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -73,7 +80,8 @@ func callAs(t *testing.T, method, url, token, body string) (int, string) {
 // is refused with Google's text over JSON and XML; the bucket's
 // objectViewer binding lets it read; allUsers does too; an object ACL
 // grants only without uniform bucket-level access; a token the host did
-// not mint is 401; no token is the instance's own account.
+// not mint is 401; the instance's own token is the owner. (No token is
+// the anonymous caller: authn_test.go.)
 func TestStorageIAMEnforcement(t *testing.T) {
 	h := newEnforcedServer(t)
 	if code, b := callAs(t, "POST", h.URL+"/storage/v1/b?project=p", "", `{"name":"enf"}`); code != 200 {

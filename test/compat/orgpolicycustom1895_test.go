@@ -51,7 +51,7 @@ func TestOrgPolicyCustomConstraintsPubSubSchemasSnapshots(t *testing.T) {
 	ctx := h.Context()
 	c := orgPolicyClients(t, h)["grpc"]
 	_, _, pc := foldersClientsAt(t, h, rmOptionsAt(h.Endpoint(EnvResourceManager)))
-	sc, err := vkit.NewSchemaClient(ctx)
+	sc, err := vkit.NewSchemaClient(ctx, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -332,7 +332,7 @@ func TestGcloudOrgPoliciesCustomConstraintsSchemaJob(t *testing.T) {
 	ps := pubsubClient(t, h)
 	_ = ps
 	ctx := h.Context()
-	sc, err := vkit.NewSchemaClient(ctx)
+	sc, err := vkit.NewSchemaClient(ctx, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -43,7 +43,7 @@ func localAIDial(t *testing.T) []option.ClientOption {
 	if host, _, err := net.SplitHostPort(addr); err != nil || (host != "localhost" && !net.ParseIP(host).IsLoopback()) {
 		t.Fatalf("the status names no loopback local AI endpoint: %q", addr)
 	}
-	return []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+	return []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 }
 

@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/iamcheck"
 )
 
@@ -49,6 +50,10 @@ func TestPushAccountOfTheOwnerNeedsTheOwner(t *testing.T) {
 			OidcToken: &pubsubpb.PushConfig_OidcToken{ServiceAccountEmail: account}}}
 	}
 	ctx := context.Background()
+	// Both are tokens the instance issued (#3413): the owner's, and
+	// another account's.
+	apiauth.AlsoAccept(testOwnerToken)
+	apiauth.AlsoAccept("cbl_someone-else")
 	asOwner := metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+testOwnerToken)
 	asOther := metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer cbl_someone-else")
 	admin := fx.client.SubscriptionAdminClient

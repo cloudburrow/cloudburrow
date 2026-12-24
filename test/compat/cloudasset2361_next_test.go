@@ -106,7 +106,7 @@ func TestCloudAsset2361SearchNext(t *testing.T) {
 
 	// Three topics, one labelled.
 	t.Setenv("PUBSUB_EMULATOR_HOST", psEndpoint)
-	ps, err := pubsub.NewClient(ctx, f.project)
+	ps, err := pubsub.NewClient(ctx, f.project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +325,7 @@ func TestCloudAsset2361FeedRelationships(t *testing.T) {
 	c := assetClient(t, h, rmEndpoint)
 	parent := "projects/" + f.project
 	t.Setenv("PUBSUB_EMULATOR_HOST", psEndpoint)
-	ps, err := pubsub.NewClient(ctx, f.project)
+	ps, err := pubsub.NewClient(ctx, f.project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -505,7 +505,7 @@ func TestGcloudAsset2361SearchNext(t *testing.T) {
 	f := newAssetFixture(t, h, rmEndpoint, "ags-")
 	g := newGcloudSession(t, h)
 	t.Setenv("PUBSUB_EMULATOR_HOST", psEndpoint)
-	ps, err := pubsub.NewClient(ctx, f.project)
+	ps, err := pubsub.NewClient(ctx, f.project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

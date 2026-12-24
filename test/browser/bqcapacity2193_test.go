@@ -48,12 +48,12 @@ func TestBigQueryCapacityManagementThroughThePage(t *testing.T) {
 	if !strings.Contains(bqAddr, "://") {
 		bqAddr = "http://" + bqAddr
 	}
-	bq, err := bigquery.NewClient(ctx, project, option.WithEndpoint(bqAddr), option.WithoutAuthentication())
+	bq, err := bigquery.NewClient(ctx, project, option.WithEndpoint(bqAddr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = bq.Close() })
-	rc, err := reservation.NewRESTClient(ctx, option.WithEndpoint(bqAddr), option.WithoutAuthentication())
+	rc, err := reservation.NewRESTClient(ctx, option.WithEndpoint(bqAddr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +297,7 @@ func TestBigQueryCapacityPagesThroughThePage(t *testing.T) {
 	if !strings.Contains(bqAddr, "://") {
 		bqAddr = "http://" + bqAddr
 	}
-	rc, err := reservation.NewRESTClient(ctx, option.WithEndpoint(bqAddr), option.WithoutAuthentication())
+	rc, err := reservation.NewRESTClient(ctx, option.WithEndpoint(bqAddr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -133,8 +133,10 @@ method they alone claim is not tested.
 | `TestCloudSQLServerPhysicalBackup2667` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |
 | `TestCloudSQLServerReadPool` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |
 | `TestCloudSQLServerReadReplica` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |
+| `TestColabEnterpriseRuntimeJupyterServer` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_PREDICTION |
 | `TestDataMigrationSQLServerMigration` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |
 | `TestDataMigrationSQLServerToPostgres` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |
+| `TestDataformNotebooksTestsAndDataPreparations` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_DATAFORM |
 | `TestFunctionsAPIBuildsAndServes` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_FUNCTIONS |
 | `TestFunctionsBuildBrokenModulePathFails` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_FUNCTIONS |
 | `TestFunctionsDotnetBuiltWithBuildpacks` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_FUNCTIONS |

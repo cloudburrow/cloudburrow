@@ -9,6 +9,7 @@ import (
 	pubsub "cloud.google.com/go/pubsub/v2"
 	apiv1 "cloud.google.com/go/pubsub/v2/apiv1"
 	pubsubpb "cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -23,7 +24,7 @@ import (
 func pubsubClients(t *testing.T, addr, project string) (*pubsub.Client, *apiv1.SchemaClient) {
 	t.Helper()
 	ctx := context.Background()
-	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), apiauthtest.GRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	c, err := pubsub.NewClient(ctx, project, opts...)
 	if err != nil {

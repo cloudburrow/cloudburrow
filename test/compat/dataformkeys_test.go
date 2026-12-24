@@ -148,7 +148,7 @@ func TestDataformCustomerManagedKey(t *testing.T) {
 	h := New(t)
 	clients := dataformClients(t, h)
 	kc, err := kms.NewKeyManagementClient(h.Context(), option.WithEndpoint(runShardEndpoint(h, "CLOUDBURROW_TEST_RUN_KMS", EnvKMS)),
-		option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithoutAuthentication(), instanceGRPC(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}

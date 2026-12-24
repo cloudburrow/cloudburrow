@@ -27,7 +27,7 @@ func TestFirestoreEnterpriseOnlyValues(t *testing.T) {
 	ctx := h.Context()
 	std := firestoreClient(t, h)
 	enterpriseDatabase(t, h, "edition-ent")
-	ent, err := firestore.NewClientWithDatabase(ctx, h.Project(), "edition-ent")
+	ent, err := firestore.NewClientWithDatabase(ctx, h.Project(), "edition-ent", instanceConn(t, h.Endpoint(EnvFirestore)))
 	if err != nil {
 		t.Fatalf("NewClientWithDatabase: %v", err)
 	}

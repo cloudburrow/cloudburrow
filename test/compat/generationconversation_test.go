@@ -250,7 +250,7 @@ func TestCountTokensAndComputeTokensThroughTheOfficialSDK(t *testing.T) {
 func TestV1Beta1PredictionClientServesWhatV1Serves(t *testing.T) {
 	h := New(t)
 	addr := h.Endpoint(EnvLocalAI)
-	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()

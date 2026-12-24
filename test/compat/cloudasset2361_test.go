@@ -132,7 +132,7 @@ func TestCloudAsset2361InventoryAcrossServices(t *testing.T) {
 
 	// Pub/Sub: a topic with a subscription, and a topic deleted below.
 	t.Setenv("PUBSUB_EMULATOR_HOST", psEndpoint)
-	ps, err := pubsub.NewClient(ctx, f.project)
+	ps, err := pubsub.NewClient(ctx, f.project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,7 +353,7 @@ func TestCloudAsset2361FeedToPubSub(t *testing.T) {
 	f := newAssetFixture(t, h, rmEndpoint, "af6-")
 	c := assetClient(t, h, rmEndpoint)
 	t.Setenv("PUBSUB_EMULATOR_HOST", psEndpoint)
-	ps, err := pubsub.NewClient(ctx, f.project)
+	ps, err := pubsub.NewClient(ctx, f.project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

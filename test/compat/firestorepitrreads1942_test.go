@@ -70,7 +70,7 @@ func TestFirestorePointInTimeReadsThroughEveryReadMethod(t *testing.T) {
 	}
 	t.Cleanup(func() { _, _ = c.DeleteDatabase(context.Background(), &adminpb.DeleteDatabaseRequest{Name: dbName}) })
 
-	fs, err := firestore.NewClientWithDatabase(ctx, h.Project(), id)
+	fs, err := firestore.NewClientWithDatabase(ctx, h.Project(), id, instanceConn(t, h.Endpoint(EnvFirestore)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestFirestorePointInTimeReadsThroughEveryReadMethod(t *testing.T) {
 	// client's own read time: a client of its own for each.
 	clientAt := func(at time.Time) *firestore.Client {
 		t.Helper()
-		cl, err := firestore.NewClientWithDatabase(ctx, h.Project(), id)
+		cl, err := firestore.NewClientWithDatabase(ctx, h.Project(), id, instanceConn(t, h.Endpoint(EnvFirestore)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -291,7 +291,7 @@ func TestFirestorePointInTimeReadsThroughEveryReadMethod(t *testing.T) {
 
 	// REST.
 	base := "http://" + h.Endpoint(EnvFirestore)
-	rest, err := firestorerest.NewService(ctx, option.WithEndpoint(base+"/"), option.WithoutAuthentication())
+	rest, err := firestorerest.NewService(ctx, option.WithEndpoint(base+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -337,7 +337,7 @@ func TestFirestorePointInTimeReadsThroughEveryReadMethod(t *testing.T) {
 	// reference gives them.
 	post := func(method, body string) (int, []map[string]any) {
 		t.Helper()
-		resp, err := http.Post(base+"/v1/"+docs+":"+method, "application/json", bytes.NewReader([]byte(body)))
+		resp, err := instanceHTTP.Post(base+"/v1/"+docs+":"+method, "application/json", bytes.NewReader([]byte(body)))
 		if err != nil {
 			t.Fatalf("POST %s: %v", method, err)
 		}

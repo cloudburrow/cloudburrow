@@ -298,7 +298,7 @@ func vmSSHAddress(t *testing.T, addr, project, zone, name string) string {
 // status stays RUNNING, as Google's does, but its guest is down and no
 // port is forwarded.
 func lookupVMSSHAddress(addr, project, zone, name string) (string, error) {
-	resp, err := http.Get("http://" + addr + "/compute/v1/projects/" + project + "/zones/" + zone + "/instances/" + name)
+	resp, err := instanceHTTP.Get("http://" + addr + "/compute/v1/projects/" + project + "/zones/" + zone + "/instances/" + name)
 	if err != nil {
 		return "", err
 	}

@@ -49,7 +49,7 @@ func TestComputeReservationsAndBackupDRRestore3053(t *testing.T) {
 	bdrAddr, computeAddr := backupDRComputeFixture(t, h)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	t.Cleanup(cancel)
-	opts := []option.ClientOption{option.WithEndpoint("http://" + computeAddr), option.WithoutAuthentication()}
+	opts := []option.ClientOption{option.WithEndpoint("http://" + computeAddr), instanceREST()}
 	rsv, err := computeapi.NewReservationsRESTClient(ctx, opts...)
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +60,7 @@ func TestComputeReservationsAndBackupDRRestore3053(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = insts.Close() })
-	bdr, err := backupdr.NewRESTClient(ctx, option.WithEndpoint("http://"+bdrAddr), option.WithoutAuthentication())
+	bdr, err := backupdr.NewRESTClient(ctx, option.WithEndpoint("http://"+bdrAddr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

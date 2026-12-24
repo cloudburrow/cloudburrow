@@ -53,11 +53,12 @@ import (
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/cloudburrow/cloudburrow/internal/console"
+	"github.com/cloudburrow/cloudburrow/internal/service/vertexai"
 )
 
 const (
 	colabRegionKey = "region"
-	colabUser      = "developer@cloudburrow.local"
+	colabUser      = vertexai.LocalUser
 	colabBudget    = 35 * time.Minute
 )
 
@@ -407,7 +408,7 @@ func vertexSetDefault(ctx context.Context, addr, name string) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return err
 	}

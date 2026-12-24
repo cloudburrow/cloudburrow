@@ -11,12 +11,14 @@ import (
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // readCalls reads the call log the way the CLI does, through CallsPath.
 func (fx *fixture) readCalls(t *testing.T, after uint64) []Call {
 	t.Helper()
-	resp, err := http.Get("http://" + fx.addr + CallsPath + "?after=" + strconv.FormatUint(after, 10))
+	resp, err := apiauthtest.Client().Get("http://" + fx.addr + CallsPath + "?after=" + strconv.FormatUint(after, 10))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,7 +5,6 @@ package browser
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -37,15 +36,15 @@ func TestBackupDRRestoreEncryptionThroughThePage1524(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	t.Cleanup(cancel)
 	bdr, err := backupdr.NewService(ctx, option.WithEndpoint("http://"+endpoint(t, envBackupDR)+"/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+		option.WithHTTPClient(instanceHTTP))
 	if err != nil {
 		t.Fatal(err)
 	}
-	kms, err := cloudkms.NewService(ctx, option.WithEndpoint("http://"+endpoint(t, envKMS)+"/"), option.WithoutAuthentication())
+	kms, err := cloudkms.NewService(ctx, option.WithEndpoint("http://"+endpoint(t, envKMS)+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
-	disks, err := computeapi.NewDisksRESTClient(ctx, option.WithEndpoint("http://"+endpoint(t, envBDRCompute)), option.WithoutAuthentication())
+	disks, err := computeapi.NewDisksRESTClient(ctx, option.WithEndpoint("http://"+endpoint(t, envBDRCompute)), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

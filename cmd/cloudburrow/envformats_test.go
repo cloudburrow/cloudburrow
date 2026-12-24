@@ -42,8 +42,13 @@ func formatsConfig(t *testing.T, services string) config.Config {
 func TestEnvFormatGoldens(t *testing.T) {
 	cfg := formatsConfig(t, "storage,pubsub,tasks,secretmanager,kms")
 	var tf bytes.Buffer
-	writeTerraformEnv(&tf, cfg)
+	writeTerraformEnv(&tf, cfg, envVars(cfg, cfg.DefaultProject(), "/host/only/adc.json"))
 	envGolden(t, "terraform", tf.Bytes())
+	// The provider signs in with the instance's credentials file, never
+	// the literal "owner", which no API accepts since #3413.
+	if strings.Contains(tf.String(), `"owner"`) || !strings.Contains(tf.String(), "unset GOOGLE_OAUTH_ACCESS_TOKEN\nexport GOOGLE_CREDENTIALS=\"/host/only/adc.json\"\n") {
+		t.Errorf("the terraform format does not sign in with the instance's credentials file:\n%s", tf.String())
+	}
 
 	var compose bytes.Buffer
 	writeCompose(&compose, cfg, envVars(cfg, cfg.DefaultProject(), "/host/only/adc.json"))
@@ -59,7 +64,7 @@ func TestEnvTerraformSetsOnlyVerifiedLocalEndpoints(t *testing.T) {
 	for _, services := range []string{"storage", "pubsub", "tasks", "secretmanager", "run", "kms", "storage,pubsub,tasks,secretmanager,run,kms"} {
 		cfg := formatsConfig(t, services)
 		var out bytes.Buffer
-		writeTerraformEnv(&out, cfg)
+		writeTerraformEnv(&out, cfg, nil)
 		got := out.String()
 		if strings.Contains(got, "googleapis.com") || strings.Contains(got, "google.com") {
 			t.Fatalf("%s: a Google address:\n%s", services, got)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net"
-	"net/http"
 	"path"
 	"strconv"
 	"strings"
@@ -143,7 +142,7 @@ func (w monitoringInventoryWiring) sqlInstances(ctx context.Context, project str
 		host = "127.0.0.1"
 	}
 	svc, err := sqladminapi.NewService(ctx, option.WithEndpoint("http://"+net.JoinHostPort(host, strconv.Itoa(w.cfg.Endpoints.SQLAdmin))+"/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+		ownerREST())
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +205,7 @@ func (w monitoringInventoryWiring) topics(ctx context.Context, project string) (
 	if addr == "" {
 		return nil, errors.New("Pub/Sub is not reachable")
 	}
-	c, err := pubsubadmin.NewTopicAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := pubsubadmin.NewTopicAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		return nil, err

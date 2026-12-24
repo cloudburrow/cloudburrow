@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/service/resourcemanager"
 	"github.com/cloudburrow/cloudburrow/internal/service/scheduler"
 	"github.com/cloudburrow/cloudburrow/internal/service/secrets"
@@ -255,7 +256,7 @@ func TestStateArchiveFromV020Loads(t *testing.T) {
 		t.Fatalf("load v0.2.0's pubsub: %v", err)
 	}
 	c, err := pubsub.NewClient(ctx, v020.project, option.WithEndpoint(addr), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), apiauthtest.GRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -167,7 +167,7 @@ func (s *appHubService) appHubOtherResources(ctx context.Context, project string
 	if s.live != nil {
 		base = localAPIs(s.cfg, s.live)
 	}
-	l := hubLister{client: &http.Client{Timeout: appHubDiscoverTimeout}}
+	l := hubLister{client: ownerHTTPWith(&http.Client{Timeout: appHubDiscoverTimeout})}
 	p := url.PathEscape(project)
 	var out []apphub.Resource
 	add := func(uri, loc, zone string, workload bool) {

@@ -58,7 +58,7 @@ func TestStorageManifestSingleDeploymentHTTPReadiness(t *testing.T) {
 	m := storage[0].Manifest("cloudburrow", "i")
 	for _, want := range []string{
 		"image: dev.local/cloudburrow-storage:abc", "imagePullPolicy: Never",
-		"httpGet:", `path: "/storage/v1/b?project=_"`, "--mode\", \"persistent\"", "--data-dir\", \"/data\"",
+		"httpGet:", `path: "` + frontready.Path + `"`, "--mode\", \"persistent\"", "--data-dir\", \"/data\"",
 		"--pubsub-emulator\", \"pubsub.cloudburrow.svc.cluster.local:8085\"", "claimName: storage-data",
 		"kind: NetworkPolicy", "policyTypes: [Egress]", "app: pubsub", "port: 53",
 	} {
@@ -208,11 +208,11 @@ func TestBigQueryManifestPutsTheFrontOnTheServicePort(t *testing.T) {
 		"  selector:\n    app: bigquery\n",
 		"- name: api\n      port: 9050\n      targetPort: 9050\n",
 		"- name: storage-read\n      port: 9060\n      targetPort: 9060\n",
-		// gs:// loads read the instance's Cloud Storage (#919).
-		"- name: STORAGE_EMULATOR_HOST\n              value: \"http://storage.",
-		".svc.cluster.local:4443\"\n",
+		// gs:// loads read the instance's Cloud Storage (#919), through
+		// the front's proxy, which adds the pod's credential (#3413).
+		"- name: STORAGE_EMULATOR_HOST\n              value: \"http://127.0.0.1:9052\"\n",
 		// and so does the front, for a CSV load's gs:// URIs (#944).
-		`.svc.cluster.local:4443"]`,
+		`.svc.cluster.local:4443", "--storage-proxy-listen", "127.0.0.1:9052"`,
 	} {
 		if !strings.Contains(m, want) {
 			t.Errorf("manifest lacks %q:\n%s", want, m)
@@ -415,6 +415,11 @@ func TestStorageServerReachesResourceManager(t *testing.T) {
 		}
 		if m := b.Manifest("cloudburrow", "i"); !strings.Contains(m, "    - ports:\n        - protocol: TCP\n          port: 9031\n") {
 			t.Errorf("the egress policy does not allow port 9031:\n%s", m)
+		}
+		// Its calls present the pod's token (#3413), which the node's
+		// metadata relay gives it.
+		if m := b.Manifest("cloudburrow", "i"); !strings.Contains(m, "    - to:\n        - ipBlock:\n            cidr: 169.254.169.254/32\n      ports:\n        - protocol: TCP\n          port: 80\n") {
+			t.Errorf("the egress policy does not allow the metadata server:\n%s", m)
 		}
 		return
 	}

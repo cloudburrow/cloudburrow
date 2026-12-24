@@ -212,7 +212,7 @@ func TestServiceDisabledBigQuery(t *testing.T) {
 	h := New(t)
 	_, project := bigqueryClient(t, h)
 	c, err := bigquery.NewClient(h.Context(), project, option.WithEndpoint(h.Endpoint(EnvBigQuery)),
-		option.WithoutAuthentication(), option.WithQuotaProject(h.Project()))
+		instanceTokenSource(t, h), option.WithQuotaProject(h.Project()))
 	if err != nil {
 		t.Fatal(err)
 	}

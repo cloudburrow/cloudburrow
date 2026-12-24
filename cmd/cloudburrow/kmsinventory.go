@@ -197,7 +197,7 @@ func (w kmsInventoryWiring) pubsubSource(ctx context.Context, project string) ([
 	}
 	ctx, cancel := context.WithTimeout(ctx, inventoryTimeout)
 	defer cancel()
-	c, err := pubsubadmin.NewTopicAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := pubsubadmin.NewTopicAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		return nil, err

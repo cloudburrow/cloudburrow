@@ -46,7 +46,7 @@ func TestVertexAIMLMetadata(t *testing.T) {
 	if endpoint == "" {
 		t.Skip("no Vertex AI endpoint")
 	}
-	c, err := aiplatform.NewMetadataClient(h.Context(), option.WithEndpoint(endpoint), option.WithoutAuthentication(),
+	c, err := aiplatform.NewMetadataClient(h.Context(), option.WithEndpoint(endpoint), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("aiplatform.NewMetadataClient: %v", err)

@@ -52,12 +52,12 @@ func TestCloudRunRevisionUsesInjectedMetadataADCAndServedEndpoints(t *testing.T)
 	loadEnvProbe(ctx, t)
 
 	plain := func(addr string) []option.ClientOption {
-		return []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+		return []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 			option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	}
 
 	// What the revision reads: an object, a key and a job.
-	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithoutAuthentication(), option.WithEndpoint(storageAddr+"/storage/v1/"))
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), instanceREST(), option.WithEndpoint(storageAddr+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)
 	}

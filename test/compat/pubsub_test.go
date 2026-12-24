@@ -21,9 +21,9 @@ func pubsubClient(t *testing.T, h *Harness) *pubsub.Client {
 	t.Helper()
 	endpoint := h.Endpoint(EnvPubSub)
 	// PUBSUB_EMULATOR_HOST makes the official client use insecure transport
-	// with no credentials.
+	// with no credentials; instanceGRPC adds the instance's token (#3413).
 	t.Setenv("PUBSUB_EMULATOR_HOST", endpoint)
-	c, err := pubsub.NewClient(h.Context(), h.Project())
+	c, err := pubsub.NewClient(h.Context(), h.Project(), instanceGRPC())
 	if err != nil {
 		t.Fatalf("pubsub.NewClient: %v", err)
 	}

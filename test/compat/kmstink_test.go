@@ -31,9 +31,9 @@ func TestKMSTinkEnvelopeEncryption(t *testing.T) {
 	}
 	for name, opts := range map[string][]gcpkms.Option{
 		"grpc": {gcpkms.WithTransport(gcpkms.TransportGRPC), gcpkms.WithGoogleAPIClientOptions(option.WithEndpoint(addr),
-			option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))},
+			option.WithoutAuthentication(), instanceGRPC(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))},
 		"rest": {gcpkms.WithTransport(gcpkms.TransportREST), gcpkms.WithGoogleAPIClientOptions(option.WithEndpoint("http://"+addr+"/"),
-			option.WithoutAuthentication())},
+			instanceREST())},
 	} {
 		t.Run(name, func(t *testing.T) {
 			key, err := admin.CreateCryptoKey(ctx, &kmspb.CreateCryptoKeyRequest{Parent: ring.GetName(), CryptoKeyId: "k-" + name,

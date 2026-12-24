@@ -76,7 +76,7 @@ func TestCloudAsset2395KubernetesExportAndFeeds(t *testing.T) {
 	// Service.
 	scope := "projects/" + p
 	t.Setenv("PUBSUB_EMULATOR_HOST", psEndpoint)
-	ps, err := pubsub.NewClient(ctx, p)
+	ps, err := pubsub.NewClient(ctx, p, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

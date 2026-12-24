@@ -206,7 +206,7 @@ func TestBigQueryRangeColumnsThroughTheAPI(t *testing.T) {
 	if _, err := tbl.Update(ctx, bigquery.TableMetadataToUpdate{Schema: added}, md.ETag); err != nil {
 		t.Fatalf("tables.patch adding a RANGE column: %v", err)
 	}
-	svc, err := bq.NewService(ctx, option.WithEndpoint(h.Endpoint(EnvBigQuery)), option.WithoutAuthentication())
+	svc, err := bq.NewService(ctx, option.WithEndpoint(h.Endpoint(EnvBigQuery)), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

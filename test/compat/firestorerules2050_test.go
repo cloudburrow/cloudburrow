@@ -25,7 +25,7 @@ import (
 func serverFirestore(t *testing.T, h *Harness, project string) *firestore.Client {
 	t.Helper()
 	t.Setenv("FIRESTORE_EMULATOR_HOST", h.Endpoint(EnvFirestore))
-	fc, err := firestore.NewClient(h.Context(), project)
+	fc, err := firestore.NewClient(h.Context(), project, instanceConn(t, h.Endpoint(EnvFirestore)))
 	if err != nil {
 		t.Fatal(err)
 	}

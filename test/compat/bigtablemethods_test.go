@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"sort"
@@ -49,7 +48,7 @@ func bigtableTable(t *testing.T, h *Harness, table string) (*bigtable.AdminClien
 	t.Helper()
 	t.Setenv("BIGTABLE_EMULATOR_HOST", h.Endpoint(EnvBigtable))
 	ctx := h.Context()
-	admin, err := bigtable.NewAdminClient(ctx, h.Project(), bigtableInstance)
+	admin, err := bigtable.NewAdminClient(ctx, h.Project(), bigtableInstance, instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatalf("NewAdminClient: %v", err)
 	}
@@ -61,7 +60,7 @@ func bigtableTable(t *testing.T, h *Harness, table string) (*bigtable.AdminClien
 	if err := admin.CreateColumnFamily(ctx, table, "info"); err != nil {
 		t.Fatalf("CreateColumnFamily: %v", err)
 	}
-	c, err := localclient.Bigtable(ctx, h.Project(), bigtableInstance)
+	c, err := localclient.Bigtable(ctx, h.Project(), bigtableInstance, instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}
@@ -295,7 +294,7 @@ func TestBigtableSessions(t *testing.T) {
 	t.Setenv("CBT_FORCE_SESSION", "true")
 	c, err := localclient.BigtableWithConfig(ctx, h.Project(), bigtableInstance,
 		bigtable.ClientConfig{MetricsProvider: bigtable.NoopMetricsProvider{}, DisableDirectAccess: true},
-		option.WithEndpoint(endpoint), option.WithoutAuthentication(),
+		option.WithEndpoint(endpoint), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("NewClientWithConfig: %v", err)
@@ -433,7 +432,7 @@ func bigtableDefaultClientStaysClassic(t *testing.T, h *Harness, endpoint, table
 	start := bigtableLastCall(t, endpoint)
 	c, err := localclient.BigtableWithConfig(ctx, h.Project(), bigtableInstance,
 		bigtable.ClientConfig{MetricsProvider: bigtable.NoopMetricsProvider{}, DisableDirectAccess: true},
-		option.WithEndpoint(endpoint), option.WithoutAuthentication(),
+		option.WithEndpoint(endpoint), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("NewClientWithConfig: %v", err)
@@ -476,7 +475,7 @@ func bigtableDefaultClientStaysClassic(t *testing.T, h *Harness, endpoint, table
 func bigtableSessionsByHand(t *testing.T, h *Harness, inst, table string) {
 	t.Helper()
 	ctx := h.Context()
-	conn, err := grpc.NewClient(h.Endpoint(EnvBigtable), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(h.Endpoint(EnvBigtable), grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -597,7 +596,7 @@ type bigtableCall struct {
 // bigtableCallsAfter reads the front's call log after seq.
 func bigtableCallsAfter(t *testing.T, endpoint string, seq uint64) []bigtableCall {
 	t.Helper()
-	resp, err := http.Get(fmt.Sprintf("http://%s/_cloudburrow/calls?after=%d", endpoint, seq))
+	resp, err := instanceHTTP.Get(fmt.Sprintf("http://%s/_cloudburrow/calls?after=%d", endpoint, seq))
 	if err != nil {
 		t.Fatalf("the call log: %v", err)
 	}

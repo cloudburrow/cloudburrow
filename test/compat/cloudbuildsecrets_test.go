@@ -52,7 +52,7 @@ func buildSecret(ctx context.Context, t *testing.T, h *Harness, project, value s
 // buildLogText reads a build's log-{id}.txt from its logs bucket.
 func buildLogText(ctx context.Context, t *testing.T, h *Harness, bucket, prefix, id string) string {
 	t.Helper()
-	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithoutAuthentication(),
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), instanceREST(),
 		option.WithEndpoint(runShardEndpoint(h, "CLOUDBURROW_TEST_RUN_STORAGE", EnvStorage)+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)
@@ -111,7 +111,7 @@ func TestCloudBuildSecretsScriptAndAllowFailure(t *testing.T) {
 	// availableSecrets.inline with the instance's Cloud KMS, when the
 	// instance runs it.
 	if addr := runShardEndpointIfSet(h, "CLOUDBURROW_TEST_RUN_KMS", EnvKMS); addr != "" {
-		kc, err := kms.NewKeyManagementClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+		kc, err := kms.NewKeyManagementClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 			option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 		if err != nil {
 			t.Fatal(err)

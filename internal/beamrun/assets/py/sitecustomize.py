@@ -5,19 +5,20 @@
 # emulator variables (STORAGE_EMULATOR_HOST, PUBSUB_EMULATOR_HOST),
 # BigQuery through BIGQUERY_EMULATOR_HOST for google-cloud-bigquery and
 # the base URL of Beam's own BigQuery client, which reads no variable.
-# Credentials are a fixed access token of the instance, as no metadata
-# server is reachable: the instance takes every caller to be its account.
+# The default credentials add nothing to a call: every port the relay
+# reaches is the job's auth front on the host (internal/beamrun's
+# authfront.go, #3413), which gives each call the job's service account's
+# token, so no process here holds one.
 import os
 
 if os.environ.get("CB_DATAFLOW"):
     try:
         import google.auth
         import google.auth._default
-        from google.oauth2 import credentials as _credentials
+        from google.auth import credentials as _credentials
 
         def _default(scopes=None, request=None, quota_project_id=None, default_scopes=None):
-            token = os.environ.get("CB_ACCESS_TOKEN", "cloudburrow-dataflow")
-            return _credentials.Credentials(token=token), os.environ.get("CB_PROJECT")
+            return _credentials.AnonymousCredentials(), os.environ.get("CB_PROJECT")
 
         google.auth.default = _default
         google.auth._default.default = _default

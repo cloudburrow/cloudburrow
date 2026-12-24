@@ -449,7 +449,7 @@ func TestPSCEndpointsRegisteredInServiceDirectory2357(t *testing.T) {
 			return sdbeta.NewRegistrationClient(ctx, traceGRPCOpts(addr)...)
 		},
 		"rest": func() (*sdbeta.RegistrationClient, error) {
-			return sdbeta.NewRegistrationRESTClient(ctx, option.WithEndpoint("http://"+addr+"/servicedirectory"), option.WithoutAuthentication())
+			return sdbeta.NewRegistrationRESTClient(ctx, option.WithEndpoint("http://"+addr+"/servicedirectory"), instanceREST())
 		},
 	} {
 		c, err := mk()

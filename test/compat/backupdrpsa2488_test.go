@@ -40,7 +40,7 @@ func backupDRConnectDefault(t *testing.T, h *Harness, project string) {
 	}
 	h.requireLocal(addr)
 	ctx := context.Background()
-	gaddrs, err := computeapi.NewGlobalAddressesRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	gaddrs, err := computeapi.NewGlobalAddressesRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

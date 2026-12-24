@@ -66,12 +66,12 @@ func TestBigQueryPurgedProjectStartsEmpty(t *testing.T) {
 		_, _ = pc.DeleteProject(context.Background(), &rmpb.DeleteProjectRequest{Name: parent})
 		_, _ = adminDo(t, http.MethodPost, fmt.Sprintf("http://%s/admin/purge?project=%s", control, id), "", nil)
 	})
-	c, err := bigquery.NewClient(ctx, id, option.WithEndpoint(endpoint), option.WithoutAuthentication())
+	c, err := bigquery.NewClient(ctx, id, option.WithEndpoint(endpoint), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = c.Close() })
-	svc, err := bq.NewService(ctx, option.WithEndpoint(strings.TrimRight(endpoint, "/")+"/bigquery/v2/"), option.WithoutAuthentication())
+	svc, err := bq.NewService(ctx, option.WithEndpoint(strings.TrimRight(endpoint, "/")+"/bigquery/v2/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

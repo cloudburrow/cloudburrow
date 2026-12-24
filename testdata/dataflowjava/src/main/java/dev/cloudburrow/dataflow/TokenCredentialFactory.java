@@ -20,12 +20,14 @@ public class TokenCredentialFactory implements CredentialFactory {
 
   @Override
   public Credentials getCredential() {
+    // Every call to the instance needs a credential it issued (#3413): no
+    // stand-in token, which it would refuse.
     String token = System.getenv("CB_ACCESS_TOKEN");
+    if (token == null || token.isEmpty()) {
+      throw new IllegalStateException("CB_ACCESS_TOKEN is not set: the instance's access token");
+    }
     final Map<String, List<String>> headers =
-        Collections.singletonMap(
-            "Authorization",
-            Collections.singletonList(
-                "Bearer " + (token == null || token.isEmpty() ? "cloudburrow-test" : token)));
+        Collections.singletonMap("Authorization", Collections.singletonList("Bearer " + token));
     return new Credentials() {
       @Override
       public String getAuthenticationType() {

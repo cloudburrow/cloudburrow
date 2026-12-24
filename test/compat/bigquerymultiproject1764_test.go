@@ -49,7 +49,7 @@ func TestBigQueryServesEveryResourceManagerProject(t *testing.T) {
 	endpoint := h.Endpoint(EnvBigQuery)
 	clientOf := func(project string) *bigquery.Client {
 		t.Helper()
-		oc, err := bigquery.NewClient(ctx, project, option.WithEndpoint(endpoint), option.WithoutAuthentication())
+		oc, err := bigquery.NewClient(ctx, project, option.WithEndpoint(endpoint), instanceREST())
 		if err != nil {
 			t.Fatalf("bigquery.NewClient(%s): %v", project, err)
 		}

@@ -82,7 +82,7 @@ func waitMail(t *testing.T, console, addr, subject string, d time.Duration) mail
 // jsonPayload field key is value.
 func anomalyEntries(t *testing.T, ctx context.Context, logAddr, project, key, value string, d time.Duration) []*logging.Entry {
 	t.Helper()
-	ac, err := logadmin.NewClient(ctx, "projects/"+project, option.WithEndpoint(logAddr), option.WithoutAuthentication(),
+	ac, err := logadmin.NewClient(ctx, "projects/"+project, option.WithEndpoint(logAddr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -253,7 +253,7 @@ func TestAgentPlatformModelMonitoringInputsAndAlerts(t *testing.T) {
 
 	// The notification channels: Pub/Sub, a local webhook, email.
 	t.Setenv("PUBSUB_EMULATOR_HOST", pubsubAddr)
-	ps, err := pubsub.NewClient(ctx, project)
+	ps, err := pubsub.NewClient(ctx, project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -629,7 +629,7 @@ func TestAgentPlatformDeploymentMonitoringAttributionAndAlerts(t *testing.T) {
 		}
 		defer nc.Close()
 		t.Setenv("PUBSUB_EMULATOR_HOST", pubsubAddr)
-		if ps, err = pubsub.NewClient(ctx, project); err != nil {
+		if ps, err = pubsub.NewClient(ctx, project, instanceGRPC()); err != nil {
 			t.Fatal(err)
 		}
 		defer ps.Close()
@@ -679,7 +679,7 @@ func TestAgentPlatformDeploymentMonitoringAttributionAndAlerts(t *testing.T) {
 
 	advance := func(d string) {
 		t.Helper()
-		resp, err := http.Post("http://"+stripScheme(endpointAddr)+"/cloudburrow/v1/clock:advance", "application/json", strings.NewReader(`{"duration": "`+d+`"}`))
+		resp, err := instanceHTTP.Post("http://"+stripScheme(endpointAddr)+"/cloudburrow/v1/clock:advance", "application/json", strings.NewReader(`{"duration": "`+d+`"}`))
 		if err != nil {
 			t.Fatal(err)
 		}

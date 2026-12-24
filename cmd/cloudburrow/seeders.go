@@ -181,7 +181,7 @@ func (s *storageSeeder) Seed(ctx context.Context, spec json.RawMessage) error {
 		return errors.New("Cloud Storage is not running")
 	}
 	base := "http://" + addr
-	c := &http.Client{Timeout: 60 * time.Second}
+	c := ownerHTTPWith(&http.Client{Timeout: 60 * time.Second})
 
 	for _, b := range doc.Buckets {
 		fields := map[string]any{"name": b.Name}

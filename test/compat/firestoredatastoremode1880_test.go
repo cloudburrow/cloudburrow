@@ -103,7 +103,7 @@ func TestFirestoreDatastoreModeDatabases(t *testing.T) {
 
 	t.Setenv("DATASTORE_EMULATOR_HOST", dsAddr)
 	t.Setenv("FIRESTORE_EMULATOR_HOST", fsAddr)
-	dc, err := datastore.NewClientWithDatabase(ctx, project, id)
+	dc, err := datastore.NewClientWithDatabase(ctx, project, id, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestFirestoreDatastoreModeDatabases(t *testing.T) {
 	if err := dc.Get(ctx, nsKey, &got); err != nil || got.V != "namespaced" {
 		t.Errorf("Get in the Datastore mode database = %v, %v", got, err)
 	}
-	def, err := datastore.NewClient(ctx, project)
+	def, err := datastore.NewClient(ctx, project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestFirestoreDatastoreModeDatabases(t *testing.T) {
 		t.Errorf("(default) sees the named database's entity: %v", err)
 	}
 
-	fc, err := firestore.NewClientWithDatabase(ctx, project, id)
+	fc, err := firestore.NewClientWithDatabase(ctx, project, id, instanceConn(t, h.Endpoint(EnvFirestore)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestFirestoreDatastoreModeDatabases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nc, err := datastore.NewClientWithDatabase(ctx, project, nativeID)
+	nc, err := datastore.NewClientWithDatabase(ctx, project, nativeID, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,12 +274,12 @@ func TestFirestoreCMEK(t *testing.T) {
 
 	t.Setenv("FIRESTORE_EMULATOR_HOST", fsAddr)
 	t.Setenv("DATASTORE_EMULATOR_HOST", dsAddr)
-	fc, err := firestore.NewClientWithDatabase(ctx, project, id)
+	fc, err := firestore.NewClientWithDatabase(ctx, project, id, instanceConn(t, h.Endpoint(EnvFirestore)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = fc.Close() })
-	dc, err := datastore.NewClientWithDatabase(ctx, project, dsID)
+	dc, err := datastore.NewClientWithDatabase(ctx, project, dsID, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +375,7 @@ func TestGcloudFirestoreDatastoreModeAndKMSKey(t *testing.T) {
 		t.Errorf("describe type = %q, want DATASTORE_MODE", got)
 	}
 	t.Setenv("DATASTORE_EMULATOR_HOST", dsAddr)
-	dc, err := datastore.NewClientWithDatabase(ctx, project, dsID)
+	dc, err := datastore.NewClientWithDatabase(ctx, project, dsID, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

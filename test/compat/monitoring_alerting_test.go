@@ -34,7 +34,7 @@ import (
 )
 
 func monitoringOpts(h *Harness) []option.ClientOption {
-	return []option.ClientOption{option.WithEndpoint(h.Endpoint(EnvMonitoring)), option.WithoutAuthentication(),
+	return []option.ClientOption{option.WithEndpoint(h.Endpoint(EnvMonitoring)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 }
 
@@ -313,7 +313,7 @@ func TestMonitoringLogMatchAlert(t *testing.T) {
 		t.Fatalf("CreateAlertPolicy log match: %v", err)
 	}
 	defer ac.DeleteAlertPolicy(ctx, &monitoringpb.DeleteAlertPolicyRequest{Name: p.GetName()})
-	lc, err := logging.NewClient(ctx, parent, option.WithEndpoint(logAddr), option.WithoutAuthentication(),
+	lc, err := logging.NewClient(ctx, parent, option.WithEndpoint(logAddr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

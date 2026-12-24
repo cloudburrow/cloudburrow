@@ -51,7 +51,7 @@ func TestFirestorePipelines(t *testing.T) {
 	ctx := h.Context()
 	enterpriseDatabase(t, h, "piped-ent")
 	t.Setenv("FIRESTORE_EMULATOR_HOST", h.Endpoint(EnvFirestore))
-	c, err := firestore.NewClientWithDatabase(ctx, h.Project(), "piped-ent")
+	c, err := firestore.NewClientWithDatabase(ctx, h.Project(), "piped-ent", instanceConn(t, h.Endpoint(EnvFirestore)))
 	if err != nil {
 		t.Fatalf("NewClientWithDatabase: %v", err)
 	}
@@ -137,7 +137,7 @@ func TestFirestorePipelines(t *testing.T) {
 	// Over REST, the stream is a JSON array of the responses.
 	body := `{"structuredPipeline":{"pipeline":{"stages":[{"name":"collection","args":[{"referenceValue":"/books"}]},` +
 		`{"name":"limit","args":[{"integerValue":"2"}]}]}}}`
-	resp, err := http.Post("http://"+h.Endpoint(EnvFirestore)+"/v1/projects/"+h.Project()+"/databases/piped-ent/documents:executePipeline",
+	resp, err := instanceHTTP.Post("http://"+h.Endpoint(EnvFirestore)+"/v1/projects/"+h.Project()+"/databases/piped-ent/documents:executePipeline",
 		"application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("executePipeline over REST: %v", err)

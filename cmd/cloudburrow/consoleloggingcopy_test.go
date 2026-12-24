@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"net/http"
 	"net/http/httptest"
 	"regexp"
 	"strings"
@@ -15,6 +14,7 @@ import (
 	"google.golang.org/genproto/googleapis/api/monitoredres"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/console"
 	"github.com/cloudburrow/cloudburrow/internal/service/storage"
 )
@@ -33,8 +33,8 @@ func TestConsoleLoggingCopy(t *testing.T) {
 	hs := httptest.NewServer(gcs)
 	defer hs.Close()
 	host := strings.TrimPrefix(hs.URL, "http://")
-	svc.admin.UseStorage(storageObjectWriter{src: storageSourceFetcher{addr: func() string { return host }}, client: http.DefaultClient})
-	if resp, err := http.Post(hs.URL+"/storage/v1/b?project=proj-1", "application/json", strings.NewReader(`{"name":"copies"}`)); err != nil || resp.StatusCode != 200 {
+	svc.admin.UseStorage(storageObjectWriter{src: storageSourceFetcher{addr: func() string { return host }}, client: apiauthtest.Client()})
+	if resp, err := apiauthtest.Client().Post(hs.URL+"/storage/v1/b?project=proj-1", "application/json", strings.NewReader(`{"name":"copies"}`)); err != nil || resp.StatusCode != 200 {
 		t.Fatalf("bucket insert: %v %v", resp, err)
 	}
 	if _, err := svc.api.WriteLogEntries(ctx, &loggingpb.WriteLogEntriesRequest{Resource: &monitoredres.MonitoredResource{Type: "global"},
@@ -82,7 +82,7 @@ func TestConsoleLoggingCopy(t *testing.T) {
 		l.Items[0].Fields["Destination"] != "storage.googleapis.com/copies" {
 		t.Fatalf("copy operations %+v", l.Items)
 	}
-	resp, err := http.Get(hs.URL + "/storage/v1/b/copies/o")
+	resp, err := apiauthtest.Client().Get(hs.URL + "/storage/v1/b/copies/o")
 	if err != nil {
 		t.Fatal(err)
 	}

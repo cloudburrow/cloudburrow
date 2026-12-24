@@ -286,7 +286,7 @@ func TestVertexAIPipelineResolverAndLimits(t *testing.T) {
 	gcs := dataformStorage(t, h)
 	image := pipelineImage(t)
 	c := pipelineClient(t, h, endpoint, "")
-	md, err := aiplatform.NewMetadataClient(h.Context(), option.WithEndpoint(endpoint), option.WithoutAuthentication(),
+	md, err := aiplatform.NewMetadataClient(h.Context(), option.WithEndpoint(endpoint), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

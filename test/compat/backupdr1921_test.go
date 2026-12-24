@@ -351,7 +351,7 @@ func TestBackupDRJobLogsStoredBytesAndOnDemandRetention(t *testing.T) {
 
 	// The job logs, read with the official Logging client.
 	ctx := h.Context()
-	ac, err := logadmin.NewClient(ctx, "projects/"+project, option.WithEndpoint(logAddr), option.WithoutAuthentication(),
+	ac, err := logadmin.NewClient(ctx, "projects/"+project, option.WithEndpoint(logAddr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

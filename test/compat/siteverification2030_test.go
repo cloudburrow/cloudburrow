@@ -22,7 +22,7 @@ import (
 
 func siteVerificationClient(t *testing.T, h *Harness) *sv.Service {
 	t.Helper()
-	hc := &http.Client{}
+	hc := instanceHTTPOver(nil)
 	t.Cleanup(hc.CloseIdleConnections)
 	c, err := sv.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvResourceManager)+"/siteVerification/v1/"),
 		option.WithoutAuthentication(), option.WithHTTPClient(hc))

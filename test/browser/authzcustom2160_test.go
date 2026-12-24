@@ -28,7 +28,7 @@ func authzRule(t *testing.T, project string) string {
 	t.Cleanup(func() {
 		for _, rel := range []string{"global/forwardingRules/" + fr, "global/targetHttpProxies/" + px, "global/urlMaps/" + um, "global/backendServices/" + bs} {
 			req, _ := http.NewRequest(http.MethodDelete, "http://"+endpoint(t, envBDRCompute)+"/compute/v1/projects/"+project+"/"+rel, nil)
-			if resp, err := http.DefaultClient.Do(req); err == nil {
+			if resp, err := instanceHTTP.Do(req); err == nil {
 				resp.Body.Close()
 			}
 		}

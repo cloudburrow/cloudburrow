@@ -67,11 +67,13 @@ func dockerRepository(t *testing.T, h *Harness, ar *artifactregistry.Client, pro
 }
 
 // registryToken is a token from the registry's token endpoint for a
-// client with no credentials, which a raw request then bears, as a docker
-// client does after the challenge.
+// client signed in with the instance's access token (#3413), which a raw
+// request then bears, as a docker client does after the challenge.
 func registryToken(t *testing.T, h *Harness, host string) string {
 	t.Helper()
-	resp, err := (&http.Client{Transport: registryTransport(h)}).Get("http://" + host + "/v2/token?service=" + host)
+	req, _ := http.NewRequest(http.MethodGet, "http://"+host+"/v2/token?service="+host, nil)
+	req.SetBasicAuth("oauth2accesstoken", instanceToken(t, h))
+	resp, err := (&http.Client{Transport: registryTransport(h)}).Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,12 +141,14 @@ func TestArtifactRegistryReferrers(t *testing.T) {
 	t.Cleanup(func() { _ = ar.Close() })
 	repoName, local := dockerRepository(t, h, ar, h.Project(), "referrers-repo")
 	rt := registryTransport(h)
+	// The registry's client signs in with the instance's token (#3413).
+	auth := remote.WithAuth(&authn.Basic{Username: "oauth2accesstoken", Password: instanceToken(t, h)})
 	img, err := random.Image(512, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	tag, _ := name.NewTag(local+":v1", name.Insecure)
-	if err := remote.Write(tag, img, remote.WithTransport(rt)); err != nil {
+	if err := remote.Write(tag, img, remote.WithTransport(rt), auth); err != nil {
 		t.Fatalf("push the image: %v", err)
 	}
 	d, _ := img.Digest()
@@ -157,12 +161,12 @@ func TestArtifactRegistryReferrers(t *testing.T) {
 	for _, a := range []v1.Image{sbom, sig} {
 		ad, _ := a.Digest()
 		ref, _ := name.NewDigest(local+"@"+ad.String(), name.Insecure)
-		if err := remote.Write(ref, a, remote.WithTransport(rt)); err != nil {
+		if err := remote.Write(ref, a, remote.WithTransport(rt), auth); err != nil {
 			t.Fatalf("push a referrer: %v", err)
 		}
 	}
 	subject, _ := name.NewDigest(local+"@"+d.String(), name.Insecure)
-	idx, err := remote.Referrers(subject, remote.WithTransport(rt))
+	idx, err := remote.Referrers(subject, remote.WithTransport(rt), auth)
 	if err != nil {
 		t.Fatalf("referrers: %v", err)
 	}
@@ -170,7 +174,7 @@ func TestArtifactRegistryReferrers(t *testing.T) {
 	if len(im.Manifests) != 2 {
 		t.Fatalf("referrers = %+v; want the SBOM and the signature", im.Manifests)
 	}
-	idx, err = remote.Referrers(subject, remote.WithTransport(rt), remote.WithFilter("artifactType", "application/spdx+json"))
+	idx, err = remote.Referrers(subject, remote.WithTransport(rt), auth, remote.WithFilter("artifactType", "application/spdx+json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +254,7 @@ func TestArtifactRegistryReferrers(t *testing.T) {
 	layer := static.NewLayer([]byte("schema1 layer"), types.DockerLayer)
 	ld, _ := layer.Digest()
 	lref, _ := name.NewRepository(strings.TrimSuffix(local, "/app")+"/old", name.Insecure)
-	if err := remote.WriteLayer(lref, layer, remote.WithTransport(rt)); err != nil {
+	if err := remote.WriteLayer(lref, layer, remote.WithTransport(rt), auth); err != nil {
 		t.Fatalf("push a layer: %v", err)
 	}
 	s1 := `{"schemaVersion":1,"name":"old","tag":"v1","architecture":"amd64","fsLayers":[{"blobSum":"` + ld.String() +
@@ -264,7 +268,7 @@ func TestArtifactRegistryReferrers(t *testing.T) {
 	if resp.StatusCode != 201 {
 		t.Fatalf("PUT a schema 1 manifest = %d", resp.StatusCode)
 	}
-	desc, err := remote.Get(lref.Tag("v1"), remote.WithTransport(rt))
+	desc, err := remote.Get(lref.Tag("v1"), remote.WithTransport(rt), auth)
 	if err != nil || desc.MediaType != types.DockerManifestSchema1 || string(desc.Manifest) != s1 {
 		t.Fatalf("pull the schema 1 manifest = %+v, %v", desc, err)
 	}

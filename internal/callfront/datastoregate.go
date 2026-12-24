@@ -37,6 +37,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/frontstate"
 	"github.com/cloudburrow/cloudburrow/internal/netfwd"
@@ -76,7 +77,10 @@ type gateWindow struct {
 }
 
 func newDatastoreGate(admin string) *datastoreGate {
-	return &datastoreGate{admin: admin, client: &http.Client{Timeout: 10 * time.Second},
+	// The Firestore front checks the pod's credential on these paths too
+	// (#3413); without it every answer was a 401, which the gate takes for
+	// an Admin API that did not answer, and served the call.
+	return &datastoreGate{admin: admin, client: &http.Client{Timeout: 10 * time.Second, Transport: apiauth.PodTransport(nil, admin)},
 		now: time.Now, answers: map[string]gateAnswer{}}
 }
 

@@ -38,7 +38,7 @@ func TestBigtableInstancePickerThroughTheBrowser(t *testing.T) {
 	t.Setenv("BIGTABLE_EMULATOR_HOST", addr)
 	ctx := context.Background()
 	project := uniqueProject(t)
-	iac, err := bigtable.NewInstanceAdminClient(ctx, project)
+	iac, err := bigtable.NewInstanceAdminClient(ctx, project, instanceEmulator(t, "BIGTABLE_EMULATOR_HOST"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,17 +49,17 @@ func TestBigtableInstancePickerThroughTheBrowser(t *testing.T) {
 		t.Fatalf("CreateInstance with the official client: %v", err)
 	}
 	t.Cleanup(func() { _ = iac.DeleteInstance(context.Background(), id) })
-	admin, err := bigtable.NewAdminClient(ctx, project, id)
+	admin, err := bigtable.NewAdminClient(ctx, project, id, instanceEmulator(t, "BIGTABLE_EMULATOR_HOST"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = admin.Close() })
-	client, err := localclient.Bigtable(ctx, project, id)
+	client, err := localclient.Bigtable(ctx, project, id, instanceEmulator(t, "BIGTABLE_EMULATOR_HOST"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = client.Close() })
-	defAdmin, err := bigtable.NewAdminClient(ctx, project, bigtableInstanceID)
+	defAdmin, err := bigtable.NewAdminClient(ctx, project, bigtableInstanceID, instanceEmulator(t, "BIGTABLE_EMULATOR_HOST"))
 	if err != nil {
 		t.Fatal(err)
 	}

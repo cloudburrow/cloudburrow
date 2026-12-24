@@ -36,7 +36,7 @@ func TestKMSDeleteKeyRing(t *testing.T) {
 	ctx := h.Context()
 	addr := h.Endpoint(EnvKMS)
 	c := kmsClients(t, h)["grpc"]
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +51,7 @@ func TestKMSDeleteKeyRing(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := instanceHTTP.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}

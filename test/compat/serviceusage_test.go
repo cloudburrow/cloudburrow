@@ -25,7 +25,7 @@ const EnvServiceUsage = "CLOUDBURROW_TEST_SERVICEUSAGE"
 func serviceUsageClient(t *testing.T, h *Harness) *su.Service {
 	t.Helper()
 	c, err := su.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvServiceUsage)+"/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+		option.WithoutAuthentication(), option.WithHTTPClient(instanceHTTP))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +355,7 @@ func TestServiceUsageOperations(t *testing.T) {
 func TestServiceUsageGenerateServiceIdentity(t *testing.T) {
 	h := New(t)
 	addr := h.Endpoint(EnvServiceUsage)
-	c, err := subeta.NewService(h.Context(), option.WithEndpoint("http://"+addr+"/"), option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+	c, err := subeta.NewService(h.Context(), option.WithEndpoint("http://"+addr+"/"), option.WithoutAuthentication(), option.WithHTTPClient(instanceHTTP))
 	if err != nil {
 		t.Fatal(err)
 	}

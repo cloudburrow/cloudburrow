@@ -30,7 +30,7 @@ import (
 func storageControl(t *testing.T, h *Harness) *control.StorageControlClient {
 	t.Helper()
 	c, err := control.NewStorageControlRESTClient(h.Context(), option.WithoutAuthentication(),
-		option.WithEndpoint(h.Endpoint(EnvStorage)), option.WithHTTPClient(http.DefaultClient))
+		option.WithEndpoint(h.Endpoint(EnvStorage)), option.WithHTTPClient(instanceHTTP))
 	if err != nil {
 		t.Fatalf("NewStorageControlRESTClient: %v", err)
 	}

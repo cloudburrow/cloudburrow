@@ -19,7 +19,7 @@ import (
 func runV1Client(t *testing.T, h *Harness) *runv1.APIService {
 	t.Helper()
 	c, err := runv1.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvRun)+"/"),
-		option.WithoutAuthentication())
+		instanceREST())
 	if err != nil {
 		t.Fatalf("run/v1 NewService: %v", err)
 	}

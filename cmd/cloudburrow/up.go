@@ -228,6 +228,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	// Every service port needs a credential this instance issued, and its
+	// own callers present the owner's (#3413), before anything serves.
+	useAPIAuth(creds)
 	metaSrv := metadata.NewServer(creds, cfg.DefaultProject(), cfg.BindAddress, cfg.Endpoints.Metadata)
 	if l := takeHeldPort(heldAddr(cfg, cfg.Endpoints.Metadata)); l != nil { // pinEarlyPorts's
 		metaSrv.UseListener(l)
@@ -402,7 +405,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return "", false
 	})
 	// A pod, through its node's relay, is told its own account (#3388).
-	metaSrv.WithPods(newMetadataPods(cfg, metaSrv.LabelAccount).resolve)
+	pods := newMetadataPods(cfg, metaSrv.LabelAccount)
+	metaSrv.WithPods(pods.resolve).WithServicePods(pods.service)
 	if runSvc != nil { // nil without Cloud Run
 		// Each Cloud Run workload is told its own service account (#1388).
 		accountResolvers = append(accountResolvers, runSvc.metadataAccount)
@@ -1536,6 +1540,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// account for push subscriptions' OIDC tokens (#3386, ownerguard.go).
 	rmSrv.HandleJSON(func(r *http.Request) bool { return r.URL.Path == iamcheck.ActAsPath },
 		iamcheck.ActAsHandler(mayActAs(creds)))
+	// The fronts' questions of the host are served without a credential
+	// (#3413, apiauthwire.go): each judges a credential it is handed, or
+	// answers only what any caller of the service would learn.
+	rmSrv.Open(frontQuery)
 	// Pub/Sub's front asks for push subscriptions' OIDC tokens here
 	// (#2341), with the key `up` gave it.
 	rmSrv.HandleJSON(func(r *http.Request) bool { return r.URL.Path == pubsubfront.PushTokenPath },
@@ -1985,7 +1993,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// A Workbench instance's metadata server never mints the
 		// instance's own token (#3398).
 		Owner: creds.Email,
-		Logf:  func(format string, args ...any) { fmt.Fprintf(stdout, "cloudburrow: "+format+"\n", args...) },
+		// A Colab runtime with end-user credentials presents its end
+		// user's (#3413), minted as a run identity's is.
+		MintFor: func(account string) (string, error) {
+			return endUserToken(creds, func() *resourcemanager.Registry { return projectRegistry }, account)
+		},
+		Logf: func(format string, args ...any) { fmt.Fprintf(stdout, "cloudburrow: "+format+"\n", args...) },
 		BigQuery: func() string {
 			if f := forwarderFor(forwarders, "bigquery"); f != nil {
 				return f.HostAddr()
@@ -2088,13 +2101,19 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// (#2173).
 		dataformSvc.identity = runIdentity(iamEnforcer, iameval.DataformActAs, creds, func() *resourcemanager.Registry { return projectRegistry })
 		dataformSvc.notebooks = notebooks
+		dataformSvc.agentToken = func(project string) string {
+			if creds == nil {
+				return ""
+			}
+			return creds.MintAccessTokenFor(dataformAgent(project), metadata.TokenTTL)
+		}
 		dataformSvc.runtimeTemplates = colabTemplates(localAISrv)
 	}
 	consoleSrv := buildConsole(consoleDeps{
 		cfg: cfg, iam: iamEnforcer, notebooks: notebooks, assetOut: assetOut, coord: coord, cluster: clusterComp, localAI: localAISrv, localModels: localModels,
 		// The console is the instance's own service: its token is the
 		// owner's (#3402), as credential checks need (#3386).
-		token:    func() string { return creds.MintOwnerAccessToken(metadata.TokenTTL) },
+		token:    ownerToken,
 		hfModels: hfModels, garden: garden,
 		projects: projects,
 		tasks:    tasksSvc, secrets: secretsSvc, forwarders: forwarders,
@@ -2230,6 +2249,14 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if dataflowSvc != nil {
 		// A Flex Template's image is read as the instance's account (#2215).
 		dataflowSvc.registryToken = func() string { return creds.MintOwnerAccessToken(metadata.TokenTTL) }
+		// A job's workers call the instance as its service account, as a
+		// Dataflow worker VM's metadata server names it (#3413).
+		dataflowSvc.accountToken = func(account string) (string, error) {
+			if creds == nil {
+				return "", errors.New("the instance has no credentials to mint the job's token with")
+			}
+			return creds.MintAccessTokenFor(account, metadata.TokenTTL), nil
+		}
 	}
 	if sparkRunner != nil {
 		coord.Register(sparkRunner)

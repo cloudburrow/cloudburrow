@@ -105,7 +105,7 @@ func TestSecureSourceManagerIAM(t *testing.T) {
 		t.Errorf("GetIamPolicyRepo of a missing repository: %v; want NotFound", err)
 	}
 
-	rc, err := securesourcemanager.NewRESTClient(ctx, option.WithEndpoint("http://"+h.Endpoint(EnvRun)+"/securesourcemanager"), option.WithoutAuthentication())
+	rc, err := securesourcemanager.NewRESTClient(ctx, option.WithEndpoint("http://"+h.Endpoint(EnvRun)+"/securesourcemanager"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

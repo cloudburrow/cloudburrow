@@ -11,6 +11,8 @@ import (
 	"google.golang.org/api/option"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // Table IAM (#1486) through the official clients: the Go client's TableIAM
@@ -43,7 +45,7 @@ func TestTableIAM(t *testing.T) {
 	if held, err := h.TestPermissions(ctx, []string{"bigtable.tables.readRows"}); err != nil || len(held) != 1 {
 		t.Errorf("TestPermissions = %v, %v", held, err)
 	}
-	svc, err := bigtableadmin.NewService(ctx, option.WithEndpoint("http://"+addr+"/"), option.WithoutAuthentication())
+	svc, err := bigtableadmin.NewService(ctx, option.WithEndpoint("http://"+addr+"/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

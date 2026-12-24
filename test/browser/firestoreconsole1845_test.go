@@ -39,7 +39,7 @@ func TestFirestorePagesMatchGooglesConsoleThroughTheBrowser(t *testing.T) {
 		t.Skipf("%s is not set: every change is read back through the APIs themselves", envFirestore)
 	}
 	ctx := context.Background()
-	c, err := admin.NewFirestoreAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := admin.NewFirestoreAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -122,7 +122,7 @@ func TestFirestorePagesMatchGooglesConsoleThroughTheBrowser(t *testing.T) {
 
 	// The Query builder, against that database.
 	t.Setenv("FIRESTORE_EMULATOR_HOST", addr)
-	fs, err := firestore.NewClientWithDatabase(ctx, project, dbID)
+	fs, err := firestore.NewClientWithDatabase(ctx, project, dbID, instanceEmulator(t, "FIRESTORE_EMULATOR_HOST"))
 	if err != nil {
 		t.Fatal(err)
 	}

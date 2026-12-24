@@ -15,6 +15,9 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	grpcmd "google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 func onlyGood(tok string) bool { return tok == "good" }
@@ -160,13 +163,17 @@ func TestPayloadHandler(t *testing.T) {
 // credential guards AccessSecretVersion on its port, gRPC and JSON alike,
 // and serves the rest without one.
 func TestServerRequiresPayloadCredential(t *testing.T) {
+	// Every call needs a credential the instance issued (#3413); "good"
+	// stands for one here, and apiauthtest's for another the payload
+	// guard does not accept.
+	apiauth.AlsoAccept("good")
 	srv := NewServer("127.0.0.1:0", newTestStore(t))
 	srv.RequirePayloadCredential(onlyGood)
 	if err := srv.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = srv.Stop(context.Background()) })
-	conn, err := grpc.NewClient(srv.Addr(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(srv.Addr(), grpc.WithTransportCredentials(insecure.NewCredentials()), apiauthtest.DialOption())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +193,12 @@ func TestServerRequiresPayloadCredential(t *testing.T) {
 	if _, err := c.AccessSecretVersion(ctx, req); status.Code(err) != codes.Unauthenticated {
 		t.Errorf("gRPC access without credentials = %v", err)
 	}
-	if v, err := c.AccessSecretVersion(grpcmd.AppendToOutgoingContext(ctx, "authorization", "Bearer good"), req); err != nil ||
+	bare, err := grpc.NewClient(srv.Addr(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = bare.Close() })
+	if v, err := secretmanagerpb.NewSecretManagerServiceClient(bare).AccessSecretVersion(grpcmd.AppendToOutgoingContext(ctx, "authorization", "Bearer good"), req); err != nil ||
 		string(v.GetPayload().GetData()) != "dummy" {
 		t.Errorf("gRPC access with an accepted token = %v, %v", v, err)
 	}
@@ -195,7 +207,7 @@ func TestServerRequiresPayloadCredential(t *testing.T) {
 		if auth != "" {
 			r.Header.Set("Authorization", auth)
 		}
-		resp, err := http.DefaultClient.Do(r)
+		resp, err := apiauthtest.Client().Do(r)
 		if err != nil {
 			t.Fatal(err)
 		}

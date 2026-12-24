@@ -27,7 +27,7 @@ const EnvSQLAdmin = "CLOUDBURROW_TEST_SQLADMIN"
 func sqlAdminService(t *testing.T, h *Harness) *sqladmin.Service {
 	t.Helper()
 	svc, err := sqladmin.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvSQLAdmin)+"/"),
-		option.WithoutAuthentication())
+		instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

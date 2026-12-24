@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -112,7 +113,7 @@ func TestConsoleFirestoreDocumentCreateEditDelete(t *testing.T) {
 	ctx := h.Context()
 	project := h.Project()
 
-	c, err := firestore.NewClient(ctx, project)
+	c, err := firestore.NewClient(ctx, project, instanceConn(t, os.Getenv("FIRESTORE_EMULATOR_HOST")))
 	if err != nil {
 		t.Fatalf("firestore.NewClient: %v", err)
 	}

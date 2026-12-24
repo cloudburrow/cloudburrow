@@ -27,4 +27,7 @@ def test_example(index):
     # loopback guard checks each target the way the suite's own tests do.
     for target in re.findall(r'os\.environ\["(CLOUDBURROW_[A-Z]+_ENDPOINT)"\]', code):
         conftest.channel_target(__import__("os").environ[target])
-    exec(compile(code, f"{PAGE.name} block {index + 1}", "exec"), {"__name__": f"example_{index}"})
+    # Run with the suite's own token off: a block must present the instance's
+    # credential itself, as every call needs one (#3413), or it fails.
+    with conftest.no_instance_token():
+        exec(compile(code, f"{PAGE.name} block {index + 1}", "exec"), {"__name__": f"example_{index}"})

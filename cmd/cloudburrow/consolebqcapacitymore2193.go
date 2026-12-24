@@ -243,7 +243,7 @@ func (p bqCapacityProvider) actReservationExtra(ctx context.Context, project, ro
 		if p.bq.endpoint == "" {
 			return errors.New("BigQuery is not running on this instance")
 		}
-		svc, err := bqresv.NewService(ctx, option.WithEndpoint("http://"+p.bq.endpoint+"/"), option.WithoutAuthentication())
+		svc, err := bqresv.NewService(ctx, option.WithEndpoint("http://"+p.bq.endpoint+"/"), ownerREST())
 		if err != nil {
 			return err
 		}

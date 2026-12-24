@@ -55,7 +55,7 @@ func TestRunCloudStorageFUSETelemetryStaysInEachProject2677(t *testing.T) {
 	tc := traceV1Clients(t, h, traceAddr)["grpc"]
 	rc := runClient(t, h)
 	insecureDial := option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))
-	mc, err := monitoring.NewMetricClient(h.Context(), option.WithEndpoint(monAddr), option.WithoutAuthentication(), insecureDial)
+	mc, err := monitoring.NewMetricClient(h.Context(), option.WithEndpoint(monAddr), option.WithoutAuthentication(), instanceGRPC(), insecureDial)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestRunCloudStorageFUSETelemetryStaysInEachProject2677(t *testing.T) {
 	}
 	logs := map[string]*logadmin.Client{}
 	for _, p := range projects {
-		ac, err := logadmin.NewClient(ctx, "projects/"+p, option.WithEndpoint(logAddr), option.WithoutAuthentication(), insecureDial)
+		ac, err := logadmin.NewClient(ctx, "projects/"+p, option.WithEndpoint(logAddr), option.WithoutAuthentication(), instanceGRPC(), insecureDial)
 		if err != nil {
 			t.Fatal(err)
 		}

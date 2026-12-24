@@ -106,7 +106,7 @@ func TestMonitoringPromQLAndMQL(t *testing.T) {
 	base := "http://" + h.Endpoint(EnvMonitoring) + "/v1/projects/" + h.Project() + "/location/global/prometheus"
 	get := func(path string, v url.Values) (int, map[string]any) {
 		t.Helper()
-		resp, err := http.Get(base + "/api/v1/" + path + "?" + v.Encode())
+		resp, err := instanceHTTP.Get(base + "/api/v1/" + path + "?" + v.Encode())
 		if err != nil {
 			t.Fatalf("GET %s: %v", path, err)
 		}
@@ -386,7 +386,7 @@ func TestMonitoringPubSubChannelAndVerification(t *testing.T) {
 	sfx := fmt.Sprintf("%d", time.Now().UnixNano()%1e6)
 
 	t.Setenv("PUBSUB_EMULATOR_HOST", pubsubAddr)
-	ps, err := pubsub.NewClient(ctx, h.Project())
+	ps, err := pubsub.NewClient(ctx, h.Project(), instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

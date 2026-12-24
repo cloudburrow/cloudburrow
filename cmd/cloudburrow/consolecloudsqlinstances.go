@@ -62,7 +62,7 @@ const cloudSQLInstancesNote = "Each created instance is a server of its own, fro
 
 func (p cloudSQLInstancesProvider) api(ctx context.Context) (*sqladminapi.Service, error) {
 	return sqladminapi.NewService(ctx, option.WithEndpoint("http://"+p.endpoint+"/"), option.WithoutAuthentication(),
-		option.WithHTTPClient(consoleHTTPClient(p.token)))
+		option.WithHTTPClient(ownerHTTPWith(consoleHTTPClient(p.token))))
 }
 
 func (p cloudSQLInstancesProvider) List(ctx context.Context, project string) (console.Listing, error) {

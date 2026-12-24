@@ -170,7 +170,7 @@ func (a vertexArtifacts) do(ctx context.Context, method, u string, body any) ([]
 		return nil, 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := a.client.Do(req)
+	resp, err := a.client.Do(withOwner(req))
 	if err != nil {
 		return nil, 0, &apierror.Error{Code: codes.Unavailable, Reason: "backendError", Message: "Cloud Storage did not answer: " + err.Error()}
 	}

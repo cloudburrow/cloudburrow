@@ -201,7 +201,7 @@ func TestStorageAnywhereCachesJSON(t *testing.T) {
 func storageControlGRPC(t *testing.T, h *Harness) *control.StorageControlClient {
 	t.Helper()
 	c, err := control.NewStorageControlClient(h.Context(), option.WithEndpoint(stripScheme(h.Endpoint(EnvStorage))),
-		option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithoutAuthentication(), instanceGRPC(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("NewStorageControlClient: %v", err)
 	}
@@ -519,7 +519,7 @@ func pauseAnywhereCache(s *storagev1.Service, bucket, id string) (*storagev1.Any
 		return nil, errors.New("pauseAnywhereCache: no endpoint")
 	}
 	u := strings.TrimSuffix(s.BasePath, "/") + "/b/" + url.PathEscape(bucket) + "/anywhereCaches/" + url.PathEscape(id) + "/pause"
-	resp, err := http.Post(u, "application/json", nil)
+	resp, err := instanceHTTP.Post(u, "application/json", nil)
 	if err != nil {
 		return nil, err
 	}

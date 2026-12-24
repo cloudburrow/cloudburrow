@@ -20,7 +20,7 @@ import (
 // Cloud SQL API) and decodes the answer into out.
 func sqlControl(t *testing.T, h *Harness, path, body string, out any) {
 	t.Helper()
-	res, err := http.Post("http://"+h.Endpoint(EnvSQLAdmin)+path, "application/json", bytes.NewBufferString(body))
+	res, err := instanceHTTP.Post("http://"+h.Endpoint(EnvSQLAdmin)+path, "application/json", bytes.NewBufferString(body))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -81,6 +81,10 @@ const (
 	// BigQueryEmulatorStoragePort is the emulator's own Storage Read
 	// port, its pod's alone: the front serves BigQueryStoragePort (#1032).
 	BigQueryEmulatorStoragePort = 9061
+	// BigQueryStorageProxyPort is the front's Cloud Storage proxy on its
+	// pod's loopback, which the emulator's own gs:// reads go through to
+	// present the pod's credential (#3413): its pod's alone.
+	BigQueryStorageProxyPort = 9052
 	// BigQueryFrontStateDir is where the BigQuery front keeps its state,
 	// on its emptyDir (#1115).
 	BigQueryFrontStateDir = "/var/lib/bigquery-front"

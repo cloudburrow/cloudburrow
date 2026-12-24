@@ -14,6 +14,7 @@ import (
 	ssmpb "cloud.google.com/go/securesourcemanager/apiv1/securesourcemanagerpb"
 	"context"
 	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/localclient"
 	"net"
 	"net/http"
@@ -396,7 +397,7 @@ func blankCheckDeps(t *testing.T) consoleDeps {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"top.txt", "folder%2Finner.txt"} {
-		resp, err := http.Post(gcsSrv.URL+"/upload/storage/v1/b/blank-bucket/o?uploadType=media&name="+name,
+		resp, err := apiauthtest.Client().Post(gcsSrv.URL+"/upload/storage/v1/b/blank-bucket/o?uploadType=media&name="+name,
 			"text/plain", strings.NewReader("x"))
 		if err != nil {
 			t.Fatal(err)

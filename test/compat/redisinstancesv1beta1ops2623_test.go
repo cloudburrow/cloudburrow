@@ -54,7 +54,7 @@ func TestRedisInstanceOperationsV1Beta1(t *testing.T) {
 	}
 	sc := instanceStorage(t, h)
 	bh := bucket(t, h, sc)
-	c, err := redisbeta.NewCloudRedisClient(h.Context(), option.WithEndpoint(endpoint), option.WithoutAuthentication(),
+	c, err := redisbeta.NewCloudRedisClient(h.Context(), option.WithEndpoint(endpoint), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

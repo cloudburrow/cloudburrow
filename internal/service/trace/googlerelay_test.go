@@ -20,6 +20,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	grpctransport "github.com/cloudburrow/cloudburrow/internal/transport/grpc"
 )
 
@@ -61,7 +62,7 @@ func TestGoogleRelayServesCloudTraceAtGooglesName(t *testing.T) {
 		var d net.Dialer
 		return d.DialContext(ctx, "tcp", r.Addr())
 	}
-	c, err := tracev2.NewClient(ctx, option.WithEndpoint("cloudtrace.googleapis.com:443"), option.WithoutAuthentication(),
+	c, err := tracev2.NewClient(ctx, option.WithEndpoint("cloudtrace.googleapis.com:443"), option.WithoutAuthentication(), apiauthtest.GRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{RootCAs: roots}))),
 		option.WithGRPCDialOption(grpc.WithContextDialer(dial)))
 	if err != nil {
@@ -76,7 +77,8 @@ func TestGoogleRelayServesCloudTraceAtGooglesName(t *testing.T) {
 	// JSON over HTTP/1.1, by the same name.
 	h1 := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { return dial(ctx, "") },
 		TLSClientConfig: &tls.Config{RootCAs: roots, NextProtos: []string{"http/1.1"}}, TLSNextProto: map[string]func(string, *tls.Conn) http.RoundTripper{}}}
-	resp, err := h1.Get("https://cloudtrace.googleapis.com/v1/projects/relay-p/traces/" + tid)
+	authed := &http.Client{Transport: apiauthtest.Transport(h1.Transport)}
+	resp, err := authed.Get("https://cloudtrace.googleapis.com/v1/projects/relay-p/traces/" + tid)
 	if err != nil {
 		t.Fatalf("GET through the relay: %v", err)
 	}

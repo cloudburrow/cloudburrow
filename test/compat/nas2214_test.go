@@ -153,7 +153,7 @@ func TestVertexAINeuralArchitectureSearch(t *testing.T) {
 		t.Errorf("GetNasTrialDetail = %v, %v", d, err)
 	}
 	// REST: the job as JSON.
-	resp, err := http.Get("http://" + stripScheme(endpoint) + "/v1/" + created.GetName())
+	resp, err := instanceHTTP.Get("http://" + stripScheme(endpoint) + "/v1/" + created.GetName())
 	if err != nil {
 		t.Fatal(err)
 	}
