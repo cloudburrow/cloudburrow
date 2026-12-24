@@ -38,6 +38,9 @@ func TestMain(m *testing.M) {
 	// An instance that enforces IAM: Cloud Run services are invoked as
 	// the instance's own account (ownerinvoke1879_test.go).
 	useOwnerInvokeTokens()
+	// The console needs the browser session (#3392): the suite's calls to
+	// it carry one, signed in through the admin API.
+	useConsoleSession()
 	// gcloud and Terraform run only in the tools container, on an internal
 	// network (toolscontainer_test.go, #2174): PATH names the shim first.
 	if f := flag.Lookup("test.list"); f == nil || f.Value.String() == "" {

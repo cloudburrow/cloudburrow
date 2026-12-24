@@ -273,8 +273,10 @@ func TestNoGoogleEgress(t *testing.T) {
 	defer cancelSteps()
 	seedSpannerAndBigtable(t, ctx, vars, project)
 
-	// The console, through the clients it builds for each screen.
-	c := consoleCrawler{t: t, addr: console, project: project}
+	// The console, through the clients it builds for each screen, signed
+	// in as the developer's browser is (#3392): `console --no-browser`
+	// prints a one-time link, and opening it sets the session.
+	c := consoleCrawler{t: t, addr: console, project: project, session: consoleSessionFrom(t, run(time.Minute, "console", "--no-browser"))}
 	var listed []string
 	for _, svc := range c.services() {
 		c.crawl(ctx, svc)
@@ -497,7 +499,33 @@ type consoleCrawler struct {
 	t        *testing.T
 	addr     string
 	project  string
+	session  *http.Cookie
 	requests int
+}
+
+// consoleSessionFrom opens the sign-in link in `console --no-browser`'s
+// output and is the session cookie it sets.
+func consoleSessionFrom(t *testing.T, out string) *http.Cookie {
+	t.Helper()
+	for _, f := range strings.Fields(out) {
+		if !strings.Contains(f, "cloudburrow_signin=") {
+			continue
+		}
+		noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		resp, err := noFollow.Get(f)
+		if err != nil {
+			t.Fatalf("open the console sign-in link: %v", err)
+		}
+		resp.Body.Close()
+		for _, c := range resp.Cookies() {
+			if strings.HasPrefix(c.Name, "CLOUDBURROW_SID") {
+				return &http.Cookie{Name: c.Name, Value: c.Value}
+			}
+		}
+		t.Fatalf("the console sign-in link answered %d and set no session", resp.StatusCode)
+	}
+	t.Fatal("`cloudburrow console --no-browser` printed no sign-in link")
+	return nil
 }
 
 func (c *consoleCrawler) do(ctx context.Context, method, path, body string) (int, string) {
@@ -514,6 +542,9 @@ func (c *consoleCrawler) do(ctx context.Context, method, path, body string) (int
 	}
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	if c.session != nil {
+		req.AddCookie(c.session)
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

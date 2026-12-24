@@ -66,6 +66,8 @@ Commands:
               (--service, --kind, --since, --limit, --format json)
   signin      Sign your browser in to a running up's OAuth consent screen
               (--no-browser prints the one-time link)
+  console     Open a running up's console in your browser, signed in
+              (--no-browser prints the one-time link)
   delete      Destroy the cluster CloudBurrow created
   gc          List, and with --yes remove, Docker images and volumes past
               CloudBurrow builds left behind (stop and delete remove an
@@ -172,6 +174,12 @@ func run(args []string, stdout, stderr io.Writer) error {
 			return printCommandHelp(stdout, "signin")
 		}
 		return runSignIn(args[1:], stdout, stderr)
+
+	case "console":
+		if hasHelpFlag(args[1:]) {
+			return printCommandHelp(stdout, "console")
+		}
+		return runConsoleCmd(args[1:], stdout, stderr)
 
 	case "delete":
 		if hasHelpFlag(args[1:]) {
@@ -551,6 +559,18 @@ hours or until up ends. The link is minted with the instance's admin token and
 works once, within 5 minutes.
 
 Flags of signin:
+  -no-browser
+    	print the link instead of opening it in the default browser
+
+`)
+	case "console":
+		fmt.Fprint(w, `Open the running up's console in your default browser, signed in. The console
+is served only to a browser signed in to the instance, as Google's console is
+only to one signed in to your account; the session lasts 12 hours or until up
+ends, and also signs the browser in to the OAuth consent screen. The link is
+minted with the instance's admin token and works once, within 5 minutes.
+
+Flags of console:
   -no-browser
     	print the link instead of opening it in the default browser
 

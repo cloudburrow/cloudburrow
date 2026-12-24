@@ -87,7 +87,10 @@ func TestOAuthConsentInChrome3399(t *testing.T) {
 	authURL := link.Scheme + "://" + link.Host + "/o/oauth2/v2/auth?" + url.Values{"client_id": {id}, "redirect_uri": {app.URL + "/"},
 		"response_type": {"code"}, "scope": {"openid email"}, "state": {"chrome-3399"}}.Encode()
 
-	p := open(t)
+	// A Chrome not signed in: the harness signs every other test's Chrome
+	// in to the console, whose session the consent screen accepts too
+	// (#3392).
+	p := openSignedOut(t)
 	// The metadata server answers Chrome's own favicon request 403, as it
 	// answers any path without Metadata-Flavor.
 	p.expected = []string{"/favicon.ico"}

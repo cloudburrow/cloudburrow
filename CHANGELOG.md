@@ -61,6 +61,18 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   and resources from earlier state keep running. The official clients after `eval "$(cloudburrow
   env)"`, gcloud through `gcloud-setup`, `cloudburrow terraform` and the console keep working. See
   [credentials.md](docs/credentials.md#having-the-instance-read-a-secret-needs-a-credential-3393).
+- Security: the console no longer answers credential material, or anything else, to a local
+  process without the user's browser session (#3392). Its own refusal of cross-site requests let
+  any non-browser caller (`curl`, a script) read a secret's payload (`POST /api/reveal/…`), create a
+  service account key, read an API key's string or a Redis AUTH string, create an HMAC key, or set
+  a Firestore user's password through the console, which called the services in process with the
+  instance's own token. As Google's console is, the console is now served only to a browser signed
+  in to the instance: **`cloudburrow console` opens it signed in** (and `up` prints a one-time
+  sign-in link under its address); a browser that is not signed in gets a sign-in page naming the
+  command, and every `/api/` call without the session is 401. The session is the one the OAuth
+  consent screen uses (#3399), so one sign-in serves both. Test harnesses mint the link through
+  the admin API's new `POST /admin/console/signin`. See
+  [credentials.md](docs/credentials.md#the-console-needs-a-signed-in-browser-3392).
 - Security: every other method whose answer is a credential now needs authentication too (#3386),
   with the same check as Secret Manager's payloads (#3385). **These tokenless calls are now 401
   `UNAUTHENTICATED`** (`CREDENTIALS_MISSING`), over gRPC and JSON, and so is a token the instance did

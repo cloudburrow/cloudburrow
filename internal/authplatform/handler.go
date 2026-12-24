@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/browsersession"
 )
 
 // Paths the metadata server serves this package's endpoints at: Google's
@@ -49,10 +51,13 @@ type Endpoints struct {
 	// #2160), so the browser never leaves it; nil keeps every URL.
 	LocalRedirect func(string) string
 
-	mu       sync.Mutex
-	pending  map[string]pendingAuth
-	signins  map[string]time.Time // one-time sign-in codes, by code
-	sessions map[string]time.Time // signed-in browsers, by session id
+	// Sessions are the instance's browser sign-ins (#3399), shared with
+	// the console (#3392) so one sign-in serves both; nil makes one for
+	// Instance on first use.
+	Sessions *browsersession.Store
+
+	mu      sync.Mutex
+	pending map[string]pendingAuth
 }
 
 type pendingAuth struct {
@@ -64,95 +69,54 @@ type pendingAuth struct {
 // SignInParam is the authorization endpoint's query parameter that carries
 // a one-time sign-in code (the metadata server routes only the endpoint's
 // own paths here).
-const SignInParam = "cloudburrow_signin"
+const SignInParam = browsersession.Param
 
 // Sign-in lifetimes: a link must be opened within SignInLinkTTL, and a
 // browser stays signed in for SessionTTL (Google's own sessions last far
 // longer; this one ends with the `up` that issued it too).
 const (
-	SignInLinkTTL = 5 * time.Minute
-	SessionTTL    = 12 * time.Hour
+	SignInLinkTTL = browsersession.LinkTTL
+	SessionTTL    = browsersession.SessionTTL
 )
 
 // SessionCookie is the name of the sign-in session cookie for instance:
 // cookies are scoped to a host, not a port, so each instance has its own.
-func SessionCookie(instance string) string {
-	var b strings.Builder
-	for _, r := range instance {
-		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_' {
-			b.WriteRune(r)
-		}
-	}
-	if b.Len() == 0 {
-		return "CLOUDBURROW_SID"
-	}
-	return "CLOUDBURROW_SID_" + b.String()
-}
+func SessionCookie(instance string) string { return browsersession.CookieName(instance) }
 
-// cookiePath scopes the session cookie to the authorization endpoint's
-// paths (AuthorizePath and AuthorizePathV1).
+// cookiePath scopes the session cookie this endpoint sets to the
+// authorization endpoint's paths (AuthorizePath and AuthorizePathV1). The
+// console's sign-in sets the same session for its own paths.
 const cookiePath = "/o/oauth2/"
+
+// sessions is e's session store, made on first use.
+func (e *Endpoints) sessions() *browsersession.Store {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.Sessions == nil {
+		e.Sessions = browsersession.New(e.Instance)
+	}
+	return e.Sessions
+}
 
 // SignInPath mints a one-time sign-in link and answers its path and query
 // on this endpoint (AuthorizePath?cloudburrow_signin=CODE). Opened in a
 // browser within SignInLinkTTL, it signs that browser in. Only the
 // instance's own CLI and admin API call it.
 func (e *Endpoints) SignInPath() string {
-	code := randomString(alnum, 43)
-	now := time.Now()
-	e.mu.Lock()
-	if e.signins == nil {
-		e.signins = map[string]time.Time{}
-	}
-	for k, exp := range e.signins {
-		if now.After(exp) {
-			delete(e.signins, k)
-		}
-	}
-	e.signins[code] = now.Add(SignInLinkTTL)
-	e.mu.Unlock()
-	return AuthorizePath + "?" + url.Values{SignInParam: {code}}.Encode()
+	return AuthorizePath + "?" + url.Values{SignInParam: {e.sessions().Mint()}}.Encode()
 }
 
 // session is the request's live sign-in session id, or "".
-func (e *Endpoints) session(r *http.Request) string {
-	c, err := r.Cookie(SessionCookie(e.Instance))
-	if err != nil || c.Value == "" {
-		return ""
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	exp, ok := e.sessions[c.Value]
-	if !ok || time.Now().After(exp) {
-		delete(e.sessions, c.Value)
-		return ""
-	}
-	return c.Value
-}
+func (e *Endpoints) session(r *http.Request) string { return e.sessions().Session(r) }
 
 // signIn redeems a one-time sign-in code: a new session and its cookie.
 func (e *Endpoints) signIn(w http.ResponseWriter, code string) bool {
-	now := time.Now()
-	e.mu.Lock()
-	exp, ok := e.signins[code]
-	delete(e.signins, code)
-	if !ok || now.After(exp) {
-		e.mu.Unlock()
+	st := e.sessions()
+	sid := st.Redeem(code)
+	if sid == "" {
 		return false
 	}
-	sid := randomString(alnum, 43)
-	if e.sessions == nil {
-		e.sessions = map[string]time.Time{}
-	}
-	for k, x := range e.sessions {
-		if now.After(x) {
-			delete(e.sessions, k)
-		}
-	}
-	e.sessions[sid] = now.Add(SessionTTL)
-	e.mu.Unlock()
-	http.SetCookie(w, &http.Cookie{Name: SessionCookie(e.Instance), Value: sid, Path: cookiePath, HttpOnly: true,
-		SameSite: http.SameSiteLaxMode, MaxAge: int(SessionTTL.Seconds())})
+	st.SetCookie(w, sid, cookiePath)
 	return true
 }
 
