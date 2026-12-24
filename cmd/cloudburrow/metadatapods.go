@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"strings"
 
+	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/images"
 	"github.com/cloudburrow/cloudburrow/internal/metadata"
@@ -24,19 +25,18 @@ import (
 // service account.
 type metadataPods struct {
 	cfg config.Config
-	// docker runs kubectl.
+	// docker runs cluster.PodsWithIP.
 	docker dockerRunner
 	// label is the account an account host's first label stands for
 	// (metadata.Server.LabelAccount).
 	label func(label string) (string, bool)
 }
 
-func (p *metadataPods) resolve(ctx context.Context, cluster string, ip netip.Addr) (string, bool) {
-	if cluster != p.cfg.ClusterName() || !ip.IsValid() {
+func (p *metadataPods) resolve(ctx context.Context, clusterName string, ip netip.Addr) (string, bool) {
+	if clusterName != p.cfg.ClusterName() || !ip.IsValid() {
 		return "", false
 	}
-	out, err := p.docker.Run(ctx, "kubectl", "--kubeconfig", p.cfg.KubeconfigPath(), "get", "pods", "--all-namespaces",
-		"--field-selector", "status.podIP="+ip.String(), "-o", "json")
+	out, err := cluster.PodsWithIP(ctx, p.docker, p.cfg.KubeconfigPath(), ip.String())
 	if err != nil {
 		return "", false
 	}
