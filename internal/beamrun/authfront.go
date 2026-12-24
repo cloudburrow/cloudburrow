@@ -37,6 +37,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
 	"github.com/cloudburrow/cloudburrow/internal/metadata"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // errNoCredential is a job's failure when the instance gives it no
@@ -145,7 +146,7 @@ func startAuthFront(live map[string]string, target string, cred *jobCredential, 
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := portrange.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, fmt.Errorf("start the job's front of %s: %w", target, err)
 	}

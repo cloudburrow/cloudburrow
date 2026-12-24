@@ -10,7 +10,7 @@ Google publishes no Cloud DNS emulator; CloudBurrow serves the API in the CLI pr
 | The v1 API, JSON | the Compute Engine port (`--port-compute`, default `9031`) under `/dns/v1/` |
 | Cloud DNS's DNS server, UDP and TCP | `--port-clouddns` (default `9077`), exported as `CLOUDBURROW_CLOUDDNS_SERVER` |
 
-- Go: `dns.NewService(ctx, option.WithEndpoint("http://"+os.Getenv("CLOUDBURROW_COMPUTE_ENDPOINT")+"/"), option.WithoutAuthentication())`
+- Go: `dns.NewService(ctx, option.WithEndpoint("http://"+os.Getenv("CLOUDBURROW_COMPUTE_ENDPOINT")+"/"))`, with application default credentials, the fixture after `cloudburrow env` (every call needs a credential the instance issued, #3413),
   with `google.golang.org/api/dns/v1`.
 - gcloud: `cloudburrow gcloud-setup` writes the `dns` override (`http://HOST:PORT/dns/v1/`), so
   `gcloud dns managed-zones`, `gcloud dns record-sets`, `gcloud dns record-sets transaction`,

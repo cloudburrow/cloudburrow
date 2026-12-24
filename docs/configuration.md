@@ -19,7 +19,7 @@ only `--allow-remote` or `CLOUDBURROW_ALLOW_REMOTE=true` confirm a non-loopback 
 `./cloudburrow.json` that `up` found in the working directory cannot set a non-loopback
 `bindAddress` either; pass `--bind-address` (or `CLOUDBURROW_BIND_ADDRESS`). A file you name with
 `--config` or `CLOUDBURROW_CONFIG` may set one, but it still needs the flag or variable to confirm
-it. A cloned repository's file therefore cannot put an unauthenticated emulator on your network
+it. A cloned repository's file therefore cannot put the emulator on your network
 ([Exposure](#exposure)). For the same reason a discovered file cannot set
 `storage.corsAllowOrigins`, which lets other web sites call Cloud Storage from your browser
 ([Browser access to Cloud Storage](#browser-access-to-cloud-storage)).
@@ -246,7 +246,7 @@ ergonomic limit of redirecting Google SDKs locally, not something CloudBurrow ca
 | `shell` (default) | `eval "$(cloudburrow env)"` |
 | `plain` | `KEY=value` lines: **the `docker run --env-file` format**, and dotenv loaders that take the same |
 | `json` | A script, with `jq` |
-| `terraform` | `eval "$(cloudburrow env --format terraform)"` before `terraform`. It exports the google provider's own variables: `GOOGLE_PROJECT`, a fixture `GOOGLE_OAUTH_ACCESS_TOKEN`, and `GOOGLE_*_CUSTOM_ENDPOINT` **only for services whose Terraform support is Verified** in compatibility.md. The same table drives `cloudburrow terraform`, and other enabled services are named in a comment. |
+| `terraform` | `eval "$(cloudburrow env --format terraform)"` before `terraform`. It exports the google provider's own variables: `GOOGLE_PROJECT`, `GOOGLE_CREDENTIALS` naming the instance's credentials fixture (the provider exchanges it at the instance's token endpoint), `unset GOOGLE_OAUTH_ACCESS_TOKEN` (before #3413 it exported the literal `owner`, which every API now refuses), and `GOOGLE_*_CUSTOM_ENDPOINT` **only for services whose Terraform support is Verified** in compatibility.md. The same table drives `cloudburrow terraform`, and other enabled services are named in a comment. |
 | `docker-compose` | An `environment:` map to paste under a service, with loopback addresses rewritten to `host.docker.internal`. `GOOGLE_APPLICATION_CREDENTIALS` is left out because it names a host path. |
 | `kubernetes` | A container's `env:` list of **in-cluster** addresses, for a pod in the instance's cluster; see below. |
 
@@ -300,8 +300,8 @@ networking does not reach the host's loopback, use the compose map's rewritten a
 
 ```sh
 cloudburrow env --format plain | sed 's#127.0.0.1#host.docker.internal#g' > cb.env
-docker run --rm --env-file cb.env --entrypoint sh curlimages/curl -c \
-  'curl -fsS "$STORAGE_EMULATOR_HOST/storage/v1/b?project=$GOOGLE_CLOUD_PROJECT"'
+docker run --rm --env-file cb.env -e TOKEN="$(gcloud auth print-access-token)" --entrypoint sh curlimages/curl -c \
+  'curl -fsS -H "Authorization: Bearer $TOKEN" "$STORAGE_EMULATOR_HOST/storage/v1/b?project=$GOOGLE_CLOUD_PROJECT"'
 ```
 
 ## Lifecycle hooks
@@ -403,8 +403,9 @@ managed namespace: a `secretKeyRef` cannot cross namespaces. `cloudburrow reset`
 through the running `up`'s Secret Manager, or, with none running, by ownership label rather
 than by namespace.
 
-**It is not a secret store.** CloudBurrow authenticates nothing, so anything written there is
-readable by any caller that can reach the endpoint. It exists so an application whose code
+**It is not a secret store.** Every call needs a credential the instance issued (#3413), but any
+process running as you can read the instance's credentials, so anything written there is readable
+by it. It exists so an application whose code
 fetches configuration from Secret Manager can run locally. See
 [compatibility.md](compatibility.md#secret-manager--googlecloudsecretmanagerv1).
 
@@ -458,18 +459,18 @@ exports `CLOUDBURROW_RESOURCEMANAGER_ENDPOINT`, to pass to `option.WithEndpoint`
 CloudBurrow's own: `CLOUDBURROW_BIGQUERY_ENDPOINT` for REST and
 `CLOUDBURROW_BIGQUERY_STORAGE_ENDPOINT` for the gRPC Storage Read API. It also exports
 `CLOUDSDK_API_ENDPOINT_OVERRIDES_BIGQUERY`, which the client libraries ignore and `bq` reads
-only when run as `bq --nouse_google_auth --oauth_access_token=unused …` (any token value; the
-emulator checks none). Without `--nouse_google_auth`, bq ignores the override and calls
-`bigquery.googleapis.com`. `bq --api "$CLOUDBURROW_BIGQUERY_ENDPOINT" --project_id
-"$GOOGLE_CLOUD_PROJECT" --oauth_access_token=unused …` works too
+only when run as `bq --nouse_google_auth --oauth_access_token="$(gcloud auth print-access-token)" …`
+after `cloudburrow gcloud-setup`. The token must be one the instance minted (#3413): a placeholder
+such as `unused` is 401 `UNAUTHENTICATED`. Without `--nouse_google_auth`, bq ignores the override
+and calls `bigquery.googleapis.com`. `bq --api "$CLOUDBURROW_BIGQUERY_ENDPOINT" --project_id
+"$GOOGLE_CLOUD_PROJECT" --oauth_access_token="$(gcloud auth print-access-token)" …` works too
 ([compatibility.md](compatibility.md#bigquery-is-a-community-emulator)).
 Application code passes the endpoint explicitly, **with the instance's project**, since the
 emulator serves no other:
 
 ```go
 client, err := bigquery.NewClient(ctx, os.Getenv("GOOGLE_CLOUD_PROJECT"),
-    option.WithEndpoint(os.Getenv("CLOUDBURROW_BIGQUERY_ENDPOINT")),
-    option.WithoutAuthentication())
+    option.WithEndpoint(os.Getenv("CLOUDBURROW_BIGQUERY_ENDPOINT"))) // application default credentials: the fixture after cloudburrow env (#3413)
 ```
 
 ## Bring your own cloud
@@ -558,15 +559,18 @@ The keys are public, so they are passed to the storage Deployment in its argumen
 `cloudburrow storage-server --credentials DIR` makes the server alone its own credential issuer
 (#3386), since it has no instance to ask: DIR keeps a key and gets an ADC fixture,
 `DIR/credentials.json`, whose `token_uri` is the server's own (`/_cloudburrow/token`). Point a
-client's `GOOGLE_APPLICATION_CREDENTIALS` at that file and the methods that answer a secret, such as
-`hmacKeys.create`, accept its tokens. Without `--credentials` they refuse every caller (401). Under
+client's `GOOGLE_APPLICATION_CREDENTIALS` at that file and every method accepts its tokens, as each
+needs a credential (#3413; before it, only the methods that answer a secret, such as
+`hmacKeys.create`). Without `--credentials`, and without `--resourcemanager`, every call is refused
+(401). Under
 `up` the host is the issuer and `--credentials` is refused.
 
 ## Browser access to Cloud Storage
 
-The builtin Cloud Storage server checks no credentials, so a web page that could call it
-from your browser could list, read, overwrite and delete every bucket. It therefore answers a
-browser request, one carrying an `Origin` header, only when that origin is:
+Before #3413 the builtin Cloud Storage server checked no credentials, so a web page that could call
+it from your browser could list, read, overwrite and delete every bucket. It now refuses a call
+without a credential the instance issued, apart from what `allUsers` may read and signed URLs, and
+it still answers a browser request, one carrying an `Origin` header, only when that origin is:
 
 - **loopback**: `http://` or `https://` at `127.0.0.1` (any `127.x` address), `[::1]`,
   `localhost` or a name under `.localhost`, on any port. A web app you run locally, such as
@@ -1037,11 +1041,12 @@ inherit a guarantee its backend does not have, so the model refuses to express o
 
 ## Exposure
 
-CloudBurrow performs **no authentication**. It ignores `Authorization` headers, validates no
-signature, and never reads application default credentials.
-
-`--allow-remote` therefore exposes an unauthenticated emulator — and the cluster it
-manages — to anyone who can reach the address. It is opt-in, warns loudly at startup, and
+Every service API needs a credential the instance issued (#3413,
+[ADR-0004](adr/0004-local-access-and-no-authentication.md) as amended); CloudBurrow never reads
+your own application default credentials. It is still not hardened for a network:
+`--allow-remote` exposes what Google serves anonymously (`allUsers` reads, signed URLs,
+unauthenticated Cloud Run and Functions invokes, health and token endpoints), every port's request
+parsing, and the cluster it manages, to anyone who can reach the address. It is opt-in, warns loudly at startup, and
 should not be used on a shared network. The control port stays on loopback regardless.
 
 Only you can opt in: `--allow-remote` or `CLOUDBURROW_ALLOW_REMOTE=true`. A config file cannot,

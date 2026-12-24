@@ -34,6 +34,28 @@ func TestEveryServicePortNeedsTheInstanceCredential(t *testing.T) {
 		env  string
 		grpc bool
 	}
+	// grpcMethod is the method a port's gRPC probe calls: one its server
+	// serves, so the call reaches the check, where the default,
+	// google.longrunning.Operations, is not served there.
+	grpcMethod := map[string]string{
+		EnvBigQueryStorage:  "/google.cloud.bigquery.storage.v1.BigQueryRead/CreateReadSession",
+		EnvDataTransfer:     "/google.cloud.bigquery.datatransfer.v1.DataTransferService/ListTransferConfigs",
+		EnvDataflow:         "/google.dataflow.v1beta3.JobsV1Beta3/ListJobs",
+		EnvFunctions:        "/google.cloud.functions.v2.FunctionService/ListFunctions",
+		EnvGKE:              "/google.container.v1.ClusterManager/ListClusters",
+		EnvTasks:            "/google.cloud.tasks.v2.CloudTasks/ListQueues",
+		EnvScheduler:        "/google.cloud.scheduler.v1.CloudScheduler/ListJobs",
+		EnvMonitoring:       "/google.monitoring.v3.MetricService/ListMetricDescriptors",
+		EnvTrace:            "/google.devtools.cloudtrace.v2.TraceService/BatchWriteSpans",
+		EnvParameterManager: "/google.cloud.parametermanager.v1.ParameterManager/ListParameters",
+		EnvPubSub:           "/google.pubsub.v1.Publisher/ListTopics",
+		EnvBigtable:         "/google.bigtable.admin.v2.BigtableTableAdmin/ListTables",
+	}
+	// grpcOnly ports serve no JSON: the host's tunnel to them is raw gRPC.
+	grpcOnly := map[string]bool{EnvBigQueryStorage: true}
+	// restPath is a port's JSON probe where the default is not the API's:
+	// Cloud Storage's JSON API lives under /storage/v1.
+	restPath := map[string]string{EnvStorage: "/storage/v1/b?project="}
 	ports := []port{
 		{EnvAPIKeys, false}, {EnvAppHub, true}, {EnvAnalyticsHub, true}, {EnvBackupDR, false},
 		{EnvBigQuery, false}, {EnvBigQueryStorage, true}, {EnvDataTransfer, true}, {EnvCompute, false},
@@ -64,7 +86,11 @@ func TestEveryServicePortNeedsTheInstanceCredential(t *testing.T) {
 			base = strings.TrimRight(base, "/")
 			get := func(auth string) (int, string) {
 				t.Helper()
-				req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v1/projects/"+project+"/locations/us-central1/cloudburrow3413probes", nil)
+				path := "/v1/projects/" + project + "/locations/us-central1/cloudburrow3413probes"
+				if rp, ok := restPath[p.env]; ok {
+					path = rp + project
+				}
+				req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+path, nil)
 				if auth != "" {
 					req.Header.Set("Authorization", auth)
 				}
@@ -76,7 +102,13 @@ func TestEveryServicePortNeedsTheInstanceCredential(t *testing.T) {
 				b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 				return resp.StatusCode, string(b)
 			}
-			if code, body := get(""); code != http.StatusUnauthorized || !strings.Contains(body, "UNAUTHENTICATED") && !strings.Contains(body, "required") {
+			if grpcOnly[p.env] {
+				goto grpcProbe
+			}
+			// Google's 401: UNAUTHENTICATED, "...required authentication
+			// credential", or Cloud Storage's "Anonymous caller does not
+			// have ... access".
+			if code, body := get(""); code != http.StatusUnauthorized || !strings.Contains(body, "UNAUTHENTICATED") && !strings.Contains(body, "required") && !strings.Contains(body, "Anonymous caller") {
 				t.Errorf("JSON without a credential = %d %s; want Google's 401", code, body)
 			}
 			if code, body := get("Bearer ya29.not-this-instances"); code != http.StatusUnauthorized {
@@ -85,8 +117,13 @@ func TestEveryServicePortNeedsTheInstanceCredential(t *testing.T) {
 			if code, body := get("Bearer " + tok); code == http.StatusUnauthorized {
 				t.Errorf("JSON with the instance's token = %d %s; want it past the check", code, body)
 			}
+		grpcProbe:
 			if !p.grpc {
 				return
+			}
+			method := "/google.longrunning.Operations/GetOperation"
+			if m, ok := grpcMethod[p.env]; ok {
+				method = m
 			}
 			conn, err := grpc.NewClient(strings.TrimPrefix(strings.TrimPrefix(addr, "http://"), "https://"),
 				grpc.WithTransportCredentials(insecure.NewCredentials()))
@@ -99,7 +136,7 @@ func TestEveryServicePortNeedsTheInstanceCredential(t *testing.T) {
 				if auth != "" {
 					c = metadata.AppendToOutgoingContext(ctx, "authorization", auth)
 				}
-				return conn.Invoke(c, "/google.longrunning.Operations/GetOperation", &emptypb.Empty{}, &emptypb.Empty{})
+				return conn.Invoke(c, method, &emptypb.Empty{}, &emptypb.Empty{})
 			}
 			if err := call(""); status.Code(err) != codes.Unauthenticated {
 				t.Errorf("gRPC without a credential = %v; want UNAUTHENTICATED", err)

@@ -20,7 +20,7 @@ implementation disagree, one of the two is a bug.
 A local Kubernetes cluster that speaks Google Cloud APIs.
 
 Applications built with official Google Cloud SDKs run end to end on a developer machine with
-no GCP project, no credentials and no network egress — and the same cluster is a real
+no GCP project, no Google credentials and no network egress — and the same cluster is a real
 Kubernetes cluster, so `kubectl`, Helm charts and operators work against it directly.
 
 Two distinct capabilities, deliberately not conflated:
@@ -126,6 +126,7 @@ row marked **Planned** names a package that does not exist yet.
 | `internal/adapter/run/` | Cloud Run v2 API mapped onto Knative Serving (services, revisions) and Kubernetes batch Jobs (jobs, executions); refuses what it cannot map (ADR-0005). |
 | `internal/admin/` | The loopback-only control API: seed, reset, event inspection. |
 | `internal/aipfilter/` | The shared list `filter` (AIP-160) and `order_by` (AIP-132) evaluator (#1943): compiles a filter or order against a resource's message descriptor (INVALID_ARGUMENT for an unknown field, a wrong-typed value or bad syntax), matches and sorts protocol buffer resources, the Locations mixin's filter, and an order-preserving pager. |
+| `internal/apiauth/` | The one authentication check every service API port makes (#3413): HTTP middleware and gRPC interceptors that refuse a request without a credential the instance issued with Google's 401 `UNAUTHENTICATED`, apart from what each listener names open (health, token endpoints, signed URLs, `allUsers` reads, an unauthenticated Cloud Run invoke); the fronts in the cluster ask the host (`Remote`), and in-cluster callers present their pod's token (`pod.go`). No switch turns it off ([ADR-0004](adr/0004-local-access-and-no-authentication.md)). |
 | `internal/apicontract/` | Pins the Google API contracts CloudBurrow implements against, and where each comes from. |
 | `internal/assetinv/` | Cloud Asset Inventory's core (#2361): the registry of per-product asset sources, the change journal behind history and feeds (35 days), Google's search query syntax and `orderBy`, feed CEL conditions, asset type filters and content types. The HTTP methods are in `cmd/cloudburrow/asset*.go`. |
 | `internal/authplatform/` | Google Auth Platform's OAuth app and clients (the console's Branding, Audience, Clients and Data Access) and the authorization, token-grant and revocation endpoints the metadata server serves for them (#2030). |

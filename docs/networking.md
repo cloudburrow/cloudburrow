@@ -193,8 +193,8 @@ doctor` warns about the same engines before `up` is run.
 
 **Exposure.** The gateway address is reachable by other containers on the same Docker network,
 which on a developer machine means other local containers. That matches what Docker Desktop
-already allows. The service APIs stay unauthenticated (ADR-0004), and admin needs its token and is
-not on this address. Without Cloud Run, nothing is published.
+already allows. The service APIs need a credential the instance issued (#3413, ADR-0004 as
+amended), and admin needs its token and is not on this address. Without Cloud Run, nothing is published.
 
 ### The console and the admin token
 

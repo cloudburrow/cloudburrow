@@ -1192,6 +1192,14 @@ func writeTerraformEnv(w io.Writer, cfg config.Config, vars []envVar) {
 	fmt.Fprintf(w, "export GOOGLE_PROJECT=%q\n", cfg.DefaultProject())
 	fmt.Fprintln(w, "unset GOOGLE_OAUTH_ACCESS_TOKEN")
 	fmt.Fprintf(w, "export GOOGLE_CREDENTIALS=%q\n", creds)
+	// The metadata lookups the provider's auth library makes, even with a
+	// credentials file, go to this instance, as the wrapper's do
+	// (terraformMetadataEnv, #2174): left at metadata.google.internal and
+	// 169.254.169.254, they leave the machine.
+	for _, kv := range terraformMetadataEnv(cfg) {
+		name, value, _ := strings.Cut(kv, "=")
+		fmt.Fprintf(w, "export %s=%q\n", name, value)
+	}
 	for _, e := range set {
 		fmt.Fprintf(w, "export %s=%q\n", e.env, e.url)
 	}

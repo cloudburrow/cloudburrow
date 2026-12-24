@@ -198,6 +198,9 @@ func (f *Front) Server() *grpc.Server {
 		grpc.ForceServerCodec(rawCodec{}),
 		grpc.UnknownServiceHandler(f.handle),
 		grpc.ChainStreamInterceptor(calllog.StreamInterceptor(&f.calls, firstName, streaming),
+			// Every call needs a credential the instance issued (#3413):
+			// the host's tunnel to this port is raw, so the check is here.
+			apiauth.StreamInterceptor("", nil),
 			// Disabled APIs (#1914), by the call's routing headers.
 			apienable.StreamInterceptorFor(nil, func(m string) string {
 				if strings.HasPrefix(m, "/google.bigtable.v2.") {

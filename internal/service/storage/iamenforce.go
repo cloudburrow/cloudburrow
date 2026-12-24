@@ -554,9 +554,11 @@ func (s *Server) authorizeXML(w http.ResponseWriter, r *http.Request, bucket, ob
 		q := r.URL.Query()
 		switch {
 		case bucket != "" && q.Get("upload_id") != "":
-			// A resumable session's URI is its credential, as Google's
-			// resumable upload docs describe it (UNVERIFIED wording, not
-			// re-read here): the session was checked when it was
+			// A resumable session's URI is its credential: "This
+			// session URI acts as an authentication token, so the
+			// requests that use it don't need to be signed"
+			// (https://docs.cloud.google.com/storage/docs/resumable-uploads,
+			// read 2026-12-24). The session was checked when it was
 			// started, and its ID is 24 random bytes (newUploadID).
 			return true
 		case bucket != "" && object == "" && isFormPost(r) && !hasSubresource(q):

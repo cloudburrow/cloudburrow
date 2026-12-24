@@ -62,19 +62,29 @@ func useAPIAuth(creds *metadata.Credentials) {
 }
 
 // ownerToken is the instance's own access token, or "" before useAPIAuth.
+//
+// A fresh token's OnIssue hooks are told after the lock is released: the
+// BigQuery and Firestore fronts' token pushes are hooks, and their own
+// calls present this token, so telling them under the lock deadlocked
+// every mint (#3413).
 func ownerToken() string {
 	ownerTokens.Lock()
-	defer ownerTokens.Unlock()
 	if ownerTokens.creds == nil {
+		defer ownerTokens.Unlock()
 		if ownerTokens.fallback != nil {
 			return ownerTokens.fallback()
 		}
 		return ""
 	}
+	notify := func() {}
 	if ownerTokens.tok == "" || time.Since(ownerTokens.at) > metadata.TokenTTL/2 {
-		ownerTokens.tok, ownerTokens.at = ownerTokens.creds.MintOwnerAccessToken(metadata.TokenTTL), time.Now()
+		ownerTokens.tok, notify = ownerTokens.creds.MintOwnerAccessTokenThen(metadata.TokenTTL)
+		ownerTokens.at = time.Now()
 	}
-	return ownerTokens.tok
+	tok := ownerTokens.tok
+	ownerTokens.Unlock()
+	notify()
+	return tok
 }
 
 // ownerPerRPC sends ownerToken on every gRPC call, over the local

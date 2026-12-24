@@ -288,6 +288,10 @@ func (b *bigqueryIAM) sync(ctx context.Context, force bool) error {
 	}
 	sum := sha256.Sum256(append([]byte(addr+"\x00"), body...))
 	print := hex.EncodeToString(sum[:])
+	// The owner token the request presents is minted, when it must be,
+	// before b.mu is taken: a mint tells the OnIssue hooks, this sync among
+	// them, which would wait on b.mu for ever (#3413).
+	_ = ownerToken()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if !force && print == b.last && now.Sub(b.lastAt) < bigqueryIAMRefresh {

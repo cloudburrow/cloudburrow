@@ -256,6 +256,8 @@ func TestRouterFramesGoBetweenTheServers(t *testing.T) {
 // frame that leaves the stream open.
 func (r *rawH2) open(id uint32, body []byte, kv ...string) {
 	r.t.Helper()
+	// Every call carries a credential the instance issued (#3413).
+	kv = append(kv, "authorization", apiauthtest.Bearer())
 	r.writeBlock(id, false, kv...)
 	if err := r.fr.WriteData(id, false, body); err != nil {
 		r.t.Fatal(err)

@@ -176,6 +176,10 @@ func (f *firestoreMongoIAM) sync(ctx context.Context, force bool) error {
 	}
 	sum := sha256.Sum256(append([]byte(addr+"\x00"), body...))
 	print := hex.EncodeToString(sum[:])
+	// The owner token the request presents is minted, when it must be,
+	// before f.mu is taken: a mint tells the OnIssue hooks, this sync among
+	// them, which would wait on f.mu for ever (#3413).
+	_ = ownerToken()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if !force && print == f.last && now.Sub(f.lastAt) < firestoreIAMRefresh {

@@ -1174,6 +1174,19 @@ func runTerraform(args []string, stdout, stderr io.Writer) error {
 	env := append(os.Environ(), terraformRefusalEnv(cfg)...)
 	env = append(env, terraformMetadataEnv(cfg)...)
 	if h := bigtableHost(cfg); h != "" {
+		// The provider's Bigtable clients send no credential in emulator
+		// mode: subcommands that call an API reach the port through the
+		// run's credential front (terraformbigtable.go, #3413).
+		if !offlineSubcommands[subcommand(theirs)] {
+			front, stop, err := startTerraformBigtableFront(cfg, h, auth, func(format string, a ...any) {
+				fmt.Fprintf(stderr, format+"\n", a...)
+			})
+			if err != nil {
+				return err
+			}
+			defer stop()
+			h = front
+		}
 		env = append(env, "BIGTABLE_EMULATOR_HOST="+h)
 	}
 	// The opt-in intercept (#1578, terraform_intercept.go), for subcommands

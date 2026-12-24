@@ -226,7 +226,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	var protocols http.Protocols
 	protocols.SetHTTP1(true)
 	protocols.SetUnencryptedHTTP2(true)
-	hs := &http.Server{Handler: handlerWith(srv, names, issuer), ReadHeaderTimeout: 30 * time.Second, Protocols: &protocols}
+	hs := &http.Server{Handler: hostguard.WrapHost(handlerWith(srv, issuer), AllowedHosts(names)...), ReadHeaderTimeout: 30 * time.Second, Protocols: &protocols}
 	fmt.Fprintf(stdout, "Cloud Storage (builtin, in development) listening on http://%s\n", ln.Addr())
 	errc := make(chan error, 1)
 	go func() { errc <- hs.Serve(ln) }()
@@ -258,14 +258,14 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 // (frontready.Path, #3413), before the API-enablement gate (#1914) and
 // the system parameters (#1954).
 func Handler(srv *storage.Server, hosts []string) http.Handler {
-	return handlerWith(srv, hosts, nil)
+	return hostguard.WrapHost(handlerWith(srv, nil), AllowedHosts(hosts)...)
 }
 
-// handlerWith is Handler with issuer, a standalone server's own token
-// endpoint (--credentials, #3386), served ahead of the credential check:
-// a client asks it for the token it then presents.
-func handlerWith(srv *storage.Server, hosts []string, issuer http.Handler) http.Handler {
-	return hostguard.WrapHost(withCredentials(issuer, frontready.Wrap(apienable.Gate(nil, "storage.googleapis.com", systemParams(srv), srv.APIEnableOptions()))), AllowedHosts(hosts)...)
+// handlerWith is Handler's inner handler with issuer, a standalone
+// server's own token endpoint (--credentials, #3386), served ahead of the
+// credential check: a client asks it for the token it then presents.
+func handlerWith(srv *storage.Server, issuer http.Handler) http.Handler {
+	return withCredentials(issuer, frontready.Wrap(apienable.Gate(nil, "storage.googleapis.com", systemParams(srv), srv.APIEnableOptions())))
 }
 
 // AllowedHosts are the names the server answers to beyond those every

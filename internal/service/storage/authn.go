@@ -133,8 +133,12 @@ func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (*http.Req
 }
 
 // checkGRPC is the credential check of a gRPC call: the gRPC API serves no
-// anonymous caller (UNVERIFIED whether Google's serves allUsers objects
-// over gRPC; refusing is the fail-closed choice).
+// anonymous caller. Google does not say whether its gRPC API serves
+// allUsers objects (UNVERIFIED, re-read 2026-12-24:
+// https://docs.cloud.google.com/storage/docs/enable-grpc-api, whose client
+// setup always authenticates, and
+// https://docs.cloud.google.com/storage/docs/reference/rpc); refusing is the
+// fail-closed choice.
 func checkGRPC(r *http.Request) error {
 	return apiauth.Check(r.Context(), storageService, apiauth.GRPCMethod(r.URL.Path), r.Header.Values("Authorization"))
 }
@@ -236,8 +240,10 @@ func anonymousMembers(d iamcheck.Decision, b bucketRecord) []string {
 }
 
 // hmacHeaderSkew is how far an HMAC Authorization header's date may be
-// from now. UNVERIFIED: Google's HMAC docs do not state it; Amazon S3's
-// is 15 minutes, which interoperable clients expect.
+// from now: "For requests with signed headers, the signature is usable from
+// 15 minutes prior to the active datetime until 15 minutes after the
+// active datetime" (https://docs.cloud.google.com/storage/docs/authentication/signatures,
+// read 2026-12-24).
 const hmacHeaderSkew = 15 * time.Minute
 
 // verifyHMACHeader verifies an XML API request signed in its

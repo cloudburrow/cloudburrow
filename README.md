@@ -96,8 +96,8 @@ generated from the proto surface: 3,865 of 4,306 methods Verified across 85 API 
 ## Using gcloud with no Google login
 
 CloudBurrow never needs a Google account. `gcloud-setup` writes a gcloud configuration of its
-own, `cloudburrow-<name>`, with the instance's project, credentials disabled
-(`auth/disable_credentials`) and endpoint overrides for the services whose gcloud use is Verified,
+own, `cloudburrow-<name>`, with the instance's project, a credential of the instance's own (an
+`authorized_user` file refreshed only at the instance, #3413) and endpoint overrides for the services whose gcloud use is Verified,
 and selects it for the current shell only:
 
 ```sh
@@ -109,15 +109,17 @@ eval "$(cloudburrow gcloud-teardown)"   # back to your own configuration
 
 Your default configuration and `active_config` are never touched, teardown removes only a file
 carrying CloudBurrow's marker, and a same-named configuration you wrote yourself is refused, never
-overwritten. A command for a service with no local override would go to Google unauthenticated and
-be refused there. The overrides written, and which gcloud commands are Verified, are in
+overwritten. gcloud sends a credential of this instance's with every call, as every API here
+requires (#3413); a command for a service with no local override would take that token to Google,
+which refuses it. The overrides written, and which gcloud commands are Verified, are in
 [docs/credentials.md](docs/credentials.md#a-gcloud-configuration-of-its-own-gcloud-setup) and
 [docs/status.md](docs/status.md#languages-and-tools).
 
 The console has the same thing built in: **Activate terminal** in its toolbar opens a Cloud
 Shell-style drawer, with tabs, whose shell runs in a pod in the instance's own cluster, never on
 your machine. It uses Google's Cloud SDK image (pinned by digest) with `gcloud-setup`'s overrides
-at the in-cluster addresses, credentials disabled and no host credential or host path, scoped to
+at the in-cluster addresses, signed in through the pod's metadata server (#3413) and with no host
+credential or host path, scoped to
 the toolbar's project. Unlike Cloud Shell it has no Google sign-in, no home directory beyond the
 pod and a read-only kubectl ([compatibility.md](docs/compatibility.md#console)).
 `cloudburrow terraform` does the same for Terraform and OpenTofu.

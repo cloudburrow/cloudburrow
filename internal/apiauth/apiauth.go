@@ -264,8 +264,8 @@ func WriteGRPC(w http.ResponseWriter, err error) {
 }
 
 // WriteJSON answers a JSON request with err in envelope e, naming the
-// scheme Google asks for, as RFC 6750 asks of a 401 (UNVERIFIED, re-read
-// 2026-12-24: https://docs.cloud.google.com/apis/design/errors).
+// scheme Google asks for, as RFC 6750 asks of a 401 (UNVERIFIED,
+// re-read 2026-12-24: https://docs.cloud.google.com/apis/design/errors).
 func WriteJSON(w http.ResponseWriter, err error, e Envelope) {
 	w.Header().Set("WWW-Authenticate", `Bearer realm="https://accounts.google.com/"`)
 	if e == V1Envelope {

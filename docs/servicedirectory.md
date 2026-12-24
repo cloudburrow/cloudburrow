@@ -16,10 +16,10 @@ port of its own too (since round 4), and the Compute Engine port keeps answering
 | gRPC, v1 and v1beta1, on the Compute Engine port | `--port-compute` (default `9031`), beside the other networking APIs; its `google.cloud.location.Locations` for the `servicedirectory.googleapis.com` authority only (below) |
 | JSON, v1 and v1beta1, on the Compute Engine port | under `/servicedirectory/` (`/servicedirectory/v1/...`, `/servicedirectory/v1beta1/...`) |
 
-- Go, gRPC: `servicedirectory.NewRegistrationClient(ctx, option.WithEndpoint(os.Getenv("CLOUDBURROW_SERVICEDIRECTORY_ENDPOINT")), option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))`
+- Go, gRPC: `servicedirectory.NewRegistrationClient(ctx, option.WithEndpoint(os.Getenv("CLOUDBURROW_SERVICEDIRECTORY_ENDPOINT")), option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), withToken)`
   with `cloud.google.com/go/servicedirectory/apiv1`. `NewLookupClient` works the same way, and so
   do the `apiv1beta1` clients. Its Locations are Service Directory's whatever the authority.
-- Go, REST: `servicedirectory.NewRegistrationRESTClient(ctx, option.WithEndpoint("http://"+os.Getenv("CLOUDBURROW_SERVICEDIRECTORY_ENDPOINT")), option.WithoutAuthentication())`.
+- Go, REST: `servicedirectory.NewRegistrationRESTClient(ctx, option.WithEndpoint("http://"+os.Getenv("CLOUDBURROW_SERVICEDIRECTORY_ENDPOINT")))`, with application default credentials. Every call needs a credential the instance issued (#3413): `withToken` is the per-call credential [credentials.md](credentials.md#go-clients) builds, and the fixture after `cloudburrow env` is the REST client's.
 - On the Compute Engine port, Network Security serves gRPC Locations too, and the call's
   `:authority` picks the API, as Google's hosts do: add
   `option.WithGRPCDialOption(grpc.WithAuthority("servicedirectory.googleapis.com"))` there for
