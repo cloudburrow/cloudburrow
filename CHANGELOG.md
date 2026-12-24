@@ -58,6 +58,12 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   clients after `eval "$(cloudburrow env)"`, gcloud through `gcloud-setup`, `cloudburrow terraform`
   and the console keep working; a client built with no credentials must send the metadata server's
   token for these calls. See [credentials.md](docs/credentials.md#credential-material-needs-a-credential-3386).
+- Security: naming the instance's own account (`cloudburrow-local@…`, `-`) as the account a Cloud
+  Tasks task, Cloud Scheduler job, Workflows workflow, Eventarc trigger, Cloud Function, Cloud Run
+  service or Pub/Sub push subscription mints tokens for is now `PERMISSION_DENIED`
+  (`iam.serviceAccounts.actAs`) unless the caller presents the instance's own token, whatever
+  `--iam-enforcement` (#3386). Before, any tokenless caller could have the owner's ID token minted and
+  sent to an endpoint of its choosing. Other accounts are unchanged.
 - Security: Secret Manager no longer serves a secret's payload without authentication, and secrets
   are encrypted at rest in the cluster (#3385). `AccessSecretVersion` (gRPC, and `GET …:access`
   over JSON, global and regional) and Parameter Manager's `RenderParameterVersion` now require a

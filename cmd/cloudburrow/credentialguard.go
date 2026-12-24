@@ -332,6 +332,19 @@ func (b bearerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return base.RoundTrip(r)
 }
 
+// liveToken sends token's bearer credential on every gRPC call, minted
+// when the call is made.
+type liveToken func() string
+
+func (t liveToken) GetRequestMetadata(context.Context, ...string) (map[string]string, error) {
+	if tok := t(); tok != "" {
+		return map[string]string{"authorization": "Bearer " + tok}, nil
+	}
+	return nil, nil
+}
+
+func (liveToken) RequireTransportSecurity() bool { return false }
+
 // consoleHTTPClient is http.DefaultClient presenting token.
 func consoleHTTPClient(token func() string) *http.Client {
 	if token == nil {

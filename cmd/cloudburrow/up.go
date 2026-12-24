@@ -1514,6 +1514,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// Firestore's user credentials answer secrets only to one (#3386).
 	rmSrv.HandleJSON(func(r *http.Request) bool { return r.URL.Path == iamcheck.CredentialPath },
 		iamcheck.CredentialHandler(instanceBearer(creds)))
+	// The in-cluster Pub/Sub front asks here whether a caller may name an
+	// account for push subscriptions' OIDC tokens (#3386, ownerguard.go).
+	rmSrv.HandleJSON(func(r *http.Request) bool { return r.URL.Path == iamcheck.ActAsPath },
+		iamcheck.ActAsHandler(mayActAs(creds)))
 	// Pub/Sub's front asks for push subscriptions' OIDC tokens here
 	// (#2341), with the key `up` gave it.
 	rmSrv.HandleJSON(func(r *http.Request) bool { return r.URL.Path == pubsubfront.PushTokenPath },
@@ -2683,6 +2687,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// Credential material needs a credential this instance issued
 	// (#3386): installed after IAM enforcement and the enablement gate,
 	// so each guard is the outermost, before anything starts.
+	// Naming the instance's own account for a service to mint its tokens
+	// needs the owner's credential (#3386, ownerguard.go).
+	ownerActAsGuarded{tasks: tasksSvc, scheduler: schedulerSvc, workflows: workflowsSvc, run: runSvc}.use(creds)
 	credentialGuarded{apiKeys: apiKeysSrv, memorystore: memorystoreAdminSvc, workstations: workstationsSvc,
 		gke: gkeSvc, sqlAdmin: sqlAdminSrv}.use(instanceBearer(creds))
 	// Last: ready hooks run once everything above has started, and shutdown

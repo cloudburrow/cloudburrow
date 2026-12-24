@@ -99,7 +99,12 @@ func (p storageProvider) List(ctx context.Context, project string) (console.List
 }
 
 // pubsubProvider lists topics through the official client.
-type pubsubProvider struct{ endpoint string }
+type pubsubProvider struct {
+	endpoint string
+	// token is the instance's own access token, which attaching its own
+	// account to a push subscription needs (#3386); nil sends none.
+	token func() string
+}
 
 func (pubsubProvider) ID() string    { return "pubsub" }
 func (pubsubProvider) Title() string { return "Pub/Sub" }
@@ -1746,11 +1751,15 @@ func (pubsubProvider) CreateTitle() string  { return "Create topic" }
 func (pubsubProvider) CreateLayout() string { return console.CreateLayoutPage }
 
 func (p pubsubProvider) client(ctx context.Context, project string) (*pubsub.Client, error) {
-	return pubsub.NewClient(ctx, project,
+	opts := []option.ClientOption{
 		option.WithEndpoint(p.endpoint),
 		option.WithoutAuthentication(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
-	)
+	}
+	if p.token != nil {
+		opts = append(opts, option.WithGRPCDialOption(grpc.WithPerRPCCredentials(liveToken(p.token))))
+	}
+	return pubsub.NewClient(ctx, project, opts...)
 }
 
 func (p pubsubProvider) Create(ctx context.Context, project string, values map[string]string) (string, error) {

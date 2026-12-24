@@ -302,8 +302,8 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 		// Four screens of one product: topics, every subscription of the
 		// project whatever its topic (#595), its snapshots (#787) and its
 		// schemas (#788).
-		providers = append(providers, pubsubProvider{endpoint: pubsubAddr},
-			pubsubSubscriptionsProvider{endpoint: pubsubAddr},
+		providers = append(providers, pubsubProvider{endpoint: pubsubAddr, token: d.token},
+			pubsubSubscriptionsProvider{endpoint: pubsubAddr, token: d.token},
 			pubsubSnapshotsProvider{endpoint: pubsubAddr},
 			pubsubSchemasProvider{endpoint: pubsubAddr})
 	}

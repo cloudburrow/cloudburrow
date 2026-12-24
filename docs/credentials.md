@@ -332,6 +332,28 @@ encrypted; an HMAC key's secret is kept by the Storage server in the cluster; a 
 password is kept only as its SCRAM verifier; a workstation's tokens are kept in memory only. As with
 the ADC key, **a process running as the same macOS user can read them**.
 
+### Naming the instance's own account needs its credential
+
+Cloud Tasks (`oidcToken`/`oauthToken`), Cloud Scheduler (the same), Workflows (`serviceAccount`),
+Eventarc triggers, Cloud Functions (`serviceAccountEmail`), Cloud Run (`serviceAccount`) and Pub/Sub
+push subscriptions (`pushConfig.oidcToken.serviceAccountEmail`) mint a token for the account a
+configuration names and send it to the target it names. The instance's own account
+(`cloudburrow-local@…`) is the owner: its ID token is the owner at Cloud Run's invoke check. On
+Google, naming an account there needs `iam.serviceAccounts.actAs` on it, which a caller without
+credentials never holds. So, **whatever `--iam-enforcement`**, a create or update that names the
+instance's own account (its email, `projects/-/serviceAccounts/EMAIL`, or `-`) in any service
+account field is refused `PERMISSION_DENIED` (`Permission 'iam.serviceAccounts.actAs' denied on
+service account …`) unless the caller presents the instance's own token; a token minted for another
+account does not count. An owner-named token is then only ever minted for a configuration the owner
+made. Other accounts are unchanged (IAM enforcement checks `actAs` on them as before). The in-cluster
+Pub/Sub front asks the host (`/cloudburrow/v1/credentials:actAs` on Resource Manager) about every
+push account it attaches and attaches none when it cannot ask. The console sends the instance's
+token, so it can still pick the instance's account.
+
+Configurations made before this change, in kept state, are not rechecked: a task, job or subscription
+that already names the owner keeps minting its tokens. #3402 additionally decides "owner" at the
+invoke check by how a token was minted rather than by its email.
+
 ## Host Docker credentials are never used
 
 CloudBurrow never uses your Docker registry credentials (#3377). Every

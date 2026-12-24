@@ -44,6 +44,7 @@
           "test/compat/consoletasksattempts_test.go:23 TestConsoleTasksAttemptHistory",
           "test/compat/gcloudsecrets_test.go:53 TestGcloudTasks",
           "test/compat/iamenforcement1879_test.go:283 TestIAMEnforcementTasks",
+          "test/compat/owneractas3386_test.go:57 TestTaskOIDCAsTheOwnerNeedsTheOwner",
           "test/compat/tasks_test.go:146 TestTasksTaskLifecycle",
           "test/compat/tasksmetrics_test.go:30 TestTasksQueueMetricsInCloudMonitoring",
           "test/compat/tasktokens_test.go:115 TestTasksOIDCAndOAuthTokens"
@@ -12345,6 +12346,7 @@
           "test/compat/iamenforcementpubsubexports1998_test.go:213 TestIAMEnforcementPubSubExportServiceAccountActAs",
           "test/compat/iamenforcementpubsubpushsigner2341_test.go:39 TestIAMEnforcementPubSubPushSigner",
           "test/compat/orgpolicycustom1891_test.go:211 TestOrgPolicyCustomConstraintsPubSub",
+          "test/compat/owneractas3386_test.go:96 TestPushOIDCAsTheOwnerNeedsTheOwner",
           "test/compat/pubsub_test.go:90 TestPubSubPublishAndPull",
           "test/compat/pubsubexpiration_test.go:164 TestPubSubRefusesAnExpirationGoogleRefuses",
           "test/compat/pubsubexpiration_test.go:340 TestPubSubRESTSubscriptionExpiresWhenIdle",

@@ -89,3 +89,73 @@ func (c *Credentials) Accepts(ctx context.Context, bearer string) bool {
 	}
 	return a.Accepted
 }
+
+// ActAsPath is the host's check of whether a caller may name a service
+// account for a service to act as: a push subscription's, task's, job's or
+// trigger's OIDC token account (#3386). The instance's own account is its
+// owner, whose tokens count as the owner's, so only a caller presenting the
+// owner's credential may name it; any other account is left to IAM
+// enforcement, as before.
+const ActAsPath = "/cloudburrow/v1/credentials:actAs"
+
+type actAsQuestion struct {
+	Bearer  string `json:"bearer"`
+	Account string `json:"account"`
+}
+
+type actAsAnswer struct {
+	Allowed bool `json:"allowed"`
+}
+
+// ActAsHandler answers ActAsPath with mayActAs's verdict. A nil mayActAs
+// allows nothing.
+func ActAsHandler(mayActAs func(bearer, account string) bool) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST only", http.StatusMethodNotAllowed)
+			return
+		}
+		var q actAsQuestion
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&q); err != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		ok := mayActAs != nil && mayActAs(strings.TrimSpace(q.Bearer), strings.TrimSpace(q.Account))
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(actAsAnswer{Allowed: ok})
+	})
+}
+
+// MayActAs asks the host at Base whether bearer (possibly empty) may name
+// account. Anything that keeps the host from answering is a refusal.
+func (c *Credentials) MayActAs(ctx context.Context, bearer, account string) bool {
+	if c == nil || c.Base == "" {
+		return false
+	}
+	body, err := json.Marshal(actAsQuestion{Bearer: bearer, Account: account})
+	if err != nil {
+		return false
+	}
+	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(c.Base, "/")+ActAsPath, bytes.NewReader(body))
+	if err != nil {
+		return false
+	}
+	hr.Header.Set("Content-Type", "application/json")
+	hc := c.Client
+	if hc == nil {
+		hc = defaultClient
+	}
+	resp, err := hc.Do(hr)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	var a actAsAnswer
+	if json.NewDecoder(io.LimitReader(resp.Body, 4<<10)).Decode(&a) != nil {
+		return false
+	}
+	return a.Allowed
+}

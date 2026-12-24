@@ -54,3 +54,33 @@ func TestCredentialCheck(t *testing.T) {
 		t.Errorf("GET = %d; want 405", resp.StatusCode)
 	}
 }
+
+func TestActAsCheck(t *testing.T) {
+	h := httptest.NewServer(ActAsHandler(func(bearer, account string) bool {
+		return account != "owner@p.iam.gserviceaccount.com" || bearer == "owner-token"
+	}))
+	defer h.Close()
+	c := &Credentials{Base: h.URL}
+	ctx := context.Background()
+	for _, tc := range []struct {
+		bearer, account string
+		want            bool
+	}{
+		{"", "owner@p.iam.gserviceaccount.com", false},
+		{"other", "owner@p.iam.gserviceaccount.com", false},
+		{"owner-token", "owner@p.iam.gserviceaccount.com", true},
+		{"", "worker@p.iam.gserviceaccount.com", true},
+	} {
+		if got := c.MayActAs(ctx, tc.bearer, tc.account); got != tc.want {
+			t.Errorf("MayActAs(%q, %q) = %v; want %v", tc.bearer, tc.account, got, tc.want)
+		}
+	}
+	if (&Credentials{}).MayActAs(ctx, "owner-token", "worker@p.iam.gserviceaccount.com") {
+		t.Error("no host allowed an account")
+	}
+	closed := httptest.NewServer(ActAsHandler(nil))
+	defer closed.Close()
+	if (&Credentials{Base: closed.URL}).MayActAs(ctx, "owner-token", "worker@p.iam.gserviceaccount.com") {
+		t.Error("a nil check allowed an account")
+	}
+}

@@ -69,6 +69,10 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if *resourceManager != "" && *pushTokenKey != "" {
 		f.UsePushTokens(*resourceManager, *pushTokenKey)
 	}
+	if *resourceManager != "" {
+		// Attaching a push account is asked of the host (#3386).
+		f.UseOwnerCheck(&iamcheck.Credentials{Base: *resourceManager})
+	}
 	if *iamCheck != "" {
 		f.UseIAMCheck(&iamcheck.Client{Base: *iamCheck})
 	}
