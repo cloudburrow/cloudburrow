@@ -227,6 +227,9 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   dropped. Registry pulls are anonymous. A test/repo test fails on any new direct `docker` or
   `kind` exec. docs/credentials.md says CloudBurrow never uses host Docker credentials.
 
+- CI: the egress block's watch recognises a deleted node under Docker 29 again, whose `docker inspect`
+  writes `error: no such object` in lower case. A test that deleted a Kubernetes Engine node while the
+  watch was importing images into it failed its job (main run 51601402844, gke 26/39).
 - CI: the AlloyDB compat and browser tests' connector redirect keeps the instance's own address
   and moves only the port (#3379). With the connectors' listener moved, the official Go
   connector's dial of the instance's public IP at 5433 went to the listener's whole address; on

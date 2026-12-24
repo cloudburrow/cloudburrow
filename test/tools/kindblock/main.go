@@ -1235,10 +1235,11 @@ func (n *node_) importable(ctx context.Context) bool {
 }
 
 // noSuchContainer reports whether docker's error says the container does
-// not exist (any more).
+// not exist (any more). Docker 29's docker inspect writes it in lower case,
+// "error: no such object: NAME".
 func noSuchContainer(err error) bool {
-	e := err.Error()
-	return strings.Contains(e, "No such object") || strings.Contains(e, "No such container")
+	e := strings.ToLower(err.Error())
+	return strings.Contains(e, "no such object") || strings.Contains(e, "no such container")
 }
 
 // learn waits for the node's entrypoint and reads, from the node alone,
