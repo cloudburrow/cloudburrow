@@ -4,6 +4,7 @@ package compat
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -49,14 +50,19 @@ func buildBeamGo(t *testing.T, ctx context.Context) string {
 // runBeamGo runs testdata/dataflowgo's prog with args on network
 // (internal/beamrun's relay to the instance), with the SDK's Dataflow
 // runner's options for the instance: its Dataflow endpoint
-// (--dataflow_endpoint), Cloud Storage through STORAGE_EMULATOR_HOST, and
-// the instance's metadata server for the runner's default credentials
-// (GCE_METADATA_HOST, relayed on port 9006), as no other is reachable.
+// (--dataflow_endpoint), Cloud Storage through STORAGE_EMULATOR_HOST, the
+// instance's metadata server (GCE_METADATA_HOST, relayed on port 9006),
+// and, for the runner's default credentials, the ADC fixture with its
+// token_uri at the same relayed port: the submitter is a program on the
+// developer's machine, to which the metadata server mints no token
+// (#3388).
 func runBeamGo(t *testing.T, ctx context.Context, network, work, project, bucket, name string, args ...string) string {
 	t.Helper()
+	relayedADC(t, filepath.Join(work, "adc.json"), "http://relay.cloudburrow.localhost:9006/token")
 	run := []string{"run", "--rm", "--pull=never", "--network", network, "-v", work + ":/w:ro",
 		"-e", "STORAGE_EMULATOR_HOST=http://relay.cloudburrow.localhost:9000",
 		"-e", "GCE_METADATA_HOST=relay.cloudburrow.localhost:9006",
+		"-e", "GOOGLE_APPLICATION_CREDENTIALS=/w/adc.json",
 		"--entrypoint", "/w/prog", beamPythonImage(ctx, t),
 		"--runner=dataflow", "--project=" + project, "--region=us-central1",
 		"--staging_location=gs://" + bucket + "/staging", "--temp_location=gs://" + bucket + "/tmp",
@@ -67,6 +73,29 @@ func runBeamGo(t *testing.T, ctx context.Context, network, work, project, bucket
 		t.Fatalf("dataflowgo %s: %v\n%s", strings.Join(args, " "), err, out)
 	}
 	return string(out)
+}
+
+// relayedADC writes the ADC fixture to path with tokenURI as its token
+// endpoint, the instance's own as a container reaches it.
+func relayedADC(t *testing.T, path, tokenURI string) {
+	t.Helper()
+	b, err := os.ReadFile(credentialsFixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f map[string]any
+	if err := json.Unmarshal(b, &f); err != nil {
+		t.Fatalf("the ADC fixture: %v", err)
+	}
+	f["token_uri"] = tokenURI
+	out, err := json.Marshal(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Readable by the container's user; the directory is the test's own.
+	if err := os.WriteFile(path, out, 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // goJobID is the job ID the Go SDK's Dataflow runner printed.

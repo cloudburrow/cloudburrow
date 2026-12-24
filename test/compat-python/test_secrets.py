@@ -2,14 +2,19 @@
 over an explicit plaintext channel to CLOUDBURROW_SECRETMANAGER_ENDPOINT.
 
 A payload is served only to a credential the instance issued (#3385): the
-access calls send the token the instance's metadata server (GCE_METADATA_HOST)
-mints, as a workload on Google sends its own."""
+access calls send the token application default credentials (the fixture
+`cloudburrow env` names) are exchanged for at the instance's token endpoint,
+as a client on a developer's machine sends one. The metadata server mints no
+token to a caller on this machine (#3388)."""
 
-import json
 import os
-import urllib.request
+
+import google.auth
+import google.auth.transport.requests
 
 import grpc
+import pytest
+from google.api_core import exceptions
 from google.cloud import secretmanager
 from google.cloud.secretmanager_v1.services.secret_manager_service.transports import SecretManagerServiceGrpcTransport
 
@@ -22,11 +27,9 @@ def secrets_client():
 
 
 def instance_token():
-    req = urllib.request.Request(
-        f"http://{os.environ['GCE_METADATA_HOST']}/computeMetadata/v1/instance/service-accounts/default/token",
-        headers={"Metadata-Flavor": "Google"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return json.load(resp)["access_token"]
+    creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+    creds.refresh(google.auth.transport.requests.Request())
+    return creds.token
 
 
 def test_secret_version_add_and_access(project, suffix):
@@ -37,11 +40,13 @@ def test_secret_version_add_and_access(project, suffix):
         client.add_secret_version(parent=secret.name, payload={"data": b"first"})
         client.add_secret_version(parent=secret.name, payload={"data": b"second"})
         auth = [("authorization", f"Bearer {instance_token()}")]
-        try:
+        # The GAPIC client raises google.api_core's exception for the
+        # status, not the grpc.RpcError it wraps: Google's 401
+        # UNAUTHENTICATED with ErrorInfo CREDENTIALS_MISSING.
+        with pytest.raises(exceptions.Unauthenticated) as refused:
             client.access_secret_version(name=f"{secret.name}/versions/latest")
-            raise AssertionError("a payload was served without credentials")
-        except grpc.RpcError as e:
-            assert e.code() == grpc.StatusCode.UNAUTHENTICATED, e
+        assert refused.value.grpc_status_code == grpc.StatusCode.UNAUTHENTICATED, refused.value
+        assert refused.value.reason == "CREDENTIALS_MISSING", refused.value
         latest = client.access_secret_version(name=f"{secret.name}/versions/latest", metadata=auth)
         assert latest.payload.data == b"second"
         first = client.access_secret_version(name=f"{secret.name}/versions/1", metadata=auth)

@@ -12,13 +12,13 @@ package upgrade
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"fmt"
-	"net/http"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
 
+	"golang.org/x/oauth2/google"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -87,26 +87,24 @@ func (b bearer) GetRequestMetadata(context.Context, ...string) (map[string]strin
 
 func (bearer) RequireTransportSecurity() bool { return false }
 
-// metadataToken is an access token the instance's metadata server mints
-// for its own account, as a workload's client library gets one.
+// metadataToken is an access token the instance mints for its own
+// account, for the ADC fixture `cloudburrow env` names (its signed
+// assertion, at the fixture's token_uri, the instance's token endpoint), as
+// a client on a developer's machine gets one: the metadata server mints no
+// token to a caller on this machine (#3388).
 func (e env) metadataToken(t *testing.T) string {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodGet, "http://"+e.need(t, "GCE_METADATA_HOST")+
-		"/computeMetadata/v1/instance/service-accounts/default/token", nil)
+	b, err := os.ReadFile(e.need(t, "GOOGLE_APPLICATION_CREDENTIALS"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Metadata-Flavor", "Google")
-	resp, err := http.DefaultClient.Do(req)
+	cfg, err := google.JWTConfigFromJSON(b, "https://www.googleapis.com/auth/cloud-platform")
 	if err != nil {
-		t.Fatalf("metadata token: %v", err)
+		t.Fatalf("the ADC fixture: %v", err)
 	}
-	defer resp.Body.Close()
-	var tok struct {
-		AccessToken string `json:"access_token"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&tok); err != nil || tok.AccessToken == "" {
-		t.Fatalf("metadata token: %v (status %d)", err, resp.StatusCode)
+	tok, err := cfg.TokenSource(context.Background()).Token()
+	if err != nil || tok.AccessToken == "" {
+		t.Fatalf("the instance's token for the ADC fixture: %v", err)
 	}
 	return tok.AccessToken
 }

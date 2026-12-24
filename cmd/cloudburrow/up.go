@@ -401,6 +401,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		return "", false
 	})
+	// A pod, through its node's relay, is told its own account (#3388).
+	metaSrv.WithPods(newMetadataPods(cfg, metaSrv.LabelAccount).resolve)
 	if runSvc != nil { // nil without Cloud Run
 		// Each Cloud Run workload is told its own service account (#1388).
 		accountResolvers = append(accountResolvers, runSvc.metadataAccount)
@@ -1342,7 +1344,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// The metadata server where a GKE pod finds it, at
 	// metadata.google.internal and 169.254.169.254 (#2641), before any
 	// pod runs.
-	coord.Register(newClusterMetadata(cfg, stdout, metaSrv.Addr))
+	relayToken := func(cluster string) (string, error) { return metadataRelayTokenFile(cfg, creds, cluster) }
+	coord.Register(newClusterMetadata(cfg, stdout, metaSrv.Addr, relayToken))
 	// Knative's install, the longest step of a cold start, begins as soon
 	// as the cluster (and, offline, its images) is there, and runs while
 	// the images load, the backends roll out and their tunnels bind; the
@@ -2506,7 +2509,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		coord.Register(hostComp)
 		if gkeSvc != nil {
 			// Kubernetes Engine clusters' pods reach the relay too (#2689).
-			coord.RegisterWorker(&gkeGoogleAPIs{gke: gkeSvc, host: hostComp, relay: googleAPIs, out: stdout})
+			coord.RegisterWorker(&gkeGoogleAPIs{gke: gkeSvc, host: hostComp, relay: googleAPIs, out: stdout, relayToken: relayToken})
 		}
 		if managedKafkaSvc != nil {
 			managedKafkaSvc.host = func() *clusterHost { return hostComp }

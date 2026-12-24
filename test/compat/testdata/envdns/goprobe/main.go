@@ -3,9 +3,10 @@
 // `cloudburrow env`. Application Default Credentials through
 // golang.org/x/oauth2/google and cloud.google.com/go/auth (the fixture
 // GOOGLE_APPLICATION_CREDENTIALS names, refreshed at its token_uri), and the
-// metadata server through cloud.google.com/go/compute/metadata. It prints
-// "OK go <step>" or "FAIL go <step>: <error>", and runs only inside the
-// no-egress container.
+// metadata server through cloud.google.com/go/compute/metadata: its values
+// are served, and a token request reaches it and is refused, since it mints
+// no token to a process on this machine (#3388). It prints "OK go <step>"
+// or "FAIL go <step>: <error>", and runs only inside the no-egress container.
 package main
 
 import (
@@ -13,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"cloud.google.com/go/auth/credentials"
@@ -21,6 +23,10 @@ import (
 )
 
 const scope = "https://www.googleapis.com/auth/cloud-platform"
+
+// refusal is in the instance metadata server's answer to a token request
+// from a process on this machine (#3388): proof the request reached it.
+const refusal = "mints tokens only for"
 
 func main() {
 	// Never fall back to Google's defaults.
@@ -57,8 +63,19 @@ func main() {
 		if _, err := metadata.ProjectIDWithContext(ctx); err != nil {
 			return err
 		}
+		if email, err := metadata.EmailWithContext(ctx, "default"); err != nil {
+			return err
+		} else if email == "" {
+			return errors.New("no account from the metadata server")
+		}
 		_, err := google.ComputeTokenSource("").Token()
-		return err
+		if err == nil {
+			return errors.New("the metadata server minted a token to a process on this machine")
+		}
+		if !strings.Contains(err.Error(), "403") || !strings.Contains(err.Error(), refusal) {
+			return fmt.Errorf("the token request was not the instance's refusal: %w", err)
+		}
+		return nil
 	})
 }
 
