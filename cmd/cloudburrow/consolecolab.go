@@ -53,11 +53,12 @@ import (
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/cloudburrow/cloudburrow/internal/console"
+	"github.com/cloudburrow/cloudburrow/internal/service/vertexai"
 )
 
 const (
 	colabRegionKey = "region"
-	colabUser      = "developer@cloudburrow.local"
+	colabUser      = vertexai.LocalUser
 	colabBudget    = 35 * time.Minute
 )
 

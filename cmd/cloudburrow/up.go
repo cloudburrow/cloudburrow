@@ -1996,7 +1996,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// A Colab runtime with end-user credentials presents its end
 		// user's (#3413), minted as a run identity's is.
 		MintFor: func(account string) (string, error) {
-			return mintRunToken(creds, func() *resourcemanager.Registry { return projectRegistry }, account)
+			return endUserToken(creds, func() *resourcemanager.Registry { return projectRegistry }, account)
 		},
 		Logf: func(format string, args ...any) { fmt.Fprintf(stdout, "cloudburrow: "+format+"\n", args...) },
 		BigQuery: func() string {

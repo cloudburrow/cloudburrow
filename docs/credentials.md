@@ -201,17 +201,25 @@ token, even for an instance whose service account has that email (`403`).
 use "the credentials of whoever runs the notebook" unless the template disables end-user
 credentials ([runtimes](https://docs.cloud.google.com/colab/docs/runtimes), read 2026-12-24). The
 runtime gets a metadata server of its own, built and guarded as a Workbench instance's above,
-which names and mints its runtime user (`runtime_user`) alone. It does so only when the caller that
-assigned or last started the runtime is that user or the instance owner. With end-user credentials
-disabled (`eucConfig.eucDisabled`) the runtime has no metadata server, and its code authenticates
-itself, as on Google. It never mints the instance's own account's token. BigQuery Studio's notebooks
-run as the console's user (`developer@cloudburrow.local`), as a runtime the console assigns does.
-An execution's runtime is given its run identity's token alone (`CB_ACCESS_TOKEN`, #2173): its
-service account, or its execution user (the creator, or the user it names when the owner creates
-it). A Dataform notebook action runs as its invocation's service account, else the project's
-Dataform service agent (`service-NUMBER@gcp-sa-dataform.iam.gserviceaccount.com`), as Google's
-does ([access control](https://docs.cloud.google.com/dataform/docs/access-control), read
-2026-12-24). No notebook's code is given the instance owner's credentials.
+which names and mints its runtime user (`runtime_user`) alone, and only when the owner's own
+credential assigned or last started it, or, with IAM enforcement on, the runtime user itself did.
+Another caller (a service account, a pod's workload token, any token with enforcement off) gets a
+runtime whose code has no credentials. With end-user credentials disabled (`eucConfig.eucDisabled`)
+the runtime has no metadata server either, and its code authenticates itself, as on Google. The
+instance's local user, `developer@cloudburrow.local`, is the owner, as a project's console user is
+its owner: a runtime that runs as it, assigned and started by the owner's own credential, has the
+owner's token. One that runs a post-startup script has it only if the owner made or last changed
+the template. BigQuery Studio's notebooks are the console session's and run as the local user.
+Their code is sent only from the console's page. A Colab runtime's JupyterLab
+(`*.notebooks.localhost`) is opened only from the console session, never with a bearer token. The
+metadata server never mints the owner's account by its email. An execution is given its run
+identity's token alone (`CB_ACCESS_TOKEN`, #2173): its service account, or its execution user (the
+creator, or the user it names when the owner creates it), never the owner's. A Dataform notebook
+action runs as its invocation's service account, else the project's Dataform service agent
+(`service-NUMBER@gcp-sa-dataform.iam.gserviceaccount.com`), as Google's does ("the custom service
+account, or the Dataform service agent if no custom service account is set",
+[access control](https://docs.cloud.google.com/dataform/docs/access-control), read 2026-12-24).
+That identity needs BigQuery roles on the project, as there.
 
 **The metadata key.** `metadata-key` in the state directory (32 random bytes, hex, `0600`, made at
 the first `up`) keys the node tokens and the account host labels below. It sits beside the ADC

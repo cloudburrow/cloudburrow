@@ -61,10 +61,11 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   repositories, signed URLs, unauthenticated Cloud Run and Functions invoke, Firebase client SDK
   calls under Security Rules, the CA certificates and CRLs Certificate Authority Service publishes,
   and health, readiness, token and certificate endpoints. The console, controllers and fronts
-  present the instance's own credentials. Notebook code never does: a Colab Enterprise runtime and
-  a BigQuery Studio notebook run with their end user's credentials (none when the template disables
-  them), an execution as its service account or execution user, and a Dataform notebook action as
-  its service account or the Dataform service agent. ADR-0004 is amended.
+  present the instance's own credentials. Notebook code has its own identity's: a Colab Enterprise
+  runtime and a BigQuery Studio notebook have their end user's credentials (none when the template
+  disables them, or when anyone but the owner or that user started the runtime), an execution its
+  service account's or execution user's, and a Dataform notebook action its service account's or
+  the Dataform service agent's (which needs BigQuery roles, as on Google). ADR-0004 is amended.
   **For existing setups:**
   - Terraform: `cloudburrow terraform` and `cloudburrow env --format terraform` no longer send the
     literal `owner`, which every API now answers with 401. The provider signs in with the

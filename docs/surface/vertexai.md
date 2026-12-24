@@ -203,20 +203,20 @@ Each answers `501 Not Implemented` (REST) or `UNIMPLEMENTED` (gRPC), with a mess
 | `google.cloud.aiplatform.v1.ModelService/MergeVersionAliases` | call | TestModelRegistryDeploysACustomContainer |
 | `google.cloud.aiplatform.v1.ModelService/UpdateModel` | call | TestModelRegistryDeploysACustomContainer |
 | `google.cloud.aiplatform.v1.ModelService/UploadModel` | call | TestModelRegistryDeploysACustomContainer, TestModelRegistryExportsTheImageToArtifactRegistry, TestPythonGCPCBatchPredictionLabels, TestPythonGCPCModelsAndEndpoints |
-| `google.cloud.aiplatform.v1.NotebookService/AssignNotebookRuntime` | call | TestColabEnterpriseRuntimeJupyterServer, TestColabEnterpriseRuntimes |
+| `google.cloud.aiplatform.v1.NotebookService/AssignNotebookRuntime` | call | TestColabEnterpriseRuntimes |
 | `google.cloud.aiplatform.v1.NotebookService/CreateNotebookExecutionJob` | call | TestColabEnterpriseNotebookExecutions |
 | `google.cloud.aiplatform.v1.NotebookService/CreateNotebookRuntimeTemplate` | call | TestColabEnterpriseRuntimeTemplates |
 | `google.cloud.aiplatform.v1.NotebookService/DeleteNotebookExecutionJob` | call | TestColabEnterpriseNotebookExecutions |
 | `google.cloud.aiplatform.v1.NotebookService/DeleteNotebookRuntime` | call | TestColabEnterpriseRuntimes |
 | `google.cloud.aiplatform.v1.NotebookService/DeleteNotebookRuntimeTemplate` | call | TestColabEnterpriseRuntimeTemplates |
 | `google.cloud.aiplatform.v1.NotebookService/GetNotebookExecutionJob` | call | TestColabEnterpriseNotebookExecutions, TestTerraformColabEnterprise |
-| `google.cloud.aiplatform.v1.NotebookService/GetNotebookRuntime` | call | TestColabEnterpriseRuntimeJupyterServer, TestColabEnterpriseRuntimes, TestTerraformColabEnterprise |
+| `google.cloud.aiplatform.v1.NotebookService/GetNotebookRuntime` | call | TestColabEnterpriseRuntimes, TestTerraformColabEnterprise |
 | `google.cloud.aiplatform.v1.NotebookService/GetNotebookRuntimeTemplate` | call | TestColabEnterpriseRuntimeTemplates, TestTerraformColabEnterprise |
 | `google.cloud.aiplatform.v1.NotebookService/ListNotebookExecutionJobs` | call | TestColabEnterpriseNotebookExecutions |
 | `google.cloud.aiplatform.v1.NotebookService/ListNotebookRuntimeTemplates` | call | TestColabEnterpriseRuntimeTemplates |
 | `google.cloud.aiplatform.v1.NotebookService/ListNotebookRuntimes` | call | TestColabEnterpriseRuntimes |
 | `google.cloud.aiplatform.v1.NotebookService/StartNotebookRuntime` | call | TestColabEnterpriseRuntimes |
-| `google.cloud.aiplatform.v1.NotebookService/StopNotebookRuntime` | call | TestColabEnterpriseRuntimeJupyterServer, TestColabEnterpriseRuntimes, TestIAMEnforcementVertexAIRunIdentity |
+| `google.cloud.aiplatform.v1.NotebookService/StopNotebookRuntime` | call | TestColabEnterpriseRuntimes, TestIAMEnforcementVertexAIRunIdentity |
 | `google.cloud.aiplatform.v1.NotebookService/UpdateNotebookRuntimeTemplate` | call | TestColabEnterpriseRuntimeTemplates |
 | `google.cloud.aiplatform.v1.NotebookService/UpgradeNotebookRuntime` | call | TestColabEnterpriseRuntimes |
 | `google.cloud.aiplatform.v1.PipelineService/BatchCancelPipelineJobs` | sdk | TestVertexAIPipelineJobs |

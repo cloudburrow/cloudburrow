@@ -104,6 +104,9 @@ func TestDataformNotebooksTestsAndDataPreparations(t *testing.T) {
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("docker is required: Dataform core and the notebook runtime run in containers")
 	}
+	// The notebook actions run as the Dataform service agent, this
+	// repository having no service account (#3413).
+	grantBigQueryUser(t, h, project, dataformAgentMember(project), "roles/bigquery.dataEditor")
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	t.Cleanup(cancel)
 	c, rest := clients["grpc"], clients["rest"]

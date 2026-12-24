@@ -41,7 +41,25 @@ func runIdentity(e *iameval.Enforcer, svc *iameval.Service, creds *metadata.Cred
 		MintID: func(account string, claims map[string]any) (string, error) {
 			return mintRunIDToken(creds, reg, account, claims)
 		},
+		Owner: func(ctx context.Context) bool {
+			tok := iameval.IncomingBearer(ctx)
+			return tok != "" && ownerBearer(creds)(tok)
+		},
 	}
+}
+
+// endUserToken is the token a notebook runtime with end-user credentials
+// gives its code (nbruntime.Manager.MintFor, #3413): the instance's local
+// user's is the owner's, as the console's user is a project's owner on
+// Google; any other user's or service account's is minted as a run
+// identity's. Vertex AI gives a runtime the local user only when the
+// owner's own credential assigned or started it (eucAllowed), and
+// BigQuery Studio's notebooks are the console session's.
+func endUserToken(creds *metadata.Credentials, reg func() *resourcemanager.Registry, account string) (string, error) {
+	if strings.EqualFold(strings.TrimPrefix(account, "user:"), vertexai.LocalUser) {
+		return ownerToken(), nil
+	}
+	return mintRunToken(creds, reg, account)
 }
 
 // mintRunIDToken is an identity token for account, which must be as
