@@ -34,6 +34,8 @@ func openConsoleTerminal(t *testing.T, addr, project string) *consoleTerminal {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The terminal is the console's: it needs the browser session (#3392).
+	cfg.Header.Set("Cookie", consoleSessionCookie(t).String())
 	ws, err := websocket.DialConfig(cfg)
 	if err != nil {
 		t.Fatalf("open the console terminal: %v", err)
