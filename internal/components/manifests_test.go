@@ -208,11 +208,11 @@ func TestBigQueryManifestPutsTheFrontOnTheServicePort(t *testing.T) {
 		"  selector:\n    app: bigquery\n",
 		"- name: api\n      port: 9050\n      targetPort: 9050\n",
 		"- name: storage-read\n      port: 9060\n      targetPort: 9060\n",
-		// gs:// loads read the instance's Cloud Storage (#919).
-		"- name: STORAGE_EMULATOR_HOST\n              value: \"http://storage.",
-		".svc.cluster.local:4443\"\n",
+		// gs:// loads read the instance's Cloud Storage (#919), through
+		// the front's proxy, which adds the pod's credential (#3413).
+		"- name: STORAGE_EMULATOR_HOST\n              value: \"http://127.0.0.1:9052\"\n",
 		// and so does the front, for a CSV load's gs:// URIs (#944).
-		`.svc.cluster.local:4443"]`,
+		`.svc.cluster.local:4443", "--storage-proxy-listen", "127.0.0.1:9052"`,
 	} {
 		if !strings.Contains(m, want) {
 			t.Errorf("manifest lacks %q:\n%s", want, m)

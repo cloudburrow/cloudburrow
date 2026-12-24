@@ -398,11 +398,15 @@ func (c *LifecycleComponent) Backends() []Backend {
 					// storage.googleapis.com (measured). With Cloud
 					// Storage not enabled, the name does not resolve
 					// and the job fails, still offline.
-					b.Env = map[string]string{"STORAGE_EMULATOR_HOST": "http://" + InClusterBuiltinStorageHost(c.installer.Namespace)}
+					// Its client sends no credential there, so it dials
+					// the front's proxy on the pod's loopback, which adds
+					// the pod's (#3413).
+					b.Env = map[string]string{"STORAGE_EMULATOR_HOST": fmt.Sprintf("http://127.0.0.1:%d", BigQueryStorageProxyPort)}
 					// The front reads a CSV load's objects itself, from
 					// the same Cloud Storage (#944), and looks an extract's
 					// bucket up there (#939): the emulator creates a missing one.
-					b.Front.Args = append(append([]string{}, b.Front.Args...), "--storage", "http://"+InClusterBuiltinStorageHost(c.installer.Namespace))
+					b.Front.Args = append(append([]string{}, b.Front.Args...), "--storage", "http://"+InClusterBuiltinStorageHost(c.installer.Namespace),
+						"--storage-proxy-listen", fmt.Sprintf("127.0.0.1:%d", BigQueryStorageProxyPort))
 					// EXTERNAL_OBJECT_TRANSFORM's signed URLs name the
 					// address clients reach Cloud Storage at (#1786).
 					if c.storagePublic != "" && c.enabled(config.ServiceStorage) {

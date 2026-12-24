@@ -314,6 +314,10 @@ func (p *emulatorPublisher) Publish(ctx context.Context, topic string, data []by
 	pb := p.client.Publisher(topic)
 	defer pb.Stop()
 	_, err := pb.Publish(pubCtx, &pubsub.Message{Data: data, Attributes: attrs}).Get(pubCtx)
+	if err != nil {
+		// The outbox retries it; the cause would otherwise go unseen.
+		fmt.Fprintf(os.Stderr, "storage-server: publishing a notification to %s: %v\n", topic, err)
+	}
 	return err
 }
 

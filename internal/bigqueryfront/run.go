@@ -45,6 +45,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	stateDir := fs.String("state-dir", "", "directory the front keeps what it must not lose to a restart of its own in, restored "+
 		"when it starts: the Storage Write API's streams and the rows they hold (#1115), and the functions it knows of; "+
 		"empty: kept in memory only")
+	storageProxy := fs.String("storage-proxy-listen", "", "loopback address the front proxies --storage on for the emulator's own gs:// reads, adding the pod's credential (#3413); empty: not served")
 	storage := fs.String("storage", "", "the instance's Cloud Storage (http://host:port), which a load's gs:// URIs are read from and an extract job's bucket is looked up in")
 	storagePublic := fs.String("storage-public", "", "the address clients reach that Cloud Storage at (http://host:port), which "+
 		"EXTERNAL_OBJECT_TRANSFORM's signed URLs name (#1786); empty: SIGNED_URL is 501")
@@ -151,8 +152,15 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		ErrorLog:          log.New(stderr, "bigquery-front: ", log.LstdFlags|log.LUTC),
 	}
 	logger.Printf("bigquery front: serving %s for the emulator at %s", l.Addr(), *upstream)
-	done := make(chan error, 2)
+	done := make(chan error, 3)
 	go func() { done <- srv.Serve(l) }()
+	if *storageProxy != "" && *storage != "" {
+		stop, err := serveStorageProxy(*storageProxy, *storage, logger.Printf)
+		if err != nil {
+			return err
+		}
+		defer stop()
+	}
 	readCtx, stopRead := context.WithCancel(ctx)
 	defer stopRead()
 	if readL != nil {
