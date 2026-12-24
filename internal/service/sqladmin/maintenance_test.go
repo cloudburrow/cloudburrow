@@ -11,11 +11,13 @@ import (
 
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 func scheduleMaint(t *testing.T, url, project, name, body string) map[string]any {
 	t.Helper()
-	res, err := http.Post(url+MaintenanceControlPrefix+project+"/instances/"+name+":scheduleMaintenance", "application/json", bytes.NewBufferString(body))
+	res, err := apiauthtest.Client().Post(url+MaintenanceControlPrefix+project+"/instances/"+name+":scheduleMaintenance", "application/json", bytes.NewBufferString(body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +41,7 @@ func TestRescheduleMaintenance(t *testing.T) {
 	srv := NewServer("", newFake())
 	srv.EnableInstanceWrites(prov, "")
 	ts := serve(t, srv)
-	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
+	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +169,7 @@ func TestMaintenanceSkipped(t *testing.T) {
 	srv := NewServer("", newFake())
 	srv.EnableInstanceWrites(prov, "")
 	ts := serve(t, srv)
-	svc, _ := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
+	svc, _ := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), apiauthtest.REST())
 	today := time.Now().UTC()
 	op, err := svc.Instances.Insert("proj", &sqladmin.DatabaseInstance{Name: "pgd", DatabaseVersion: "POSTGRES_17",
 		Settings: &sqladmin.Settings{Tier: "db-custom-1-3840", DenyMaintenancePeriods: []*sqladmin.DenyMaintenancePeriod{{

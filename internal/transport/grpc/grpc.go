@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/apienable"
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/grpchttp"
@@ -57,6 +58,12 @@ type Server struct {
 	// as IAM enforcement's, and the JSON requests before their routing.
 	gate        apienable.Decider
 	gateService string
+	// authService names the API in a refusal's ErrorInfo; openJSON and
+	// openMethod are the requests Google serves without a credential
+	// (#3413). Every other call needs one (internal/apiauth).
+	authService string
+	openJSON    func(*http.Request) bool
+	openMethod  func(fullMethod string) bool
 	srv         *grpc.Server
 	ln          net.Listener
 	// held is a listener already bound to addr (UseListener), which Start
@@ -99,6 +106,13 @@ func (s *Server) Register(fn func(*grpc.Server)) error {
 			unary = append(unary, UnaryObserver(s.observe))
 			stream = append(stream, StreamObserver(s.observe))
 		}
+		// Every call needs a credential the instance issued (#3413),
+		// before anything else looks at it; the observer records the
+		// refusal.
+		// A refusal names the method's own API (apiauth.ServiceOf), as a
+		// port serves several, unless Authenticate named one.
+		unary = append(unary, apiauth.UnaryInterceptor(s.authService, s.openMethod))
+		stream = append(stream, apiauth.StreamInterceptor(s.authService, s.openMethod))
 		unary = append(unary, s.interpose...)
 		stream = append(stream, s.streamInterpose...)
 		if s.gate != nil {
@@ -160,6 +174,16 @@ func (s *Server) Gate(d apienable.Decider, service string) {
 	s.gate, s.gateService = d, service
 }
 
+// Authenticate names the API a refusal's ErrorInfo names, and the JSON
+// requests and gRPC methods Google serves without a credential; every
+// other call needs one the instance issued (#3413). Like Observe it must
+// be called before Register. Without it every call needs a credential.
+func (s *Server) Authenticate(service string, openJSON func(*http.Request) bool, openMethod func(fullMethod string) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.authService, s.openJSON, s.openMethod = service, openJSON, openMethod
+}
+
 // ServeHTTP adds a JSON API on the gRPC port (#366). It must be called
 // before Start.
 func (s *Server) ServeHTTP(h http.Handler) {
@@ -210,6 +234,10 @@ func (s *Server) Start(ctx context.Context) error {
 		return errors.New("no services registered")
 	}
 	srv, jsonAPI, ln := s.srv, s.http, s.held
+	authService, openJSON := s.authService, s.openJSON
+	if authService == "" {
+		authService = s.gateService
+	}
 	s.held = nil
 	if jsonAPI != nil && s.gate != nil {
 		jsonAPI = apienable.Gate(s.gate, s.gateService, jsonAPI)
@@ -237,7 +265,12 @@ func (s *Server) Start(ctx context.Context) error {
 		// insecure credentials speaks.
 		// The system parameters (#1954) of a hand-written JSON route; a
 		// transcoded one applies them itself, and gRPC passes by.
-		httpSrv = &http.Server{Handler: h2c.NewHandler(hostguard.Wrap(sysparams.Wrap(both, sysparams.Options{})), &http2.Server{}), ReadHeaderTimeout: 10 * time.Second}
+		// A JSON request needs a credential as a gRPC call does (#3413);
+		// gRPC is checked by its interceptors.
+		checked := apiauth.Wrap(sysparams.Wrap(both, sysparams.Options{}), apiauth.Options{Service: authService, Open: func(r *http.Request) bool {
+			return r.ProtoMajor == 2 && apiauth.IsGRPC(r) || openJSON != nil && openJSON(r)
+		}})
+		httpSrv = &http.Server{Handler: h2c.NewHandler(hostguard.Wrap(checked), &http2.Server{}), ReadHeaderTimeout: 10 * time.Second}
 	}
 
 	s.mu.Lock()

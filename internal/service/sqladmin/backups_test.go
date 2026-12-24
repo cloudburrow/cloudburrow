@@ -13,6 +13,8 @@ import (
 
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // fakeDumper keeps each instance's "data" as a string, dumped to a file.
@@ -53,7 +55,7 @@ func TestBackupsRestoreAndClone(t *testing.T) {
 		t.Fatal(err)
 	}
 	ts := serve(t, srv)
-	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
+	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +184,7 @@ func TestCloneOfASwitchedOverInstanceHasItsOwnServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	ts := serve(t, srv)
-	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
+	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

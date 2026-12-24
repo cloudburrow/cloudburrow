@@ -273,7 +273,7 @@ func (s *Server) handleExplain(w http.ResponseWriter, r *http.Request) {
 	}
 	upstream.Header.Set("Content-Type", "application/json")
 	started := time.Now()
-	resp, err := p.client().Do(upstream)
+	resp, err := p.aiClient().Do(upstream)
 	if err != nil {
 		code, msg := http.StatusBadGateway, "the local AI endpoint did not answer: "+err.Error()
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {

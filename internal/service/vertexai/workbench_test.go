@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -15,6 +14,8 @@ import (
 	"google.golang.org/api/option"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // outputsHost is a fakeHost that serves JupyterLab (JupyterHost).
@@ -193,7 +194,7 @@ func TestWorkbenchInstances(t *testing.T) {
 	}
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
-	resp, err := http.Get(srv.URL + "/v2/" + parent + "/instances")
+	resp, err := apiauthtest.Client().Get(srv.URL + "/v2/" + parent + "/instances")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +203,7 @@ func TestWorkbenchInstances(t *testing.T) {
 	if resp.StatusCode != 200 || !strings.Contains(string(b), `"my-instance"`) && !strings.Contains(string(b), "instances/my-instance") {
 		t.Errorf("REST list = %d %s", resp.StatusCode, b)
 	}
-	resp, err = http.Post(srv.URL+"/v2/"+name+":stop", "application/json", strings.NewReader("{}"))
+	resp, err = apiauthtest.Client().Post(srv.URL+"/v2/"+name+":stop", "application/json", strings.NewReader("{}"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +216,7 @@ func TestWorkbenchInstances(t *testing.T) {
 	if resp.StatusCode != 200 || json.Unmarshal(b, &restOp) != nil || !restOp.Done {
 		t.Fatalf("REST stop = %d %s", resp.StatusCode, b)
 	}
-	resp, err = http.Get(srv.URL + "/v2/" + restOp.Name)
+	resp, err = apiauthtest.Client().Get(srv.URL + "/v2/" + restOp.Name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +270,7 @@ func TestWorkbenchRESTClient(t *testing.T) {
 	s.SetWorkbench(outputsHost{newFakeHost()}, "")
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
-	c, err := notebooks.NewNotebookRESTClient(ctx, option.WithEndpoint(srv.URL), option.WithoutAuthentication())
+	c, err := notebooks.NewNotebookRESTClient(ctx, option.WithEndpoint(srv.URL), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

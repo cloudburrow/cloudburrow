@@ -12,6 +12,8 @@ import (
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // jobsBackupDR resolves one Backup and DR backup to a run, and records the
@@ -72,7 +74,7 @@ func TestRestoreBackupToANewInstance(t *testing.T) {
 	jobs := &jobsBackupDR{run: run}
 	srv.SetBackupDR(jobs)
 	ts := serve(t, srv)
-	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
+	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

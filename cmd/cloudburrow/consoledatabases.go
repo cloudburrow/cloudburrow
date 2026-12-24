@@ -62,6 +62,8 @@ func localOpts(endpoint string) []option.ClientOption {
 		option.WithEndpoint(endpoint),
 		option.WithoutAuthentication(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+		// The console is the instance's own caller (#3413).
+		ownerGRPC(),
 	}
 }
 

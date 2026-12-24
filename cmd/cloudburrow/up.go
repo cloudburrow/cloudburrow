@@ -226,6 +226,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	// Every service port needs a credential this instance issued, and its
+	// own callers present the owner's (#3413), before anything serves.
+	useAPIAuth(creds)
 	metaSrv := metadata.NewServer(creds, cfg.DefaultProject(), cfg.BindAddress, cfg.Endpoints.Metadata)
 	if l := takeHeldPort(heldAddr(cfg, cfg.Endpoints.Metadata)); l != nil { // pinEarlyPorts's
 		metaSrv.UseListener(l)
@@ -1528,6 +1531,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// account for push subscriptions' OIDC tokens (#3386, ownerguard.go).
 	rmSrv.HandleJSON(func(r *http.Request) bool { return r.URL.Path == iamcheck.ActAsPath },
 		iamcheck.ActAsHandler(mayActAs(creds)))
+	// The fronts' questions of the host are served without a credential
+	// (#3413, apiauthwire.go): each judges a credential it is handed, or
+	// answers only what any caller of the service would learn.
+	rmSrv.Open(frontQuery)
 	// Pub/Sub's front asks for push subscriptions' OIDC tokens here
 	// (#2341), with the key `up` gave it.
 	rmSrv.HandleJSON(func(r *http.Request) bool { return r.URL.Path == pubsubfront.PushTokenPath },
@@ -2086,7 +2093,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		cfg: cfg, iam: iamEnforcer, notebooks: notebooks, assetOut: assetOut, coord: coord, cluster: clusterComp, localAI: localAISrv, localModels: localModels,
 		// The console is the instance's own service: its token is the
 		// owner's (#3402), as credential checks need (#3386).
-		token:    func() string { return creds.MintOwnerAccessToken(metadata.TokenTTL) },
+		token:    ownerToken,
 		hfModels: hfModels, garden: garden,
 		projects: projects,
 		tasks:    tasksSvc, secrets: secretsSvc, forwarders: forwarders,

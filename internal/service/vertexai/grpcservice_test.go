@@ -20,6 +20,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/structpb"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/localai"
 )
@@ -37,7 +38,7 @@ func startMixed(t *testing.T, s *Server) (aiplatformpb.PredictionServiceClient, 
 		defer cancel()
 		_ = s.Stop(ctx)
 	})
-	conn, err := grpc.NewClient(s.Addr(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(s.Addr(), grpc.WithTransportCredentials(insecure.NewCredentials()), apiauthtest.DialOption())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +136,7 @@ func TestGRPCPredictRelaysToTheCustomEndpoint(t *testing.T) {
 	}
 
 	// The JSON route on the same port answers the same.
-	r, err := http.Post(base+"/v1/"+endpointName+":predict", "application/json", strings.NewReader(`{"instances":[1,2,3.5]}`))
+	r, err := apiauthtest.Client().Post(base+"/v1/"+endpointName+":predict", "application/json", strings.NewReader(`{"instances":[1,2,3.5]}`))
 	if err != nil {
 		t.Fatal(err)
 	}

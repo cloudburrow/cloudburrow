@@ -200,7 +200,7 @@ func (p storageProvider) readBucket(ctx context.Context, bucket string) (bucketM
 // restoring soft-deleted buckets, and listing managed folders.
 func jsonAPI(ctx context.Context, endpoint string) (*storagev1.Service, error) {
 	return storagev1.NewService(ctx, option.WithEndpoint("http://"+endpoint+"/storage/v1/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+		ownerREST())
 }
 
 // indentJSON is a JSON array for a textarea: one element per line block,

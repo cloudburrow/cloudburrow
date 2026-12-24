@@ -59,7 +59,7 @@ func reservationAPI(ctx context.Context, endpoint string) (*reservation.Client, 
 	if endpoint == "" {
 		return nil, errors.New("BigQuery is not running on this instance")
 	}
-	return reservation.NewRESTClient(ctx, option.WithEndpoint("http://"+endpoint), option.WithoutAuthentication())
+	return reservation.NewRESTClient(ctx, option.WithEndpoint("http://"+endpoint), ownerREST())
 }
 
 func (p bqCapacityProvider) project(project string) string {

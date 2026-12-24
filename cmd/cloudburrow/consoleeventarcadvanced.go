@@ -500,7 +500,7 @@ func (b eaAdvBase) runChoices(ctx context.Context, project string) eaRunChoices 
 	}
 	parent := b.parent(project)
 	opts := []option.ClientOption{option.WithEndpoint(b.run.runEndpoint()), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), ownerGRPC()}
 	if sc, err := runclient.NewServicesClient(ctx, opts...); err == nil {
 		it := sc.ListServices(ctx, &runpb.ListServicesRequest{Parent: parent})
 		for {

@@ -2,13 +2,13 @@ package resourcemanager
 
 import (
 	"context"
-	"net/http"
 	"testing"
 	"time"
 
 	crmv2 "google.golang.org/api/cloudresourcemanager/v2"
 	"google.golang.org/api/option"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/store"
 )
 
@@ -18,7 +18,7 @@ func TestV2FoldersThroughTheOfficialClient(t *testing.T) {
 	reg, srv, _ := startAPI(t)
 	ctx := context.Background()
 	c, err := crmv2.NewService(ctx, option.WithEndpoint("http://"+srv.Addr()+"/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+		apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

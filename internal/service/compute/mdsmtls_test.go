@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // A Shielded VM (#2179) defaults to a vTPM and integrity monitoring; its
@@ -115,7 +117,7 @@ func TestShieldedVMMetadataServer2179(t *testing.T) {
 		t.Errorf("HTTPS without a client certificate: %q", out)
 	}
 	// The API still answers on the same port.
-	if res, err := http.Get("http://" + s.Addr() + "/compute/v1/projects/p/" + z + "instances/vm1"); err != nil || res.StatusCode != 200 {
+	if res, err := apiauthtest.Client().Get("http://" + s.Addr() + "/compute/v1/projects/p/" + z + "instances/vm1"); err != nil || res.StatusCode != 200 {
 		t.Errorf("the API beside it: %v %v", res, err)
 	}
 

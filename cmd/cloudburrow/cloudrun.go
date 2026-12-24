@@ -309,6 +309,10 @@ func (r *runService) Start(ctx context.Context) error {
 	addr := net.JoinHostPort(r.cfg.BindAddress, strconv.Itoa(r.cfg.Endpoints.Run))
 	r.server = grpctransport.New(addr)
 	r.server.Gate(r.apiGate, "run.googleapis.com")
+	// Every call needs a credential the instance issued (#3413), but for
+	// the paths Google serves without one or that answer their own
+	// challenge (the registry's, signed upload URLs, webhooks).
+	r.server.Authenticate("", runadapter.OpenPath, nil)
 	r.server.Observe(r.calls)
 	if r.tracing != nil {
 		r.server.ServerOptions(r.tracing.ServerOptions()...)

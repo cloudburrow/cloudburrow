@@ -45,6 +45,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/apienable"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
 	"github.com/cloudburrow/cloudburrow/internal/portrange"
@@ -147,7 +148,7 @@ func (s *Server) Start(context.Context) error {
 	if s.Wrap != nil {
 		h = s.Wrap(h)
 	}
-	s.srv = &http.Server{Handler: hostguard.Wrap(sysparams.Wrap(h, sysparams.Options{})), ReadHeaderTimeout: 10 * time.Second}
+	s.srv = &http.Server{Handler: hostguard.Wrap(apiauth.Wrap(sysparams.Wrap(h, sysparams.Options{}), apiauth.Options{Service: "serviceusage.googleapis.com"})), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = s.srv.Serve(ln) }()
 	return nil
 }

@@ -212,7 +212,7 @@ func (p runProvider) buildSource(ctx context.Context, project, service string, v
 		req.BuildType = &runpb.SubmitBuildRequest_DockerBuild_{DockerBuild: &runpb.SubmitBuildRequest_DockerBuild{}}
 	}
 	opts := []option.ClientOption{option.WithEndpoint(p.runEndpoint()), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), ownerGRPC()}
 	bc, err := runclient.NewBuildsClient(ctx, opts...)
 	if err != nil {
 		return "", fmt.Errorf("connect to Cloud Run: %w", err)

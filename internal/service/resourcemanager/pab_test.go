@@ -2,7 +2,6 @@ package resourcemanager
 
 import (
 	"context"
-	"net/http"
 	"strconv"
 	"testing"
 
@@ -16,6 +15,8 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // TestPABThroughTheOfficialClient (#2057): IAM v3 principal access
@@ -34,14 +35,14 @@ func TestPABThroughTheOfficialClient(t *testing.T) {
 		var bc *iam.PolicyBindingsClient
 		var err error
 		if rest {
-			opts := []option.ClientOption{option.WithEndpoint("http://" + srv.Addr()), option.WithoutAuthentication(), option.WithHTTPClient(&http.Client{})}
+			opts := []option.ClientOption{option.WithEndpoint("http://" + srv.Addr()), option.WithoutAuthentication(), option.WithHTTPClient(apiauthtest.Client())}
 			pc, err = iam.NewPrincipalAccessBoundaryPoliciesRESTClient(ctx, opts...)
 			if err == nil {
 				bc, err = iam.NewPolicyBindingsRESTClient(ctx, opts...)
 			}
 		} else {
-			opts := []option.ClientOption{option.WithEndpoint(srv.Addr()), option.WithoutAuthentication(),
-				option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
+			opts := []option.ClientOption{option.WithEndpoint(srv.Addr()), apiauthtest.REST(),
+				option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), option.WithGRPCDialOption(apiauthtest.DialOption())}
 			pc, err = iam.NewPrincipalAccessBoundaryPoliciesClient(ctx, opts...)
 			if err == nil {
 				bc, err = iam.NewPolicyBindingsClient(ctx, opts...)

@@ -179,7 +179,7 @@ func newConsoleBigtableClient(ctx context.Context, endpoint, project, instance s
 		return nil, err
 	}
 	c, err := localclient.BigtableWithConfig(ctx, project, instance, consoleBigtableConfig,
-		option.WithGRPCConn(conn), option.WithoutAuthentication())
+		option.WithGRPCConn(conn), option.WithoutAuthentication(), ownerGRPC())
 	if err != nil {
 		_ = conn.Close()
 		return nil, err

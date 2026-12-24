@@ -9,6 +9,8 @@ import (
 
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // heldProv is fakeProv whose Start waits for hold. entered is closed
@@ -42,7 +44,7 @@ func TestResetProjectDuringACreate(t *testing.T) {
 	}
 	srv.EnableInstanceWrites(prov, filepath.Join(dir, "instances.json"))
 	ts := serve(t, srv)
-	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
+	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

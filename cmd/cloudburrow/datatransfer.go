@@ -311,7 +311,7 @@ func (e bqExecutor) client(ctx context.Context, project string) (*bigquery.Clien
 	if f == nil || f.HostAddr() == "" {
 		return nil, apierror.FailedPrecondition("BigQuery has not started on this instance")
 	}
-	return bigquery.NewClient(ctx, project, option.WithEndpoint("http://"+f.HostAddr()), option.WithoutAuthentication())
+	return bigquery.NewClient(ctx, project, option.WithEndpoint("http://"+f.HostAddr()), ownerREST())
 }
 
 // bqError keeps BigQuery's HTTP status as the gRPC code a run reports.

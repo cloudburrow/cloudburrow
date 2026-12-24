@@ -211,7 +211,7 @@ func (t *providedTemplates) seedYAML(ctx context.Context) error {
 // providedPythonRepository makes the provided templates' Python
 // repository, unless it is there.
 func providedPythonRepository(ctx context.Context, addr string) error {
-	c, err := artifactregistry.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := artifactregistry.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		return fmt.Errorf("connect to Artifact Registry: %w", err)

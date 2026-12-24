@@ -10,6 +10,8 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // With a JSON API added, one port serves both: a gRPC client reaches the
@@ -26,7 +28,7 @@ func TestServeHTTPSharesThePortWithGRPC(t *testing.T) {
 	}
 	defer s.Stop(ctx)
 
-	conn, err := grpc.NewClient(s.Addr(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(s.Addr(), grpc.WithTransportCredentials(insecure.NewCredentials()), apiauthtest.DialOption())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +36,7 @@ func TestServeHTTPSharesThePortWithGRPC(t *testing.T) {
 	if resp, err := healthpb.NewHealthClient(conn).Check(ctx, &healthpb.HealthCheckRequest{}); err != nil || resp.GetStatus() != healthpb.HealthCheckResponse_SERVING {
 		t.Errorf("gRPC health check = %v, %v", resp, err)
 	}
-	resp, err := http.Get("http://" + s.Addr() + "/v2/anything")
+	resp, err := apiauthtest.Client().Get("http://" + s.Addr() + "/v2/anything")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +62,7 @@ func TestSharedPortRefusesForeignHostsOnJSONOnly(t *testing.T) {
 	}
 	defer s.Stop(ctx)
 
-	conn, err := grpc.NewClient(s.Addr(), grpc.WithTransportCredentials(insecure.NewCredentials()),
+	conn, err := grpc.NewClient(s.Addr(), grpc.WithTransportCredentials(insecure.NewCredentials()), apiauthtest.DialOption(),
 		grpc.WithAuthority("attacker.example:9003"))
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +80,7 @@ func TestSharedPortRefusesForeignHostsOnJSONOnly(t *testing.T) {
 	} {
 		req, _ := http.NewRequest(http.MethodGet, "http://"+s.Addr()+"/v1/projects/p/locations/l/keyRings", nil)
 		req.Host = host
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := apiauthtest.Client().Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}

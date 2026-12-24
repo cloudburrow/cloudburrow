@@ -57,6 +57,11 @@ type Prediction struct {
 	AI func() string
 	// Client is the HTTP client for the relay; nil uses http.DefaultClient.
 	Client *http.Client
+	// AIClient is the HTTP client for AI's API, which needs the
+	// instance's credential (#3413); nil uses Client. The relay to a
+	// prediction endpoint never sends that credential: the endpoint is the
+	// user's container.
+	AIClient *http.Client
 }
 
 // Configured reports whether the screen is offered.
@@ -74,6 +79,13 @@ func (p *Prediction) ai() string {
 		return ""
 	}
 	return p.AI()
+}
+
+func (p *Prediction) aiClient() *http.Client {
+	if p.AIClient != nil {
+		return p.AIClient
+	}
+	return p.client()
 }
 
 func (p *Prediction) client() *http.Client {

@@ -120,7 +120,7 @@ func (p pubsubProvider) List(ctx context.Context, project string) (console.Listi
 
 	c, err := pubsub.NewClient(ctx, project,
 		option.WithEndpoint(p.endpoint),
-		option.WithoutAuthentication(),
+		option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
 	)
 	if err != nil {
@@ -1756,7 +1756,9 @@ func (p pubsubProvider) client(ctx context.Context, project string) (*pubsub.Cli
 		option.WithoutAuthentication(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
 	}
-	if p.token != nil {
+	if p.token == nil {
+		opts = append(opts, ownerGRPC())
+	} else {
 		opts = append(opts, option.WithGRPCDialOption(grpc.WithPerRPCCredentials(liveToken(p.token))))
 	}
 	return pubsub.NewClient(ctx, project, opts...)
@@ -2382,7 +2384,7 @@ func runFormTemplate(values map[string]string) (*runpb.RevisionTemplate, error) 
 func (p runProvider) servicesClient(ctx context.Context) (*runclient.ServicesClient, error) {
 	c, err := runclient.NewServicesClient(ctx, append([]option.ClientOption{
 		option.WithEndpoint(p.runEndpoint()),
-		option.WithoutAuthentication(),
+		option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
 	}, consoleBearer()...)...)
 	if err != nil {
@@ -2397,7 +2399,7 @@ func (p runProvider) Delete(ctx context.Context, project, name string) error {
 	}
 	c, err := runclient.NewServicesClient(ctx,
 		option.WithEndpoint(p.runEndpoint()),
-		option.WithoutAuthentication(),
+		option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
 	)
 	if err != nil {

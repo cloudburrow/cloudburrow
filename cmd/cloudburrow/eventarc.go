@@ -46,7 +46,7 @@ func (e eventTransport) pubsubClient(ctx context.Context, project string) (*pubs
 	if f == nil || f.HostAddr() == "" {
 		return nil, errors.New("Pub/Sub has not started on this instance: start it with --services run,storage,pubsub")
 	}
-	return pubsub.NewClient(ctx, project, option.WithEndpoint(f.HostAddr()), option.WithoutAuthentication(),
+	return pubsub.NewClient(ctx, project, option.WithEndpoint(f.HostAddr()), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 }
 

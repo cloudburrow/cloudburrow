@@ -10,6 +10,8 @@ import (
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // TestPointInTimeRestoreChecksThenRefuses (#1425): a malformed request is a
@@ -17,7 +19,7 @@ import (
 // Backup and DR Service, which no datasource can exist without.
 func TestPointInTimeRestoreChecksThenRefuses(t *testing.T) {
 	ts := serve(t, NewServer("", newFake()))
-	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
+	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +79,7 @@ func TestPointInTimeRestoreResolvesTheDatasource(t *testing.T) {
 		t.Fatal(err)
 	}
 	ts := serve(t, srv)
-	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
+	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

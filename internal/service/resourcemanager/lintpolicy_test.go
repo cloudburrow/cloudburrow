@@ -9,6 +9,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 )
 
 // TestLintPolicyServer (#1751): results carry Google's level, unit name
@@ -43,6 +45,10 @@ func TestLintPolicyServer(t *testing.T) {
 // call's bearer, the account's email and signBlob's permission, before it
 // finds the account missing or disabled.
 func TestLegacySignAuthorizer(t *testing.T) {
+	// Both stand for credentials the instance issued (#3413), which the
+	// authorizer then tells apart.
+	apiauth.AlsoAccept("good")
+	apiauth.AlsoAccept("bad")
 	reg, _, c := startIAMAdmin(t)
 	ctx := context.Background()
 	if _, err := reg.Create(Project{ProjectID: "sign-project"}); err != nil {

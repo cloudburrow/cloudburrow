@@ -35,7 +35,7 @@ func (p runProvider) runV1(ctx context.Context) (*runv1.APIService, error) {
 	if p.runEndpoint() == "" {
 		return nil, errors.New("the Cloud Run adapter is not running")
 	}
-	return runv1.NewService(ctx, option.WithEndpoint("http://"+p.runEndpoint()+"/"), option.WithoutAuthentication())
+	return runv1.NewService(ctx, option.WithEndpoint("http://"+p.runEndpoint()+"/"), ownerREST())
 }
 
 func (p runProvider) projectOr(project string) string {

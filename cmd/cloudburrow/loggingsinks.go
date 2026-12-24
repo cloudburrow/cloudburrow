@@ -63,7 +63,7 @@ func (p sinkPublisher) Publish(ctx context.Context, topic string, msgs []logging
 	}
 	project := strings.TrimPrefix(topic, "projects/")
 	project, _, _ = strings.Cut(project, "/")
-	c, err := pubsub.NewClient(ctx, project, option.WithEndpoint(f.HostAddr()), option.WithoutAuthentication(),
+	c, err := pubsub.NewClient(ctx, project, option.WithEndpoint(f.HostAddr()), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		return err
@@ -94,7 +94,7 @@ func (t sinkTables) client(ctx context.Context, project string) (*bigquery.Clien
 	if f == nil || f.HostAddr() == "" {
 		return nil, errors.New("BigQuery has not started on this instance")
 	}
-	return bigquery.NewClient(ctx, project, option.WithEndpoint("http://"+f.HostAddr()), option.WithoutAuthentication())
+	return bigquery.NewClient(ctx, project, option.WithEndpoint("http://"+f.HostAddr()), ownerREST())
 }
 
 func isNotFound(err error) bool {

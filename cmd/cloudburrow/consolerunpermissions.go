@@ -270,7 +270,7 @@ func (p runInstancesProvider) withInstanceIAM(ctx context.Context, project strin
 	if addr == "" {
 		return errors.New("the Cloud Run adapter is not running")
 	}
-	c, err := runv1.NewService(ctx, option.WithEndpoint("http://"+addr+"/"), option.WithoutAuthentication())
+	c, err := runv1.NewService(ctx, option.WithEndpoint("http://"+addr+"/"), ownerREST())
 	if err != nil {
 		return fmt.Errorf("connect to Cloud Run: %w", err)
 	}

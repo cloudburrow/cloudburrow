@@ -261,7 +261,7 @@ func pubsubSchemas(ctx context.Context, tunnel *netfwd.Forwarder) (*apiv1.Schema
 	if tunnel == nil || tunnel.HostAddr() == "" {
 		return nil, errors.New("the Pub/Sub tunnel is not running")
 	}
-	return apiv1.NewSchemaClient(ctx, option.WithEndpoint(tunnel.HostAddr()), option.WithoutAuthentication(),
+	return apiv1.NewSchemaClient(ctx, option.WithEndpoint(tunnel.HostAddr()), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 }
 
@@ -272,7 +272,7 @@ func pubsubAdmin(ctx context.Context, tunnel *netfwd.Forwarder, project string) 
 	}
 	return pubsub.NewClient(ctx, project,
 		option.WithEndpoint(tunnel.HostAddr()),
-		option.WithoutAuthentication(),
+		option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 }
 

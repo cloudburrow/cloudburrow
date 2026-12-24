@@ -3,18 +3,19 @@ package vertexai
 import (
 	"encoding/base64"
 	"encoding/json"
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 func annotate(t *testing.T, body string) []map[string]any {
 	t.Helper()
 	srv := httptest.NewServer(NewServer(nil).Handler())
 	defer srv.Close()
-	resp, err := http.Post(srv.URL+"/v1/images:annotate", "application/json", strings.NewReader(body))
+	resp, err := apiauthtest.Client().Post(srv.URL+"/v1/images:annotate", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}

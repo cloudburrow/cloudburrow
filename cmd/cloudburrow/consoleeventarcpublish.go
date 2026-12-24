@@ -111,7 +111,7 @@ func (p eaBusesProvider) ActAt(ctx context.Context, project string, path []strin
 	if p.run.runEndpoint() == "" {
 		return errors.New("the Cloud Run adapter is not running")
 	}
-	c, err := publishing.NewPublisherClient(ctx, option.WithEndpoint(p.run.runEndpoint()), option.WithoutAuthentication(),
+	c, err := publishing.NewPublisherClient(ctx, option.WithEndpoint(p.run.runEndpoint()), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		return fmt.Errorf("connect to the Eventarc Publishing API: %w", err)

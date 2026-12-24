@@ -14,6 +14,7 @@ import (
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
+	grpcmd "google.golang.org/grpc/metadata"
 
 	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 )
@@ -49,7 +50,12 @@ func Set(r *http.Request) *http.Request {
 // client of the local plaintext ports must.
 type perRPC struct{}
 
-func (perRPC) GetRequestMetadata(context.Context, ...string) (map[string]string, error) {
+func (perRPC) GetRequestMetadata(ctx context.Context, _ ...string) (map[string]string, error) {
+	// A call that names its own credential sends that one alone, as a
+	// test of what a given credential is answered needs.
+	if md, ok := grpcmd.FromOutgoingContext(ctx); ok && len(md.Get("authorization")) > 0 {
+		return nil, nil
+	}
 	return map[string]string{"authorization": Bearer()}, nil
 }
 
