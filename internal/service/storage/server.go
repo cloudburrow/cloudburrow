@@ -82,9 +82,9 @@ type Server struct {
 	// iamCheck is the host's evaluator, nil unless `up
 	// --iam-enforcement=on` (iamenforce.go, #1879).
 	iamCheck *iamcheck.Client
-	// credentials asks the host whether it accepts a bearer credential,
-	// which an HMAC key's secret needs (#3386); nil accepts none.
-	credentials *iamcheck.Credentials
+	// credentials says whether a bearer credential is one the instance
+	// issued, which an HMAC key's secret needs (#3386); nil accepts none.
+	credentials CredentialChecker
 	// kms is the instance's Cloud KMS, for customer-managed keys (cmek.go,
 	// #1938), or nil.
 	kms KeyService
@@ -134,10 +134,12 @@ type Options struct {
 	// IAMCheck, when set, checks every request with the host's evaluator
 	// (#1879).
 	IAMCheck *iamcheck.Client
-	// Credentials asks the host whether it issued a bearer credential:
+	// Credentials says whether the instance issued a bearer credential:
 	// hmacKeys.create, which answers a secret, needs one, whatever IAM
-	// enforcement (#3386). Nil refuses every caller.
-	Credentials *iamcheck.Credentials
+	// enforcement (#3386). Under `up` it asks the host
+	// (*iamcheck.Credentials); standalone, `storage-server --credentials`
+	// checks in process. Nil refuses every caller.
+	Credentials CredentialChecker
 	// KMS is the instance's Cloud KMS, which objects with customer-managed
 	// keys are encrypted through (#1938); nil refuses those keys.
 	KMS KeyService

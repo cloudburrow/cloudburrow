@@ -65,7 +65,7 @@ application pods get no host mounts, no Docker socket and no privileged mode by 
 | `delete` | Destroy the cluster CloudBurrow created. |
 | `cloud` | Run the instance's compute on a VM in your own AWS account or Azure subscription: `cloud connect aws\|azure`, `disconnect`, `create`, `status`, `scale`, `start`, `stop`, `delete`, `resources`. **Creates billed resources in your cloud account** (it shows the price first). See [Bring your own cloud](#bring-your-own-cloud) and [byoc.md](byoc.md). |
 | `gc` | List the Docker images and volumes past CloudBurrow builds left behind; `--yes` removes them. See [Docker images and volumes](#docker-images-and-volumes). |
-| `storage-server` | Run CloudBurrow's own Cloud Storage server alone (`--listen`, default `127.0.0.1:4443`; `--host` for virtual-hosted XML; `--allow-remote` for a non-loopback address). It is built to Google's spec (#485) and is what `up` runs in the cluster (#514, #519): every JSON API method from Google's discovery document is routed, and each one not built answers **501 `notImplemented`** naming it; XML requests answer an XML `<Error>`. It is the Cloud Storage `up` serves; methods it has not built answer 501, and [compatibility.md](compatibility.md) lists which are Verified. |
+| `storage-server` | Run CloudBurrow's own Cloud Storage server alone (`--listen`, default `127.0.0.1:4443`; `--host` for virtual-hosted XML; `--allow-remote` for a non-loopback address; `--credentials DIR` to be its own credential issuer, below). It is built to Google's spec (#485) and is what `up` runs in the cluster (#514, #519): every JSON API method from Google's discovery document is routed, and each one not built answers **501 `notImplemented`** naming it; XML requests answer an XML `<Error>`. It is the Cloud Storage `up` serves; methods it has not built answer 501, and [compatibility.md](compatibility.md) lists which are Verified. |
 
 ### Running in the background
 
@@ -554,6 +554,13 @@ file that is not a PEM certificate or RSA public key fails `up` before anything 
 The keys are public, so they are passed to the storage Deployment in its arguments
 (`--signing-key`), not mounted. `cloudburrow storage-server` takes the same as
 `--signing-cert email=path.pem`.
+
+`cloudburrow storage-server --credentials DIR` makes the server alone its own credential issuer
+(#3386), since it has no instance to ask: DIR keeps a key and gets an ADC fixture,
+`DIR/credentials.json`, whose `token_uri` is the server's own (`/_cloudburrow/token`). Point a
+client's `GOOGLE_APPLICATION_CREDENTIALS` at that file and the methods that answer a secret, such as
+`hmacKeys.create`, accept its tokens. Without `--credentials` they refuse every caller (401). Under
+`up` the host is the issuer and `--credentials` is refused.
 
 ## Browser access to Cloud Storage
 
