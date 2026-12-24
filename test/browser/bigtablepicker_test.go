@@ -54,7 +54,7 @@ func TestBigtableInstancePickerThroughTheBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = admin.Close() })
-	client, err := localclient.Bigtable(ctx, project, id)
+	client, err := localclient.Bigtable(ctx, project, id, instanceEmulator(t, "BIGTABLE_EMULATOR_HOST"))
 	if err != nil {
 		t.Fatal(err)
 	}

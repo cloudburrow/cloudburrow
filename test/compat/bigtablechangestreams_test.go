@@ -49,7 +49,7 @@ func bigtableStreamTable(t *testing.T, h *Harness, table string, retention time.
 	t.Helper()
 	t.Setenv("BIGTABLE_EMULATOR_HOST", h.Endpoint(EnvBigtable))
 	ctx := h.Context()
-	admin, err := bigtable.NewAdminClient(ctx, h.Project(), bigtableInstance)
+	admin, err := bigtable.NewAdminClient(ctx, h.Project(), bigtableInstance, instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func bigtableStreamTable(t *testing.T, h *Harness, table string, retention time.
 		t.Fatalf("CreateTable with a change stream: %v", err)
 	}
 	t.Cleanup(func() { _ = admin.DeleteTable(context.Background(), table) })
-	c, err := localclient.Bigtable(ctx, h.Project(), bigtableInstance)
+	c, err := localclient.Bigtable(ctx, h.Project(), bigtableInstance, instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,7 +296,7 @@ func TestBigtableChangeStreamGarbageCollectionAndDropRowRange(t *testing.T) {
 	h := New(t)
 	t.Setenv("BIGTABLE_EMULATOR_HOST", h.Endpoint(EnvBigtable))
 	ctx := h.Context()
-	admin, err := bigtable.NewAdminClient(ctx, h.Project(), bigtableInstance)
+	admin, err := bigtable.NewAdminClient(ctx, h.Project(), bigtableInstance, instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +306,7 @@ func TestBigtableChangeStreamGarbageCollectionAndDropRowRange(t *testing.T) {
 		t.Fatalf("CreateTable with rules and a change stream: %v", err)
 	}
 	t.Cleanup(func() { _ = admin.DeleteTable(context.Background(), "collected") })
-	c, err := localclient.Bigtable(ctx, h.Project(), bigtableInstance)
+	c, err := localclient.Bigtable(ctx, h.Project(), bigtableInstance, instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -459,7 +459,7 @@ func TestConsoleBigtableChangeStream(t *testing.T) {
 	addr := consoleAddr(t, h)
 	ctx := h.Context()
 	project := h.Project()
-	admin, err := bigtable.NewAdminClient(ctx, project, "cloudburrow")
+	admin, err := bigtable.NewAdminClient(ctx, project, "cloudburrow", instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -493,7 +493,7 @@ func TestConsoleBigtableChangeStream(t *testing.T) {
 	if got := prefilled(); got != "2" {
 		t.Errorf("Edit change stream is prefilled with %s, want 2", got)
 	}
-	c, err := localclient.Bigtable(ctx, project, "cloudburrow")
+	c, err := localclient.Bigtable(ctx, project, "cloudburrow", instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -540,7 +540,7 @@ func TestTerraformBigtableTableChangeStream(t *testing.T) {
 	}
 	ctx := h.Context()
 	const instance, table = "tf-stream-instance", "tf-streamed"
-	admin, err := bigtable.NewAdminClient(ctx, h.Project(), instance)
+	admin, err := bigtable.NewAdminClient(ctx, h.Project(), instance, instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}

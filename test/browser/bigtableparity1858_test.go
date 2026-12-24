@@ -114,7 +114,7 @@ func TestBigtableConsoleParity1858(t *testing.T) {
 	}
 
 	// Bigtable Studio.
-	client, err := localclient.Bigtable(ctx, project, id)
+	client, err := localclient.Bigtable(ctx, project, id, instanceEmulator(t, "BIGTABLE_EMULATOR_HOST"))
 	if err != nil {
 		t.Fatal(err)
 	}

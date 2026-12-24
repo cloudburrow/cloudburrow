@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	gcs "cloud.google.com/go/storage"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // corsAllowed is the allowlist the CORS tests' server is started with, as
@@ -207,7 +209,7 @@ func TestStorageNoOriginAndSameOriginServed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := httptest.NewRequest("GET", "/storage/v1/b?project=p", nil)
+	r := apiauthtest.Set(httptest.NewRequest("GET", "/storage/v1/b?project=p", nil))
 	r.Host = "storage.cb.svc.cluster.local:4443"
 	r.Header.Set("Origin", "http://storage.cb.svc.cluster.local:4443")
 	w := httptest.NewRecorder()

@@ -65,7 +65,7 @@ func TestGcloudFirestoreTransfer(t *testing.T) {
 		t.Errorf("backups describe state = %q, want READY", got)
 	}
 	gc("firestore", "databases", "restore", "--source-backup", b.Name, "--destination-database", "gcloud-restored")
-	restored, err := firestore.NewClientWithDatabase(ctx, h.Project(), "gcloud-restored")
+	restored, err := firestore.NewClientWithDatabase(ctx, h.Project(), "gcloud-restored", instanceConn(t, h.Endpoint(EnvFirestore)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestGcloudFirestoreTransfer(t *testing.T) {
 	}
 	gc("firestore", "databases", "clone", "--source-database", db,
 		"--snapshot-time", nextWholeMinute().UTC().Format(time.RFC3339), "--destination-database", "gcloud-cloned")
-	cloned, err := firestore.NewClientWithDatabase(ctx, h.Project(), "gcloud-cloned")
+	cloned, err := firestore.NewClientWithDatabase(ctx, h.Project(), "gcloud-cloned", instanceConn(t, h.Endpoint(EnvFirestore)))
 	if err != nil {
 		t.Fatal(err)
 	}

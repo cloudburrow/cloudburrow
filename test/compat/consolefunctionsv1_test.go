@@ -105,7 +105,7 @@ func TestConsoleFunctionsV1(t *testing.T) {
 	c := functionsV1Client(t, h)
 
 	t.Setenv("PUBSUB_EMULATOR_HOST", pubsubAddr)
-	pc, err := pubsub.NewClient(ctx, project)
+	pc, err := pubsub.NewClient(ctx, project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

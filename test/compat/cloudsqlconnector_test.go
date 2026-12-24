@@ -14,7 +14,6 @@ import (
 	"cloud.google.com/go/cloudsqlconn"
 	cloudsqlmysql "cloud.google.com/go/cloudsqlconn/mysql/mysql"
 	"cloud.google.com/go/cloudsqlconn/postgres/pgxv5"
-	"golang.org/x/oauth2"
 )
 
 // connectorOptions point the official connector at CloudBurrow's Admin API.
@@ -27,8 +26,7 @@ import (
 // address at 3307 to the listener. The connector still dials the host
 // connect.get reported, at 3307, and the redirect checks it.
 func connectorOptions(h *Harness) []cloudsqlconn.Option {
-	return connectorDialOptions(h, cloudsqlconn.WithTokenSource(oauth2.StaticTokenSource(&oauth2.Token{
-		AccessToken: "cloudburrow", Expiry: time.Now().Add(time.Hour)})))
+	return connectorDialOptions(h, cloudsqlconn.WithTokenSource(instanceOAuth2{}))
 }
 
 // connectorDialOptions are connectorOptions with the given token options

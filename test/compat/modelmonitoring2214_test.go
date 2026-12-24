@@ -284,7 +284,7 @@ func TestAgentPlatformModelMonitoring(t *testing.T) {
 	}
 
 	// REST: the same monitor as JSON.
-	resp, err := http.Get("http://" + stripScheme(endpoint) + "/v1beta1/" + name)
+	resp, err := instanceHTTP.Get("http://" + stripScheme(endpoint) + "/v1beta1/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}

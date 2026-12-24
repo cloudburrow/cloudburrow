@@ -48,7 +48,7 @@ func notebookJSON(t *testing.T, method, url, body string) (int, string) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := instanceHTTP.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

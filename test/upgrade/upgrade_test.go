@@ -306,6 +306,7 @@ func TestUpgradeFromOlderRelease(t *testing.T) {
 	}
 	up(t, oldBin, append([]string{"--mode", "persistent"}, olderFlags...))
 	old := connect(t, oldBin, name, stateDir, olderFlags)
+	old.env[checksNoCredential] = tag
 	old.served = parts[pt].seeds
 	if old.served == nil {
 		old.served = servedBy(pt)
@@ -592,6 +593,8 @@ func redact(b []byte) string { return tokenish.ReplaceAllString(string(b), "$1<r
 // checks, of the release CLOUDBURROW_UPGRADE_OLDER names (default OlderRelease).
 func TestSeedRunning(t *testing.T) {
 	in := running(t)
+	// Seeding is of the older release, which may mint no token.
+	in.env[checksNoCredential] = "running"
 	for s, err := range seed(context.Background(), t, in) {
 		if err != nil {
 			t.Logf("not seeded: %s: %v", s, err)

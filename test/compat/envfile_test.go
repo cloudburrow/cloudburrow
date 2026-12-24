@@ -14,8 +14,8 @@ import (
 // TestAContainerListsBucketsFromPlainEnvFile.
 //
 // `cloudburrow env --format plain` is documented as the `docker run
-// --env-file` format (#284). A container started with it, and nothing else,
-// lists this instance's buckets.
+// --env-file` format (#284). A container started with it, and the
+// instance's access token (#3413), lists this instance's buckets.
 //
 // Host networking gives the container the host's loopback, where CloudBurrow
 // binds. That holds on Linux, where CI runs. On Docker Desktop host
@@ -61,9 +61,15 @@ func TestAContainerListsBucketsFromPlainEnvFile(t *testing.T) {
 	if err := os.WriteFile(envFile, plain, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("docker", "run", "--rm", "--pull=never", "--network", "host", "--env-file", envFile,
-		"--entrypoint", "sh", curlImage(h.Context(), t), "-c",
-		`curl -fsS "$STORAGE_EMULATOR_HOST/storage/v1/b?project=$GOOGLE_CLOUD_PROJECT"`).CombinedOutput()
+	// Every call needs a credential the instance issued (#3413); curl
+	// cannot mint one from the fixture, so the container is handed the
+	// instance's access token, as `gcloud auth print-access-token` hands
+	// one to curl. It goes through the environment, never the arguments.
+	cmd := exec.Command("docker", "run", "--rm", "--pull=never", "--network", "host", "--env-file", envFile,
+		"-e", "CLOUDBURROW_ACCESS_TOKEN", "--entrypoint", "sh", curlImage(h.Context(), t), "-c",
+		`curl -fsS -H "Authorization: Bearer $CLOUDBURROW_ACCESS_TOKEN" "$STORAGE_EMULATOR_HOST/storage/v1/b?project=$GOOGLE_CLOUD_PROJECT"`)
+	cmd.Env = append(os.Environ(), "CLOUDBURROW_ACCESS_TOKEN="+instanceToken(t, h))
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("the container could not list buckets: %v\n%s", err, out)
 	}

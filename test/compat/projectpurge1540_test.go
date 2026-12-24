@@ -106,7 +106,7 @@ func TestAPurgedProjectsDataGoesEverywhere(t *testing.T) {
 	var extras []purgeExtra
 	if useFirestore {
 		t.Setenv("FIRESTORE_EMULATOR_HOST", h.Endpoint(EnvFirestore))
-		fc, err := firestore.NewClient(ctx, id)
+		fc, err := firestore.NewClient(ctx, id, instanceConn(t, h.Endpoint(EnvFirestore)))
 		if err != nil {
 			t.Fatalf("firestore.NewClient: %v", err)
 		}
@@ -120,7 +120,7 @@ func TestAPurgedProjectsDataGoesEverywhere(t *testing.T) {
 			return found("Firestore document", err)
 		}})
 		// #1550: a database the Admin API never made.
-		nc, err := firestore.NewClientWithDatabase(ctx, id, "never-made")
+		nc, err := firestore.NewClientWithDatabase(ctx, id, "never-made", instanceConn(t, h.Endpoint(EnvFirestore)))
 		if err != nil {
 			t.Fatalf("firestore.NewClientWithDatabase: %v", err)
 		}
@@ -152,7 +152,7 @@ func TestAPurgedProjectsDataGoesEverywhere(t *testing.T) {
 			return true
 		}})
 		// #1550: a named database, in a namespace.
-		nc, err := datastore.NewClientWithDatabase(ctx, id, "named-db")
+		nc, err := datastore.NewClientWithDatabase(ctx, id, "named-db", instanceGRPC())
 		if err != nil {
 			t.Fatalf("datastore.NewClientWithDatabase: %v", err)
 		}
@@ -194,7 +194,7 @@ func TestAPurgedProjectsDataGoesEverywhere(t *testing.T) {
 	}
 	if useBigtable {
 		t.Setenv("BIGTABLE_EMULATOR_HOST", h.Endpoint(EnvBigtable))
-		iac, err := bigtable.NewInstanceAdminClient(ctx, id)
+		iac, err := bigtable.NewInstanceAdminClient(ctx, id, instanceConn(t, h.Endpoint(EnvBigtable)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -204,7 +204,7 @@ func TestAPurgedProjectsDataGoesEverywhere(t *testing.T) {
 			t.Fatalf("Bigtable CreateInstance: %v", err)
 		}
 		t.Cleanup(func() { _ = iac.DeleteInstance(context.Background(), "purged") })
-		ac, err := bigtable.NewAdminClient(ctx, id, "purged")
+		ac, err := bigtable.NewAdminClient(ctx, id, "purged", instanceConn(t, h.Endpoint(EnvBigtable)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -221,7 +221,7 @@ func TestAPurgedProjectsDataGoesEverywhere(t *testing.T) {
 		}})
 		// #1550: a table under an instance the instance admin never made,
 		// with a row the data client wrote.
-		gac, err := bigtable.NewAdminClient(ctx, id, "never-made")
+		gac, err := bigtable.NewAdminClient(ctx, id, "never-made", instanceConn(t, h.Endpoint(EnvBigtable)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -231,7 +231,7 @@ func TestAPurgedProjectsDataGoesEverywhere(t *testing.T) {
 			t.Fatalf("Bigtable CreateTable under never-made: %v", err)
 		}
 		t.Cleanup(func() { _ = gac.DeleteTable(context.Background(), "ghost") })
-		dc, err := localclient.Bigtable(ctx, id, "never-made")
+		dc, err := localclient.Bigtable(ctx, id, "never-made", instanceConn(t, h.Endpoint(EnvBigtable)))
 		if err != nil {
 			t.Fatal(err)
 		}

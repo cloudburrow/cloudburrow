@@ -45,7 +45,7 @@ func TestConsoleDatastoreEntitiesPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("DATASTORE_EMULATOR_HOST", dsAddr)
-	dc, err := datastore.NewClientWithDatabase(ctx, project, id)
+	dc, err := datastore.NewClientWithDatabase(ctx, project, id, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -397,7 +397,7 @@ func TestBigQueryContinuousQueryPubSub(t *testing.T) {
 	bq, project := bigqueryClient(t, h)
 	rest, _, _ := reservationClients(t, h)
 	ctx := h.Context()
-	ps, err := pubsub.NewClient(ctx, h.Project())
+	ps, err := pubsub.NewClient(ctx, h.Project(), instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

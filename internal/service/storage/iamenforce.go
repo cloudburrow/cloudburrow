@@ -94,24 +94,24 @@ func unauthenticated() *httpError {
 // enforcing reports whether requests are checked.
 func (s *Server) enforcing() bool { return s.iamCheck.Enabled() }
 
-// authorize checks that the bearer's caller holds every permission in
-// all on t; nil when enforcement is off. any, when non-empty, is a set of
-// alternatives of which one suffices (objects.move's source).
+// authorize checks that the caller holds every permission in all on t. A
+// verified signer (a signed URL's, an HMAC header's) and a bearer
+// credential are checked only under enforcement; the anonymous caller,
+// with neither, is checked as allUsers whatever enforcement (#3413).
 func (s *Server) authorize(r *http.Request, t target, all ...string) error {
-	if !s.enforcing() || len(all) == 0 {
-		return nil
-	}
-	if signer := s.signerOf(r); signer != "" {
+	if signer, ok := verifiedSigner(r); ok && signer != "" {
+		if !s.enforcing() || len(all) == 0 {
+			return nil
+		}
 		return s.authorizeCaller(r, "", signer, t, all...)
 	}
-	bearer := iamcheck.Bearer(r.Header.Get("Authorization"))
-	if bearer == "" {
-		// No bearer token is the instance's own account, as the host
-		// decides (iameval.CheckRemote), so the probes, the console and
-		// the instance's own components need no round trip.
-		return nil
+	if bearer := requestBearer(r); bearer != "" {
+		if !s.enforcing() || len(all) == 0 {
+			return nil
+		}
+		return s.authorizeCaller(r, bearer, "", t, all...)
 	}
-	return s.authorizeCaller(r, bearer, "", t, all...)
+	return s.authorizeAnonymous(r, t, all...)
 }
 
 // authorizeCaller checks the caller of bearer, or signer, the account a
@@ -277,11 +277,12 @@ func aclMembers(d iamcheck.Decision, b bucketRecord) []string {
 	return out
 }
 
-// signerOf is the account a signed request's signature names, "" for an
-// unsigned request: V4's credential's account (an HMAC key's service
+// signedURLSigner is the account a signed URL's signature names, "" for
+// an unsigned request: V4's credential's account (an HMAC key's service
 // account for an HMAC signature), V2's GoogleAccessId. It is read only
-// after verifySignedURL accepted the signature.
-func (s *Server) signerOf(r *http.Request) string {
+// after verifySignedURL accepted the signature, and the request is then
+// served as it (withSigner).
+func (s *Server) signedURLSigner(r *http.Request) string {
 	q := r.URL.Query()
 	if !isSigned(q) {
 		return ""
@@ -437,7 +438,7 @@ func iamJSONTarget(r *http.Request, prefix, rest string) target {
 
 // authorizeJSON checks a JSON method's request; nil when it may run.
 func (s *Server) authorizeJSON(r *http.Request, id, prefix, rest string) error {
-	if !s.enforcing() {
+	if !s.enforcing() && !anonymous(r) {
 		return nil
 	}
 	t := iamJSONTarget(r, prefix, rest)
@@ -470,6 +471,10 @@ func (s *Server) authorizeJSON(r *http.Request, id, prefix, rest string) error {
 		if len(segs) >= 7 {
 			return s.authorize(r, target{bucket: t.bucket, object: pathVar(r, prefix, 6)}, "storage.objects.create")
 		}
+		return nil
+	case "storage.buckets.testIamPermissions", "storage.managedFolders.testIamPermissions":
+		// No permission is needed: the answer is what the caller holds
+		// (heldPermissions), the anonymous caller's too.
 		return nil
 	case "storage.objects.list", "storage.objects.insert", "storage.objects.bulkRestore", "storage.objects.watchAll", "storage.managedFolders.list",
 		"storage.managedFolders.insert", "storage.folders.list", "storage.folders.insert", "storage.notifications.list",
@@ -542,8 +547,24 @@ func xmlPermission(r *http.Request, bucket, object string) (target, string) {
 // authorizeXML checks an XML API request; it writes the denial and
 // returns false when the request may not run.
 func (s *Server) authorizeXML(w http.ResponseWriter, r *http.Request, bucket, object string) bool {
-	if !s.enforcing() {
+	if !s.enforcing() && !anonymous(r) {
 		return true
+	}
+	if anonymous(r) {
+		q := r.URL.Query()
+		switch {
+		case bucket != "" && q.Get("upload_id") != "":
+			// A resumable session's URI is its credential, as Google's
+			// resumable upload docs describe it (UNVERIFIED wording, not
+			// re-read here): the session was checked when it was
+			// started, and its ID is 24 random bytes (newUploadID).
+			return true
+		case bucket != "" && object == "" && isFormPost(r) && !hasSubresource(q):
+			// A POST policy upload is checked as its policy's signer,
+			// or as allUsers unsigned, once the form is read
+			// (xmlFormPost).
+			return true
+		}
 	}
 	t, perm := xmlPermission(r, bucket, object)
 	err := s.authorize(r, t, perm)
@@ -584,14 +605,37 @@ func xmlEscape(s string) string {
 }
 
 // heldPermissions are those of perms the caller holds on t, as Google's
-// testIamPermissions answers; every one when enforcement is off (ADR-0006
-// rule 4).
+// testIamPermissions answers: every one for a credential or a signer when
+// enforcement is off (ADR-0006 rule 4), and allUsers' for the anonymous
+// caller whatever enforcement (#3413).
 func (s *Server) heldPermissions(r *http.Request, t target, perms []string) []string {
-	if !s.enforcing() || iamcheck.Bearer(r.Header.Get("Authorization")) == "" {
+	if anonymous(r) {
+		checker := s.anonymousChecker()
+		if !checker.Enabled() {
+			return []string{}
+		}
+		d, b, hasBucket, objACL, err := s.checkAnonymous(r.Context(), checker, t, perms)
+		if err != nil {
+			return []string{}
+		}
+		held := []string{}
+		for _, p := range perms {
+			if d.Holds(p) || (hasBucket && !uniformAccess(b) && aclGrants(p, t, b, objACL, anonymousMembers(d, b))) {
+				held = append(held, p)
+			}
+		}
+		return held
+	}
+	if !s.enforcing() {
 		return perms
 	}
 	req, b, hasBucket, objACL := s.checkRequest(t)
-	req.Bearer, req.Permissions = iamcheck.Bearer(r.Header.Get("Authorization")), perms
+	req.Permissions = perms
+	if signer, ok := verifiedSigner(r); ok && signer != "" {
+		req.Signer = signer
+	} else {
+		req.Bearer = requestBearer(r)
+	}
 	d, err := s.iamCheck.Check(r.Context(), req)
 	if err != nil || d.Unauthenticated {
 		return []string{}

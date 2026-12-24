@@ -53,7 +53,7 @@ func TestOrgPolicyEnforcementPubSub(t *testing.T) {
 	setOrgPolicy(t, h, orgPolicyClients(t, h)["grpc"], "projects/"+project, "iam.allowedPolicyMemberDomains", opValues("is:C0cloudburrow"))
 	t.Setenv("PUBSUB_EMULATOR_HOST", endpoint)
 	ctx := h.Context()
-	ps, err := pubsub.NewClient(ctx, project)
+	ps, err := pubsub.NewClient(ctx, project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

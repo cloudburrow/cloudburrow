@@ -124,7 +124,7 @@ func TestFirebaseRulesReleaseEnforcesOnClientCalls(t *testing.T) {
 	// Before any release, a client call is denied, as on Google (#2050).
 	admin := func() *firestore.Client {
 		t.Setenv("FIRESTORE_EMULATOR_HOST", fsAddr)
-		fc, err := firestore.NewClient(ctx, project)
+		fc, err := firestore.NewClient(ctx, project, instanceConn(t, h.Endpoint(EnvFirestore)))
 		if err != nil {
 			t.Fatal(err)
 		}

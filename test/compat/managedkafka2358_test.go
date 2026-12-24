@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -184,7 +183,7 @@ func mkKafka(t *testing.T, h *Harness, cluster *mkpb.Cluster, mech sasl.Mechanis
 // reads it (bootstrapAddress, the host; gcloud appends :9092).
 func mkBootstrap(t *testing.T, h *Harness, cluster *mkpb.Cluster) string {
 	t.Helper()
-	resp, err := http.Get("http://" + h.Endpoint(EnvManagedKafka) + "/v1/" + cluster.GetName())
+	resp, err := instanceHTTP.Get("http://" + h.Endpoint(EnvManagedKafka) + "/v1/" + cluster.GetName())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +318,7 @@ func TestManagedKafkaClusterTopicsAndGroups(t *testing.T) {
 			Rack        string `json:"rack"`
 		} `json:"brokerDetails"`
 	}{}
-	resp, err := http.Get("http://" + h.Endpoint(EnvManagedKafka) + "/v1/" + cl.GetName() + "?view=CLUSTER_VIEW_FULL")
+	resp, err := instanceHTTP.Get("http://" + h.Endpoint(EnvManagedKafka) + "/v1/" + cl.GetName() + "?view=CLUSTER_VIEW_FULL")
 	if err != nil {
 		t.Fatal(err)
 	}

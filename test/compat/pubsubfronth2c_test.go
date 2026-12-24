@@ -165,7 +165,7 @@ func TestPubSubRESTListOverFourMiB(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := instanceHTTP.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

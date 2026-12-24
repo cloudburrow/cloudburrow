@@ -13,9 +13,11 @@
 // StorageTransport sends them all through GoogleAuth.request() and ignores
 // useAuthWithCustomEndpoint, which 8.x honoured (googleapis/google-cloud-node
 // #9873). With the ADC fixture that means a token fetch from
-// oauth2.googleapis.com, which the guard refuses. So the client gets
-// google-auth-library's PassThroughClient, the AuthClient it documents for
-// local emulators, which sends no credentials, as the 8.x client did.
+// oauth2.googleapis.com, which the guard refuses. Every call needs a
+// credential the instance issued (#3413), so the client gets an
+// OAuth2Client holding the instance's credential (guard.mjs's
+// instanceToken, a self-signed JWT of the fixture's account that asks no
+// token endpoint), which it sends as is.
 
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -23,19 +25,21 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import { Storage } from '@google-cloud/storage';
-import { PassThroughClient } from 'google-auth-library';
+import { OAuth2Client } from 'google-auth-library';
 
-import { skipUnless, suffix } from './guard.mjs';
+import { instanceToken, skipUnless, suffix } from './guard.mjs';
 
 const skip = skipUnless('STORAGE_EMULATOR_HOST');
 const endpoint = process.env.STORAGE_EMULATOR_HOST;
 delete process.env.STORAGE_EMULATOR_HOST;
+const authClient = new OAuth2Client();
+if (!skip) authClient.setCredentials({ access_token: await instanceToken('storage.googleapis.com') });
 
 function client(options = {}) {
   return new Storage({
     projectId: process.env.GOOGLE_CLOUD_PROJECT,
     apiEndpoint: endpoint,
-    authClient: new PassThroughClient(),
+    authClient,
     ...options,
   });
 }

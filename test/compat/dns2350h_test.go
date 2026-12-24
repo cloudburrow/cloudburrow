@@ -433,7 +433,7 @@ spec:
 	}
 	// Traffic to the rule's listener (cloudburrowAddress, which the
 	// client's proto does not carry) reaches the Service's pods.
-	resp, err := http.Get("http://" + h.Endpoint(EnvCompute) + "/compute/v1/projects/" + p + "/regions/" + region + "/forwardingRules/" + lb)
+	resp, err := instanceHTTP.Get("http://" + h.Endpoint(EnvCompute) + "/compute/v1/projects/" + p + "/regions/" + region + "/forwardingRules/" + lb)
 	if err != nil {
 		t.Fatal(err)
 	}

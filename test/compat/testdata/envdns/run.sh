@@ -41,8 +41,11 @@ for client in "$@"; do
       g config-list "$gcloud" config list
       g auth-list "$gcloud" auth list
       g storage-ls-no-account "$gcloud" storage ls
-      CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true g storage-ls "$gcloud" storage ls
-      CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true g pubsub-topics "$gcloud" pubsub topics list
+      # gcloud's credential is the one `env` names
+      # (CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE): every API call needs the
+      # instance's (#3413).
+      g storage-ls "$gcloud" storage ls
+      g pubsub-topics "$gcloud" pubsub topics list
       ;;
     # The second control: the variables before #2038, which must show the
     # lookup of metadata.google.internal this test exists to catch.
@@ -51,10 +54,11 @@ for client in "$@"; do
       export CLOUDSDK_CONFIG=$(mktemp -d)
       CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true g pubsub-topics "$gcloud" pubsub topics list
       ;;
-    # The fixture as gcloud's credential (auth/credential_file_override):
-    # with credentials on, gcloud's own google-auth would start the
-    # Regional Access Boundary lookup (#1981); `env` exports
-    # CLOUDSDK_AUTH_DISABLE_CREDENTIALS, so none is loaded (#2040).
+    # The service-account fixture as gcloud's credential
+    # (auth/credential_file_override) in place of the authorized_user `env`
+    # names: with credentials on, as every API call needs (#3413), gcloud's
+    # own google-auth starts the Regional Access Boundary lookup (#1981,
+    # #2040), the test's known lookup.
     gcloud-fixture)
       export CLOUDSDK_CONFIG=$(mktemp -d) CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=$GOOGLE_APPLICATION_CREDENTIALS
       g storage-ls "$gcloud" storage ls

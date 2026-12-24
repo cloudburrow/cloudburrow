@@ -75,7 +75,7 @@ func (y *yarnHA) get(base, path, user, password string, v any) (int, string) {
 	if user != "" {
 		req.SetBasicAuth(user, password)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := instanceHTTP.Do(req)
 	if err != nil {
 		return 0, err.Error()
 	}
@@ -397,7 +397,7 @@ func TestDataprocYARNHighAvailability(t *testing.T) {
 		req.SetBasicAuth("admin", password)
 		req.Header.Set("Accept", "application/json")
 		req.Header.Set("Content-Type", "application/json")
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := instanceHTTP.Do(req)
 		if err != nil {
 			return 0, err.Error()
 		}

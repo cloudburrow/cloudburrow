@@ -24,6 +24,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/iamcheck"
 	"github.com/cloudburrow/cloudburrow/internal/service/kms"
 	"github.com/cloudburrow/cloudburrow/internal/store"
@@ -69,7 +70,7 @@ func newCMEKFixture(t *testing.T, check ...*iamcheck.Client) *cmekFixture {
 	}
 	h := httptest.NewServer(s)
 	t.Cleanup(h.Close)
-	c, err := gcs.NewClient(context.Background(), gcs.WithDisabledClientMetrics(), option.WithEndpoint(h.URL+"/storage/v1/"), option.WithoutAuthentication())
+	c, err := gcs.NewClient(context.Background(), gcs.WithDisabledClientMetrics(), option.WithEndpoint(h.URL+"/storage/v1/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -356,7 +357,7 @@ func TestCMEKEnforcementConfig(t *testing.T) {
 // Without a Cloud KMS a key is refused rather than ignored.
 func TestCMEKWithoutKMS(t *testing.T) {
 	h := newTestServer(t)
-	c, err := gcs.NewClient(context.Background(), gcs.WithDisabledClientMetrics(), option.WithEndpoint(h.URL+"/storage/v1/"), option.WithoutAuthentication())
+	c, err := gcs.NewClient(context.Background(), gcs.WithDisabledClientMetrics(), option.WithEndpoint(h.URL+"/storage/v1/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

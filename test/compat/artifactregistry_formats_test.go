@@ -85,7 +85,7 @@ func httpDo(t *testing.T, method, url, ctype string, body []byte) (int, []byte) 
 	if ctype != "" {
 		req.Header.Set("Content-Type", ctype)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := instanceHTTP.Do(req)
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, url, err)
 	}

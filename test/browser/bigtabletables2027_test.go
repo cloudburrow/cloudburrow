@@ -65,7 +65,7 @@ func TestBigtableTablesAndExplorerActions2027(t *testing.T) {
 	t.Cleanup(func() {
 		_ = admin.UpdateTableWithDeletionProtection(context.Background(), "orders", bigtable.Unprotected)
 	})
-	client, err := localclient.Bigtable(ctx, project, id)
+	client, err := localclient.Bigtable(ctx, project, id, instanceEmulator(t, "BIGTABLE_EMULATOR_HOST"))
 	if err != nil {
 		t.Fatal(err)
 	}

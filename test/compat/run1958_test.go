@@ -184,7 +184,7 @@ func uploadSourceMultipart(t *testing.T, h *Harness, meta string, archive []byte
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "multipart/related; boundary="+mw.Boundary())
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := instanceHTTP.Do(req)
 	if err != nil {
 		t.Fatalf("POST %s: %v", u, err)
 	}
@@ -519,7 +519,7 @@ func TestCallEventTriggeredFunctions(t *testing.T) {
 	defer cancel()
 	loadEventProbe(ctx, t)
 	t.Setenv("PUBSUB_EMULATOR_HOST", pubsubAddr)
-	pc, err := pubsub.NewClient(ctx, h.Project())
+	pc, err := pubsub.NewClient(ctx, h.Project(), instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

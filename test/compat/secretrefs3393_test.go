@@ -49,8 +49,9 @@ import (
 // tokens, a workflow calling Secret Manager, executeSql's
 // passwordSecretVersion) is refused with Google's 401 to the official
 // client without a credential, and with a token the instance did not issue;
-// the instance's own token gets past the check; the same calls without a
-// secret are still served to any caller. Every secret here holds dummy
+// the instance's own token gets past the check. The same calls without a
+// secret are refused without a credential too, as every call is (#3413),
+// and served with the instance's token. Every secret here holds dummy
 // data, and no payload is read.
 
 // dummySecretVersion makes a secret with one version of dummy data, deleted
@@ -77,8 +78,11 @@ func dummySecretVersion(t *testing.T, h *Harness, id string) string {
 }
 
 // tokenlessRunOptions are a Cloud Run port client's options with no
-// credential at all.
-func tokenlessRunOptions(h *Harness) []option.ClientOption { return runClientOptions(h) }
+// credential at all (runClientOptions presents the instance's).
+func tokenlessRunOptions(h *Harness) []option.ClientOption {
+	return []option.ClientOption{option.WithEndpoint(h.Endpoint(EnvRun)), option.WithoutAuthentication(),
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
+}
 
 // jsonCall sends a JSON request to addr with auth as its Authorization
 // ("" for none), and is its status and body.
@@ -153,8 +157,10 @@ func TestRunSecretRefsNeedCredential3393(t *testing.T) {
 	notRefused(t, "CreateService with a secret env (validateOnly)", err)
 	plain := withSecret("p3393-" + suffix)
 	plain.Service.Template.Containers[0].Env = nil
-	if _, err := sc.CreateService(ctx, plain); err != nil {
-		t.Errorf("CreateService naming no secret, no credential (validateOnly) = %v; want it served", err)
+	_, err = sc.CreateService(ctx, plain)
+	wantCredentialRefused(t, "CreateService naming no secret, no credential", err, true, runAPI, createService)
+	if _, err := sc.CreateService(authed(t, h, ctx), plain); err != nil {
+		t.Errorf("CreateService naming no secret, the instance's token (validateOnly) = %v; want it served", err)
 	}
 
 	// Over JSON, as REST clients and Terraform send it.
@@ -197,8 +203,8 @@ func TestRunSecretRefsNeedCredential3393(t *testing.T) {
 		t.Fatalf("CreateJob: %v", err)
 	}
 	t.Cleanup(func() {
-		if op, err := jc.DeleteJob(context.Background(), &runpb.DeleteJobRequest{Name: created.GetName()}); err == nil {
-			_, _ = op.Wait(context.Background())
+		if op, err := jc.DeleteJob(authed(t, h, context.Background()), &runpb.DeleteJobRequest{Name: created.GetName()}); err == nil {
+			_, _ = op.Wait(authed(t, h, context.Background()))
 		}
 	})
 	_, err = jc.RunJob(ctx, &runpb.RunJobRequest{Name: created.GetName()})
@@ -211,8 +217,10 @@ func TestRunSecretRefsNeedCredential3393(t *testing.T) {
 	upd.Template.Template.Containers[0].Command = []string{"env"}
 	_, err = jc.UpdateJob(ctx, &runpb.UpdateJobRequest{Job: upd})
 	wantCredentialRefused(t, "UpdateJob of a job with a secret, no credential", err, true, runAPI, "google.cloud.run.v2.Jobs.UpdateJob")
-	if _, err := jc.GetJob(ctx, &runpb.GetJobRequest{Name: created.GetName()}); err != nil {
-		t.Errorf("GetJob, no credential = %v; want it served", err)
+	_, err = jc.GetJob(ctx, &runpb.GetJobRequest{Name: created.GetName()})
+	wantCredentialRefused(t, "GetJob, no credential", err, true, runAPI, "google.cloud.run.v2.Jobs.GetJob")
+	if _, err := jc.GetJob(authed(t, h, ctx), &runpb.GetJobRequest{Name: created.GetName()}); err != nil {
+		t.Errorf("GetJob, the instance's token = %v; want it served", err)
 	}
 }
 
@@ -262,7 +270,7 @@ func TestCloudBuildSecretRefsNeedCredential3393(t *testing.T) {
 		t.Fatalf("CreateBuildTrigger with availableSecrets, the instance's token: %v", err)
 	}
 	t.Cleanup(func() {
-		_ = cb.DeleteBuildTrigger(context.Background(), &cbpb.DeleteBuildTriggerRequest{ProjectId: h.Project(), TriggerId: tr.GetId()})
+		_ = cb.DeleteBuildTrigger(authed(t, h, context.Background()), &cbpb.DeleteBuildTriggerRequest{ProjectId: h.Project(), TriggerId: tr.GetId()})
 	})
 	_, err = cb.RunBuildTrigger(ctx, &cbpb.RunBuildTriggerRequest{ProjectId: h.Project(), TriggerId: tr.GetId()})
 	wantCredentialRefused(t, "RunBuildTrigger of a trigger with availableSecrets, no credential", err, true, api, "google.devtools.cloudbuild.v1.CloudBuild.RunBuildTrigger")
@@ -273,8 +281,10 @@ func TestCloudBuildSecretRefsNeedCredential3393(t *testing.T) {
 	upd.GetBuild().GetSteps()[0].SecretEnv = nil
 	_, err = cb.UpdateBuildTrigger(ctx, &cbpb.UpdateBuildTriggerRequest{ProjectId: h.Project(), TriggerId: tr.GetId(), Trigger: upd})
 	wantCredentialRefused(t, "UpdateBuildTrigger of a trigger with availableSecrets, no credential", err, true, api, "google.devtools.cloudbuild.v1.CloudBuild.UpdateBuildTrigger")
-	if _, err := cb.GetBuildTrigger(ctx, &cbpb.GetBuildTriggerRequest{ProjectId: h.Project(), TriggerId: tr.GetId()}); err != nil {
-		t.Errorf("GetBuildTrigger, no credential = %v; want it served", err)
+	_, err = cb.GetBuildTrigger(ctx, &cbpb.GetBuildTriggerRequest{ProjectId: h.Project(), TriggerId: tr.GetId()})
+	wantCredentialRefused(t, "GetBuildTrigger, no credential", err, true, api, "google.devtools.cloudbuild.v1.CloudBuild.GetBuildTrigger")
+	if _, err := cb.GetBuildTrigger(authed(t, h, ctx), &cbpb.GetBuildTriggerRequest{ProjectId: h.Project(), TriggerId: tr.GetId()}); err != nil {
+		t.Errorf("GetBuildTrigger, the instance's token = %v; want it served", err)
 	}
 	// Over JSON.
 	code, out := jsonCall(t, http.MethodPost, "http://"+h.Endpoint(EnvRun)+"/v1/projects/"+h.Project()+"/triggers/"+tr.GetId()+":run", "", map[string]any{})
@@ -339,7 +349,8 @@ func TestCloudFunctionsSecretRefsNeedCredential3393(t *testing.T) {
 //
 // TestWorkflowsSecretConnectorNeedsCredential3393: a workflow that calls
 // Secret Manager, and an execution of one; a workflow that does not is
-// created and run by anyone.
+// created and run with the instance's token, and, as every call (#3413),
+// refused without one.
 func TestWorkflowsSecretConnectorNeedsCredential3393(t *testing.T) {
 	h := New(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -373,8 +384,8 @@ func TestWorkflowsSecretConnectorNeedsCredential3393(t *testing.T) {
 		got, err := op.Wait(ctx)
 		if err == nil {
 			t.Cleanup(func() {
-				if op, err := wf.DeleteWorkflow(context.Background(), &workflowspb.DeleteWorkflowRequest{Name: got.GetName()}); err == nil {
-					_ = op.Wait(context.Background())
+				if op, err := wf.DeleteWorkflow(authed(t, h, context.Background()), &workflowspb.DeleteWorkflowRequest{Name: got.GetName()}); err == nil {
+					_ = op.Wait(authed(t, h, context.Background()))
 				}
 			})
 		}
@@ -393,12 +404,18 @@ func TestWorkflowsSecretConnectorNeedsCredential3393(t *testing.T) {
 	if _, err := ex.CreateExecution(authed(t, h, ctx), &executionspb.CreateExecutionRequest{Parent: w.GetName()}); err != nil {
 		t.Errorf("CreateExecution of it, the instance's token: %v", err)
 	}
-	p, err := create(ctx, "p3393-"+suffix, "main:\n  steps:\n    - done:\n        return: ok\n")
+	_, err = create(ctx, "p3393-"+suffix, "main:\n  steps:\n    - done:\n        return: ok\n")
+	wantCredentialRefused(t, "CreateWorkflow calling nothing, no credential", err, true,
+		"workflows.googleapis.com", "google.cloud.workflows.v1.Workflows.CreateWorkflow")
+	p, err := create(authed(t, h, ctx), "p3393-"+suffix, "main:\n  steps:\n    - done:\n        return: ok\n")
 	if err != nil {
-		t.Fatalf("CreateWorkflow calling nothing, no credential: %v", err)
+		t.Fatalf("CreateWorkflow calling nothing, the instance's token: %v", err)
 	}
-	if _, err := ex.CreateExecution(ctx, &executionspb.CreateExecutionRequest{Parent: p.GetName()}); err != nil {
-		t.Errorf("CreateExecution of a workflow calling nothing, no credential: %v", err)
+	_, err = ex.CreateExecution(ctx, &executionspb.CreateExecutionRequest{Parent: p.GetName()})
+	wantCredentialRefused(t, "CreateExecution of a workflow calling nothing, no credential", err, true,
+		"workflowexecutions.googleapis.com", "google.cloud.workflows.executions.v1.Executions.CreateExecution")
+	if _, err := ex.CreateExecution(authed(t, h, ctx), &executionspb.CreateExecutionRequest{Parent: p.GetName()}); err != nil {
+		t.Errorf("CreateExecution of a workflow calling nothing, the instance's token: %v", err)
 	}
 }
 
@@ -440,20 +457,24 @@ func TestDataformGitTokenNeedsCredential3393(t *testing.T) {
 		t.Fatalf("CreateRepository with .npmrc variables, the instance's token: %v", err)
 	}
 	t.Cleanup(func() {
-		_ = c.DeleteRepository(context.Background(), &dfpb.DeleteRepositoryRequest{Name: got.GetName(), Force: true})
+		_ = c.DeleteRepository(authed(t, h, context.Background()), &dfpb.DeleteRepositoryRequest{Name: got.GetName(), Force: true})
 	})
 	_, err = c.FetchRemoteBranches(ctx, &dfpb.FetchRemoteBranchesRequest{Name: got.GetName()})
 	wantCredentialRefused(t, "FetchRemoteBranches of it, no credential", err, true, api, "google.cloud.dataform.v1.Dataform.FetchRemoteBranches")
 	_, err = c.FetchRemoteBranches(authed(t, h, ctx), &dfpb.FetchRemoteBranchesRequest{Name: got.GetName()})
 	notRefused(t, "FetchRemoteBranches of it", err)
-	if _, err := c.GetRepository(ctx, &dfpb.GetRepositoryRequest{Name: got.GetName()}); err != nil {
-		t.Errorf("GetRepository, no credential = %v; want it served", err)
+	_, err = c.GetRepository(ctx, &dfpb.GetRepositoryRequest{Name: got.GetName()})
+	wantCredentialRefused(t, "GetRepository, no credential", err, true, api, "google.cloud.dataform.v1.Dataform.GetRepository")
+	if _, err := c.GetRepository(authed(t, h, ctx), &dfpb.GetRepositoryRequest{Name: got.GetName()}); err != nil {
+		t.Errorf("GetRepository, the instance's token = %v; want it served", err)
 	}
-	plain, err := c.CreateRepository(ctx, &dfpb.CreateRepositoryRequest{Parent: parent, RepositoryId: id + "-p"})
+	_, err = c.CreateRepository(ctx, &dfpb.CreateRepositoryRequest{Parent: parent, RepositoryId: id + "-p"})
+	wantCredentialRefused(t, "CreateRepository naming no secret, no credential", err, true, api, "google.cloud.dataform.v1.Dataform.CreateRepository")
+	plain, err := c.CreateRepository(authed(t, h, ctx), &dfpb.CreateRepositoryRequest{Parent: parent, RepositoryId: id + "-p"})
 	if err != nil {
-		t.Fatalf("CreateRepository naming no secret, no credential = %v; want it served", err)
+		t.Fatalf("CreateRepository naming no secret, the instance's token = %v; want it served", err)
 	}
-	_ = c.DeleteRepository(ctx, &dfpb.DeleteRepositoryRequest{Name: plain.GetName(), Force: true})
+	_ = c.DeleteRepository(authed(t, h, ctx), &dfpb.DeleteRepositoryRequest{Name: plain.GetName(), Force: true})
 }
 
 // covers: google.cloud.datastream.v1.Datastream/CreateConnectionProfile

@@ -29,9 +29,8 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/localclient"
 )
 
-// spannerOpts are the client options for the local emulator. No credentials
-// anywhere: the emulator accepts none, and a test that supplied them would be
-// proving something about a different deployment.
+// spannerOpts are the client options for the local endpoint: plaintext,
+// presenting the instance's token, which every call needs (#3413).
 func spannerOpts(addr string) []option.ClientOption {
 	return []option.ClientOption{
 		option.WithEndpoint(addr),

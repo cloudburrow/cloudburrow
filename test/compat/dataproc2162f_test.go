@@ -171,7 +171,7 @@ func (r *rangerCluster) rest(t *testing.T, method, path, pw string, body any) (i
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := instanceHTTP.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

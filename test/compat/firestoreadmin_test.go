@@ -80,7 +80,7 @@ func TestFirestoreAdminDatabases(t *testing.T) {
 	}
 
 	t.Setenv("FIRESTORE_EMULATOR_HOST", h.Endpoint(EnvFirestore))
-	fs, err := firestore.NewClientWithDatabase(ctx, h.Project(), "orders")
+	fs, err := firestore.NewClientWithDatabase(ctx, h.Project(), "orders", instanceConn(t, h.Endpoint(EnvFirestore)))
 	if err != nil {
 		t.Fatalf("NewClientWithDatabase: %v", err)
 	}

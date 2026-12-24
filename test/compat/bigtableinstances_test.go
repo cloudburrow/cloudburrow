@@ -27,7 +27,7 @@ import (
 func bigtableInstanceAdmin(t *testing.T, h *Harness) *bigtable.InstanceAdminClient {
 	t.Helper()
 	t.Setenv("BIGTABLE_EMULATOR_HOST", h.Endpoint(EnvBigtable))
-	iac, err := bigtable.NewInstanceAdminClient(h.Context(), h.Project())
+	iac, err := bigtable.NewInstanceAdminClient(h.Context(), h.Project(), instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatalf("NewInstanceAdminClient: %v", err)
 	}
@@ -221,12 +221,12 @@ func TestBigtableInstanceDeletesItsTables(t *testing.T) {
 		t.Fatalf("CreateInstance: %v", err)
 	}
 	t.Cleanup(func() { _ = iac.DeleteInstance(h.Context(), id) })
-	in, err := bigtable.NewAdminClient(ctx, h.Project(), id)
+	in, err := bigtable.NewAdminClient(ctx, h.Project(), id, instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = in.Close() })
-	other, err := bigtable.NewAdminClient(ctx, h.Project(), id+"-other")
+	other, err := bigtable.NewAdminClient(ctx, h.Project(), id+"-other", instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +268,7 @@ func TestBigtableLogicalAndMaterializedViews(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = iac.DeleteInstance(h.Context(), id) })
 	// A view's query is compiled against the instance's tables (#1511).
-	ac, err := bigtable.NewAdminClient(ctx, h.Project(), id)
+	ac, err := bigtable.NewAdminClient(ctx, h.Project(), id, instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}

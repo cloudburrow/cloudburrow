@@ -31,7 +31,7 @@ func TestPubSubBigQuerySubscriptionChangeDataCapture(t *testing.T) {
 	ctx := h.Context()
 	// Pub/Sub alone: no Cloud Storage (exportClients asks for it).
 	t.Setenv("PUBSUB_EMULATOR_HOST", runShardEndpoint(h, envSinkPubSub, EnvPubSub))
-	ps, err := pubsub.NewClient(ctx, h.Project())
+	ps, err := pubsub.NewClient(ctx, h.Project(), instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

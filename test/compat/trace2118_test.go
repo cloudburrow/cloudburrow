@@ -264,7 +264,8 @@ func waitTrace(t *testing.T, h *Harness, c *trace.Client, project, traceID strin
 // TestCloudTraceOTLPIngestion sends OpenTelemetry spans through OTLP/gRPC
 // and OTLP/HTTP (OpenTelemetry's own exporters, as Google's migration guide
 // configures them, with gcp.project_id naming the project) and reads them
-// back through Cloud Trace v1; and OTLP/JSON by hand.
+// back through Cloud Trace v1; and OTLP/JSON by hand. Each presents the
+// instance's token, as the guide's exporters present Google credentials.
 func TestCloudTraceOTLPIngestion(t *testing.T) {
 	h := New(t)
 	addr := h.Endpoint(EnvTrace)
@@ -273,7 +274,8 @@ func TestCloudTraceOTLPIngestion(t *testing.T) {
 	c := traceV1Clients(t, h, addr)["grpc"]
 	res := resource.NewSchemaless(attribute.String("service.name", "checkout"), attribute.String("gcp.project_id", p))
 
-	g, err := otlptracegrpc.New(ctx, otlptracegrpc.WithEndpoint(addr), otlptracegrpc.WithInsecure())
+	g, err := otlptracegrpc.New(ctx, otlptracegrpc.WithEndpoint(addr), otlptracegrpc.WithInsecure(),
+		otlptracegrpc.WithHeaders(map[string]string{"authorization": bearerHeader(t, h)}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +291,8 @@ func TestCloudTraceOTLPIngestion(t *testing.T) {
 		t.Errorf("OTLP/gRPC root span: %v", root)
 	}
 
-	hp, err := otlptracehttp.New(ctx, otlptracehttp.WithEndpoint(addr), otlptracehttp.WithInsecure())
+	hp, err := otlptracehttp.New(ctx, otlptracehttp.WithEndpoint(addr), otlptracehttp.WithInsecure(),
+		otlptracehttp.WithHeaders(map[string]string{"Authorization": bearerHeader(t, h)}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +305,7 @@ func TestCloudTraceOTLPIngestion(t *testing.T) {
 	body := fmt.Sprintf(`{"resourceSpans":[{"resource":{"attributes":[{"key":"gcp.project_id","value":{"stringValue":%q}}]},
 "scopeSpans":[{"spans":[{"traceId":%q,"spanId":"00000000000000c1","name":"otlp-json","kind":2,"startTimeUnixNano":"%d","endTimeUnixNano":"%d"}]}]}]}`,
 		p, jsonID, now, now+int64(time.Millisecond))
-	resp, err := http.Post("http://"+addr+"/v1/traces", "application/json", bytes.NewBufferString(body))
+	resp, err := instanceHTTP.Post("http://"+addr+"/v1/traces", "application/json", bytes.NewBufferString(body))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +341,7 @@ func TestCloudTraceOTLPIngestion(t *testing.T) {
 		}
 	}
 	// A GET is not OTLP.
-	if resp, err := http.Get("http://" + addr + "/v1/traces"); err != nil || resp.StatusCode == http.StatusOK {
+	if resp, err := instanceHTTP.Get("http://" + addr + "/v1/traces"); err != nil || resp.StatusCode == http.StatusOK {
 		t.Errorf("GET /v1/traces: %v %v", resp, err)
 	} else {
 		resp.Body.Close()

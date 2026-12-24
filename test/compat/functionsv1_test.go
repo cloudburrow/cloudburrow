@@ -327,7 +327,7 @@ func TestGcloudFunctionsV1(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	t.Cleanup(cancel)
 	t.Setenv("PUBSUB_EMULATOR_HOST", pubsubAddr)
-	pc, err := pubsub.NewClient(ctx, g.project)
+	pc, err := pubsub.NewClient(ctx, g.project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

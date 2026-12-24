@@ -21,7 +21,6 @@ import (
 	betapb "cloud.google.com/go/alloydb/apiv1beta/alloydbpb"
 	"cloud.google.com/go/alloydbconn"
 	"github.com/jackc/pgx/v5"
-	"golang.org/x/oauth2"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
@@ -74,7 +73,8 @@ func alloyDBDialer(t *testing.T, h *Harness) *alloydbconn.Dialer {
 	t.Helper()
 	opts := []alloydbconn.Option{
 		alloydbconn.WithAdminAPIEndpoint("http://" + h.Endpoint(EnvAlloyDB)),
-		alloydbconn.WithTokenSource(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "cloudburrow", Expiry: time.Now().Add(time.Hour)})),
+		// The Admin API calls need a credential the instance issued (#3413).
+		alloydbconn.WithTokenSource(instanceOAuth2{}),
 		alloydbconn.WithOptOutOfBuiltInTelemetry(),
 		// The opt-out alone still leaves NewDialer opening a Cloud
 		// Monitoring gRPC client, which connects to

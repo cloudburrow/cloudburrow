@@ -12,16 +12,15 @@ import time
 
 import pytest
 from google.api_core import exceptions
-from google.auth.credentials import AnonymousCredentials
 from google.cloud import bigquery
 
-from conftest import require
+from conftest import instance_credentials, require
 
 
 def test_dataset_table_insert_and_query(suffix):
     endpoint = require("CLOUDBURROW_BIGQUERY_ENDPOINT")
     project = os.environ["GOOGLE_CLOUD_PROJECT"]
-    client = bigquery.Client(project=project, credentials=AnonymousCredentials(),
+    client = bigquery.Client(project=project, credentials=instance_credentials(),
                              client_options={"api_endpoint": endpoint})
     dataset = client.create_dataset(f"py_{suffix.replace('-', '_')}")
     try:
@@ -77,7 +76,7 @@ def test_async_jobs_poll_and_cancel(suffix):
     """
     endpoint = require("CLOUDBURROW_BIGQUERY_ENDPOINT")
     project = os.environ["GOOGLE_CLOUD_PROJECT"]
-    client = bigquery.Client(project=project, credentials=AnonymousCredentials(),
+    client = bigquery.Client(project=project, credentials=instance_credentials(),
                              client_options={"api_endpoint": endpoint})
     want = SLOW_N ** 3
 

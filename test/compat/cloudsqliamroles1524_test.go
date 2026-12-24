@@ -113,7 +113,7 @@ func TestCloudSQLIAMDatabaseRoles1524(t *testing.T) {
 			run := func(p *iamPrincipal, q string) (int, error) {
 				n++
 				drv := fmt.Sprintf("cloudsql-iamroles-%s-%d-%d", eng.name, sfx, n)
-				api := oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "cloudburrow", Expiry: time.Now().Add(time.Hour)})
+				api := instanceOAuth2{} // the Admin API calls (#3413)
 				login := oauth2.StaticTokenSource(&oauth2.Token{AccessToken: p.token, Expiry: time.Now().Add(50 * time.Minute)})
 				opts := connectorDialOptions(h, cloudsqlconn.WithIAMAuthN(), cloudsqlconn.WithIAMAuthNTokenSources(api, login))
 				user := dbName(p.email, eng.mysql)

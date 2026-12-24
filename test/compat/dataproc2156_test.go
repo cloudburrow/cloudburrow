@@ -514,7 +514,7 @@ func TestDataprocServerlessSessions(t *testing.T) {
 	}
 
 	// A Spark Connect query, on the endpoint's host and port.
-	conn, err := grpc.NewClient("passthrough:///"+strings.TrimPrefix(endpoint, "sc://"), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient("passthrough:///"+strings.TrimPrefix(endpoint, "sc://"), grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

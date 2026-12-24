@@ -519,7 +519,7 @@ func pauseAnywhereCache(s *storagev1.Service, bucket, id string) (*storagev1.Any
 		return nil, errors.New("pauseAnywhereCache: no endpoint")
 	}
 	u := strings.TrimSuffix(s.BasePath, "/") + "/b/" + url.PathEscape(bucket) + "/anywhereCaches/" + url.PathEscape(id) + "/pause"
-	resp, err := http.Post(u, "application/json", nil)
+	resp, err := instanceHTTP.Post(u, "application/json", nil)
 	if err != nil {
 		return nil, err
 	}

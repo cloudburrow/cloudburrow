@@ -561,6 +561,9 @@ func BuiltinStorageBackend(namespace, image string, persistent, pubsub bool, sig
 		args = append(args, "--pubsub-emulator", InClusterPubSubHost(namespace))
 		egress = append(egress, "pubsub")
 	}
+	// The probe gets the server's own readiness path, which needs no
+	// credential: every API call does (#3413), and a kubelet probe
+	// presents none.
 	return Backend{
 		Name:          "storage",
 		Image:         image,
@@ -570,7 +573,7 @@ func BuiltinStorageBackend(namespace, image string, persistent, pubsub bool, sig
 		MountPath:     "/data",
 		ClaimName:     "storage-data",
 		OwnsClaim:     true,
-		ReadinessPath: "/storage/v1/b?project=_",
+		ReadinessPath: frontready.Path,
 		PullPolicy:    "Never",
 		EgressTo:      egress,
 	}

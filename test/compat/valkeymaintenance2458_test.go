@@ -25,7 +25,7 @@ import (
 func setValkeyRelease(t *testing.T, h *Harness, get func() *memorystorepb.Instance, name, release string) {
 	t.Helper()
 	url := "http://" + h.Endpoint(EnvMemorystoreAdmin) + "/cloudburrow/v1/" + name + ":setMaintenanceVersion"
-	res, err := http.Post(url, "application/json", bytes.NewBufferString(`{"maintenanceVersion":"`+release+`","api":"memorystore"}`))
+	res, err := instanceHTTP.Post(url, "application/json", bytes.NewBufferString(`{"maintenanceVersion":"`+release+`","api":"memorystore"}`))
 	if err != nil {
 		t.Fatal(err)
 	}

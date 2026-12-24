@@ -147,7 +147,7 @@ func TestDatastoreNamedDatabaseEntitiesSurviveTheUpgrade(t *testing.T) {
 	restartFront(t, "datastore", "datastore")
 
 	t.Setenv("DATASTORE_EMULATOR_HOST", dsAddr)
-	c, err := datastore.NewClientWithDatabase(ctx, project, db)
+	c, err := datastore.NewClientWithDatabase(ctx, project, db, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestDatastoreNamedDatabaseEntitiesSurviveTheUpgrade(t *testing.T) {
 	if n := len(left.GetBatch().GetEntityResults()); n != 0 {
 		t.Errorf("the emulator's project %s keeps %d of the moved entities", project, n)
 	}
-	def, err := datastore.NewClient(ctx, project)
+	def, err := datastore.NewClient(ctx, project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

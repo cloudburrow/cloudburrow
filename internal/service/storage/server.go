@@ -28,6 +28,7 @@ import (
 
 	"google.golang.org/grpc"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/grpchttp"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
@@ -82,6 +83,10 @@ type Server struct {
 	// iamCheck is the host's evaluator, nil unless `up
 	// --iam-enforcement=on` (iamenforce.go, #1879).
 	iamCheck *iamcheck.Client
+	// anonCheck evaluates what allUsers holds for a request with no
+	// credential, whatever enforcement (authn.go, #3413); nil refuses
+	// every anonymous request.
+	anonCheck *iamcheck.Client
 	// credentials asks the host whether it accepts a bearer credential,
 	// which an HMAC key's secret needs (#3386); nil accepts none.
 	credentials *iamcheck.Credentials
@@ -134,6 +139,12 @@ type Options struct {
 	// IAMCheck, when set, checks every request with the host's evaluator
 	// (#1879).
 	IAMCheck *iamcheck.Client
+	// AnonymousCheck is the host's evaluator, asked what allUsers holds
+	// for a request that presents no credential, whatever IAM enforcement
+	// (#3413): an object granted to allUsers is read anonymously, as on
+	// Google. Under enforcement IAMCheck is asked instead. With neither,
+	// every anonymous request is refused with 401.
+	AnonymousCheck *iamcheck.Client
 	// Credentials asks the host whether it issued a bearer credential:
 	// hmacKeys.create, which answers a secret, needs one, whatever IAM
 	// enforcement (#3386). Nil refuses every caller.
@@ -160,7 +171,7 @@ func NewServer(o Options) (*Server, error) {
 		s.certSources[strings.ToLower(d)] = base
 	}
 	s.relayChannels, s.hierarchy = o.RelayChannels, o.Hierarchy
-	s.iamCheck, s.kms, s.credentials = o.IAMCheck, o.KMS, o.Credentials
+	s.iamCheck, s.kms, s.credentials, s.anonCheck = o.IAMCheck, o.KMS, o.Credentials, o.AnonymousCheck
 	s.allowOrigins = map[string]bool{}
 	for _, v := range o.CORSAllowOrigins {
 		origin, err := hostguard.ParseOrigin(v)
@@ -281,6 +292,11 @@ func (s *Server) Stop(ctx context.Context) error {
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if isGRPC(r) {
+		// Every call presents a credential the instance issued (#3413).
+		if err := checkGRPC(r); err != nil {
+			apiauth.WriteGRPC(w, err)
+			return
+		}
 		s.grpc.ServeHTTP(w, r)
 		return
 	}
@@ -326,6 +342,14 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	gunzipJSONBody(r)
 	if s.serveCORS(w, r) {
 		return
+	}
+	// The credential check (authn.go, #3413). A gRPC call's in-process
+	// JSON request was checked as the call.
+	if !fromGRPC(r) {
+		var ok bool
+		if r, ok = s.authenticate(w, r); !ok {
+			return
+		}
 	}
 	if s.cloudBuildLogsGuard(w, r) {
 		return
@@ -416,6 +440,11 @@ func (s *Server) serveJSON(w http.ResponseWriter, r *http.Request, rest string, 
 		return
 	}
 	if !upload && r.Method == http.MethodPost && rest == channelsStopPath {
+		if anonymous(r) {
+			// channels.stop names no permission to check allUsers for.
+			writeError(w, loginRequired())
+			return
+		}
 		s.channelsStop(w, r)
 		return
 	}

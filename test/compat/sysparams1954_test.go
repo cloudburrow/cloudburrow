@@ -45,7 +45,7 @@ func sysGet(t *testing.T, url string, header map[string]string) (int, string, []
 	for k, v := range header {
 		req.Header.Set(k, v)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := instanceHTTP.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -111,8 +111,10 @@ func (e env) grpcConn(t *testing.T, addr string) option.ClientOption {
 // instanceCreds sends, on every call without its own authorization, an
 // access token the instance whose `cloudburrow env` e is minted, fetched on
 // the first call: after an upgrade the new build's instance, which must
-// issue it, answers. A token is live for an hour; it is fetched again after
-// half of that.
+// issue it, answers, as each phase reads its own env and builds its own
+// clients. One of an older release (checksNoCredential) that mints none
+// sends none. A token is live for an hour; it is fetched again after half
+// of that.
 type instanceCreds struct {
 	e    env
 	base http.RoundTripper // nil: http.DefaultTransport
@@ -124,22 +126,32 @@ type instanceCreds struct {
 func (c *instanceCreds) token(ctx context.Context) (string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.tok == "" || time.Since(c.at) > 30*time.Minute {
+	if c.at.IsZero() || c.tok == "" && c.e[checksNoCredential] == "" || time.Since(c.at) > 30*time.Minute {
 		tok, err := c.e.mintToken(ctx)
 		if err != nil {
-			return "", err
+			if c.e[checksNoCredential] == "" {
+				return "", err
+			}
+			// An older release checks no credential: a call to it is sent
+			// without one if it mints none.
+			tok = ""
 		}
 		c.tok, c.at = tok, time.Now()
 	}
 	return c.tok, nil
 }
 
+// checksNoCredential marks the env of an instance an older release runs,
+// which checks no credential on a service API (before #3413): a token it
+// cannot mint is not a failure there. It is no variable `env` exports.
+const checksNoCredential = "\x00older-release"
+
 func (c *instanceCreds) GetRequestMetadata(ctx context.Context, _ ...string) (map[string]string, error) {
 	if md, ok := metadata.FromOutgoingContext(ctx); ok && len(md.Get("authorization")) > 0 {
 		return nil, nil
 	}
 	tok, err := c.token(ctx)
-	if err != nil {
+	if err != nil || tok == "" {
 		return nil, err
 	}
 	return map[string]string{"authorization": "Bearer " + tok}, nil
@@ -155,8 +167,10 @@ func (c *instanceCreds) RoundTrip(r *http.Request) (*http.Response, error) {
 		if err != nil {
 			return nil, err
 		}
-		r = r.Clone(r.Context())
-		r.Header.Set("Authorization", "Bearer "+tok)
+		if tok != "" {
+			r = r.Clone(r.Context())
+			r.Header.Set("Authorization", "Bearer "+tok)
+		}
 	}
 	if c.base != nil {
 		return c.base.RoundTrip(r)

@@ -166,7 +166,7 @@ func TestComputeConnectionDraining2226(t *testing.T) {
 	})
 	// The rule's local port, from its JSON (cloudburrowAddress, which the
 	// client's proto does not carry).
-	resp, err := http.Get("http://" + computeAddr + "/compute/v1/projects/" + project + "/global/forwardingRules/" + n("rule"))
+	resp, err := instanceHTTP.Get("http://" + computeAddr + "/compute/v1/projects/" + project + "/global/forwardingRules/" + n("rule"))
 	if err != nil {
 		t.Fatal(err)
 	}

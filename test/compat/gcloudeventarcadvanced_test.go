@@ -38,7 +38,7 @@ func TestGcloudEventarcAdvanced(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = ec.Close() })
 	t.Setenv("PUBSUB_EMULATOR_HOST", pubsubAddr)
-	pc, err := pubsub.NewClient(ctx, g.project)
+	pc, err := pubsub.NewClient(ctx, g.project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

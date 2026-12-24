@@ -107,7 +107,7 @@ func wantUnauthenticated(t *testing.T, what string, err error, missing bool) {
 // TestSecretPayloadNeedsCredential (#3385): the official client without
 // credentials, and one presenting a token the instance did not mint, are
 // refused AccessSecretVersion with Google's 401, over gRPC and over REST,
-// and read nothing; every other call is still served without one; the
+// and read nothing; every other call is refused without one too (#3413); the
 // instance's own token, from its metadata server, reads the payload.
 func TestSecretPayloadNeedsCredential(t *testing.T) {
 	h := New(t)
@@ -160,9 +160,13 @@ func TestSecretPayloadNeedsCredential(t *testing.T) {
 	_, err = none.AccessSecretVersion(ctx, &secretmanagerpb.AccessSecretVersionRequest{Name: name + "/versions/latest"})
 	wantUnauthenticated(t, "AccessSecretVersion of latest without credentials", err, true)
 
-	// Every other method still serves a caller without credentials.
-	if _, err := none.GetSecretVersion(ctx, &secretmanagerpb.GetSecretVersionRequest{Name: version}); err != nil {
-		t.Errorf("GetSecretVersion without credentials: %v", err)
+	// Every other method is refused without credentials too (#3413), as
+	// every Google API call is, and served with the instance's token.
+	_, err = none.GetSecretVersion(ctx, &secretmanagerpb.GetSecretVersionRequest{Name: version})
+	wantCredentialRefused(t, "GetSecretVersion without credentials", err, true,
+		"secretmanager.googleapis.com", "google.cloud.secretmanager.v1.SecretManagerService.GetSecretVersion")
+	if _, err := owner.GetSecretVersion(ctx, &secretmanagerpb.GetSecretVersionRequest{Name: version}); err != nil {
+		t.Errorf("GetSecretVersion with the instance's token: %v", err)
 	}
 
 	got, err := owner.AccessSecretVersion(ctx, &secretmanagerpb.AccessSecretVersionRequest{Name: version})
@@ -216,7 +220,8 @@ func TestSecretPayloadNeedsCredential(t *testing.T) {
 // carries the payloads of the secrets it references, so
 // RenderParameterVersion, like AccessSecretVersion, is refused Google's 401
 // without a credential the instance issued, over gRPC and REST, and served
-// with the instance's own token. Reading the version itself still is not.
+// with the instance's own token. Reading the version itself needs one too,
+// as every call does (#3413).
 func TestParameterRenderNeedsCredential(t *testing.T) {
 	h := New(t)
 	ctx := h.Context()
@@ -254,8 +259,12 @@ func TestParameterRenderNeedsCredential(t *testing.T) {
 			!strings.HasPrefix(st.Message(), "Request is missing required authentication credential.") {
 			t.Errorf("%s RenderParameterVersion without credentials = %v; want UNAUTHENTICATED", transport, err)
 		}
-		if _, err := cl.GetParameterVersion(ctx, &pmpb.GetParameterVersionRequest{Name: v.GetName()}); err != nil {
-			t.Errorf("%s GetParameterVersion without credentials: %v", transport, err)
+		// As every call is without one (#3413).
+		if _, err := cl.GetParameterVersion(ctx, &pmpb.GetParameterVersionRequest{Name: v.GetName()}); status.Code(err) != codes.Unauthenticated {
+			t.Errorf("%s GetParameterVersion without credentials = %v; want UNAUTHENTICATED", transport, err)
+		}
+		if _, err := c.GetParameterVersion(ctx, &pmpb.GetParameterVersionRequest{Name: v.GetName()}); err != nil {
+			t.Errorf("GetParameterVersion with the instance's token: %v", err)
 		}
 	}
 	for transport, cl := range parameterManagerClients(t, h) {

@@ -5,14 +5,19 @@ package compat
 import (
 	"context"
 	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"strings"
+	"testing"
 	"time"
 
+	"github.com/google/go-containerregistry/pkg/authn"
+	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 )
 
@@ -112,6 +117,26 @@ func instanceDialOption() grpc.DialOption {
 	return grpc.WithPerRPCCredentials(instanceRPCCreds{})
 }
 
+// instanceConn is a plaintext connection to addr that presents the
+// instance's token, as option.WithGRPCConn, for a client that dials its
+// emulator host itself: Firestore's sends "Bearer owner", which is no
+// credential, and Bigtable's none. A WithGRPCConn after theirs replaces
+// it. The connection is closed when the test ends.
+func instanceConn(t testing.TB, addr string) option.ClientOption {
+	t.Helper()
+	if i := strings.Index(addr, "://"); i >= 0 {
+		addr = addr[i+3:]
+	}
+	conn, err := grpc.NewClient("passthrough:///"+strings.TrimSuffix(addr, "/"),
+		grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption(),
+		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(math.MaxInt32), grpc.MaxCallSendMsgSize(math.MaxInt32)))
+	if err != nil {
+		t.Fatalf("dialling %s: %v", addr, err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	return option.WithGRPCConn(conn)
+}
+
 // instanceRoundTripper sets the instance's token on a request that carries
 // no credential of its own: none in Authorization or the system parameters,
 // and no signed URL's signature.
@@ -154,4 +179,30 @@ func instanceREST() option.ClientOption {
 // transport.
 func instanceHTTPOver(rt http.RoundTripper) *http.Client {
 	return &http.Client{Transport: instanceRoundTripper{rt}}
+}
+
+// instanceOAuth2 is the instance's token as an oauth2.TokenSource, for a
+// connector's Admin API calls: each Token is the cached token, minted again
+// after half its life, so it stays live for at least as long as it says.
+type instanceOAuth2 struct{}
+
+func (instanceOAuth2) Token() (*oauth2.Token, error) {
+	tok, err := theInstanceToken(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	return &oauth2.Token{AccessToken: tok, TokenType: "Bearer", Expiry: time.Now().Add(25 * time.Minute)}, nil
+}
+
+// instanceRegistryAuth signs a registry client in with the instance's
+// token, as oauth2accesstoken, the way gcloud's Docker credential helper
+// does.
+type instanceRegistryAuth struct{}
+
+func (instanceRegistryAuth) Authorization() (*authn.AuthConfig, error) {
+	tok, err := theInstanceToken(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	return &authn.AuthConfig{Username: "oauth2accesstoken", Password: tok}, nil
 }

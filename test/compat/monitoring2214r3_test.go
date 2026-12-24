@@ -253,7 +253,7 @@ func TestAgentPlatformModelMonitoringInputsAndAlerts(t *testing.T) {
 
 	// The notification channels: Pub/Sub, a local webhook, email.
 	t.Setenv("PUBSUB_EMULATOR_HOST", pubsubAddr)
-	ps, err := pubsub.NewClient(ctx, project)
+	ps, err := pubsub.NewClient(ctx, project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -629,7 +629,7 @@ func TestAgentPlatformDeploymentMonitoringAttributionAndAlerts(t *testing.T) {
 		}
 		defer nc.Close()
 		t.Setenv("PUBSUB_EMULATOR_HOST", pubsubAddr)
-		if ps, err = pubsub.NewClient(ctx, project); err != nil {
+		if ps, err = pubsub.NewClient(ctx, project, instanceGRPC()); err != nil {
 			t.Fatal(err)
 		}
 		defer ps.Close()
@@ -679,7 +679,7 @@ func TestAgentPlatformDeploymentMonitoringAttributionAndAlerts(t *testing.T) {
 
 	advance := func(d string) {
 		t.Helper()
-		resp, err := http.Post("http://"+stripScheme(endpointAddr)+"/cloudburrow/v1/clock:advance", "application/json", strings.NewReader(`{"duration": "`+d+`"}`))
+		resp, err := instanceHTTP.Post("http://"+stripScheme(endpointAddr)+"/cloudburrow/v1/clock:advance", "application/json", strings.NewReader(`{"duration": "`+d+`"}`))
 		if err != nil {
 			t.Fatal(err)
 		}

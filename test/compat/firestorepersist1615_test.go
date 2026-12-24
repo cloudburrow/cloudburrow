@@ -34,7 +34,7 @@ const firestoreProbeDatabase = "probe-1615"
 func firestoreProjectClient(t *testing.T, h *Harness, project, database string) *firestore.Client {
 	t.Helper()
 	t.Setenv("FIRESTORE_EMULATOR_HOST", h.Endpoint(EnvFirestore))
-	c, err := firestore.NewClientWithDatabase(h.Context(), project, database)
+	c, err := firestore.NewClientWithDatabase(h.Context(), project, database, instanceConn(t, h.Endpoint(EnvFirestore)))
 	if err != nil {
 		t.Fatalf("firestore.NewClientWithDatabase: %v", err)
 	}

@@ -28,7 +28,7 @@ func TestFirestorePipelineSubqueries(t *testing.T) {
 	ctx := h.Context()
 	enterpriseDatabase(t, h, "piped-sub")
 	t.Setenv("FIRESTORE_EMULATOR_HOST", h.Endpoint(EnvFirestore))
-	c, err := firestore.NewClientWithDatabase(ctx, h.Project(), "piped-sub")
+	c, err := firestore.NewClientWithDatabase(ctx, h.Project(), "piped-sub", instanceConn(t, h.Endpoint(EnvFirestore)))
 	if err != nil {
 		t.Fatalf("NewClientWithDatabase: %v", err)
 	}

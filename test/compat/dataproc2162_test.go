@@ -79,7 +79,7 @@ func dataprocGet(ctx context.Context, url string) (string, error) {
 	var last error
 	for deadline := time.Now().Add(3 * time.Minute); time.Now().Before(deadline); time.Sleep(3 * time.Second) {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := instanceHTTP.Do(req)
 		if err != nil {
 			last = err
 			continue
@@ -757,7 +757,7 @@ func TestDataprocJupyterNotebookAndSparkR(t *testing.T) {
 			_, _ = dop.Wait(h.Context())
 		}
 	})
-	conn, err := grpc.NewClient("passthrough:///"+addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient("passthrough:///"+addr, grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

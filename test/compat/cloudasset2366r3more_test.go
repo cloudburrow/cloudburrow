@@ -334,7 +334,7 @@ func invBackupDR(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMa
 
 func invBigtable(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMade {
 	e.t.Setenv("BIGTABLE_EMULATOR_HOST", h.Endpoint(EnvBigtable))
-	iac, err := bigtable.NewInstanceAdminClient(ctx, e.project)
+	iac, err := bigtable.NewInstanceAdminClient(ctx, e.project, instanceConn(e.t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +349,7 @@ func invBigtable(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMa
 		RoutingConfig: &bigtable.SingleClusterRoutingConfig{ClusterID: id + "-c1"}}); err != nil {
 		t.Fatalf("CreateAppProfile: %v", err)
 	}
-	admin, err := bigtable.NewAdminClient(ctx, e.project, id)
+	admin, err := bigtable.NewAdminClient(ctx, e.project, id, instanceConn(e.t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}

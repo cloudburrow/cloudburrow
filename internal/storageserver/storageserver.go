@@ -21,9 +21,11 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/apienable"
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/faultgate"
+	"github.com/cloudburrow/cloudburrow/internal/frontready"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
 	"github.com/cloudburrow/cloudburrow/internal/iamcheck"
 	"github.com/cloudburrow/cloudburrow/internal/orgpolicy"
@@ -84,8 +86,29 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if *iamCheck != "" {
 		opts.IAMCheck = &iamcheck.Client{Base: *iamCheck}
 	}
+	// --- #3413: the process's credential verifier, set in this one place.
+	// Every request's credential is the host's to accept (apiauth.Remote,
+	// asked on its Resource Manager port). Without --resourcemanager no
+	// verifier is set and every credential is refused: the check fails
+	// closed. (#3386's in-process verifier, from --credentials, replaces
+	// this when it lands.)
+	if *resourceManager != "" {
+		apiauth.Use(apiauth.Remote(*resourceManager))
+		defer apiauth.Use(nil)
+	}
+	// --- end #3413 verifier.
+	// The server's calls of the instance's other services present the
+	// pod's credential (#3413), as Cloud Storage's service agent's on
+	// Google; a URL a user chose (a channel's address) never gets it.
+	instanceHosts := []string{*resourceManager, *iamCheck}
+	for _, base := range certSources {
+		instanceHosts = append(instanceHosts, base)
+	}
+	if *resourceManager != "" || *iamCheck != "" || len(certSources) > 0 {
+		http.DefaultTransport = apiauth.PodTransport(http.DefaultTransport, instanceHosts...)
+	}
 	if *kmsAddr != "" {
-		keys, conn, err := storage.DialKMS(*kmsAddr)
+		keys, conn, err := storage.DialKMS(*kmsAddr, apiauth.PodDial())
 		if err != nil {
 			return fmt.Errorf("--kms %s: %w", *kmsAddr, err)
 		}
@@ -96,7 +119,11 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// An HMAC key's secret needs a credential the host issued
 		// (#3386): the host is asked, whatever --iam-check.
 		opts.Credentials = &iamcheck.Credentials{Base: *resourceManager}
-		opts.Hierarchy = storage.ResourceManagerHierarchy{Base: *resourceManager}
+		// A request with no credential is allUsers', evaluated by the
+		// host whatever --iam-check (#3413).
+		opts.AnonymousCheck = &iamcheck.Client{Base: *resourceManager}
+		opts.Hierarchy = storage.ResourceManagerHierarchy{Base: *resourceManager,
+			Client: &http.Client{Transport: apiauth.PodTransport(nil, *resourceManager)}}
 		// Organization policies are the host's, enforced whatever IAM
 		// enforcement (#1890).
 		orgpolicy.Use(orgpolicy.Remote{Base: *resourceManager})
@@ -184,7 +211,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	var protocols http.Protocols
 	protocols.SetHTTP1(true)
 	protocols.SetUnencryptedHTTP2(true)
-	hs := &http.Server{Handler: hostguard.WrapHost(apienable.Gate(nil, "storage.googleapis.com", systemParams(srv), srv.APIEnableOptions()), AllowedHosts(names)...), ReadHeaderTimeout: 30 * time.Second, Protocols: &protocols}
+	hs := &http.Server{Handler: Handler(srv, names), ReadHeaderTimeout: 30 * time.Second, Protocols: &protocols}
 	fmt.Fprintf(stdout, "Cloud Storage (builtin, in development) listening on http://%s\n", ln.Addr())
 	errc := make(chan error, 1)
 	go func() { errc <- hs.Serve(ln) }()
@@ -211,6 +238,14 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 }
 
+// Handler is srv as the process serves it: behind the Host check (#676),
+// with the readiness path the kubelet probes, which carries no credential
+// (frontready.Path, #3413), before the API-enablement gate (#1914) and
+// the system parameters (#1954).
+func Handler(srv *storage.Server, hosts []string) http.Handler {
+	return hostguard.WrapHost(frontready.Wrap(apienable.Gate(nil, "storage.googleapis.com", systemParams(srv), srv.APIEnableOptions())), AllowedHosts(hosts)...)
+}
+
 // AllowedHosts are the names the server answers to beyond those every
 // CloudBurrow listener does (#676): each --host name and the virtual-hosted
 // bucket names under it, and for a Service name the shorter forms a pod in
@@ -230,8 +265,8 @@ func AllowedHosts(hosts []string) []string {
 	return out
 }
 
-// emulatorPublisher publishes notifications to a Pub/Sub emulator (#506),
-// over plaintext gRPC with no credentials, as every emulator client does.
+// emulatorPublisher publishes notifications to the instance's Pub/Sub
+// (#506), over plaintext gRPC with the pod's credential (#3413).
 type emulatorPublisher struct {
 	client *pubsub.Client
 }
@@ -239,9 +274,12 @@ type emulatorPublisher struct {
 func newEmulatorPublisher(ctx context.Context, addr string) (*emulatorPublisher, error) {
 	// The client's project only names the client; every publish names its
 	// topic in full.
+	// The pod's credential (#3413): the instance's Pub/Sub checks every
+	// call's.
 	c, err := pubsub.NewClient(ctx, "cloudburrow-storage",
 		option.WithEndpoint(addr), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+		option.WithGRPCDialOption(apiauth.PodDial()))
 	if err != nil {
 		return nil, fmt.Errorf("--pubsub-emulator %s: %w", addr, err)
 	}

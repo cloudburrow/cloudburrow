@@ -40,7 +40,7 @@ import (
 func exportClients(t *testing.T, h *Harness) (*pubsub.Client, *storage.Client) {
 	t.Helper()
 	t.Setenv("PUBSUB_EMULATOR_HOST", runShardEndpoint(h, envSinkPubSub, EnvPubSub))
-	ps, err := pubsub.NewClient(h.Context(), h.Project())
+	ps, err := pubsub.NewClient(h.Context(), h.Project(), instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

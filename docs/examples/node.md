@@ -10,6 +10,19 @@ The client versions are those pinned in
 Each block is an ES module (`.mjs`, or `"type": "module"`), and uses top-level
 `await`.
 
+Every call needs a credential the instance issued (#3413), as every Google API
+call needs one. Each block presents what application default credentials (the
+fixture `cloudburrow env` names in `GOOGLE_APPLICATION_CREDENTIALS`) give: a
+self-signed JWT of the fixture's account for the API's audience, which
+Google's APIs, and the instance, accept in place of an access token.
+google-auth-library signs it itself and asks no token endpoint. The metadata
+server mints no token to a program on your machine (#3388).
+
+gRPC refuses call credentials on a plaintext channel, so the gRPC blocks set
+the credential as each call's `authorization` metadata, through
+`@grpc/grpc-js`'s `callInvocationTransformer` option, which `google-gax`
+passes to the channel (as `grpc.callInvocationTransformer`).
+
 ## Cloud Storage
 
 The Node client cannot use `STORAGE_EMULATOR_HOST` as `cloudburrow env`
@@ -18,14 +31,12 @@ would then need `/storage/v1`, and as the upload URL, which must not have it.
 Pass the value as `apiEndpoint` instead and take the variable out of the
 environment, where the client would still read it.
 
-Give the client google-auth-library's `PassThroughClient`, which sends no
-credentials. `@google-cloud/storage` 9 authenticates every JSON API request,
-custom endpoint or not: it ignores `useAuthWithCustomEndpoint`, which 8.x
-honoured
+Give the client an `OAuth2Client` holding the credential, which it sends as
+is. `@google-cloud/storage` 9 authenticates every JSON API request, custom
+endpoint or not: it ignores `useAuthWithCustomEndpoint`, which 8.x honoured
 ([googleapis/google-cloud-node#9873](https://github.com/googleapis/google-cloud-node/issues/9873)),
-so with application default credentials it would fetch a token from
-`oauth2.googleapis.com` first, and without them it fails with "Could not load
-the default credentials". A client that signs URLs still needs its
+and with application default credentials as they are it would fetch a token
+from `oauth2.googleapis.com` first. A client that signs URLs still needs its
 `credentials`; signing makes no request.
 
 Pass `resumable: false` to `save()` (or give `createWriteStream()` a
@@ -38,15 +49,17 @@ refuses that range with 400 `Invalid Content-Range` (see
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { Storage } from '@google-cloud/storage';
-import { PassThroughClient } from 'google-auth-library';
+import { GoogleAuth, OAuth2Client } from 'google-auth-library';
+
+const adc = await new GoogleAuth().getClient();
+const headers = await adc.getRequestHeaders('https://storage.googleapis.com/');
+const authorization = typeof headers.get === 'function' ? headers.get('authorization') : headers.Authorization;
+const authClient = new OAuth2Client();
+authClient.setCredentials({ access_token: authorization.slice('Bearer '.length) });
 
 const apiEndpoint = process.env.STORAGE_EMULATOR_HOST;
 delete process.env.STORAGE_EMULATOR_HOST;
-const storage = new Storage({
-  apiEndpoint,
-  projectId: process.env.GOOGLE_CLOUD_PROJECT,
-  authClient: new PassThroughClient(),
-});
+const storage = new Storage({ apiEndpoint, projectId: process.env.GOOGLE_CLOUD_PROJECT, authClient });
 
 const [bucket] = await storage.createBucket(`example-${randomUUID()}`);
 await bucket.file('hello.txt').save('hello', { resumable: false });
@@ -58,16 +71,27 @@ await bucket.delete();
 
 ## Pub/Sub
 
-`PUBSUB_EMULATOR_HOST` is all the client needs: it opens a plaintext channel
-with no credentials.
+`PUBSUB_EMULATOR_HOST` names the endpoint: the client opens a plaintext
+channel to it, with no credentials of its own, so set the credential on
+each call.
 
 ```js
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { PubSub } from '@google-cloud/pubsub';
+import { GoogleAuth } from 'google-auth-library';
 
-const pubsub = new PubSub({ projectId: process.env.GOOGLE_CLOUD_PROJECT });
+const adc = await new GoogleAuth().getClient();
+const headers = await adc.getRequestHeaders('https://pubsub.googleapis.com/');
+const authorization = typeof headers.get === 'function' ? headers.get('authorization') : headers.Authorization;
+const pubsub = new PubSub({
+  projectId: process.env.GOOGLE_CLOUD_PROJECT,
+  'grpc.callInvocationTransformer': (call) => {
+    if (call.metadata.get('authorization').length === 0) call.metadata.set('authorization', authorization);
+    return call;
+  },
+});
 const [topic] = await pubsub.createTopic(`example-${randomUUID()}`);
 const [subscription] = await topic.createSubscription(`example-${randomUUID()}`);
 
@@ -87,19 +111,27 @@ await pubsub.close();
 No Node client reads an emulator variable for Cloud Tasks. Pass the host and
 port of `CLOUDBURROW_TASKS_ENDPOINT` as `apiEndpoint` and `port`, with
 plaintext credentials from `google-gax`, the gRPC layer every generated client
-is built on.
+is built on, and the credential on each call.
 
 ```js
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { CloudTasksClient } from '@google-cloud/tasks';
+import { GoogleAuth } from 'google-auth-library';
 import { grpc } from 'google-gax';
 
+const adc = await new GoogleAuth().getClient();
+const headers = await adc.getRequestHeaders('https://cloudtasks.googleapis.com/');
+const authorization = typeof headers.get === 'function' ? headers.get('authorization') : headers.Authorization;
 const endpoint = new URL(`http://${process.env.CLOUDBURROW_TASKS_ENDPOINT}`);
 const client = new CloudTasksClient({
   apiEndpoint: endpoint.hostname,
   port: Number(endpoint.port),
   sslCreds: grpc.credentials.createInsecure(),
+  'grpc.callInvocationTransformer': (call) => {
+    if (call.metadata.get('authorization').length === 0) call.metadata.set('authorization', authorization);
+    return call;
+  },
 });
 
 const parent = `projects/${process.env.GOOGLE_CLOUD_PROJECT}/locations/us-central1`;
@@ -112,11 +144,10 @@ await client.close();
 
 ## Secret Manager
 
-The same, with `CLOUDBURROW_SECRETMANAGER_ENDPOINT`. Reading a payload needs a credential the
-instance issued (#3385, [credentials.md](../credentials.md#a-secrets-payload-needs-a-credential-3385)):
-the self-signed JWT application default credentials (the fixture `cloudburrow env` names) give,
-which Google's APIs accept in place of an access token. The metadata server mints no token to a
-program on your machine (#3388).
+The same, with `CLOUDBURROW_SECRETMANAGER_ENDPOINT`. A payload needed a
+credential the instance issued first (#3385,
+[credentials.md](../credentials.md#a-secrets-payload-needs-a-credential-3385));
+now every call does.
 
 ```js
 import assert from 'node:assert/strict';
@@ -125,11 +156,18 @@ import { SecretManagerServiceClient } from '@google-cloud/secret-manager';
 import { GoogleAuth } from 'google-auth-library';
 import { grpc } from 'google-gax';
 
+const adc = await new GoogleAuth().getClient();
+const headers = await adc.getRequestHeaders('https://secretmanager.googleapis.com/');
+const authorization = typeof headers.get === 'function' ? headers.get('authorization') : headers.Authorization;
 const endpoint = new URL(`http://${process.env.CLOUDBURROW_SECRETMANAGER_ENDPOINT}`);
 const client = new SecretManagerServiceClient({
   apiEndpoint: endpoint.hostname,
   port: Number(endpoint.port),
   sslCreds: grpc.credentials.createInsecure(),
+  'grpc.callInvocationTransformer': (call) => {
+    if (call.metadata.get('authorization').length === 0) call.metadata.set('authorization', authorization);
+    return call;
+  },
 });
 
 const [secret] = await client.createSecret({
@@ -138,11 +176,7 @@ const [secret] = await client.createSecret({
   secret: { replication: { automatic: {} } },
 });
 await client.addSecretVersion({ parent: secret.name, payload: { data: Buffer.from('s3cret') } });
-const adc = await new GoogleAuth().getClient();
-const headers = await adc.getRequestHeaders('https://secretmanager.googleapis.com/');
-const authorization = typeof headers.get === 'function' ? headers.get('authorization') : headers.Authorization;
-const auth = { otherArgs: { headers: { authorization } } };
-const [version] = await client.accessSecretVersion({ name: `${secret.name}/versions/latest` }, auth);
+const [version] = await client.accessSecretVersion({ name: `${secret.name}/versions/latest` });
 assert.equal(Buffer.from(version.payload.data).toString(), 's3cret');
 await client.deleteSecret({ name: secret.name });
 await client.close();
@@ -150,15 +184,21 @@ await client.close();
 
 ## Firestore
 
-`FIRESTORE_EMULATOR_HOST` is all the client needs: it opens a plaintext
-channel and sends the emulator's `owner` token instead of credentials.
+`FIRESTORE_EMULATOR_HOST` names the endpoint: the client opens a plaintext
+channel to it and sends the emulator's `owner` token, which is no
+credential. Pass the credential as the `Authorization` custom header, which
+takes precedence over it.
 
 ```js
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { Firestore } from '@google-cloud/firestore';
+import { GoogleAuth } from 'google-auth-library';
 
-const db = new Firestore({ projectId: process.env.GOOGLE_CLOUD_PROJECT });
+const adc = await new GoogleAuth().getClient();
+const headers = await adc.getRequestHeaders('https://firestore.googleapis.com/');
+const authorization = typeof headers.get === 'function' ? headers.get('authorization') : headers.Authorization;
+const db = new Firestore({ projectId: process.env.GOOGLE_CLOUD_PROJECT, customHeaders: { Authorization: authorization } });
 const doc = db.collection(`example-${randomUUID()}`).doc('hello');
 await doc.set({ greeting: 'hello' });
 assert.equal((await doc.get()).get('greeting'), 'hello');

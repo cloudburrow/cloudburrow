@@ -214,7 +214,7 @@ func TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140(t *testing.T) {
 	if ga, err := gas.Get(ctx, &computepb.GetGlobalAddressRequest{Project: p, Address: addr}); err != nil || ga.GetStatus() != "IN_USE" {
 		t.Errorf("the address in use: %v %v", ga, err)
 	}
-	resp, err := http.Get("http://" + computeAddr + "/compute/v1/projects/" + p + "/global/forwardingRules/" + rn)
+	resp, err := instanceHTTP.Get("http://" + computeAddr + "/compute/v1/projects/" + p + "/global/forwardingRules/" + rn)
 	if err != nil {
 		t.Fatal(err)
 	}

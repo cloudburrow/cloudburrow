@@ -630,7 +630,7 @@ func TestIAMEnforcementJSONTestIamPermissions(t *testing.T) {
 	project := iamProject(t, h, "iejt-")
 	p := newIAMPrincipal(t, h, project, "iejt")
 	restAs := func(token string) []option.ClientOption {
-		hc := &http.Client{}
+		hc := &http.Client{Transport: instanceRoundTripper{}}
 		if token != "" {
 			hc.Transport = &oauth2.Transport{Source: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token})}
 		}

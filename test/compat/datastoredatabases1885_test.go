@@ -60,7 +60,7 @@ func TestDatastoreNamedDatabasesKeepTheirEntitiesApart(t *testing.T) {
 	}
 	t.Setenv("DATASTORE_EMULATOR_HOST", dsAddr)
 	client := func(db string) *datastore.Client {
-		c, err := datastore.NewClientWithDatabase(ctx, project, db)
+		c, err := datastore.NewClientWithDatabase(ctx, project, db, instanceGRPC())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -68,7 +68,7 @@ func TestDatastoreNamedDatabasesKeepTheirEntitiesApart(t *testing.T) {
 		return c
 	}
 	a, b := client(dbA), client(dbB)
-	def, err := datastore.NewClient(ctx, project)
+	def, err := datastore.NewClient(ctx, project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

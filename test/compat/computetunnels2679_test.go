@@ -73,7 +73,7 @@ const tunnelsInitCmd = "awk '{print $22}' /proc/1/stat"
 // (cloudburrowAddress, which the Go client's proto does not carry).
 func tunnelsRuleAddress(t *testing.T, computeAddr, project, rule string) string {
 	t.Helper()
-	resp, err := http.Get("http://" + computeAddr + "/compute/v1/projects/" + project + "/regions/" + tunnelsRegion + "/forwardingRules/" + rule)
+	resp, err := instanceHTTP.Get("http://" + computeAddr + "/compute/v1/projects/" + project + "/regions/" + tunnelsRegion + "/forwardingRules/" + rule)
 	if err != nil {
 		t.Fatal(err)
 	}

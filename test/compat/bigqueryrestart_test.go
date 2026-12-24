@@ -55,7 +55,7 @@ func TestBigQueryEmulatorRestartsPromptly(t *testing.T) {
 	list := endpoint + "/bigquery/v2/projects/" + project + "/datasets"
 	restart := func(i int) {
 		t.Helper()
-		resp, err := http.Post(endpoint+restartEmulatorPath, "application/json", nil)
+		resp, err := instanceHTTP.Post(endpoint+restartEmulatorPath, "application/json", nil)
 		if err != nil {
 			t.Fatalf("restart %d: POST %s: %v", i, restartEmulatorPath, err)
 		}
@@ -75,7 +75,7 @@ func TestBigQueryEmulatorRestartsPromptly(t *testing.T) {
 		began := time.Now()
 		unavailable := 0
 		for {
-			resp, err := http.Get(list)
+			resp, err := instanceHTTP.Get(list)
 			if err != nil {
 				t.Fatalf("restart %d: datasets.list: %v", i, err)
 			}

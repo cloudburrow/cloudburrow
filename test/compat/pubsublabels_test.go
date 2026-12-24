@@ -212,7 +212,7 @@ func TestPubSubLabelsAreHeldToGoogleRules(t *testing.T) {
 			t.Fatal(err)
 		}
 		req.Header.Set("Content-Type", "application/json")
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := instanceHTTP.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}

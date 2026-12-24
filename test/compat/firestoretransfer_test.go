@@ -231,7 +231,7 @@ func TestFirestoreBackupRestoreClone(t *testing.T) {
 	if err != nil || rdb.GetName() != project+"/databases/restored" {
 		t.Fatalf("restored = %v, %v", rdb, err)
 	}
-	restored, err := firestore.NewClientWithDatabase(ctx, h.Project(), "restored")
+	restored, err := firestore.NewClientWithDatabase(ctx, h.Project(), "restored", instanceConn(t, h.Endpoint(EnvFirestore)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +251,7 @@ func TestFirestoreBackupRestoreClone(t *testing.T) {
 	if _, err := cop.Wait(ctx); err != nil {
 		t.Fatalf("clone: %v", err)
 	}
-	cloned, err := firestore.NewClientWithDatabase(ctx, h.Project(), "cloned")
+	cloned, err := firestore.NewClientWithDatabase(ctx, h.Project(), "cloned", instanceConn(t, h.Endpoint(EnvFirestore)))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -58,7 +58,7 @@ func TestStorageManifestSingleDeploymentHTTPReadiness(t *testing.T) {
 	m := storage[0].Manifest("cloudburrow", "i")
 	for _, want := range []string{
 		"image: dev.local/cloudburrow-storage:abc", "imagePullPolicy: Never",
-		"httpGet:", `path: "/storage/v1/b?project=_"`, "--mode\", \"persistent\"", "--data-dir\", \"/data\"",
+		"httpGet:", `path: "` + frontready.Path + `"`, "--mode\", \"persistent\"", "--data-dir\", \"/data\"",
 		"--pubsub-emulator\", \"pubsub.cloudburrow.svc.cluster.local:8085\"", "claimName: storage-data",
 		"kind: NetworkPolicy", "policyTypes: [Egress]", "app: pubsub", "port: 53",
 	} {

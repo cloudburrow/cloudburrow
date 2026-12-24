@@ -38,7 +38,7 @@ import (
 // https://www.gstatic.com/iap/verify/public_key-jwk) and is its claims.
 func iapVerifyJWT(t *testing.T, computeAddr, tok string) map[string]any {
 	t.Helper()
-	resp, err := http.Get("http://" + computeAddr + "/cloudburrow/iap/public_key-jwk")
+	resp, err := instanceHTTP.Get("http://" + computeAddr + "/cloudburrow/iap/public_key-jwk")
 	if err != nil {
 		t.Fatal(err)
 	}

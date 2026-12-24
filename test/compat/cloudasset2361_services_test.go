@@ -340,7 +340,7 @@ func TestGcloudAsset2361(t *testing.T) {
 	}
 
 	t.Setenv("PUBSUB_EMULATOR_HOST", psEndpoint)
-	ps, err := pubsub.NewClient(h.Context(), f.project)
+	ps, err := pubsub.NewClient(h.Context(), f.project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

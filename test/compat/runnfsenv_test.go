@@ -408,7 +408,7 @@ func TestRunCancelOperationAsGoogle(t *testing.T) {
 	if _, err := waitLRO(ctx, op); err != nil {
 		t.Errorf("the operation after a refused cancel: %v", err)
 	}
-	resp, err := http.Post("http://"+h.Endpoint(EnvRun)+"/v2/"+op.Name()+":cancel", "application/json", strings.NewReader(`{}`))
+	resp, err := instanceHTTP.Post("http://"+h.Endpoint(EnvRun)+"/v2/"+op.Name()+":cancel", "application/json", strings.NewReader(`{}`))
 	if err != nil {
 		t.Fatal(err)
 	}

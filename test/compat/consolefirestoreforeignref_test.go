@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 
@@ -29,12 +30,12 @@ func TestConsoleFirestoreEditFieldRefusesAForeignReference(t *testing.T) {
 	addr := consoleAddr(t, h)
 	ctx := h.Context()
 	project := h.Project()
-	c, err := firestore.NewClient(ctx, project)
+	c, err := firestore.NewClient(ctx, project, instanceConn(t, os.Getenv("FIRESTORE_EMULATOR_HOST")))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	other, err := firestore.NewClient(ctx, project+"-other")
+	other, err := firestore.NewClient(ctx, project+"-other", instanceConn(t, os.Getenv("FIRESTORE_EMULATOR_HOST")))
 	if err != nil {
 		t.Fatal(err)
 	}

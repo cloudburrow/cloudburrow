@@ -56,7 +56,7 @@ func TestBigtableStudioSavedQueries1858(t *testing.T) {
 	if err := admin.CreateColumnFamily(ctx, "orders", "cf1"); err != nil {
 		t.Fatal(err)
 	}
-	client, err := localclient.Bigtable(ctx, project, id)
+	client, err := localclient.Bigtable(ctx, project, id, instanceEmulator(t, "BIGTABLE_EMULATOR_HOST"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -42,7 +43,7 @@ func TestPythonDataflowDatabases(t *testing.T) {
 
 	table := "dfwords" + suffix
 	_, bt := bigtableTable(t, h, table)
-	admin, err := bigtable.NewAdminClient(ctx, project, bigtableInstance)
+	admin, err := bigtable.NewAdminClient(ctx, project, bigtableInstance, instanceConn(t, os.Getenv("BIGTABLE_EMULATOR_HOST")))
 	if err != nil {
 		t.Fatal(err)
 	}

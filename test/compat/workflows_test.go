@@ -439,7 +439,7 @@ func TestWorkflowsCallbackAndCancel(t *testing.T) {
 	if callback == "" {
 		t.Fatal("the execution listed no callback with a waiter")
 	}
-	resp, err := http.Post("http://"+w.addr+"/v1/"+callback, "application/json", strings.NewReader(`{"approved": true}`))
+	resp, err := instanceHTTP.Post("http://"+w.addr+"/v1/"+callback, "application/json", strings.NewReader(`{"approved": true}`))
 	if err != nil {
 		t.Fatal(err)
 	}

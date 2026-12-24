@@ -1,8 +1,10 @@
 """Cloud Storage through the official google-cloud-storage client.
 
-Configured by STORAGE_EMULATOR_HOST alone, which the Python client needs with
-a scheme: the Go client accepts a bare host, Python does not, and
-`cloudburrow env` exports the form both accept.
+Configured by STORAGE_EMULATOR_HOST, which the Python client needs with a
+scheme: the Go client accepts a bare host, Python does not, and `cloudburrow
+env` exports the form both accept. Under it the client sends no credential,
+and every call needs one the instance issued (#3413), so it is given the
+fixture's credentials explicitly.
 """
 
 import io
@@ -13,9 +15,11 @@ import pytest
 from google.api_core import exceptions
 from google.cloud import storage
 
+from conftest import instance_credentials
+
 
 def test_bucket_and_object_crud_with_a_resumable_upload(project, suffix):
-    client = storage.Client(project=project)
+    client = storage.Client(project=project, credentials=instance_credentials())
     bucket = client.create_bucket(f"py-{suffix}")
     try:
         assert client.get_bucket(bucket.name).name == bucket.name
@@ -49,7 +53,7 @@ def test_resumable_upload_resumes_after_interruption(project, suffix):
     from there rather than from the start."""
     from google.cloud.storage._media.requests import ResumableUpload
 
-    client = storage.Client(project=project)
+    client = storage.Client(project=project, credentials=instance_credentials())
     bucket = client.create_bucket(f"py-resume-{suffix}")
     try:
         chunk = 256 * 1024
@@ -82,7 +86,7 @@ def test_resumable_upload_resumes_after_interruption(project, suffix):
 def test_media_link_uses_emulator_host(project, suffix):
     """Blob downloads follow mediaLink (blob.py _get_download_url), so it
     must name the host the client reached, not storage.googleapis.com."""
-    client = storage.Client(project=project)
+    client = storage.Client(project=project, credentials=instance_credentials())
     bucket = client.create_bucket(f"py-link-{suffix}")
     try:
         blob = bucket.blob("linked.txt")
@@ -98,7 +102,7 @@ def test_media_link_uses_emulator_host(project, suffix):
 def test_if_generation_match_zero(project, suffix):
     """if_generation_match=0 creates only when no live object exists, and a
     ranged download is inclusive of both ends."""
-    client = storage.Client(project=project)
+    client = storage.Client(project=project, credentials=instance_credentials())
     bucket = client.create_bucket(f"py-gen0-{suffix}")
     try:
         blob = bucket.blob("once.txt")
@@ -117,7 +121,7 @@ def test_if_generation_match_zero(project, suffix):
 def test_batch_deletes_and_patches(project, suffix):
     """client.batch() sends one multipart/mixed request (#496): three
     deletes and one patch, each answered in its own part."""
-    client = storage.Client(project=project)
+    client = storage.Client(project=project, credentials=instance_credentials())
     bucket = client.create_bucket(f"py-batch-{suffix}")
     try:
         for name in ("a", "b", "c", "keep"):
@@ -140,7 +144,7 @@ def test_transfer_manager_xml_multipart_upload(project, suffix, tmp_path):
     with no MD5, as documented."""
     from google.cloud.storage import transfer_manager
 
-    client = storage.Client(project=project)
+    client = storage.Client(project=project, credentials=instance_credentials())
     bucket = client.create_bucket(f"py-mpu-{suffix}")
     try:
         data = os.urandom(20 << 20)
@@ -186,7 +190,7 @@ def test_generate_signed_url_v4(project, suffix):
         {"type": "service_account", "client_email": email, "private_key": pem,
          "token_uri": "https://oauth2.googleapis.com/token", "project_id": project}
     )
-    client = storage.Client(project=project)
+    client = storage.Client(project=project, credentials=instance_credentials())
     bucket = client.create_bucket(f"py-signed-{suffix}")
     try:
         blob = bucket.blob("secret.txt")

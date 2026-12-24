@@ -33,7 +33,7 @@ func TestKMSCreatesOverREST(t *testing.T) {
 		}
 		req, _ := http.NewRequest("POST", url, rd)
 		req.Header.Set("Content-Type", "application/json")
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := instanceHTTP.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -108,7 +108,7 @@ func TestKMSLifecycleOverRESTWire(t *testing.T) {
 		}
 		req, _ := http.NewRequest(c.method, c.url, rd)
 		req.Header.Set("Content-Type", "application/json")
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := instanceHTTP.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}

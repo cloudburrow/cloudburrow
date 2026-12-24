@@ -221,7 +221,7 @@ func TestComputeDiskLicensesAndSnapshotSchedulesThroughTheGoClient(t *testing.T)
 	body := `{"name":"` + rd + `","userLicenses":["projects/` + p + `/global/licenses/mine"]}`
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPatch, "http://"+h.Endpoint(EnvCompute)+"/compute/v1/projects/"+p+"/regions/"+region+"/disks/"+rd+"?paths=userLicenses", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != http.StatusOK {
+	if res, err := instanceHTTP.Do(req); err != nil || res.StatusCode != http.StatusOK {
 		t.Errorf("PATCH ?paths=userLicenses: %v %v", res, err)
 	} else {
 		res.Body.Close()

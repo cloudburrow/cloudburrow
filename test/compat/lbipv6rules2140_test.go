@@ -153,7 +153,7 @@ func TestRegionalAndInternalIPv6ForwardingRules2140(t *testing.T) {
 	vms.eventually("the client reaches the internal IPv6 load balancer", client, curl, "VM-"+web)
 
 	// The external rule, on its listener.
-	resp, err := http.Get("http://" + computeAddr + "/compute/v1/projects/" + p + "/regions/" + region + "/forwardingRules/" + xlb)
+	resp, err := instanceHTTP.Get("http://" + computeAddr + "/compute/v1/projects/" + p + "/regions/" + region + "/forwardingRules/" + xlb)
 	if err != nil {
 		t.Fatal(err)
 	}

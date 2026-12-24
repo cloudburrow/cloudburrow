@@ -57,7 +57,7 @@ func sinkClients(t *testing.T, h *Harness) (*vlogging.Client, *vlogging.ConfigCl
 	}
 	t.Cleanup(func() { _ = cc.Close() })
 	t.Setenv("PUBSUB_EMULATOR_HOST", runShardEndpoint(h, envSinkPubSub, EnvPubSub))
-	ps, err := pubsub.NewClient(h.Context(), h.Project())
+	ps, err := pubsub.NewClient(h.Context(), h.Project(), instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func advanceLoggingClock(t *testing.T, h *Harness, d time.Duration) time.Time {
 	if !strings.Contains(base, "://") {
 		base = "http://" + base
 	}
-	resp, err := http.Post(strings.TrimSuffix(base, "/")+"/cloudburrow/logging/v2/clock:advance", "application/json", bytes.NewReader(body))
+	resp, err := instanceHTTP.Post(strings.TrimSuffix(base, "/")+"/cloudburrow/logging/v2/clock:advance", "application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatalf("clock:advance: %v", err)
 	}

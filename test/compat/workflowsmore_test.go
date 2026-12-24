@@ -816,7 +816,7 @@ func TestWorkflowsAcrossRestart(t *testing.T) {
 	if len(l.Callbacks) != 1 || l.Callbacks[0].Name != p.Callback {
 		t.Fatalf("callbacks after the restart %+v, want %s", l.Callbacks, p.Callback)
 	}
-	resp, err := http.Post("http://"+w.addr+"/v1/"+p.Callback, "application/json", strings.NewReader(`"after-restart"`))
+	resp, err := instanceHTTP.Post("http://"+w.addr+"/v1/"+p.Callback, "application/json", strings.NewReader(`"after-restart"`))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -85,7 +85,7 @@ func TestBigtableRowKeySchema1900(t *testing.T) {
 		t.Errorf("the schema's encoding = %#v, want DelimitedBytes #", info.RowKeySchema.Encoding)
 	}
 
-	client, err := localclient.Bigtable(ctx, project, id)
+	client, err := localclient.Bigtable(ctx, project, id, instanceEmulator(t, "BIGTABLE_EMULATOR_HOST"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -101,6 +101,8 @@ func submitForm(t *testing.T, h *Harness, url string, fields map[string]string, 
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
+	// A browser's form POST carries no credential: the signed policy is
+	// its authorization.
 	cl := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := cl.Do(req)
 	if err != nil {

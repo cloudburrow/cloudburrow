@@ -89,7 +89,7 @@ func TestFirestoreCallsReachMetricsAndTheRequestLog(t *testing.T) {
 	h := New(t)
 	t.Setenv("FIRESTORE_EMULATOR_HOST", h.Endpoint(EnvFirestore))
 	since := time.Now().Add(-time.Second)
-	c, err := firestore.NewClient(h.Context(), h.Project())
+	c, err := firestore.NewClient(h.Context(), h.Project(), instanceConn(t, h.Endpoint(EnvFirestore)))
 	if err != nil {
 		t.Fatalf("firestore.NewClient: %v", err)
 	}

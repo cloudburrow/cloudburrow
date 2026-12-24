@@ -1,5 +1,7 @@
 """Spanner through the official google-cloud-spanner client, configured by
-SPANNER_EMULATOR_HOST alone. Skipped where the instance does not run
+SPANNER_EMULATOR_HOST. The channel the client dials
+presents the instance's token, as every call needs (#3413): conftest makes
+every loopback plaintext channel do so (_present_on_channels). Skipped where the instance does not run
 Spanner."""
 
 from google.cloud import spanner

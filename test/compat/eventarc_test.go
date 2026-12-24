@@ -48,7 +48,7 @@ func TestEventarcTriggersToCloudRun(t *testing.T) {
 	defer cancel()
 	loadEventProbe(ctx, t)
 	t.Setenv("PUBSUB_EMULATOR_HOST", pubsubAddr)
-	pc, err := pubsub.NewClient(ctx, h.Project())
+	pc, err := pubsub.NewClient(ctx, h.Project(), instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
