@@ -8,17 +8,15 @@ import (
 	"testing"
 )
 
-// #3413: a Colab runtime that runs as no identity of its own has the
-// instance's credentials from its metadata server, which the kernel's
-// clients refresh; a Workbench instance naming the instance's account is
-// still refused (#3398).
-func TestColabMetadataGivesInstanceToken3413(t *testing.T) {
+// #3413: a Colab runtime with end-user credentials has its end user's
+// token from its metadata server, which the kernel's clients refresh; it
+// is never the instance's own (#3398), whichever account it names.
+func TestColabMetadataGivesEndUserTokenNeverOwner3413(t *testing.T) {
 	const owner = "cloudburrow-local@p.iam.gserviceaccount.com"
-	m := &Manager{Owner: owner, InstanceToken: func() string { return "instance-tok" }}
+	m := &Manager{Owner: owner, MintFor: func(a string) (string, error) { return "tok:" + a, nil }}
 	s := &session{project: "p"}
-	j := &Jupyter{Account: owner, Mint: func(string) (string, error) { return m.InstanceToken(), nil }}
-	get := func(h http.Handler, path string) (int, string) {
-		srv := httptest.NewServer(h)
+	get := func(account, path string) (int, string) {
+		srv := httptest.NewServer(m.metadataHandlerFor(s, &Jupyter{Account: account, Mint: m.MintFor}))
 		defer srv.Close()
 		req, _ := http.NewRequest(http.MethodGet, srv.URL+path, nil)
 		req.Header.Set("Metadata-Flavor", "Google")
@@ -31,19 +29,16 @@ func TestColabMetadataGivesInstanceToken3413(t *testing.T) {
 		return resp.StatusCode, string(b)
 	}
 	const tokenPath = "/computeMetadata/v1/instance/service-accounts/default/token"
-	if code, body := get(m.metadataHandlerFor(s, j, true), tokenPath); code != http.StatusOK || !strings.Contains(body, "instance-tok") {
-		t.Errorf("Colab runtime's token = %d %q, want the instance's", code, body)
+	const user = "developer@cloudburrow.local"
+	if code, body := get(user, tokenPath); code != http.StatusOK || !strings.Contains(body, "tok:"+user) {
+		t.Errorf("end user's token = %d %q", code, body)
 	}
-	if code, body := get(m.metadataHandlerFor(s, j, true), "/computeMetadata/v1/instance/service-accounts/default/email"); code != http.StatusOK || body != owner {
-		t.Errorf("Colab runtime's email = %d %q", code, body)
+	if code, body := get(user, "/computeMetadata/v1/instance/service-accounts/default/email"); code != http.StatusOK || body != user {
+		t.Errorf("end user's email = %d %q", code, body)
 	}
-	// No identity tokens: the instance's are not given out.
-	if code, body := get(m.metadataHandlerFor(s, j, true), "/computeMetadata/v1/instance/service-accounts/default/identity?audience=https://x.example"); code == http.StatusOK {
-		t.Errorf("Colab runtime's identity token = %d %q, want a refusal", code, body)
-	}
-	// A Workbench instance naming the instance's account is refused.
-	ws := &session{project: "p", opts: Options{Jupyter: j}}
-	if code, body := get(m.metadataHandler(ws), tokenPath); code != http.StatusForbidden || strings.Contains(body, "instance-tok") {
-		t.Errorf("Workbench instance as the instance = %d %q, want 403", code, body)
+	for _, a := range []string{owner, "cloudburrow-local@other.iam.gserviceaccount.com"} {
+		if code, body := get(a, tokenPath); code != http.StatusForbidden || strings.Contains(body, "tok:") {
+			t.Errorf("a runtime naming the instance's account %s = %d %q, want 403", a, code, body)
+		}
 	}
 }

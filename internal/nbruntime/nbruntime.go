@@ -168,10 +168,11 @@ type Manager struct {
 	// token a Workbench instance's metadata server never mints, whatever
 	// account the instance names (#3398).
 	Owner string
-	// InstanceToken is a fresh access token of the instance's own (Owner),
-	// nil for none: what a Colab runtime that runs as no identity of its
-	// own presents (#3413), from its metadata server.
-	InstanceToken func() string
+	// MintFor is a fresh access token for an end user or service account
+	// (never the instance's own: Owner is refused before it is asked), nil
+	// for none: what a Colab runtime with end-user credentials (Options.
+	// Account) presents, from its metadata server (#3413).
+	MintFor func(account string) (string, error)
 
 	mu       sync.Mutex
 	sessions map[string]*session
@@ -253,9 +254,14 @@ type Options struct {
 	// Env is set in the kernel's environment.
 	Env map[string]string
 	// Token, when set, is the bearer token the kernel's Google clients
-	// send (CB_ACCESS_TOKEN): the identity a run executes as (#2173),
-	// instead of the instance's own (Manager.InstanceToken).
+	// send (CB_ACCESS_TOKEN): the identity a run executes as (#2173).
 	Token string
+	// Account, when Token is "", is the end user (or service account)
+	// whose credentials a Colab runtime's metadata server gives, minted
+	// by Manager.MintFor: a runtime with end-user credentials (#3413).
+	// "" with no Token gives the kernel no credentials; the instance's
+	// own account is refused.
+	Account string
 	// Jupyter, when set, runs the image's JupyterLab for a Vertex AI
 	// Workbench instance (jupyter.go) instead of a Colab runtime's.
 	Jupyter *Jupyter

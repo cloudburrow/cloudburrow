@@ -176,17 +176,16 @@ func randomHex(n int) string {
 func (m *Manager) launchJupyter(ctx context.Context, s *session) error {
 	j := s.opts.Jupyter
 	colab := j == nil
-	// A Colab runtime that runs as no identity of its own has the
-	// instance's credentials (#3413), as its kernel had when the
-	// instance's APIs took a call without one: a metadata server that
-	// answers only this notebook gives the instance's token, which the
-	// kernel's clients refresh from it (cloudburrow_colab.py).
-	instanceCreds := colab && s.opts.Token == "" && m.InstanceToken != nil
+	// A Colab runtime with end-user credentials (#3413): a metadata
+	// server that answers only this notebook (#3398) gives Account's
+	// token, which the kernel's clients refresh from it
+	// (cloudburrow_colab.py). It never gives the instance's own: the
+	// owner's account is refused there as on a Workbench instance's.
+	euc := colab && s.opts.Token == "" && s.opts.Account != "" && m.MintFor != nil
 	if colab {
 		j = &Jupyter{}
-		if instanceCreds {
-			j.Account = m.Owner
-			j.Mint = func(string) (string, error) { return m.InstanceToken(), nil }
+		if euc {
+			j.Account, j.Mint = s.opts.Account, m.MintFor
 		}
 	}
 	rest := ""
@@ -243,14 +242,14 @@ func (m *Manager) launchJupyter(ctx context.Context, s *session) error {
 	// #3398).
 	metaAddr, relayToken := "", ""
 	peer := newNotebookPeer()
-	if !colab || instanceCreds {
+	if !colab || euc {
 		ln, err := portrange.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			return err
 		}
 		relayToken = randomHex(32)
 		rl := newRelayedListener(ln, relayToken, peer)
-		meta := &http.Server{Handler: hostguard.Wrap(m.metadataHandlerFor(s, j, instanceCreds), "metadata.google.internal"), ReadHeaderTimeout: 10 * time.Second}
+		meta := &http.Server{Handler: hostguard.Wrap(m.metadataHandlerFor(s, j), "metadata.google.internal"), ReadHeaderTimeout: 10 * time.Second}
 		go func() { _ = meta.Serve(rl) }()
 		addStop(func() { _ = meta.Close(); _ = rl.Close() })
 		metaAddr = ln.Addr().String()
@@ -339,7 +338,7 @@ func (m *Manager) launchJupyter(ctx context.Context, s *session) error {
 			runArgs = append(runArgs, "-e", "CB_ACCESS_TOKEN")
 			cmdEnv = append(cmdEnv, "CB_ACCESS_TOKEN="+s.opts.Token)
 		}
-		if instanceCreds {
+		if euc {
 			runArgs = append(runArgs, "-e", "GCE_METADATA_HOST="+relayAlias+":"+metadataPort, "-e", "GCE_METADATA_IP="+relayAlias+":"+metadataPort)
 		}
 	} else {
@@ -647,13 +646,12 @@ func (m *Manager) Touch(key string) {
 
 // metadataHandler is the instance's metadata server.
 func (m *Manager) metadataHandler(s *session) http.Handler {
-	return m.metadataHandlerFor(s, s.opts.Jupyter, false)
+	return m.metadataHandlerFor(s, s.opts.Jupyter)
 }
 
-// metadataHandlerFor is metadataHandler for j; instanceCreds is a Colab
-// runtime's that runs as no identity of its own, whose token is the
-// instance's (#3413).
-func (m *Manager) metadataHandlerFor(s *session, j *Jupyter, instanceCreds bool) http.Handler {
+// metadataHandlerFor is metadataHandler for j: a Workbench instance's, or
+// a Colab runtime's with end-user credentials (#3413).
+func (m *Manager) metadataHandlerFor(s *session, j *Jupyter) http.Handler {
 	project := s.project
 	number := strconv.FormatInt(resource.ProjectNumber(project), 10)
 	email := j.account(project)
@@ -835,7 +833,7 @@ func (m *Manager) metadataHandlerFor(s *session, j *Jupyter, instanceCreds bool)
 			}
 			text(w, tok)
 		case "token":
-			if !instanceCreds && m.isOwner(email) {
+			if m.isOwner(email) {
 				refuseOwner(w, email)
 				return
 			}

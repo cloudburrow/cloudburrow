@@ -364,9 +364,12 @@ func TestPrivateCAPublishesToGCSBucket(t *testing.T) {
 	if !strings.HasPrefix(u.GetCaCertificateAccessUrl(), prefix) || len(u.GetCrlAccessUrls()) != 1 || !strings.HasPrefix(u.GetCrlAccessUrls()[0], prefix) {
 		t.Fatalf("access URLs = %v; want objects under %s", u, prefix)
 	}
+	// The objects are the bucket's, read as its IAM allows: this bucket
+	// is not public, so with the instance's credential (#3413).
+	hc := instanceHTTPClient(t, h)
 	get := func(url string) []byte {
 		t.Helper()
-		resp, err := http.Get(url)
+		resp, err := hc.Get(url)
 		if err != nil {
 			t.Fatal(err)
 		}

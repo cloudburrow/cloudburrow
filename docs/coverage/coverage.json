@@ -30643,7 +30643,7 @@
           "test/compat/privateca_cli_test.go:322 TestGcloudPrivateCAKMSKeyBucketAndCMEK",
           "test/compat/privateca_cli_test.go:36 TestGcloudPrivateCA",
           "test/compat/privateca_kms_test.go:101 TestPrivateCAKMSKeysCMEKAndIssuanceRules",
-          "test/compat/privateca_kms_test.go:429 TestTerraformPrivateCAKMSKeyAndTemplateRules",
+          "test/compat/privateca_kms_test.go:432 TestTerraformPrivateCAKMSKeyAndTemplateRules",
           "test/compat/privateca_test.go:103 TestPrivateCAPoolsRootsAndCertificates"
         ]
       },
@@ -30655,7 +30655,7 @@
           "test/compat/privateca_cli_test.go:322 TestGcloudPrivateCAKMSKeyBucketAndCMEK",
           "test/compat/privateca_cli_test.go:36 TestGcloudPrivateCA",
           "test/compat/privateca_kms_test.go:101 TestPrivateCAKMSKeysCMEKAndIssuanceRules",
-          "test/compat/privateca_kms_test.go:429 TestTerraformPrivateCAKMSKeyAndTemplateRules",
+          "test/compat/privateca_kms_test.go:432 TestTerraformPrivateCAKMSKeyAndTemplateRules",
           "test/compat/privateca_test.go:103 TestPrivateCAPoolsRootsAndCertificates",
           "test/compat/privatecasans1961_test.go:146 TestTerraformPrivateCACertificateSubjectKeyID",
           "test/compat/privatecasans1961_test.go:39 TestPrivateCACustomSANsAndSubjectKeyID"
@@ -30670,7 +30670,7 @@
           "test/compat/privateca_cli_test.go:36 TestGcloudPrivateCA",
           "test/compat/privateca_kms_test.go:101 TestPrivateCAKMSKeysCMEKAndIssuanceRules",
           "test/compat/privateca_kms_test.go:307 TestPrivateCAPublishesToGCSBucket",
-          "test/compat/privateca_kms_test.go:429 TestTerraformPrivateCAKMSKeyAndTemplateRules",
+          "test/compat/privateca_kms_test.go:432 TestTerraformPrivateCAKMSKeyAndTemplateRules",
           "test/compat/privateca_test.go:103 TestPrivateCAPoolsRootsAndCertificates"
         ]
       },
@@ -30681,7 +30681,7 @@
           "test/compat/privateca_cli_test.go:141 TestTerraformPrivateCA",
           "test/compat/privateca_cli_test.go:36 TestGcloudPrivateCA",
           "test/compat/privateca_kms_test.go:101 TestPrivateCAKMSKeysCMEKAndIssuanceRules",
-          "test/compat/privateca_kms_test.go:429 TestTerraformPrivateCAKMSKeyAndTemplateRules",
+          "test/compat/privateca_kms_test.go:432 TestTerraformPrivateCAKMSKeyAndTemplateRules",
           "test/compat/privateca_phase2_test.go:50 TestPrivateCASubordinatesTemplatesAndCRLs"
         ]
       },
@@ -30758,7 +30758,7 @@
         "tests": [
           "test/compat/privateca_cli_test.go:141 TestTerraformPrivateCA",
           "test/compat/privateca_kms_test.go:101 TestPrivateCAKMSKeysCMEKAndIssuanceRules",
-          "test/compat/privateca_kms_test.go:429 TestTerraformPrivateCAKMSKeyAndTemplateRules",
+          "test/compat/privateca_kms_test.go:432 TestTerraformPrivateCAKMSKeyAndTemplateRules",
           "test/compat/privateca_test.go:103 TestPrivateCAPoolsRootsAndCertificates",
           "test/compat/privatecasans1961_test.go:146 TestTerraformPrivateCACertificateSubjectKeyID"
         ]
@@ -30783,7 +30783,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/privateca_cli_test.go:141 TestTerraformPrivateCA",
-          "test/compat/privateca_kms_test.go:429 TestTerraformPrivateCAKMSKeyAndTemplateRules",
+          "test/compat/privateca_kms_test.go:432 TestTerraformPrivateCAKMSKeyAndTemplateRules",
           "test/compat/privateca_phase2_test.go:50 TestPrivateCASubordinatesTemplatesAndCRLs"
         ]
       },
@@ -31093,7 +31093,7 @@
         "method": "google.cloud.dataform.v1.Dataform/ComputeRepositoryAccessTokenStatus",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:527 TestDataformSSHRemote",
+          "test/compat/dataform_pipelines_test.go:529 TestDataformSSHRemote",
           "test/compat/dataform_test.go:679 TestDataformSecureSourceManagerRemote"
         ]
       },
@@ -31102,7 +31102,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataform_pipelines_test.go:320 TestDataformPipelineConfig",
-          "test/compat/dataform_pipelines_test.go:650 TestDataformDataPreparationMergeValidationAndYAML",
+          "test/compat/dataform_pipelines_test.go:652 TestDataformDataPreparationMergeValidationAndYAML",
           "test/compat/dataform_pipelines_test.go:99 TestDataformNotebooksTestsAndDataPreparations",
           "test/compat/dataform_template_test.go:25 TestDataformNotebookOnRuntimeTemplate",
           "test/compat/dataform_test.go:372 TestDataformCompileAndInvoke"
@@ -31119,7 +31119,7 @@
         "method": "google.cloud.dataform.v1.Dataform/CreateFolder",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:797 TestDataformFoldersAndConfig",
+          "test/compat/dataform_test.go:799 TestDataformFoldersAndConfig",
           "test/compat/terraform_run1578r9_test.go:45 TestTerraformDataformFoldersAndConfigs"
         ]
       },
@@ -31136,7 +31136,7 @@
         "method": "google.cloud.dataform.v1.Dataform/CreateRepository",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:527 TestDataformSSHRemote",
+          "test/compat/dataform_pipelines_test.go:529 TestDataformSSHRemote",
           "test/compat/dataform_terraform_test.go:22 TestTerraformDataformRepository",
           "test/compat/dataform_test.go:124 TestDataformWorkspaceFilesAndGit",
           "test/compat/dataform_test.go:372 TestDataformCompileAndInvoke",
@@ -31149,7 +31149,7 @@
         "method": "google.cloud.dataform.v1.Dataform/CreateTeamFolder",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:797 TestDataformFoldersAndConfig",
+          "test/compat/dataform_test.go:799 TestDataformFoldersAndConfig",
           "test/compat/terraform_run1578r9_test.go:45 TestTerraformDataformFoldersAndConfigs"
         ]
       },
@@ -31166,7 +31166,7 @@
         "method": "google.cloud.dataform.v1.Dataform/CreateWorkflowInvocation",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:650 TestDataformDataPreparationMergeValidationAndYAML",
+          "test/compat/dataform_pipelines_test.go:652 TestDataformDataPreparationMergeValidationAndYAML",
           "test/compat/dataform_pipelines_test.go:99 TestDataformNotebooksTestsAndDataPreparations",
           "test/compat/dataform_runoptions_test.go:27 TestDataformInvocationRunOptions",
           "test/compat/dataform_template_test.go:25 TestDataformNotebookOnRuntimeTemplate",
@@ -31193,7 +31193,7 @@
         "method": "google.cloud.dataform.v1.Dataform/DeleteFolder",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:797 TestDataformFoldersAndConfig",
+          "test/compat/dataform_test.go:799 TestDataformFoldersAndConfig",
           "test/compat/terraform_run1578r9_test.go:45 TestTerraformDataformFoldersAndConfigs"
         ]
       },
@@ -31201,7 +31201,7 @@
         "method": "google.cloud.dataform.v1.Dataform/DeleteFolderTree",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:797 TestDataformFoldersAndConfig"
+          "test/compat/dataform_test.go:799 TestDataformFoldersAndConfig"
         ]
       },
       {
@@ -31226,7 +31226,7 @@
         "method": "google.cloud.dataform.v1.Dataform/DeleteTeamFolder",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:797 TestDataformFoldersAndConfig",
+          "test/compat/dataform_test.go:799 TestDataformFoldersAndConfig",
           "test/compat/terraform_run1578r9_test.go:45 TestTerraformDataformFoldersAndConfigs"
         ]
       },
@@ -31234,7 +31234,7 @@
         "method": "google.cloud.dataform.v1.Dataform/DeleteTeamFolderTree",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:797 TestDataformFoldersAndConfig"
+          "test/compat/dataform_test.go:799 TestDataformFoldersAndConfig"
         ]
       },
       {
@@ -31293,7 +31293,7 @@
         "method": "google.cloud.dataform.v1.Dataform/FetchRemoteBranches",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:527 TestDataformSSHRemote",
+          "test/compat/dataform_pipelines_test.go:529 TestDataformSSHRemote",
           "test/compat/dataform_test.go:679 TestDataformSecureSourceManagerRemote",
           "test/compat/dataformbranchesnext2299_test.go:226 TestDataformDeveloperConnectBranchChoice2299",
           "test/compat/dataformremotebranches2299_test.go:80 TestDataformRemoteBranches2299",
@@ -31319,7 +31319,7 @@
         "method": "google.cloud.dataform.v1.Dataform/GetConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:797 TestDataformFoldersAndConfig",
+          "test/compat/dataform_test.go:799 TestDataformFoldersAndConfig",
           "test/compat/dataformkeys_test.go:147 TestDataformCustomerManagedKey",
           "test/compat/terraform_run1578r9_test.go:45 TestTerraformDataformFoldersAndConfigs"
         ]
@@ -31328,7 +31328,7 @@
         "method": "google.cloud.dataform.v1.Dataform/GetFolder",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:797 TestDataformFoldersAndConfig",
+          "test/compat/dataform_test.go:799 TestDataformFoldersAndConfig",
           "test/compat/terraform_run1578r9_test.go:45 TestTerraformDataformFoldersAndConfigs"
         ]
       },
@@ -31360,7 +31360,7 @@
         "method": "google.cloud.dataform.v1.Dataform/GetTeamFolder",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:797 TestDataformFoldersAndConfig",
+          "test/compat/dataform_test.go:799 TestDataformFoldersAndConfig",
           "test/compat/terraform_run1578r9_test.go:45 TestTerraformDataformFoldersAndConfigs"
         ]
       },
@@ -31463,21 +31463,21 @@
         "method": "google.cloud.dataform.v1.Dataform/MoveFolder",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:797 TestDataformFoldersAndConfig"
+          "test/compat/dataform_test.go:799 TestDataformFoldersAndConfig"
         ]
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/MoveRepository",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:797 TestDataformFoldersAndConfig"
+          "test/compat/dataform_test.go:799 TestDataformFoldersAndConfig"
         ]
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/PullGitCommits",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:527 TestDataformSSHRemote",
+          "test/compat/dataform_pipelines_test.go:529 TestDataformSSHRemote",
           "test/compat/dataform_test.go:124 TestDataformWorkspaceFilesAndGit",
           "test/compat/dataform_test.go:679 TestDataformSecureSourceManagerRemote",
           "test/compat/dataformbranchesnext2299_test.go:51 TestDataformCommitPathsAndMergeConflicts2299",
@@ -31505,7 +31505,7 @@
         "method": "google.cloud.dataform.v1.Dataform/PushGitCommits",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:527 TestDataformSSHRemote",
+          "test/compat/dataform_pipelines_test.go:529 TestDataformSSHRemote",
           "test/compat/dataform_test.go:124 TestDataformWorkspaceFilesAndGit",
           "test/compat/dataform_test.go:372 TestDataformCompileAndInvoke",
           "test/compat/dataform_test.go:679 TestDataformSecureSourceManagerRemote",
@@ -31524,7 +31524,7 @@
         "method": "google.cloud.dataform.v1.Dataform/QueryCompilationResultActions",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:650 TestDataformDataPreparationMergeValidationAndYAML",
+          "test/compat/dataform_pipelines_test.go:652 TestDataformDataPreparationMergeValidationAndYAML",
           "test/compat/dataform_pipelines_test.go:99 TestDataformNotebooksTestsAndDataPreparations",
           "test/compat/dataform_test.go:372 TestDataformCompileAndInvoke"
         ]
@@ -31540,7 +31540,7 @@
         "method": "google.cloud.dataform.v1.Dataform/QueryFolderContents",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:797 TestDataformFoldersAndConfig"
+          "test/compat/dataform_test.go:799 TestDataformFoldersAndConfig"
         ]
       },
       {
@@ -31554,21 +31554,21 @@
         "method": "google.cloud.dataform.v1.Dataform/QueryTeamFolderContents",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:797 TestDataformFoldersAndConfig"
+          "test/compat/dataform_test.go:799 TestDataformFoldersAndConfig"
         ]
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/QueryUserRootContents",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:797 TestDataformFoldersAndConfig"
+          "test/compat/dataform_test.go:799 TestDataformFoldersAndConfig"
         ]
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/QueryWorkflowInvocationActions",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:650 TestDataformDataPreparationMergeValidationAndYAML",
+          "test/compat/dataform_pipelines_test.go:652 TestDataformDataPreparationMergeValidationAndYAML",
           "test/compat/dataform_pipelines_test.go:99 TestDataformNotebooksTestsAndDataPreparations",
           "test/compat/dataform_runoptions_test.go:27 TestDataformInvocationRunOptions",
           "test/compat/dataform_test.go:372 TestDataformCompileAndInvoke"
@@ -31622,7 +31622,7 @@
         "method": "google.cloud.dataform.v1.Dataform/SearchTeamFolders",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:797 TestDataformFoldersAndConfig"
+          "test/compat/dataform_test.go:799 TestDataformFoldersAndConfig"
         ]
       },
       {
@@ -31644,7 +31644,7 @@
         "method": "google.cloud.dataform.v1.Dataform/UpdateConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:797 TestDataformFoldersAndConfig",
+          "test/compat/dataform_test.go:799 TestDataformFoldersAndConfig",
           "test/compat/dataformkeys_test.go:147 TestDataformCustomerManagedKey",
           "test/compat/terraform_run1578r9_test.go:45 TestTerraformDataformFoldersAndConfigs"
         ]
@@ -31653,7 +31653,7 @@
         "method": "google.cloud.dataform.v1.Dataform/UpdateFolder",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:797 TestDataformFoldersAndConfig",
+          "test/compat/dataform_test.go:799 TestDataformFoldersAndConfig",
           "test/compat/terraform_run1578r9_test.go:45 TestTerraformDataformFoldersAndConfigs"
         ]
       },
@@ -31679,7 +31679,7 @@
         "method": "google.cloud.dataform.v1.Dataform/UpdateTeamFolder",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:797 TestDataformFoldersAndConfig",
+          "test/compat/dataform_test.go:799 TestDataformFoldersAndConfig",
           "test/compat/terraform_run1578r9_test.go:45 TestTerraformDataformFoldersAndConfigs"
         ]
       },

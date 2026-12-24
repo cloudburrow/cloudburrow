@@ -12,6 +12,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"cloud.google.com/go/bigquery"
 	"cloud.google.com/go/storage"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/nbruntime"
 	"github.com/cloudburrow/cloudburrow/internal/netfwd"
+	"github.com/cloudburrow/cloudburrow/internal/resource"
 	"github.com/cloudburrow/cloudburrow/internal/service/dataform"
 )
 
@@ -29,11 +31,31 @@ import (
 type dataformNotebooks struct {
 	m         *nbruntime.Manager
 	templates func(name string) (nbruntime.Options, error)
+	// agent is the project's Dataform service agent's token; nil none.
+	agent func(project string) string
+}
+
+// dataformAgent is a project's Dataform service agent.
+func dataformAgent(project string) string {
+	return "service-" + strconv.FormatInt(resource.ProjectNumber(project), 10) + "@gcp-sa-dataform.iam.gserviceaccount.com"
+}
+
+// runToken is the token a notebook action's code presents: the
+// invocation's service account's (#2173), else the Dataform service
+// agent's, as Google runs a workflow with no custom service account ("the
+// custom service account, or the Dataform service agent if no custom
+// service account is set",
+// https://docs.cloud.google.com/dataform/docs/access-control, read
+// 2026-12-24); never the instance's own (#3413).
+func (d dataformNotebooks) runToken(ctx context.Context, project string) string {
+	if tok := dataform.RunToken(ctx); tok != "" || d.agent == nil {
+		return tok
+	}
+	return d.agent(project)
 }
 
 func (d dataformNotebooks) RunNotebook(ctx context.Context, key, project string, nb []byte) ([]byte, error) {
-	// The invocation's identity (#2173), when it runs as one.
-	return d.m.RunNotebookWith(ctx, key, project, nb, nbruntime.Options{Token: dataform.RunToken(ctx)})
+	return d.m.RunNotebookWith(ctx, key, project, nb, nbruntime.Options{Token: d.runToken(ctx, project)})
 }
 
 // RunNotebookOnTemplate runs a notebook on a runtime made from the Colab
@@ -46,7 +68,7 @@ func (d dataformNotebooks) RunNotebookOnTemplate(ctx context.Context, key, proje
 	if err != nil {
 		return nil, fmt.Errorf("the notebook runtime template %s: %v", template, err)
 	}
-	o.Token = dataform.RunToken(ctx)
+	o.Token = d.runToken(ctx, project)
 	return d.m.RunNotebookWith(ctx, key, project, nb, o)
 }
 

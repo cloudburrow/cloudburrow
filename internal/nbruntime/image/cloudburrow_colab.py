@@ -4,9 +4,10 @@
 # CB_COLAB is set), as a Colab runtime's kernel is a Jupyter kernel.
 #
 # BigQuery is the instance's: the client's endpoint is CB_BIGQUERY_ENDPOINT,
-# its credentials the instance's own, from the runtime's metadata server at
-# GCE_METADATA_HOST (every API of the instance needs a credential it issued,
-# #3413), and its project GOOGLE_CLOUD_PROJECT, set for
+# its credentials the runtime's end user's, from the runtime's metadata
+# server at GCE_METADATA_HOST when it has one (every API of the instance
+# needs a credential it issued, #3413; the instance's own are never given),
+# and its project GOOGLE_CLOUD_PROJECT, set for
 # google.cloud.bigquery.Client() and %%bigquery alike. A run that executes
 # as a service account or a user (#2173) is given that identity's bearer
 # token in CB_ACCESS_TOKEN, which the clients send instead. An Apache Spark
@@ -26,7 +27,7 @@ shell = None
 
 
 def run_credentials():
-    """The run's credentials: its identity's token, else the instance's
+    """The run's credentials: its identity's token, else its end user's
     from the runtime's metadata server, else anonymous."""
     if TOKEN:
         from google.oauth2.credentials import Credentials

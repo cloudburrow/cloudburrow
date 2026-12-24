@@ -348,7 +348,13 @@ from 127.0.0.1, indistinguishable from a local process's):
   header (the notebook's address on the instance's `--internal` network, and a token made at the
   instance's start and given to the relay container alone), and every other connection is closed
   unanswered. It names and mints the instance's service account (or the Compute Engine default
-  one), as on a Workbench VM, and never the instance owner's account.
+  one), as on a Workbench VM, and never the instance owner's account. A Colab Enterprise runtime
+  with end-user credentials has one of the same design (#3413), naming and minting its runtime
+  user alone, never the instance owner's account. It has one only when the runtime user or the
+  owner assigned or started it. No notebook's code, whether a Colab runtime, a BigQuery Studio
+  notebook, a Dataform notebook action or an execution, is given the owner's credentials. Each
+  runs as its own identity: its end user, its run's service account or execution user, or the
+  Dataform service agent.
 
 What this does not protect against: a process running as the same macOS user can read the state
 directory, the metadata key and the ADC key with it, as it can read `~/.config/gcloud`; a pod given

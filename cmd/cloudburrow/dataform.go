@@ -82,6 +82,10 @@ type dataformService struct {
 	// actions run on (dataformpipelines.go).
 	storage   func() *netfwd.Forwarder
 	notebooks *nbruntime.Manager
+	// agentToken is an access token of a project's Dataform service
+	// agent, which runs a notebook action with no service account of its
+	// own (#3413, dataformpipelines.go); nil for none.
+	agentToken func(project string) string
 	// runtimeTemplates resolves a Colab Enterprise runtime template's
 	// options (#2105, colabenterprise.go); nil without Vertex AI.
 	runtimeTemplates func(name string) (nbruntime.Options, error)
@@ -163,7 +167,7 @@ func (s *dataformService) Start(ctx context.Context) error {
 		opts.Storage = dataformStorage{tunnel: s.storage}
 	}
 	if s.notebooks != nil {
-		opts.Notebooks = dataformNotebooks{m: s.notebooks, templates: s.runtimeTemplates}
+		opts.Notebooks = dataformNotebooks{m: s.notebooks, templates: s.runtimeTemplates, agent: s.agentToken}
 	}
 	opts.AccountToken = s.accountToken
 	opts.Lineage = s.lineage

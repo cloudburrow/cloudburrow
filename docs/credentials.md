@@ -195,9 +195,23 @@ instance's start and given to the relay container alone (by name, never on a com
 to the notebook's container). The server closes every other connection unanswered: a program on
 this machine, a pod, or another container that reached the relay over Docker's default bridge gets
 nothing from it, not even the project. It never mints the CloudBurrow instance's own account's
-token, even for an instance whose service account has that email (`403`). A Colab Enterprise
-runtime has no metadata server; an execution's runtime is given its run identity's token alone
-(`CB_ACCESS_TOKEN`, #2173).
+token, even for an instance whose service account has that email (`403`).
+
+**A Colab Enterprise runtime's code has its end user's credentials** (#3413), as Google's runtimes
+use "the credentials of whoever runs the notebook" unless the template disables end-user
+credentials ([runtimes](https://docs.cloud.google.com/colab/docs/runtimes), read 2026-12-24). The
+runtime gets a metadata server of its own, built and guarded as a Workbench instance's above,
+which names and mints its runtime user (`runtime_user`) alone. It does so only when the caller that
+assigned or last started the runtime is that user or the instance owner. With end-user credentials
+disabled (`eucConfig.eucDisabled`) the runtime has no metadata server, and its code authenticates
+itself, as on Google. It never mints the instance's own account's token. BigQuery Studio's notebooks
+run as the console's user (`developer@cloudburrow.local`), as a runtime the console assigns does.
+An execution's runtime is given its run identity's token alone (`CB_ACCESS_TOKEN`, #2173): its
+service account, or its execution user (the creator, or the user it names when the owner creates
+it). A Dataform notebook action runs as its invocation's service account, else the project's
+Dataform service agent (`service-NUMBER@gcp-sa-dataform.iam.gserviceaccount.com`), as Google's
+does ([access control](https://docs.cloud.google.com/dataform/docs/access-control), read
+2026-12-24). No notebook's code is given the instance owner's credentials.
 
 **The metadata key.** `metadata-key` in the state directory (32 random bytes, hex, `0600`, made at
 the first `up`) keys the node tokens and the account host labels below. It sits beside the ADC

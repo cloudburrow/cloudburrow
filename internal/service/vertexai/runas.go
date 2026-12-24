@@ -115,12 +115,18 @@ func RunAsToken(ctx context.Context) string {
 }
 
 // jobIdentity is the account an execution runs as: its service account,
-// or for execution_user the creator (creator, "" for the owner).
+// or for execution_user the creator (creator, "" for the owner, and for
+// every caller with IAM enforcement off), or with no creator to name the
+// execution user itself: never the instance's own credentials, which no
+// notebook's code is given (#3398, #3413).
 func jobIdentity(serviceAccount, executionUser, creator string) string {
 	if serviceAccount != "" {
 		return strings.TrimPrefix(serviceAccount, "serviceAccount:")
 	}
 	if executionUser != "" {
+		if creator == "" {
+			return executionUser
+		}
 		return creator
 	}
 	return ""

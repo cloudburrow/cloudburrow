@@ -1993,10 +1993,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// A Workbench instance's metadata server never mints the
 		// instance's own token (#3398).
 		Owner: creds.Email,
-		// A Colab runtime with no identity of its own presents the
-		// instance's (#3413).
-		InstanceToken: ownerToken,
-		Logf:          func(format string, args ...any) { fmt.Fprintf(stdout, "cloudburrow: "+format+"\n", args...) },
+		// A Colab runtime with end-user credentials presents its end
+		// user's (#3413), minted as a run identity's is.
+		MintFor: func(account string) (string, error) {
+			return mintRunToken(creds, func() *resourcemanager.Registry { return projectRegistry }, account)
+		},
+		Logf: func(format string, args ...any) { fmt.Fprintf(stdout, "cloudburrow: "+format+"\n", args...) },
 		BigQuery: func() string {
 			if f := forwarderFor(forwarders, "bigquery"); f != nil {
 				return f.HostAddr()
@@ -2099,6 +2101,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// (#2173).
 		dataformSvc.identity = runIdentity(iamEnforcer, iameval.DataformActAs, creds, func() *resourcemanager.Registry { return projectRegistry })
 		dataformSvc.notebooks = notebooks
+		dataformSvc.agentToken = func(project string) string {
+			if creds == nil {
+				return ""
+			}
+			return creds.MintAccessTokenFor(dataformAgent(project), metadata.TokenTTL)
+		}
 		dataformSvc.runtimeTemplates = colabTemplates(localAISrv)
 	}
 	consoleSrv := buildConsole(consoleDeps{

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"cloud.google.com/go/kms/apiv1/kmspb"
@@ -111,6 +112,11 @@ func (s *privateCAService) Start(ctx context.Context) error {
 	}
 	s.server = grpctransport.New(net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.PrivateCA)))
 	s.server.Observe(s.calls)
+	// The content a CA publishes at its access URLs (#1834): the CA
+	// certificate and CRL that certificates name in their AIA and CDP
+	// extensions, which every relying party fetches without a credential,
+	// as it does from Google's managed bucket (#3413).
+	s.server.Authenticate("", privateCAContent, nil)
 	if s.tracing != nil {
 		s.server.ServerOptions(s.tracing.ServerOptions()...)
 	}
@@ -278,4 +284,10 @@ func (k privateCAKMS) Decrypt(ctx context.Context, r *kmspb.DecryptRequest) (*km
 		return nil, err
 	}
 	return a.Decrypt(ctx, r)
+}
+
+// privateCAContent reports a read of a CA's published content
+// (/privateca-content/), served without a credential.
+func privateCAContent(r *http.Request) bool {
+	return (r.Method == http.MethodGet || r.Method == http.MethodHead) && strings.HasPrefix(r.URL.Path, "/privateca-content/")
 }
