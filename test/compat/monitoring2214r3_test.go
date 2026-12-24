@@ -82,7 +82,7 @@ func waitMail(t *testing.T, console, addr, subject string, d time.Duration) mail
 // jsonPayload field key is value.
 func anomalyEntries(t *testing.T, ctx context.Context, logAddr, project, key, value string, d time.Duration) []*logging.Entry {
 	t.Helper()
-	ac, err := logadmin.NewClient(ctx, "projects/"+project, option.WithEndpoint(logAddr), option.WithoutAuthentication(),
+	ac, err := logadmin.NewClient(ctx, "projects/"+project, option.WithEndpoint(logAddr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

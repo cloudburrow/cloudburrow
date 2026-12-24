@@ -271,7 +271,7 @@ func TestSpannerSchemaAndQuery(t *testing.T) {
 
 	opts := []option.ClientOption{
 		option.WithEndpoint(addr),
-		option.WithoutAuthentication(),
+		option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
 	}
 

@@ -352,7 +352,7 @@ ctx.n = spark.read.format("bigquery").load("%s.%s.words").count()
 			t.Fatalf("CREATE PROCEDURE %s: %v", name, err)
 		}
 	}
-	svc, err := bq.NewService(ctx, option.WithEndpoint(h.Endpoint(EnvBigQuery)), option.WithoutAuthentication())
+	svc, err := bq.NewService(ctx, option.WithEndpoint(h.Endpoint(EnvBigQuery)), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

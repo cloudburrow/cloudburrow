@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/frontready"
 	"github.com/cloudburrow/cloudburrow/internal/localclient"
 )
@@ -55,7 +56,7 @@ func serve(t *testing.T) string {
 
 func dial(t *testing.T, addr string) *grpc.ClientConn {
 	t.Helper()
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()), apiauthtest.DialOption())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +185,7 @@ func TestFrontRefusesWhatWouldCrashTheEmulator(t *testing.T) {
 // HTTP/1.1 as the kubelet asks, on the gRPC port.
 func TestFrontAnswersTheEmulatorsReadiness(t *testing.T) {
 	addr := serve(t)
-	resp, err := http.Get("http://" + addr + frontready.Path)
+	resp, err := apiauthtest.Client().Get("http://" + addr + frontready.Path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +218,7 @@ func TestFrontRefusesForeignHostAndOrigin(t *testing.T) {
 		if c.origin != "" {
 			req.Header.Set("Origin", c.origin)
 		}
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := apiauthtest.Client().Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}

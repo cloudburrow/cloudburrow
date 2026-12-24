@@ -66,7 +66,7 @@ func TestBigQueryAcrossProjectsLoadsAndPartitionCopies(t *testing.T) {
 		_, _ = pc.DeleteProject(context.Background(), &rmpb.DeleteProjectRequest{Name: parent})
 		_, _ = adminDo(t, http.MethodPost, fmt.Sprintf("http://%s/admin/purge?project=%s", control, other), "", nil)
 	})
-	oc, err := bigquery.NewClient(ctx, other, option.WithEndpoint(endpoint), option.WithoutAuthentication())
+	oc, err := bigquery.NewClient(ctx, other, option.WithEndpoint(endpoint), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,7 +341,7 @@ func TestBigQueryJobsByFolderAcrossProjects(t *testing.T) {
 			_, _ = pc.DeleteProject(context.Background(), &rmpb.DeleteProjectRequest{Name: "projects/" + id})
 			_, _ = adminDo(t, http.MethodPost, fmt.Sprintf("http://%s/admin/purge?project=%s", control, id), "", nil)
 		})
-		cl, err := bigquery.NewClient(ctx, id, option.WithEndpoint(endpoint), option.WithoutAuthentication())
+		cl, err := bigquery.NewClient(ctx, id, option.WithEndpoint(endpoint), instanceREST())
 		if err != nil {
 			t.Fatal(err)
 		}

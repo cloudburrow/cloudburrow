@@ -34,7 +34,7 @@ func datastoreAdminClient(t *testing.T, h *Harness) *dsadmin.DatastoreAdminClien
 	t.Helper()
 	c, err := dsadmin.NewDatastoreAdminClient(h.Context(),
 		option.WithEndpoint(h.Endpoint(EnvDatastore)),
-		option.WithoutAuthentication(),
+		option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("NewDatastoreAdminClient: %v", err)

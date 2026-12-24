@@ -332,7 +332,7 @@ func TestGcloudFunctionsV1(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = pc.Close() })
-	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithoutAuthentication(), option.WithEndpoint(storageAddr+"/storage/v1/"))
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), instanceREST(), option.WithEndpoint(storageAddr+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)
 	}

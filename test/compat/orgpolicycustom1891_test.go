@@ -441,7 +441,7 @@ func TestOrgPolicyEnforcementBigQueryDDL(t *testing.T) {
 	c := orgPolicyClients(t, h)["grpc"]
 	_, _, pc := foldersClientsAt(t, h, rmOptionsAt(runShardEndpoint(h, "CLOUDBURROW_TEST_BIGQUERY_RESOURCEMANAGER", EnvResourceManager)))
 	project := orgPolicyProject(t, h, pc, localOrg, "opq-")
-	bq, err := bigquery.NewClient(ctx, project, option.WithEndpoint(endpoint), option.WithoutAuthentication())
+	bq, err := bigquery.NewClient(ctx, project, option.WithEndpoint(endpoint), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

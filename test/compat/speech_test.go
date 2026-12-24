@@ -32,13 +32,13 @@ func speechClients(t *testing.T, h *Harness) (*speech.Client, *speech.Client) {
 	if addr == "" {
 		t.Fatal("no local AI endpoint")
 	}
-	g, err := speech.NewClient(h.Context(), option.WithEndpoint(addr), option.WithoutAuthentication(),
+	g, err := speech.NewClient(h.Context(), option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("speech.NewClient: %v", err)
 	}
 	t.Cleanup(func() { _ = g.Close() })
-	r, err := speech.NewRESTClient(h.Context(), option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	r, err := speech.NewRESTClient(h.Context(), option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatalf("speech.NewRESTClient: %v", err)
 	}

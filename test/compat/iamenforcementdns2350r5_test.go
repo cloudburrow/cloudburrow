@@ -68,7 +68,7 @@ func TestIAMEnforcementDNSCrossProject2350(t *testing.T) {
 	hostProject := iamProject(t, h, "iednsh-")
 	p := newIAMPrincipal(t, h, svcProject, "iednsx", "roles/dns.admin")
 	hostRoles := projectRoles(t, h, hostProject, "serviceAccount:"+p.email)
-	owner, err := dnsv1.NewService(ctx, option.WithEndpoint("http://"+stripScheme(endpoint)+"/"), option.WithoutAuthentication())
+	owner, err := dnsv1.NewService(ctx, option.WithEndpoint("http://"+stripScheme(endpoint)+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

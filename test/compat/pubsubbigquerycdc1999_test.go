@@ -105,7 +105,7 @@ func TestPubSubBigQuerySubscriptionChangeDataCapture(t *testing.T) {
 	settle(keyed, map[int64]string{1: "a2", 3: "c", 4: "d"})
 
 	// use_topic_schema: an Avro schema with the pseudo-columns.
-	sc, err := vpubsub.NewSchemaClient(ctx, option.WithEndpoint(runShardEndpoint(h, envSinkPubSub, EnvPubSub)), option.WithoutAuthentication(),
+	sc, err := vpubsub.NewSchemaClient(ctx, option.WithEndpoint(runShardEndpoint(h, envSinkPubSub, EnvPubSub)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

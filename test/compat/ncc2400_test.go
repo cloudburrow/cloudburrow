@@ -36,7 +36,7 @@ type nccClients struct {
 func newNCCClients(t *testing.T, h *Harness) nccClients {
 	t.Helper()
 	addr := sqlComputeEndpoint(h) // skips without Compute Engine
-	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	ctx := h.Context()
 	var c nccClients
@@ -338,7 +338,7 @@ func TestNCCHubsThroughTheGoClient2400(t *testing.T) {
 		t.Errorf("QueryHubStatus: %v", err)
 	}
 	// The JSON API lists the hub too.
-	rs, err := ncrest.NewService(ctx, option.WithEndpoint("http://"+sqlComputeEndpoint(h)+"/"), option.WithoutAuthentication())
+	rs, err := ncrest.NewService(ctx, option.WithEndpoint("http://"+sqlComputeEndpoint(h)+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

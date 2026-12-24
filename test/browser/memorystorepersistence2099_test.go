@@ -73,7 +73,7 @@ func TestMemorystorePersistenceAndMaintenanceWindowThroughThePage(t *testing.T) 
 		t.Skipf("%s and %s are not set: the settings are read back through the admin API itself", envMemorystoreAdmin, envMemorystoreProject)
 	}
 	ctx := context.Background()
-	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	cc, err := cluster.NewCloudRedisClusterClient(ctx, opts...)
 	if err != nil {

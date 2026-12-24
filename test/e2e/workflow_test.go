@@ -12,6 +12,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -22,7 +23,10 @@ import (
 	"cloud.google.com/go/pubsub/v2"
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"cloud.google.com/go/storage"
+	"golang.org/x/oauth2"
+	"golang.org/x/oauth2/google"
 	"google.golang.org/api/option"
+	"google.golang.org/grpc"
 )
 
 // Environment variables the harness reads, exported by `cloudburrow up`.
@@ -32,6 +36,8 @@ const (
 	envRun        = "CLOUDBURROW_TEST_RUN"               // host endpoint
 	envInCluster  = "CLOUDBURROW_TEST_STORAGE_INCLUSTER" // in-cluster storage address
 	envKubeconfig = "CLOUDBURROW_TEST_KUBECONFIG"
+	// the ADC fixture `cloudburrow env` names (GOOGLE_APPLICATION_CREDENTIALS)
+	envCredentials = "CLOUDBURROW_TEST_CREDENTIALS"
 )
 
 func require(t *testing.T, name string) string {
@@ -41,6 +47,25 @@ func require(t *testing.T, name string) string {
 		t.Skipf("%s is not set; see test/e2e/README.md", name)
 	}
 	return v
+}
+
+// instanceTokens is the instance's access token for its own account,
+// exchanged at the instance's token endpoint (the fixture's token_uri) for
+// the ADC fixture's signed assertion, as a client on a developer's machine
+// gets one from application default credentials: every service API call
+// needs a credential the instance issued (#3413), as on Google, and the
+// metadata server mints none to a caller on this machine (#3388).
+func instanceTokens(t *testing.T, ctx context.Context) oauth2.TokenSource {
+	t.Helper()
+	b, err := os.ReadFile(require(t, envCredentials))
+	if err != nil {
+		t.Fatal(err)
+	}
+	creds, err := google.CredentialsFromJSON(ctx, b, "https://www.googleapis.com/auth/cloud-platform")
+	if err != nil {
+		t.Fatalf("the ADC fixture: %v", err)
+	}
+	return oauth2.ReuseTokenSource(nil, creds.TokenSource)
 }
 
 func kubectl(t *testing.T, ctx context.Context, args ...string) (string, error) {
@@ -64,10 +89,14 @@ func TestAcceptanceWorkflow(t *testing.T) {
 	project := fmt.Sprintf("cb-e2e-%d", time.Now().UnixNano()%1e9)
 	bucket := project + "-bucket"
 
+	tokens := instanceTokens(t, ctx)
+
 	// --- 1. Upload, through the official Cloud Storage SDK ---
+	// STORAGE_EMULATOR_HOST makes the client send no credential, so its
+	// HTTP client presents the instance's token.
 	t.Setenv("STORAGE_EMULATOR_HOST", storageHost)
 	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(),
-		option.WithoutAuthentication(),
+		option.WithHTTPClient(&http.Client{Transport: &oauth2.Transport{Source: tokens, Base: http.DefaultTransport}}),
 		option.WithEndpoint(storageHost+"/storage/v1/"))
 	if err != nil {
 		t.Fatalf("storage.NewClient: %v", err)
@@ -95,8 +124,11 @@ func TestAcceptanceWorkflow(t *testing.T) {
 	t.Logf("2. worker deployed and ready at %s", workerName)
 
 	// --- 3. Publish an event, through the official Pub/Sub SDK ---
+	// PUBSUB_EMULATOR_HOST makes the client send no credential, so each
+	// call presents the instance's token.
 	t.Setenv("PUBSUB_EMULATOR_HOST", pubsubHost)
-	pc, err := pubsub.NewClient(ctx, project)
+	pc, err := pubsub.NewClient(ctx, project,
+		option.WithGRPCDialOption(grpc.WithPerRPCCredentials(plaintextTokens{tokens})))
 	if err != nil {
 		t.Fatalf("pubsub.NewClient: %v", err)
 	}
@@ -237,3 +269,18 @@ func repoRoot(t *testing.T) string {
 	t.Fatal("could not find the module root from the test working directory")
 	return ""
 }
+
+// plaintextTokens is a token source as a per-call credential over the
+// instance's plaintext local channel.
+// (grpc's oauth.TokenSource refuses a channel without transport security.)
+type plaintextTokens struct{ ts oauth2.TokenSource }
+
+func (p plaintextTokens) GetRequestMetadata(context.Context, ...string) (map[string]string, error) {
+	tok, err := p.ts.Token()
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{"authorization": "Bearer " + tok.AccessToken}, nil
+}
+
+func (plaintextTokens) RequireTransportSecurity() bool { return false }

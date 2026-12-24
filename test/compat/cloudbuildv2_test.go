@@ -4,7 +4,6 @@ package compat
 
 import (
 	"context"
-	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -333,7 +332,7 @@ func TestCloudBuildRepositories2ndGen(t *testing.T) {
 	// The JSON API, through Google's REST client: the connection, its IAM
 	// policy and its repositories.
 	svc, err := cb2rest.NewService(ctx, option.WithEndpoint("http://"+h.Endpoint(EnvRun)+"/"), option.WithoutAuthentication(),
-		option.WithHTTPClient(http.DefaultClient))
+		option.WithHTTPClient(instanceHTTP))
 	if err != nil {
 		t.Fatal(err)
 	}

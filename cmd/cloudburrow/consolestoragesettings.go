@@ -75,7 +75,7 @@ func (p storageSettingsProvider) keyURL(project, accessID string) string {
 // storageCall sends one JSON API request and decodes its answer into dst, or
 // returns the API's own message.
 func storageCall(ctx context.Context, method, url string, body any, dst any) error {
-	return storageCallWith(ctx, http.DefaultClient, method, url, body, dst)
+	return storageCallWith(ctx, ownerHTTP(), method, url, body, dst)
 }
 
 // storageCallWith is storageCall through hc.
@@ -95,7 +95,7 @@ func storageCallWith(ctx context.Context, hc *http.Client, method, url string, b
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := hc.Do(req)
+	resp, err := hc.Do(withOwner(req))
 	if err != nil {
 		return err
 	}

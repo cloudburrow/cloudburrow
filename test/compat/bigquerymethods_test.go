@@ -28,7 +28,7 @@ import (
 
 func bigqueryService(t *testing.T, h *Harness) *bq.Service {
 	t.Helper()
-	svc, err := bq.NewService(h.Context(), option.WithEndpoint(h.Endpoint(EnvBigQuery)), option.WithoutAuthentication())
+	svc, err := bq.NewService(h.Context(), option.WithEndpoint(h.Endpoint(EnvBigQuery)), instanceREST())
 	if err != nil {
 		t.Fatalf("bigquery.NewService: %v", err)
 	}
@@ -362,7 +362,7 @@ func TestBigQueryRowAccessPolicies(t *testing.T) {
 	}
 	sc, _ := bigqueryClient(t, h)
 	if err := sc.EnableStorageReadClient(ctx,
-		option.WithEndpoint(h.Endpoint(EnvBigQueryStorage)), option.WithoutAuthentication(),
+		option.WithEndpoint(h.Endpoint(EnvBigQueryStorage)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))); err != nil {
 		t.Fatalf("EnableStorageReadClient: %v", err)
 	}

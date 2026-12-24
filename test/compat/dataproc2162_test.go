@@ -157,7 +157,7 @@ type dataprocClusterClients struct {
 func newDataprocClusterClients(t *testing.T, ctx context.Context, h *Harness, addr string) *dataprocClusterClients {
 	t.Helper()
 	grpcOpts := append(dataprocGRPC(), option.WithEndpoint(addr))
-	restOpts := []option.ClientOption{option.WithEndpoint("http://" + addr), option.WithoutAuthentication()}
+	restOpts := []option.ClientOption{option.WithEndpoint("http://" + addr), instanceREST()}
 	var d dataprocClusterClients
 	var err error
 	if d.cc, err = dataproc.NewClusterControllerClient(ctx, grpcOpts...); err != nil {
@@ -586,7 +586,7 @@ func TestDataprocWorkflowTemplates(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer wc.Close()
-	wr, err := dataproc.NewWorkflowTemplateRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	wr, err := dataproc.NewWorkflowTemplateRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

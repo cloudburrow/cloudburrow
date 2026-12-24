@@ -299,7 +299,7 @@ func TestCachedContentsThroughTheOfficialSDK(t *testing.T) {
 	}
 
 	// The v1 GenAiCacheClient over gRPC sees the same cache.
-	grpcClient, err := aiplatform.NewGenAiCacheClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	grpcClient, err := aiplatform.NewGenAiCacheClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("NewGenAiCacheClient: %v", err)

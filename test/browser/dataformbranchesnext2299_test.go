@@ -41,7 +41,7 @@ func dataformSDK(t *testing.T) *dataform.Client {
 	if addr == "" {
 		t.Skipf("%s is not set", envDataform)
 	}
-	c, err := dataform.NewClient(context.Background(), option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := dataform.NewClient(context.Background(), option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

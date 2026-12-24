@@ -31,7 +31,7 @@ import (
 func storageGRPCClient(t *testing.T, h *Harness, bidi bool) *storage.Client {
 	t.Helper()
 	addr := stripScheme(h.Endpoint(EnvStorage))
-	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	if bidi {
 		opts = append(opts, storage.WithGRPCBidiReads())

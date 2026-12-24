@@ -46,7 +46,7 @@ import (
 func TestSpeechFeatureMatrix2127(t *testing.T) {
 	h := New(t)
 	g, r := speechClients(t, h)
-	v1, err := speechv1.NewClient(h.Context(), option.WithEndpoint(h.Endpoint(EnvLocalAI)), option.WithoutAuthentication(),
+	v1, err := speechv1.NewClient(h.Context(), option.WithEndpoint(h.Endpoint(EnvLocalAI)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("speechv1.NewClient: %v", err)

@@ -59,11 +59,11 @@ func TestBackupDRComputeVMAndDiskRoundTrip(t *testing.T) {
 	bdrAddr, computeAddr := backupDRComputeFixture(t, h)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	t.Cleanup(cancel)
-	bdr, err := backupdr.NewRESTClient(ctx, option.WithEndpoint("http://"+bdrAddr), option.WithoutAuthentication())
+	bdr, err := backupdr.NewRESTClient(ctx, option.WithEndpoint("http://"+bdrAddr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
-	copts := []option.ClientOption{option.WithEndpoint("http://" + computeAddr), option.WithoutAuthentication()}
+	copts := []option.ClientOption{option.WithEndpoint("http://" + computeAddr), instanceREST()}
 	insts, err := computeapi.NewInstancesRESTClient(ctx, copts...)
 	if err != nil {
 		t.Fatal(err)
@@ -311,7 +311,7 @@ func TestGcloudBackupDRRestoreDisk(t *testing.T) {
 	// across the backup and the restore on a loaded runner.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	t.Cleanup(cancel)
-	disks, err := computeapi.NewDisksRESTClient(ctx, option.WithEndpoint("http://"+computeAddr), option.WithoutAuthentication())
+	disks, err := computeapi.NewDisksRESTClient(ctx, option.WithEndpoint("http://"+computeAddr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,7 +375,7 @@ func TestGcloudBackupDRRestoreCompute(t *testing.T) {
 	g := newGcloudSession(t, h)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	t.Cleanup(cancel)
-	copts := []option.ClientOption{option.WithEndpoint("http://" + computeAddr), option.WithoutAuthentication()}
+	copts := []option.ClientOption{option.WithEndpoint("http://" + computeAddr), instanceREST()}
 	insts, err := computeapi.NewInstancesRESTClient(ctx, copts...)
 	if err != nil {
 		t.Fatal(err)

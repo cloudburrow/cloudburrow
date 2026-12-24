@@ -66,7 +66,7 @@ func TestConsolePubSubAdvanceClock(t *testing.T) {
 	due := sub("console-clock-due", 24*time.Hour)
 	long := sub("console-clock-long", 48*time.Hour)
 
-	conn, err := grpc.NewClient(h.Endpoint(EnvPubSub), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(h.Endpoint(EnvPubSub), grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

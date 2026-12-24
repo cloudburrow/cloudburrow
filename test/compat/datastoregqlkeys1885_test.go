@@ -57,7 +57,7 @@ func TestDatastoreNamedDatabaseKeysInGQLCursorsAndErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	conn, err := grpc.NewClient(dsAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(dsAddr, grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

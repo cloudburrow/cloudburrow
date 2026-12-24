@@ -29,7 +29,7 @@ func TestDatastoreQueryOperatorsAndGQLCompletionThroughTheBrowser(t *testing.T) 
 	ctx := context.Background()
 	project := uniqueProject(t)
 	t.Setenv("DATASTORE_EMULATOR_HOST", dsAddr)
-	dc, err := datastore.NewClient(ctx, project)
+	dc, err := datastore.NewClient(ctx, project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -29,7 +29,7 @@ func pubsubSDK(t *testing.T, project string) *pubsub.Client {
 		t.Skipf("%s is not set: every change is read back through the official Pub/Sub client", envPubSub)
 	}
 	t.Setenv("PUBSUB_EMULATOR_HOST", addr)
-	c, err := pubsub.NewClient(context.Background(), project)
+	c, err := pubsub.NewClient(context.Background(), project, instanceGRPC())
 	if err != nil {
 		t.Fatalf("pubsub.NewClient: %v", err)
 	}

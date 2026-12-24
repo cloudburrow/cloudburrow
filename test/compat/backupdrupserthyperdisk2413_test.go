@@ -38,7 +38,7 @@ func TestBackupDRDataSourceUpsert2413(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	t.Cleanup(cancel)
-	bdr, err := backupdr.NewRESTClient(ctx, option.WithEndpoint("http://"+bdrAddr), option.WithoutAuthentication())
+	bdr, err := backupdr.NewRESTClient(ctx, option.WithEndpoint("http://"+bdrAddr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,12 +117,12 @@ func TestBackupDRRestoreHyperdiskPerf2424(t *testing.T) {
 	bdrAddr, computeAddr := backupDRComputeFixture(t, h)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	t.Cleanup(cancel)
-	bdr, err := backupdr.NewRESTClient(ctx, option.WithEndpoint("http://"+bdrAddr), option.WithoutAuthentication())
+	bdr, err := backupdr.NewRESTClient(ctx, option.WithEndpoint("http://"+bdrAddr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = bdr.Close() })
-	rdisks, err := computeapi.NewRegionDisksRESTClient(ctx, option.WithEndpoint("http://"+computeAddr), option.WithoutAuthentication())
+	rdisks, err := computeapi.NewRegionDisksRESTClient(ctx, option.WithEndpoint("http://"+computeAddr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,12 +333,12 @@ func TestBackupDRVMRestoreHyperdiskPerf2491(t *testing.T) {
 	bdrAddr, computeAddr := backupDRComputeFixture(t, h)
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	t.Cleanup(cancel)
-	bdr, err := backupdr.NewRESTClient(ctx, option.WithEndpoint("http://"+bdrAddr), option.WithoutAuthentication())
+	bdr, err := backupdr.NewRESTClient(ctx, option.WithEndpoint("http://"+bdrAddr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = bdr.Close() })
-	copts := []option.ClientOption{option.WithEndpoint("http://" + computeAddr), option.WithoutAuthentication()}
+	copts := []option.ClientOption{option.WithEndpoint("http://" + computeAddr), instanceREST()}
 	rdisks, err := computeapi.NewRegionDisksRESTClient(ctx, copts...)
 	if err != nil {
 		t.Fatal(err)

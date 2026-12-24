@@ -30,7 +30,7 @@ import (
 func ncClient(t *testing.T, h *Harness) *networkconnectivity.CrossNetworkAutomationClient {
 	t.Helper()
 	addr := sqlComputeEndpoint(h) // skips without Compute Engine
-	g, err := networkconnectivity.NewCrossNetworkAutomationClient(h.Context(), option.WithEndpoint(addr), option.WithoutAuthentication(),
+	g, err := networkconnectivity.NewCrossNetworkAutomationClient(h.Context(), option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -397,7 +397,7 @@ func TestCloudSQLPSCAutoConnections(t *testing.T) {
 func TestNetworkConnectivityPoliciesThroughTheRESTClient(t *testing.T) {
 	h := New(t)
 	addr := sqlComputeEndpoint(h)
-	svc, err := ncrest.NewService(h.Context(), option.WithEndpoint("http://"+addr+"/"), option.WithoutAuthentication())
+	svc, err := ncrest.NewService(h.Context(), option.WithEndpoint("http://"+addr+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

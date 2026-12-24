@@ -69,7 +69,7 @@ func newV1Channels(t *testing.T) *v1Channels {
 	if h.Endpoint(EnvLocalAI) == "" {
 		t.Skip("this instance serves no local AI endpoint")
 	}
-	v1, err := speechv1.NewClient(h.Context(), option.WithEndpoint(h.Endpoint(EnvLocalAI)), option.WithoutAuthentication(),
+	v1, err := speechv1.NewClient(h.Context(), option.WithEndpoint(h.Endpoint(EnvLocalAI)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("speechv1.NewClient: %v", err)

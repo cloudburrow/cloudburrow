@@ -35,7 +35,7 @@ import (
 func spannerOpts(addr string) []option.ClientOption {
 	return []option.ClientOption{
 		option.WithEndpoint(addr),
-		option.WithoutAuthentication(),
+		option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
 	}
 }

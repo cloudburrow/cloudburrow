@@ -5,7 +5,6 @@ package browser
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 	"testing"
@@ -36,7 +35,7 @@ func TestResourceHierarchyAppManagementAndOrgPoliciesThroughThePage(t *testing.T
 	}
 	t.Cleanup(func() { _ = folders.Close() })
 	rest := []option.ClientOption{option.WithEndpoint("http://" + endpoint(t, envResourceManager) + "/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient)}
+		option.WithHTTPClient(instanceHTTP)}
 	v1, err := crmv1.NewService(ctx, rest...)
 	if err != nil {
 		t.Fatal(err)

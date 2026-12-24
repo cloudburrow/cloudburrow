@@ -295,7 +295,7 @@ func TestBigtableSessions(t *testing.T) {
 	t.Setenv("CBT_FORCE_SESSION", "true")
 	c, err := localclient.BigtableWithConfig(ctx, h.Project(), bigtableInstance,
 		bigtable.ClientConfig{MetricsProvider: bigtable.NoopMetricsProvider{}, DisableDirectAccess: true},
-		option.WithEndpoint(endpoint), option.WithoutAuthentication(),
+		option.WithEndpoint(endpoint), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("NewClientWithConfig: %v", err)
@@ -433,7 +433,7 @@ func bigtableDefaultClientStaysClassic(t *testing.T, h *Harness, endpoint, table
 	start := bigtableLastCall(t, endpoint)
 	c, err := localclient.BigtableWithConfig(ctx, h.Project(), bigtableInstance,
 		bigtable.ClientConfig{MetricsProvider: bigtable.NoopMetricsProvider{}, DisableDirectAccess: true},
-		option.WithEndpoint(endpoint), option.WithoutAuthentication(),
+		option.WithEndpoint(endpoint), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("NewClientWithConfig: %v", err)
@@ -476,7 +476,7 @@ func bigtableDefaultClientStaysClassic(t *testing.T, h *Harness, endpoint, table
 func bigtableSessionsByHand(t *testing.T, h *Harness, inst, table string) {
 	t.Helper()
 	ctx := h.Context()
-	conn, err := grpc.NewClient(h.Endpoint(EnvBigtable), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(h.Endpoint(EnvBigtable), grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

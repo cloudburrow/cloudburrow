@@ -24,7 +24,7 @@ import (
 func storageJSON(t *testing.T, h *Harness) *storagev1.Service {
 	t.Helper()
 	s, err := storagev1.NewService(h.Context(), option.WithEndpoint(h.Endpoint(EnvStorage)+"/storage/v1/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+		option.WithoutAuthentication(), option.WithHTTPClient(instanceHTTP))
 	if err != nil {
 		t.Fatalf("storagev1.NewService: %v", err)
 	}

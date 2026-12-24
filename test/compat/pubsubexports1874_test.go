@@ -47,7 +47,7 @@ func exportClients(t *testing.T, h *Harness) (*pubsub.Client, *storage.Client) {
 	t.Cleanup(func() { _ = ps.Close() })
 	se := runShardEndpoint(h, envSinkStorage, EnvStorage)
 	t.Setenv("STORAGE_EMULATOR_HOST", se)
-	sc, err := storage.NewClient(h.Context(), storage.WithDisabledClientMetrics(), option.WithoutAuthentication(), option.WithEndpoint(se+"/storage/v1/"))
+	sc, err := storage.NewClient(h.Context(), storage.WithDisabledClientMetrics(), instanceREST(), option.WithEndpoint(se+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func exportClients(t *testing.T, h *Harness) (*pubsub.Client, *storage.Client) {
 
 func advanceExportClock(t *testing.T, h *Harness, d time.Duration) {
 	t.Helper()
-	conn, err := grpc.NewClient(runShardEndpoint(h, envSinkPubSub, EnvPubSub), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(runShardEndpoint(h, envSinkPubSub, EnvPubSub), grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,7 +382,7 @@ func TestPubSubCMEKTopic(t *testing.T) {
 func TestPubSubAvroSchemaRevisionTime(t *testing.T) {
 	h := New(t)
 	ctx := h.Context()
-	sc, err := vpubsub.NewSchemaClient(ctx, option.WithEndpoint(runShardEndpoint(h, envSinkPubSub, EnvPubSub)), option.WithoutAuthentication(),
+	sc, err := vpubsub.NewSchemaClient(ctx, option.WithEndpoint(runShardEndpoint(h, envSinkPubSub, EnvPubSub)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

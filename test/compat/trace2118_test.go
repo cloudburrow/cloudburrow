@@ -47,7 +47,7 @@ import (
 const EnvTrace = "CLOUDBURROW_TEST_TRACE"
 
 func traceGRPCOpts(addr string) []option.ClientOption {
-	return []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+	return []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 }
 
@@ -58,7 +58,7 @@ func traceV1Clients(t *testing.T, h *Harness, addr string) map[string]*trace.Cli
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := trace.NewRESTClient(h.Context(), option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	r, err := trace.NewRESTClient(h.Context(), option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestCloudTraceWriteV2ReadV1(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer w.Close()
-	wr, err := tracev2.NewRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	wr, err := tracev2.NewRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

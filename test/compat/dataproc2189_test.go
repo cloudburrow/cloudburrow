@@ -306,7 +306,7 @@ func TestDataprocYARNHighAvailability(t *testing.T) {
 	bh := bucket(t, h, d.sc)
 
 	// RANGER's admin password, encrypted with a Cloud KMS key.
-	kc, err := kms.NewKeyManagementClient(ctx, option.WithEndpoint(kmsAddr), option.WithoutAuthentication(),
+	kc, err := kms.NewKeyManagementClient(ctx, option.WithEndpoint(kmsAddr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

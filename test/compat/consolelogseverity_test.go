@@ -25,7 +25,7 @@ import (
 func TestConsoleFoldsLoggingSeverities(t *testing.T) {
 	h := New(t)
 	ctx := h.Context()
-	opts := []option.ClientOption{option.WithEndpoint(h.Endpoint(EnvLogging)), option.WithoutAuthentication(),
+	opts := []option.ClientOption{option.WithEndpoint(h.Endpoint(EnvLogging)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	addr := consoleAddr(t, h)
 	parent := "projects/" + h.Project()

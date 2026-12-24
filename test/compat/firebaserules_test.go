@@ -25,7 +25,7 @@ const EnvFirebaseRules = "CLOUDBURROW_TEST_FIREBASERULES"
 
 func firebaseRulesClient(t *testing.T, h *Harness) *rules.Service {
 	t.Helper()
-	hc := &http.Client{}
+	hc := instanceHTTPOver(nil)
 	t.Cleanup(hc.CloseIdleConnections)
 	c, err := rules.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvFirebaseRules)+"/"),
 		option.WithoutAuthentication(), option.WithHTTPClient(hc))

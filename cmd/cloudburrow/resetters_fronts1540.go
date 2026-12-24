@@ -33,7 +33,7 @@ func (s *frontStateResetter) ResetProject(ctx context.Context, project string) e
 	if err != nil {
 		return err
 	}
-	resp, err := (&http.Client{Timeout: 2 * time.Minute}).Do(req)
+	resp, err := ownerHTTPWith(&http.Client{Timeout: 2 * time.Minute}).Do(req)
 	if err != nil {
 		return err
 	}
@@ -96,7 +96,7 @@ func (d *datastoreResetter) namedDatabases(ctx context.Context, project string) 
 	if err != nil {
 		return nil, err
 	}
-	resp, err := (&http.Client{Timeout: time.Minute}).Do(req)
+	resp, err := ownerHTTPWith(&http.Client{Timeout: time.Minute}).Do(req)
 	if err != nil {
 		return nil, err
 	}

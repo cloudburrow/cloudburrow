@@ -119,7 +119,7 @@ func (w storageObjectWriter) WriteObjectFrom(ctx context.Context, bucket, name, 
 		req.Body = http.NoBody
 	}
 	req.Header.Set("Content-Type", contentType)
-	resp, err := w.client.Do(req)
+	resp, err := w.client.Do(withOwner(req))
 	if err != nil {
 		return err
 	}

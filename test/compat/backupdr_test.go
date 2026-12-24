@@ -24,7 +24,7 @@ const EnvBackupDR = "CLOUDBURROW_TEST_BACKUPDR"
 func backupDRService(t *testing.T, h *Harness) *backupdr.Service {
 	t.Helper()
 	svc, err := backupdr.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvBackupDR)+"/"),
-		option.WithoutAuthentication())
+		instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

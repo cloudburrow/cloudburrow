@@ -155,12 +155,12 @@ func TestIAMEnforcementGKE(t *testing.T) {
 	}
 }
 
-// computeAs are the Compute REST clients' options for token ("" none: the
+// computeAs are the Compute REST clients' options for token ("" the
 // instance's own account).
 func computeAs(endpoint, token string) []option.ClientOption {
 	opts := []option.ClientOption{option.WithEndpoint("http://" + stripScheme(endpoint))}
 	if token == "" {
-		return append(opts, option.WithoutAuthentication())
+		return append(opts, instanceREST())
 	}
 	return append(opts, option.WithHTTPClient(&http.Client{Transport: &oauth2.Transport{Source: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token})}}))
 }
@@ -257,14 +257,14 @@ func TestIAMEnforcementAPIKeysServiceUsage(t *testing.T) {
 	}
 	_, err = usage.Services.Enable(svc, &su.EnableServiceRequest{}).Context(ctx).Do()
 	wantHTTPDenied(t, "services.enable as a Service Usage Viewer", err, newerDenied("serviceusage.services.enable", svc))
-	ownerKeys, err := ak.NewService(ctx, option.WithEndpoint("http://"+stripScheme(keysEndpoint)+"/"), option.WithoutAuthentication())
+	ownerKeys, err := ak.NewService(ctx, option.WithEndpoint("http://"+stripScheme(keysEndpoint)+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ownerKeys.Projects.Locations.Keys.List(loc).Context(ctx).Do(); err != nil {
 		t.Fatalf("keys.list as the instance's account: %v", err)
 	}
-	ownerUsage, err := su.NewService(ctx, option.WithEndpoint("http://"+stripScheme(usageEndpoint)+"/"), option.WithoutAuthentication())
+	ownerUsage, err := su.NewService(ctx, option.WithEndpoint("http://"+stripScheme(usageEndpoint)+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

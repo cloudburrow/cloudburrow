@@ -681,7 +681,7 @@ func TestBigQueryTableUpdateAddsColumns(t *testing.T) {
 	}
 
 	// tables.update (PUT), through the generated client, adding h.
-	svc, err := bq.NewService(ctx, option.WithEndpoint(h.Endpoint(EnvBigQuery)), option.WithoutAuthentication())
+	svc, err := bq.NewService(ctx, option.WithEndpoint(h.Endpoint(EnvBigQuery)), instanceREST())
 	if err != nil {
 		t.Fatalf("bigquery/v2 NewService: %v", err)
 	}

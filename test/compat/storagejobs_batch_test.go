@@ -99,7 +99,7 @@ func setStorageIntelligenceOf(t *testing.T, h *Harness, project, edition string)
 func batchClient(t *testing.T, h *Harness) *sbo.Client {
 	t.Helper()
 	c, err := sbo.NewRESTClient(h.Context(), option.WithEndpoint("http://"+stripScheme(h.Endpoint(EnvStorageBatch))),
-		option.WithoutAuthentication())
+		instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +284,7 @@ func TestStorageBatchOperationsJobs(t *testing.T) {
 	}
 
 	// The discovery client reads the same job.
-	hc := &http.Client{}
+	hc := instanceHTTPOver(nil)
 	t.Cleanup(hc.CloseIdleConnections)
 	dc, err := sbov1.NewService(ctx, option.WithEndpoint("http://"+stripScheme(h.Endpoint(EnvStorageBatch))+"/"),
 		option.WithoutAuthentication(), option.WithHTTPClient(hc))

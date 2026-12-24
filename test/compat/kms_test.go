@@ -47,7 +47,7 @@ const EnvKMS = "CLOUDBURROW_TEST_KMS"
 func TestKMSResources(t *testing.T) {
 	h := New(t)
 	ctx := h.Context()
-	c, err := kms.NewKeyManagementClient(ctx, option.WithEndpoint(h.Endpoint(EnvKMS)), option.WithoutAuthentication(),
+	c, err := kms.NewKeyManagementClient(ctx, option.WithEndpoint(h.Endpoint(EnvKMS)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -202,7 +202,7 @@ func TestKMSResources(t *testing.T) {
 func TestKMSNamesAreValidatedBeforeLookup(t *testing.T) {
 	h := New(t)
 	ctx := h.Context()
-	c, err := kms.NewKeyManagementClient(ctx, option.WithEndpoint(h.Endpoint(EnvKMS)), option.WithoutAuthentication(),
+	c, err := kms.NewKeyManagementClient(ctx, option.WithEndpoint(h.Endpoint(EnvKMS)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -224,7 +224,7 @@ func TestKMSNamesAreValidatedBeforeLookup(t *testing.T) {
 func TestKMSVersionCanStartDisabled(t *testing.T) {
 	h := New(t)
 	ctx := h.Context()
-	c, err := kms.NewKeyManagementClient(ctx, option.WithEndpoint(h.Endpoint(EnvKMS)), option.WithoutAuthentication(),
+	c, err := kms.NewKeyManagementClient(ctx, option.WithEndpoint(h.Endpoint(EnvKMS)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -328,7 +328,7 @@ func TestKMSUpdateCryptoKeyVersion(t *testing.T) {
 func TestKMSPrimaryMustBeEnabled(t *testing.T) {
 	h := New(t)
 	ctx := h.Context()
-	c, err := kms.NewKeyManagementClient(ctx, option.WithEndpoint(h.Endpoint(EnvKMS)), option.WithoutAuthentication(),
+	c, err := kms.NewKeyManagementClient(ctx, option.WithEndpoint(h.Endpoint(EnvKMS)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -374,7 +374,7 @@ func TestKMSPrimaryMustBeEnabled(t *testing.T) {
 func TestKMSCreateCryptoKeyFields(t *testing.T) {
 	h := New(t)
 	ctx := h.Context()
-	c, err := kms.NewKeyManagementClient(ctx, option.WithEndpoint(h.Endpoint(EnvKMS)), option.WithoutAuthentication(),
+	c, err := kms.NewKeyManagementClient(ctx, option.WithEndpoint(h.Endpoint(EnvKMS)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -731,7 +731,7 @@ func kmsDecryptCases(t *testing.T, h *Harness, c, cl *kms.KeyManagementClient, v
 func TestKMSDecryptFollowsTheVersionLifecycle(t *testing.T) {
 	h := New(t)
 	ctx := h.Context()
-	c, err := kms.NewKeyManagementClient(ctx, option.WithEndpoint(h.Endpoint(EnvKMS)), option.WithoutAuthentication(),
+	c, err := kms.NewKeyManagementClient(ctx, option.WithEndpoint(h.Endpoint(EnvKMS)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -797,7 +797,7 @@ func TestKMSDecryptFollowsTheVersionLifecycle(t *testing.T) {
 func TestKMSJSONIsServedOnTheSamePort(t *testing.T) {
 	h := New(t)
 	ctx := h.Context()
-	rc, err := kms.NewKeyManagementRESTClient(ctx, option.WithEndpoint("http://"+h.Endpoint(EnvKMS)), option.WithoutAuthentication())
+	rc, err := kms.NewKeyManagementRESTClient(ctx, option.WithEndpoint("http://"+h.Endpoint(EnvKMS)), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

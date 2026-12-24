@@ -32,7 +32,7 @@ const (
 
 func rmClientOptions(t *testing.T) []option.ClientOption {
 	t.Helper()
-	return []option.ClientOption{option.WithEndpoint(endpoint(t, envResourceManager)), option.WithoutAuthentication(),
+	return []option.ClientOption{option.WithEndpoint(endpoint(t, envResourceManager)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 }
 
@@ -289,10 +289,10 @@ func tagNamespace(parent string) string {
 // whose Enable makes it ENABLED again and offers Manage.
 func TestServiceUsageDisableAndEnableThroughThePage(t *testing.T) {
 	needService(t, "serviceusage")
-	hc := &http.Client{Transport: &http.Transport{}}
+	hc := &http.Client{Transport: &instanceTransport{}}
 	t.Cleanup(hc.CloseIdleConnections)
 	c, err := su.NewService(context.Background(), option.WithEndpoint("http://"+endpoint(t, envServiceUsage)+"/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(hc))
+		option.WithHTTPClient(hc))
 	if err != nil {
 		t.Fatal(err)
 	}

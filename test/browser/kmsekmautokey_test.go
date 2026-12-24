@@ -38,7 +38,7 @@ func kmsSDKOptions(t *testing.T) []option.ClientOption {
 	if addr == "" {
 		t.Skipf("%s is not set: every change is read back through the Cloud KMS API itself", envKMS)
 	}
-	return []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+	return []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 }
 

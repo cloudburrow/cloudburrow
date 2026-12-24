@@ -84,7 +84,7 @@ func bigtableGAPICOptions(t *testing.T) []option.ClientOption {
 	if addr == "" {
 		t.Skipf("%s is not set: every change is read back through the admin API itself", envBigtable)
 	}
-	return []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+	return []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 }
 
@@ -123,7 +123,7 @@ func TestBigtableInstanceIAMConditions(t *testing.T) {
 	project := uniqueProject(t)
 	ctx := context.Background()
 	t.Setenv("BIGTABLE_EMULATOR_HOST", strings.TrimPrefix(strings.TrimSpace(os.Getenv(envBigtable)), "http://"))
-	iac, err := bigtable.NewInstanceAdminClient(ctx, project)
+	iac, err := bigtable.NewInstanceAdminClient(ctx, project, instanceEmulator(t, "BIGTABLE_EMULATOR_HOST"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestLoggingViewIAMConditions(t *testing.T) {
 	if logAddr == "" {
 		t.Skipf("%s is not set: the policy is read back through the Logging API", envLogging)
 	}
-	svc, err := logging.NewService(context.Background(), option.WithEndpoint("http://"+logAddr+"/"), option.WithoutAuthentication())
+	svc, err := logging.NewService(context.Background(), option.WithEndpoint("http://"+logAddr+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

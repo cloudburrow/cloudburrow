@@ -181,7 +181,7 @@ func (s *builtinStorageSnapshotter) putEmptyState(ctx context.Context) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/x-tar")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return err
 	}

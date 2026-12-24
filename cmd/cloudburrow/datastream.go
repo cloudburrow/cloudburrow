@@ -306,7 +306,7 @@ func (s dsStorage) Bucket(ctx context.Context, bucket string) error {
 	if err != nil {
 		return err
 	}
-	resp, err := s.client.Do(req)
+	resp, err := s.client.Do(withOwner(req))
 	if err != nil {
 		return err
 	}
@@ -333,7 +333,7 @@ func (s dsStorage) Write(ctx context.Context, bucket, object, contentType string
 		return err
 	}
 	req.Header.Set("Content-Type", contentType)
-	resp, err := s.client.Do(req)
+	resp, err := s.client.Do(withOwner(req))
 	if err != nil {
 		return err
 	}

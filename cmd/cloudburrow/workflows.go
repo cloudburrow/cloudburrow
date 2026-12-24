@@ -208,7 +208,10 @@ func workflowsIngress(cfg config.Config) string {
 // otherwise to the CLI's log.
 func workflowsLogger(local func(string) string) func(project, location, workflow, execution, logID, severity string, payload any) {
 	// Behind the local-only guard (#2015), as every outbound client is.
-	client := egress.Client(&http.Client{Timeout: 10 * time.Second})
+	// Only the instance's own Cloud Logging is called with it, so it has
+	// the owner's token (#3413); a workflow's http steps have a client of
+	// their own, which never does.
+	client := ownerHTTPWith(egress.Client(&http.Client{Timeout: 10 * time.Second}))
 	return func(project, location, workflow, execution, logID, severity string, payload any) {
 		entry := map[string]any{
 			"logName":  "projects/" + project + "/logs/" + url.PathEscape(logID),

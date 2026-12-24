@@ -50,7 +50,7 @@ func TestBigtableIAMConditions(t *testing.T) {
 	if err := ac.CreateTable(ctx, "cond"); err != nil {
 		t.Fatalf("CreateTable: %v", err)
 	}
-	conn, err := grpc.NewClient(h.Endpoint(EnvBigtable), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(h.Endpoint(EnvBigtable), grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

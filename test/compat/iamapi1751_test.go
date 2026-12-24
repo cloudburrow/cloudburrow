@@ -29,6 +29,7 @@ import (
 	iamv1 "google.golang.org/api/iam/v1"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -96,7 +97,7 @@ func TestIAMLegacySignBlobAndSignJwt(t *testing.T) {
 	sa := newServiceAccount(t, h, project, "legacy")
 
 	blob := []byte("cloudburrow legacy signBlob")
-	if _, err := anon.SignBlob(ctx, &adminpb.SignBlobRequest{Name: sa.GetName(), BytesToSign: blob}); status.Code(err) != codes.Unauthenticated {
+	if _, err := anon.SignBlob(noCredential(ctx), &adminpb.SignBlobRequest{Name: sa.GetName(), BytesToSign: blob}); status.Code(err) != codes.Unauthenticated {
 		t.Errorf("SignBlob without credentials = %v, want UNAUTHENTICATED", err)
 	}
 	_, err := adm.SignBlob(ctx, &adminpb.SignBlobRequest{Name: sa.GetName(), BytesToSign: blob})
@@ -201,7 +202,10 @@ func TestIAMLegacySignBlobAndSignJwt(t *testing.T) {
 // without the transport-security requirement).
 func iamAdminAs(t *testing.T, h *Harness, ts oauth2.TokenSource) *admin.IamClient {
 	t.Helper()
-	opts := append(rmOptionsAt(h.Endpoint(EnvResourceManager)), option.WithGRPCDialOption(grpc.WithPerRPCCredentials(plainTokenCreds{ts})))
+	// Not rmOptionsAt: its instance credential would be sent first.
+	opts := []option.ClientOption{option.WithEndpoint(h.Endpoint(EnvResourceManager)), option.WithoutAuthentication(),
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+		option.WithGRPCDialOption(grpc.WithPerRPCCredentials(plainTokenCreds{ts}))}
 	c, err := admin.NewIamClient(h.Context(), opts...)
 	if err != nil {
 		t.Fatal(err)

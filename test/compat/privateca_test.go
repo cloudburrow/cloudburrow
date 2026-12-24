@@ -43,12 +43,12 @@ func privateCAClients(t *testing.T, h *Harness) map[string]*privateca.Certificat
 	t.Helper()
 	ctx := h.Context()
 	addr := h.Endpoint(EnvPrivateCA)
-	g, err := privateca.NewCertificateAuthorityClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	g, err := privateca.NewCertificateAuthorityClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := privateca.NewCertificateAuthorityRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	r, err := privateca.NewCertificateAuthorityRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

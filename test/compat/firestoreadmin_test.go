@@ -29,7 +29,7 @@ func firestoreAdmin(t *testing.T, h *Harness) *admin.FirestoreAdminClient {
 	t.Helper()
 	c, err := admin.NewFirestoreAdminClient(h.Context(),
 		option.WithEndpoint(h.Endpoint(EnvFirestore)),
-		option.WithoutAuthentication(),
+		option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("admin.NewFirestoreAdminClient: %v", err)

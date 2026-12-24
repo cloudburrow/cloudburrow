@@ -25,7 +25,7 @@ import (
 // client does not expose.
 func generatedBigQuery(t *testing.T, h *Harness) *bq.Service {
 	t.Helper()
-	svc, err := bq.NewService(h.Context(), option.WithEndpoint(h.Endpoint(EnvBigQuery)), option.WithoutAuthentication())
+	svc, err := bq.NewService(h.Context(), option.WithEndpoint(h.Endpoint(EnvBigQuery)), instanceREST())
 	if err != nil {
 		t.Fatalf("bigquery/v2 NewService: %v", err)
 	}

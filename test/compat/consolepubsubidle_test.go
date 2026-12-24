@@ -76,7 +76,7 @@ func TestConsolePubSubIdleTimeAndPushAttributes(t *testing.T) {
 	}); code != http.StatusOK {
 		t.Fatalf("console create pull subscription = %d: %s", code, body)
 	}
-	conn, err := grpc.NewClient(h.Endpoint(EnvPubSub), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(h.Endpoint(EnvPubSub), grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

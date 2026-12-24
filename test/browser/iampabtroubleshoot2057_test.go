@@ -29,7 +29,7 @@ import (
 func TestIAMTroubleshooterExplainsPAB(t *testing.T) {
 	needService(t, "iam-principal-access-boundary")
 	ctx := context.Background()
-	opts := []option.ClientOption{option.WithEndpoint(endpoint(t, envResourceManager)), option.WithoutAuthentication(),
+	opts := []option.ClientOption{option.WithEndpoint(endpoint(t, envResourceManager)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	pc, err := iam.NewPrincipalAccessBoundaryPoliciesClient(ctx, opts...)
 	if err != nil {

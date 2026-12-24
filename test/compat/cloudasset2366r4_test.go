@@ -528,7 +528,7 @@ func invVertexAIJobs(t *testing.T, h *Harness, ctx context.Context, e invEnv) *i
 func invLoggingMore(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMade {
 	addr := h.Endpoint(EnvLogging)
 	console := consoleAddr(t, h)
-	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	cfg, err := vlogging.NewConfigClient(ctx, opts...)
 	if err != nil {
@@ -789,7 +789,7 @@ func invFirestore(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invM
 
 func invRedis(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMade {
 	addr := runShardEndpoint(h, "CLOUDBURROW_TEST_RUN_MEMORYSTORE_ADMIN", EnvMemorystoreAdmin)
-	c, err := redis.NewCloudRedisClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := redis.NewCloudRedisClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -999,7 +999,7 @@ func invBigQuery(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMa
 
 func invLoggingLink(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMade {
 	addr := h.Endpoint(EnvLogging)
-	cfg, err := vlogging.NewConfigClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	cfg, err := vlogging.NewConfigClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -1272,7 +1272,7 @@ func invFilestore(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invM
 }
 
 func invDataflow(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMade {
-	c, err := dataflow.NewJobsV1Beta3Client(ctx, option.WithEndpoint(h.Endpoint(EnvDataflow)), option.WithoutAuthentication(),
+	c, err := dataflow.NewJobsV1Beta3Client(ctx, option.WithEndpoint(h.Endpoint(EnvDataflow)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

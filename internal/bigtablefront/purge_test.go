@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/frontstate"
 	"github.com/cloudburrow/cloudburrow/internal/localclient"
 )
@@ -48,7 +49,7 @@ func TestResetProjectDropsOnlyThatProject(t *testing.T) {
 		admins[p] = ac
 	}
 
-	resp, err := http.Post("http://"+addr+frontstate.ResetPath+"?project=gone", "", nil)
+	resp, err := apiauthtest.Client().Post("http://"+addr+frontstate.ResetPath+"?project=gone", "", nil)
 	if err != nil || resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("reset = %v, %v", resp, err)
 	}
@@ -118,7 +119,7 @@ func TestResetProjectDropsTablesOfInstancesItNeverMade(t *testing.T) {
 	stop()
 	addr, _ = serveKept(t, emu.Addr, dir)
 
-	resp, err := http.Post("http://"+addr+frontstate.ResetPath+"?project=gone", "", nil)
+	resp, err := apiauthtest.Client().Post("http://"+addr+frontstate.ResetPath+"?project=gone", "", nil)
 	if err != nil || resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("reset = %v, %v", resp, err)
 	}

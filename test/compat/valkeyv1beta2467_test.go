@@ -57,13 +57,13 @@ func TestValkeyMaintenanceV1Beta2467(t *testing.T) {
 	endpoint := h.Endpoint(EnvMemorystoreAdmin)
 	ctx, cancel := context.WithTimeout(context.Background(), 14*time.Minute)
 	defer cancel()
-	beta, err := memorystorebeta.NewClient(ctx, option.WithEndpoint(endpoint), option.WithoutAuthentication(),
+	beta, err := memorystorebeta.NewClient(ctx, option.WithEndpoint(endpoint), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer beta.Close()
-	betaREST, err := memorystorebeta.NewRESTClient(ctx, option.WithEndpoint("http://"+stripScheme(endpoint)+"/memorystore"), option.WithoutAuthentication())
+	betaREST, err := memorystorebeta.NewRESTClient(ctx, option.WithEndpoint("http://"+stripScheme(endpoint)+"/memorystore"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

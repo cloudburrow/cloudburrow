@@ -26,7 +26,7 @@ func redisRESTClient(t *testing.T, h *Harness) *redisrest.Service {
 	if endpoint == "" {
 		t.Skip("no Memorystore admin endpoint")
 	}
-	v1, err := redisrest.NewService(h.Context(), option.WithEndpoint("http://"+endpoint+"/"), option.WithoutAuthentication())
+	v1, err := redisrest.NewService(h.Context(), option.WithEndpoint("http://"+endpoint+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

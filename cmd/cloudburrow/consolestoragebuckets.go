@@ -384,7 +384,7 @@ func (p storageProvider) Edit(ctx context.Context, _ string, path []string, valu
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return err
 	}

@@ -24,8 +24,6 @@ import (
 	"cloud.google.com/go/container/apiv1/containerpb"
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/oauth2"
-	"google.golang.org/api/option"
-	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -80,7 +78,7 @@ func poll(ctx context.Context, d time.Duration, f func() error) error {
 func (in instance) alloyDB(ctx context.Context, t *testing.T) (*alloydb.AlloyDBAdminClient, string) {
 	t.Helper()
 	addr := endpointOf(t, in.env, "CLOUDSDK_API_ENDPOINT_OVERRIDES_ALLOYDB")
-	c, err := alloydb.NewAlloyDBAdminRESTClient(ctx, httpOpts(t, "http://"+addr)...)
+	c, err := alloydb.NewAlloyDBAdminRESTClient(ctx, in.env.httpOpts(t, "http://"+addr)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +99,8 @@ func (in instance) alloyConn(ctx context.Context, t *testing.T, admin string) (*
 		alloydbconn.WithAdminAPIEndpoint("http://" + admin),
 		alloydbconn.WithTokenSource(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "cloudburrow", Expiry: time.Now().Add(time.Hour)})),
 		alloydbconn.WithOptOutOfBuiltInTelemetry(),
-		alloydbconn.WithHTTPClient(&http.Client{Transport: &http.Transport{}}),
+		// The Admin API calls present the instance's token (#3413).
+		alloydbconn.WithHTTPClient(&http.Client{Transport: &instanceCreds{e: in.env, base: &http.Transport{}}}),
 		alloydbconn.WithDefaultDialOptions(alloydbconn.WithPublicIP()),
 	}
 	if listener := in.env["CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT"]; listener != "" {
@@ -223,11 +222,9 @@ func verifyAlloyDB(ctx context.Context, t *testing.T, in instance) error {
 
 func (in instance) gke(ctx context.Context, t *testing.T) *container.ClusterManagerClient {
 	t.Helper()
-	// The cluster's client key is answered only to a credential the
-	// instance issued (#3386); an older release ignores the token.
-	opts := append(grpcOpts(t, endpointOf(t, in.env, "CLOUDSDK_API_ENDPOINT_OVERRIDES_CONTAINER")),
-		option.WithGRPCDialOption(grpc.WithPerRPCCredentials(bearer(in.env.metadataToken(t)))))
-	c, err := container.NewClusterManagerClient(ctx, opts...)
+	// grpcOpts presents the instance's token, which the cluster's client
+	// key also needs (#3386); an older release ignores it.
+	c, err := container.NewClusterManagerClient(ctx, in.env.grpcOpts(t, endpointOf(t, in.env, "CLOUDSDK_API_ENDPOINT_OVERRIDES_CONTAINER"))...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -385,7 +382,7 @@ func verifyGKE(ctx context.Context, t *testing.T, in instance) error {
 
 func (in instance) vms(ctx context.Context, t *testing.T) *compute.InstancesClient {
 	t.Helper()
-	c, err := compute.NewInstancesRESTClient(ctx, httpOpts(t, "http://"+endpointOf(t, in.env, "CLOUDSDK_API_ENDPOINT_OVERRIDES_COMPUTE"))...)
+	c, err := compute.NewInstancesRESTClient(ctx, in.env.httpOpts(t, "http://"+endpointOf(t, in.env, "CLOUDSDK_API_ENDPOINT_OVERRIDES_COMPUTE"))...)
 	if err != nil {
 		t.Fatal(err)
 	}

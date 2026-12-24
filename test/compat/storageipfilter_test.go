@@ -103,7 +103,7 @@ func TestStorageIPFilterGRPC(t *testing.T) {
 	h := New(t)
 	ctx := h.Context()
 	name := locatedBucket(t, h, "-ipg", "US")
-	conn, err := grpc.NewClient(stripScheme(h.Endpoint(EnvStorage)), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(stripScheme(h.Endpoint(EnvStorage)), grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

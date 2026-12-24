@@ -25,7 +25,7 @@ func arLocationsClient(t *testing.T, h *Harness) *artifactregistry.Client {
 	if ep == "" {
 		t.Fatal("no Run endpoint")
 	}
-	c, err := artifactregistry.NewRESTClient(h.Context(), option.WithEndpoint("http://"+ep+"/artifactregistry"), option.WithoutAuthentication())
+	c, err := artifactregistry.NewRESTClient(h.Context(), option.WithEndpoint("http://"+ep+"/artifactregistry"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

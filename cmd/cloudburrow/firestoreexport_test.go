@@ -19,6 +19,9 @@ func TestStopExportsTheFirestoreDocumentsFirst(t *testing.T) {
 		if r.Method != http.MethodPost || r.URL.Path != firestoreadmin.ExportPath {
 			t.Errorf("%s %s; want POST %s", r.Method, r.URL.Path, firestoreadmin.ExportPath)
 		}
+		if got := r.Header.Get("Authorization"); got != "Bearer tok-3413" {
+			t.Errorf("Authorization %q; want the instance's credential (#3413)", got)
+		}
 		asked++
 		switch asked {
 		case 1:
@@ -33,13 +36,13 @@ func TestStopExportsTheFirestoreDocumentsFirst(t *testing.T) {
 	addr := strings.TrimPrefix(srv.URL, "http://")
 	for i, want := range []string{"exported the Firestore documents in ", "", "warning: the Firestore documents were not exported"} {
 		var out strings.Builder
-		exportFirestoreDocuments(addr, 5*time.Second, &out)
+		exportFirestoreDocuments(addr, "tok-3413", 5*time.Second, &out)
 		if got := out.String(); (want == "") != (got == "") || !strings.HasPrefix(got, want) {
 			t.Errorf("call %d: output %q; want it to start %q", i+1, got, want)
 		}
 	}
 	var out strings.Builder
-	exportFirestoreDocuments("", time.Second, &out)
+	exportFirestoreDocuments("", "tok-3413", time.Second, &out)
 	if out.Len() != 0 || asked != 3 {
 		t.Errorf("without a Firestore endpoint: output %q, %d calls; want neither", out.String(), asked)
 	}

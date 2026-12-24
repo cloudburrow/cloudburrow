@@ -29,7 +29,7 @@ func directoryUsers(t *testing.T, h *Harness, rm string) *admin.Service {
 	if rm == "" {
 		t.Skip("no Resource Manager endpoint")
 	}
-	svc, err := admin.NewService(h.Context(), option.WithEndpoint("http://"+strings.TrimPrefix(rm, "http://")+"/"), option.WithoutAuthentication())
+	svc, err := admin.NewService(h.Context(), option.WithEndpoint("http://"+strings.TrimPrefix(rm, "http://")+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestCloudIdentityDynamicGroups2103(t *testing.T) {
 	change := projectRoles(t, h, project, "group:"+email)
 	change("roles/browser", true)
 	t.Cleanup(func() { change("roles/browser", false) })
-	pts, err := pt.NewService(h.Context(), option.WithEndpoint("http://"+strings.TrimPrefix(rm, "http://")+"/"), option.WithoutAuthentication())
+	pts, err := pt.NewService(h.Context(), option.WithEndpoint("http://"+strings.TrimPrefix(rm, "http://")+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

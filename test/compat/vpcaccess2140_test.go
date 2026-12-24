@@ -36,7 +36,7 @@ func vpcAccessClient(t *testing.T, h *Harness) *vpcaccess.Client {
 	if addr == "" {
 		t.Fatal("no Compute Engine endpoint")
 	}
-	c, err := vpcaccess.NewRESTClient(context.Background(), option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	c, err := vpcaccess.NewRESTClient(context.Background(), option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func ensureCompatConnector(t *testing.T, h *Harness) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	c, err := vpcaccess.NewRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	c, err := vpcaccess.NewRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatalf("vpcaccess client: %v", err)
 	}
@@ -369,7 +369,7 @@ func TestServerlessVPCAccessUpdateConnectorThroughTheGoClient2140(t *testing.T) 
 		}
 	})
 
-	d, err := vpcaccessv1.NewService(ctx, option.WithEndpoint("http://"+addr+"/"), option.WithoutAuthentication())
+	d, err := vpcaccessv1.NewService(ctx, option.WithEndpoint("http://"+addr+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -30,7 +30,7 @@ import (
 func notebookClients(t *testing.T, h *Harness) (string, map[string]*aiplatform.NotebookClient) {
 	t.Helper()
 	addr := runShardEndpoint(h, envRunLocalAI, EnvPrediction)
-	g, err := aiplatform.NewNotebookClient(h.Context(), option.WithEndpoint(addr), option.WithoutAuthentication(),
+	g, err := aiplatform.NewNotebookClient(h.Context(), option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("aiplatform.NewNotebookClient: %v", err)

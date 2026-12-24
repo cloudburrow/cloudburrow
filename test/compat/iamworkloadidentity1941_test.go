@@ -89,7 +89,7 @@ func (i *wifIdP) token(t *testing.T, iss, aud, sub string, extra map[string]any)
 func iamREST(t *testing.T, h *Harness) *iamv1.Service {
 	t.Helper()
 	svc, err := iamv1.NewService(h.Context(), option.WithEndpoint("http://"+strings.TrimPrefix(h.Endpoint(EnvResourceManager), "http://")+"/"),
-		option.WithoutAuthentication())
+		instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -437,7 +437,7 @@ func TestWorkloadIdentityFederationSTS(t *testing.T) {
 	ctx := h.Context()
 	s := newWIFSetup(t, h, "wifs-", false)
 	meta := metadataURL(h)
-	sts, err := stsv1.NewService(ctx, option.WithEndpoint(meta+"/"), option.WithoutAuthentication())
+	sts, err := stsv1.NewService(ctx, option.WithEndpoint(meta+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

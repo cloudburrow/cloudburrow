@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"net"
-	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -65,7 +64,7 @@ func vulnerableImage(t *testing.T, label string) v1.Image {
 func scanningAPI(t *testing.T, h *Harness, project string) {
 	t.Helper()
 	addr := runShardEndpoint(h, "CLOUDBURROW_TEST_RUN_SERVICEUSAGE", EnvServiceUsage)
-	hc := &http.Client{}
+	hc := instanceHTTPOver(nil)
 	t.Cleanup(hc.CloseIdleConnections)
 	c, err := su.NewService(h.Context(), option.WithEndpoint("http://"+addr+"/"), option.WithoutAuthentication(), option.WithHTTPClient(hc))
 	if err != nil {

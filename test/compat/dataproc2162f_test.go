@@ -95,7 +95,7 @@ func rangerSetup(t *testing.T) *rangerCluster {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cc.Close() })
-	kc, err := kms.NewKeyManagementClient(ctx, option.WithEndpoint(kmsAddr), option.WithoutAuthentication(),
+	kc, err := kms.NewKeyManagementClient(ctx, option.WithEndpoint(kmsAddr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

@@ -128,7 +128,7 @@ func TestSpannerQueryOptimizerVersion(t *testing.T) {
 
 			// REST executeSql, NORMAL mode, through the official REST client:
 			// the front checks the version too
-			rc, err := sp.NewRESTClient(ctx, option.WithEndpoint(rest), option.WithoutAuthentication())
+			rc, err := sp.NewRESTClient(ctx, option.WithEndpoint(rest), instanceREST())
 			if err != nil {
 				t.Fatalf("spanner.NewRESTClient: %v", err)
 			}

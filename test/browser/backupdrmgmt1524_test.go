@@ -25,7 +25,7 @@ func TestBackupDRManagementServerAndDefaultPlanThroughThePage1524(t *testing.T) 
 	needService(t, "backupdr")
 	needService(t, "hierarchy")
 	bdr, err := backupdr.NewService(context.Background(), option.WithEndpoint("http://"+endpoint(t, envBackupDR)+"/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+		option.WithHTTPClient(instanceHTTP))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -25,7 +25,7 @@ func TestLoggingViewPermissionsThroughTheBrowser(t *testing.T) {
 	if logAddr == "" {
 		t.Skipf("%s is not set: the policy is read back through the Logging API", envLogging)
 	}
-	svc, err := logging.NewService(context.Background(), option.WithEndpoint("http://"+logAddr+"/"), option.WithoutAuthentication())
+	svc, err := logging.NewService(context.Background(), option.WithEndpoint("http://"+logAddr+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -67,11 +67,11 @@ import (
 func TestValkeyPscEndpointsFromAVM2543(t *testing.T) {
 	h := New(t)
 	addr := runShardEndpoint(h, envMemorystoreCompute, EnvCompute) // skips without Compute Engine
-	opts := []option.ClientOption{option.WithEndpoint("http://" + addr), option.WithoutAuthentication()}
+	opts := []option.ClientOption{option.WithEndpoint("http://" + addr), instanceREST()}
 	vc, project := valkeyAdminClient(t, h) // skips without the admin API
 	ctx, cancel := context.WithTimeout(context.Background(), 7*time.Minute)
 	defer cancel()
-	nc, err := networkconnectivity.NewCrossNetworkAutomationClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	nc, err := networkconnectivity.NewCrossNetworkAutomationClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

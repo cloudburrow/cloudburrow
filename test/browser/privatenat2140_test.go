@@ -20,7 +20,7 @@ func TestPrivateNATThroughTheBrowser2140(t *testing.T) {
 	caddr := endpoint(t, envBDRCompute)
 	project := uniqueProject(t)
 	q := "?project=" + url.QueryEscape(project)
-	resp, err := http.Post("http://"+caddr+"/compute/v1/projects/"+project+"/regions/us-central1/subnetworks", "application/json",
+	resp, err := instanceHTTP.Post("http://"+caddr+"/compute/v1/projects/"+project+"/regions/us-central1/subnetworks", "application/json",
 		strings.NewReader(`{"name":"browser-pnat","network":"global/networks/default","ipCidrRange":"100.64.90.0/24","purpose":"PRIVATE_NAT"}`))
 	if err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("PRIVATE_NAT subnet: %v %v", resp, err)

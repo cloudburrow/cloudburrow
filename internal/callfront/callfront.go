@@ -35,6 +35,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/apienable"
 	"github.com/cloudburrow/cloudburrow/internal/calllog"
 	"github.com/cloudburrow/cloudburrow/internal/cmek"
@@ -203,7 +204,7 @@ func Server(h http.Handler, logf func(string, ...any), service ...string) *http.
 	protocols.SetHTTP1(true)
 	protocols.SetUnencryptedHTTP2(true)
 	return &http.Server{
-		Handler:   hostguard.WrapService(sysparams.Wrap(gateAPI(h, name), sysparams.Options{}), name), // #1954
+		Handler:   hostguard.WrapService(apiauth.Wrap(sysparams.Wrap(gateAPI(h, name), sysparams.Options{}), authOptions(name)), name), // #1954, #3413
 		Protocols: &protocols,
 		// The emulators set no stream limit; Go's default of 250 could
 		// queue a client's new calls behind its long-lived streams.
@@ -339,6 +340,10 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// Disabled APIs (#1914) are the host's too.
 		apienable.Use(&apienable.Remote{Base: *resourceManager})
 		defer apienable.Use(nil)
+		// Whether a credential is the instance's (#3413) is the host's
+		// to say; without a Resource Manager every call is refused.
+		apiauth.Use(apiauth.Remote(*resourceManager))
+		defer apiauth.Use(nil)
 		// Fault rules (#2113) are the host's, applied here.
 		faultgate.Use(&faultgate.Remote{Base: *resourceManager})
 		defer faultgate.Use(nil)
@@ -582,6 +587,25 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		<-docs.Done()
 	}
 	return nil
+}
+
+// authOptions is the credential check of the front's port (#3413): every
+// call needs a credential the instance issued, asked of the host
+// (apiauth.Remote), but what Google serves without one: the readiness
+// probe, and a Firebase client SDK's documents call, which Security Rules
+// govern whatever credential it has (request.auth is null without one).
+func authOptions(service string) apiauth.Options {
+	o := apiauth.Options{Open: func(r *http.Request) bool { return r.URL.Path == frontready.Path }}
+	switch service {
+	case "firestore", "datastore", "spanner":
+		o.Service = service + ".googleapis.com"
+	}
+	if service == "firestore" {
+		o.Open = func(r *http.Request) bool {
+			return r.URL.Path == frontready.Path || firestoreadmin.IsClientCall(r)
+		}
+	}
+	return o
 }
 
 // gateAPI refuses calls to the front's API in a project where it is

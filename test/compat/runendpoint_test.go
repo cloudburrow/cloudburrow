@@ -43,7 +43,7 @@ func TestRunClientFromTheExportedEndpoint(t *testing.T) {
 		t.Errorf("CLOUDBURROW_RUN_ENDPOINT = %q, the instance's Run endpoint is %q", endpoint, h.Endpoint(EnvRun))
 	}
 
-	c, err := run.NewServicesClient(h.Context(), option.WithEndpoint(endpoint), option.WithoutAuthentication(),
+	c, err := run.NewServicesClient(h.Context(), option.WithEndpoint(endpoint), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

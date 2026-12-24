@@ -22,7 +22,7 @@ import (
 // client for it), on the Logging port, where CloudBurrow serves its scopes.
 func observabilityService(t *testing.T, h *Harness) *observability.Service {
 	t.Helper()
-	svc, err := observability.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvLogging)+"/"), option.WithoutAuthentication())
+	svc, err := observability.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvLogging)+"/"), instanceREST())
 	if err != nil {
 		t.Fatalf("observability.NewService: %v", err)
 	}

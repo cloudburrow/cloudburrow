@@ -53,6 +53,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/egress"
 )
@@ -125,7 +126,10 @@ func (e *exporter) init() {
 	if e.client == nil {
 		// Behind the local-only guard (#2015): exports write to this
 		// instance's BigQuery and Cloud Storage, never to Google.
-		e.client = egress.Client(&http.Client{Timeout: 60 * time.Second})
+		// Each presents the pod's credential (#3413), as Pub/Sub's
+		// service agent does on Google; never to another host.
+		e.client = egress.Client(&http.Client{Timeout: 60 * time.Second,
+			Transport: apiauth.PodTransport(nil, e.bigquery, e.storage, e.kms)})
 	}
 }
 

@@ -3,7 +3,6 @@ package bigtablefront
 import (
 	"context"
 	"encoding/json"
-	"net/http"
 	"testing"
 	"time"
 
@@ -11,6 +10,7 @@ import (
 	"google.golang.org/api/option"
 	"google.golang.org/grpc/codes"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/calllog"
 	"github.com/cloudburrow/cloudburrow/internal/localclient"
 )
@@ -38,7 +38,7 @@ func TestCallLogRecordsBigtableCalls(t *testing.T) {
 	}
 	_ = c.Open("logged").ReadRows(ctx, bigtable.InfiniteRange(""), func(bigtable.Row) bool { return true })
 
-	resp, err := http.Get("http://" + addr + calllog.Path + "?after=0")
+	resp, err := apiauthtest.Client().Get("http://" + addr + calllog.Path + "?after=0")
 	if err != nil {
 		t.Fatal(err)
 	}

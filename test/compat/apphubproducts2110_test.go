@@ -302,7 +302,7 @@ func appHubLogFilters(t *testing.T, h *Harness, project, logName, app, kind, id 
 			t.Errorf("entries.list (REST) filter %s: %d entries, want %d", filter, len(got.Entries), want)
 		}
 		ctx := h.Context()
-		ac, err := logadmin.NewClient(ctx, "projects/"+project, option.WithEndpoint(logAddr), option.WithoutAuthentication(),
+		ac, err := logadmin.NewClient(ctx, "projects/"+project, option.WithEndpoint(logAddr), option.WithoutAuthentication(), instanceGRPC(),
 			option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 		if err != nil {
 			t.Fatal(err)

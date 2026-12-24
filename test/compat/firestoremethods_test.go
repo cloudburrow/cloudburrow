@@ -39,7 +39,7 @@ func firestoreGAPIC(t *testing.T, h *Harness) *fsapi.Client {
 	t.Helper()
 	c, err := fsapi.NewClient(h.Context(),
 		option.WithEndpoint(h.Endpoint(EnvFirestore)),
-		option.WithoutAuthentication(),
+		option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("firestore apiv1.NewClient: %v", err)

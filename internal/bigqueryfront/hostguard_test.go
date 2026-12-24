@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // TestRunGuardsHostAndOrigin (#1587): the front serves BigQuery's REST port
@@ -76,7 +78,7 @@ func TestRunGuardsHostAndOrigin(t *testing.T) {
 		if c.origin != "" {
 			req.Header.Set("Origin", c.origin)
 		}
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := apiauthtest.Client().Do(req)
 		if err != nil {
 			t.Fatalf("%s: %v", c.why, err)
 		}

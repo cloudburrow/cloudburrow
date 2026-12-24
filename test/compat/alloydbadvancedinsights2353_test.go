@@ -49,7 +49,7 @@ func TestAlloyDBAdvancedQueryInsights2353(t *testing.T) {
 	h := New(t)
 	clients := alloyDBClients(t, h)
 	c, rest := clients["grpc"], clients["rest"]
-	mc, err := monitoring.NewMetricClient(h.Context(), option.WithEndpoint(h.Endpoint(envSQLMonitoring)), option.WithoutAuthentication(),
+	mc, err := monitoring.NewMetricClient(h.Context(), option.WithEndpoint(h.Endpoint(envSQLMonitoring)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

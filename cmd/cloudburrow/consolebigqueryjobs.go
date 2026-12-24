@@ -986,7 +986,7 @@ func (p bigqueryJobsProvider) getJob(ctx context.Context, id string) (*bqv2.Job,
 	if err != nil {
 		return nil, rawJob{}, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return nil, rawJob{}, fmt.Errorf("cannot reach BigQuery: %w", err)
 	}

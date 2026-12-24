@@ -42,12 +42,12 @@ func alloyDBClients(t *testing.T, h *Harness) map[string]*alloydb.AlloyDBAdminCl
 	t.Helper()
 	addr := h.Endpoint(EnvAlloyDB)
 	ctx := h.Context()
-	g, err := alloydb.NewAlloyDBAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	g, err := alloydb.NewAlloyDBAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := alloydb.NewAlloyDBAdminRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	r, err := alloydb.NewAlloyDBAdminRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -541,12 +541,12 @@ func TestAlloyDBBetaClient(t *testing.T) {
 	h := New(t)
 	addr := h.Endpoint(EnvAlloyDB)
 	ctx := alloyDBWait(t)
-	g, err := alloydbbeta.NewAlloyDBAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	g, err := alloydbbeta.NewAlloyDBAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := alloydbbeta.NewAlloyDBAdminRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	r, err := alloydbbeta.NewAlloyDBAdminRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

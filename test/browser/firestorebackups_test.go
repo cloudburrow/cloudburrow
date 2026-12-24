@@ -33,7 +33,7 @@ func TestFirestoreBulkDeleteAndBackupsThroughTheBrowser(t *testing.T) {
 		t.Skipf("%s is not set: every change is read back through the APIs themselves", envFirestore)
 	}
 	ctx := context.Background()
-	c, err := admin.NewFirestoreAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := admin.NewFirestoreAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +44,7 @@ func TestFirestoreBulkDeleteAndBackupsThroughTheBrowser(t *testing.T) {
 	q := "?project=" + project
 	db := "projects/" + project + "/databases/(default)"
 	t.Setenv("FIRESTORE_EMULATOR_HOST", addr)
-	fs, err := firestore.NewClient(ctx, project)
+	fs, err := firestore.NewClient(ctx, project, instanceEmulator(t, "FIRESTORE_EMULATOR_HOST"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestFirestoreBulkDeleteAndBackupsThroughTheBrowser(t *testing.T) {
 	if _, err := c.GetDatabase(ctx, &adminpb.GetDatabaseRequest{Name: "projects/" + project + "/databases/from-backup"}); err != nil {
 		t.Fatalf("GetDatabase of the restored database: %v", err)
 	}
-	restored, err := firestore.NewClientWithDatabase(ctx, project, "from-backup")
+	restored, err := firestore.NewClientWithDatabase(ctx, project, "from-backup", instanceEmulator(t, "FIRESTORE_EMULATOR_HOST"))
 	if err != nil {
 		t.Fatal(err)
 	}

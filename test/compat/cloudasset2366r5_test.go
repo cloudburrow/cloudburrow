@@ -91,7 +91,7 @@ func TestCloudAsset2366Round5(t *testing.T) {
 func computeAt(t *testing.T, h *Harness) []option.ClientOption {
 	t.Helper()
 	addr := shardEndpoint(h, "CLOUDBURROW_TEST_RUN_COMPUTE", EnvCompute)
-	return []option.ClientOption{option.WithEndpoint("http://" + addr), option.WithoutAuthentication()}
+	return []option.ClientOption{option.WithEndpoint("http://" + addr), instanceREST()}
 }
 
 // invWait waits on a long-running operation's result.
@@ -492,7 +492,7 @@ func invAPIKeys(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMad
 
 func invServiceUsage(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMade {
 	addr := shardEndpoint(h, "CLOUDBURROW_TEST_RUN_SERVICEUSAGE", EnvServiceUsage)
-	c, err := su.NewService(ctx, option.WithEndpoint("http://"+addr+"/"), option.WithoutAuthentication())
+	c, err := su.NewService(ctx, option.WithEndpoint("http://"+addr+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -515,7 +515,7 @@ func invServiceUsage(t *testing.T, h *Harness, ctx context.Context, e invEnv) *i
 
 func invMonitoring5(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMade {
 	addr := shardEndpoint(h, "CLOUDBURROW_TEST_RUN_MONITORING", EnvMonitoring)
-	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	nc, err := monitoring.NewNotificationChannelClient(ctx, opts...)
 	if err != nil {
@@ -740,7 +740,7 @@ func invRunWorkerPool(t *testing.T, h *Harness, ctx context.Context, e invEnv) *
 // a dataset.
 func invAnalyticsHub(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMade {
 	addr := h.Endpoint(EnvAnalyticsHub)
-	g, err := analyticshub.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+	g, err := analyticshub.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -848,7 +848,7 @@ func TestGcloudAsset2366Round5(t *testing.T) {
 		}
 	})
 	nc, err := monitoring.NewNotificationChannelClient(ctx, option.WithEndpoint(shardEndpoint(h, "CLOUDBURROW_TEST_RUN_MONITORING", EnvMonitoring)),
-		option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithoutAuthentication(), instanceGRPC(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}

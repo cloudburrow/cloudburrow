@@ -43,7 +43,7 @@ func TestDatastoreNotEqualInNotInAndOr(t *testing.T) {
 		t.Fatalf("CreateDatabase %s: %v", db, err)
 	}
 	t.Setenv("DATASTORE_EMULATOR_HOST", ep)
-	conn, err := grpc.NewClient(ep, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(ep, grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

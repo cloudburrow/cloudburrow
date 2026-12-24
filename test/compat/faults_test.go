@@ -140,7 +140,7 @@ func TestFaultsSchedulerLoggingAndResourceManager(t *testing.T) {
 		}},
 		{"logging", "ListLogs", "faulted-logging", EnvLogging, func(project string) error {
 			c, err := logadmin.NewClient(h.Context(), "projects/"+project, option.WithEndpoint(h.Endpoint(EnvLogging)),
-				option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+				option.WithoutAuthentication(), instanceGRPC(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 			if err != nil {
 				t.Fatal(err)
 			}

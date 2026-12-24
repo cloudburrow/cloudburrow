@@ -262,7 +262,7 @@ func TestCloudDNSRound2FromVMs2350(t *testing.T) {
 	// The VM's query, logged.
 	logged := "api." + pubDomain
 	resolve(logged)
-	ac, err := logadmin.NewClient(ctx, "projects/"+p, option.WithEndpoint(logAddr), option.WithoutAuthentication(),
+	ac, err := logadmin.NewClient(ctx, "projects/"+p, option.WithEndpoint(logAddr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

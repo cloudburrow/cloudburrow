@@ -32,7 +32,7 @@ func TestBigtableInstanceAdminThroughTheBrowser(t *testing.T) {
 	t.Setenv("BIGTABLE_EMULATOR_HOST", addr)
 	ctx := context.Background()
 	project := uniqueProject(t)
-	iac, err := bigtable.NewInstanceAdminClient(ctx, project)
+	iac, err := bigtable.NewInstanceAdminClient(ctx, project, instanceEmulator(t, "BIGTABLE_EMULATOR_HOST"))
 	if err != nil {
 		t.Fatal(err)
 	}

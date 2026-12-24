@@ -298,7 +298,7 @@ func (b *bigqueryIAM) sync(ctx context.Context, force bool) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := b.client.Do(req)
+	resp, err := b.client.Do(withOwner(req))
 	if err != nil {
 		return err
 	}

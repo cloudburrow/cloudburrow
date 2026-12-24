@@ -261,6 +261,8 @@ func bigtableAs(t *testing.T, addr, token string) []option.ClientOption {
 	dial := []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}
 	if token != "" {
 		dial = append(dial, grpc.WithPerRPCCredentials(bearerCreds(token)))
+	} else {
+		dial = append(dial, instanceDialOption())
 	}
 	conn, err := grpc.NewClient("passthrough:///"+stripScheme(addr), dial...)
 	if err != nil {

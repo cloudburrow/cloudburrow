@@ -133,7 +133,7 @@ func (e eventTransport) CreateNotification(ctx context.Context, bucket, topic, e
 		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := e.client.Do(req)
+	resp, err := e.client.Do(withOwner(req))
 	if err != nil {
 		return "", err
 	}
@@ -160,7 +160,7 @@ func (e eventTransport) DeleteNotification(ctx context.Context, bucket, id strin
 	if err != nil {
 		return err
 	}
-	resp, err := e.client.Do(req)
+	resp, err := e.client.Do(withOwner(req))
 	if err != nil {
 		return err
 	}

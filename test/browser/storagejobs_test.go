@@ -57,7 +57,7 @@ func enableIntelligence(t *testing.T, project string) {
 		ep = "http://" + ep
 	}
 	ctx := context.Background()
-	c, err := control.NewStorageControlRESTClient(ctx, option.WithEndpoint(ep), option.WithoutAuthentication())
+	c, err := control.NewStorageControlRESTClient(ctx, option.WithEndpoint(ep), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func eventually(t *testing.T, what string, cond func() bool) {
 func TestStorageBatchOperationsThroughThePage(t *testing.T) {
 	needService(t, "storage-batch-operations")
 	c, err := sbo.NewService(context.Background(), option.WithEndpoint("http://"+endpoint(t, envStorageBatch)+"/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+		option.WithHTTPClient(instanceHTTP))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestStorageBatchOperationsThroughThePage(t *testing.T) {
 func TestStorageInventoryReportsThroughThePage(t *testing.T) {
 	needService(t, "storage-inventory-reports")
 	ctx := context.Background()
-	c, err := insights.NewRESTClient(ctx, option.WithEndpoint("http://"+endpoint(t, envStorageInsights)), option.WithoutAuthentication())
+	c, err := insights.NewRESTClient(ctx, option.WithEndpoint("http://"+endpoint(t, envStorageInsights)), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +284,7 @@ func insightsClock(t *testing.T, d time.Duration) time.Time {
 func TestStorageTransferThroughThePage(t *testing.T) {
 	needService(t, "storage-transfer")
 	c, err := stv1.NewService(context.Background(), option.WithEndpoint("http://"+endpoint(t, envStorageTransfer)+"/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+		option.WithHTTPClient(instanceHTTP))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -449,7 +449,7 @@ func TestStorageListPollKeepsKeyboardFocus(t *testing.T) {
 func TestStorageInsightsDatasetsThroughThePage(t *testing.T) {
 	needService(t, "storage-insights-datasets")
 	ctx := context.Background()
-	c, err := insights.NewRESTClient(ctx, option.WithEndpoint("http://"+endpoint(t, envStorageInsights)), option.WithoutAuthentication())
+	c, err := insights.NewRESTClient(ctx, option.WithEndpoint("http://"+endpoint(t, envStorageInsights)), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

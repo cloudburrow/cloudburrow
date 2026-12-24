@@ -4,7 +4,6 @@ package compat
 
 import (
 	"fmt"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -26,7 +25,7 @@ func dlpClients(t *testing.T, h *Harness) map[string]*dlp.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := dlp.NewRESTClient(h.Context(), option.WithEndpoint("http://"+ep), option.WithoutAuthentication(), option.WithHTTPClient(&http.Client{}))
+	r, err := dlp.NewRESTClient(h.Context(), option.WithEndpoint("http://"+ep), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

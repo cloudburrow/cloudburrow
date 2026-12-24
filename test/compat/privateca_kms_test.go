@@ -38,7 +38,7 @@ import (
 func privateCAKMS(t *testing.T, h *Harness, ring string, alg kmspb.CryptoKeyVersion_CryptoKeyVersionAlgorithm) (*kms.KeyManagementClient, string, string) {
 	t.Helper()
 	ctx := h.Context()
-	k, err := kms.NewKeyManagementClient(ctx, option.WithEndpoint(h.Endpoint(EnvKMS)), option.WithoutAuthentication(),
+	k, err := kms.NewKeyManagementClient(ctx, option.WithEndpoint(h.Endpoint(EnvKMS)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

@@ -140,7 +140,7 @@ func TestAPIKeysEnforced(t *testing.T) {
 func secretsClientWith(t *testing.T, h *Harness, opts ...option.ClientOption) *secretmanager.Client {
 	t.Helper()
 	c, err := secretmanager.NewClient(h.Context(), append([]option.ClientOption{option.WithEndpoint(h.Endpoint(EnvSecrets)),
-		option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}, opts...)...)
+		option.WithoutAuthentication(), instanceGRPC(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}, opts...)...)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -281,7 +281,7 @@ func TestAPurgedProjectsDataGoesEverywhere(t *testing.T) {
 	}
 	if useMemorystore {
 		rc, err := redisadmin.NewCloudRedisClient(ctx, option.WithEndpoint(h.Endpoint(EnvMemorystoreAdmin)),
-			option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+			option.WithoutAuthentication(), instanceGRPC(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 		if err != nil {
 			t.Fatal(err)
 		}

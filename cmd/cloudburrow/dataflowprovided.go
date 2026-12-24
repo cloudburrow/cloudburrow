@@ -256,7 +256,7 @@ func twineUpload(ctx context.Context, base string, pk beamrun.PyPackage, content
 		return err
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return fmt.Errorf("upload %s: %w", pk.File, err)
 	}

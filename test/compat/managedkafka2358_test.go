@@ -50,12 +50,12 @@ func mkClients(t *testing.T, h *Harness) map[string]*managedkafka.Client {
 	t.Helper()
 	addr := h.Endpoint(EnvManagedKafka)
 	ctx := h.Context()
-	g, err := managedkafka.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	g, err := managedkafka.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := managedkafka.NewRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	r, err := managedkafka.NewRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

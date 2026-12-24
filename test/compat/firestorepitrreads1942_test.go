@@ -291,7 +291,7 @@ func TestFirestorePointInTimeReadsThroughEveryReadMethod(t *testing.T) {
 
 	// REST.
 	base := "http://" + h.Endpoint(EnvFirestore)
-	rest, err := firestorerest.NewService(ctx, option.WithEndpoint(base+"/"), option.WithoutAuthentication())
+	rest, err := firestorerest.NewService(ctx, option.WithEndpoint(base+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

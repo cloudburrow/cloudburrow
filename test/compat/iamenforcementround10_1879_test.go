@@ -41,6 +41,8 @@ func connAs(t *testing.T, addr, token string) *grpc.ClientConn {
 	dial := []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}
 	if token != "" {
 		dial = append(dial, grpc.WithPerRPCCredentials(bearerCreds(token)))
+	} else {
+		dial = append(dial, instanceDialOption())
 	}
 	if stripScheme(addr) == "" {
 		t.Fatal("no endpoint")

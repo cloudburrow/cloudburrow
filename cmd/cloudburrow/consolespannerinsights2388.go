@@ -210,7 +210,7 @@ func (p spannerProvider) spannerSysStats(ctx context.Context, database string, e
 	if err != nil {
 		return nil, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return nil, err
 	}

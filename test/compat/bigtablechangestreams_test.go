@@ -35,7 +35,7 @@ import (
 // bigtableStreamStub is the generated data client on the Bigtable endpoint.
 func bigtableStreamStub(t *testing.T, h *Harness) bigtablepb.BigtableClient {
 	t.Helper()
-	conn, err := grpc.NewClient(h.Endpoint(EnvBigtable), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(h.Endpoint(EnvBigtable), grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

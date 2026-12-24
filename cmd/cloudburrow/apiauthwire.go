@@ -12,6 +12,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/apienable"
+	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/faultgate"
 	"github.com/cloudburrow/cloudburrow/internal/iamcheck"
 	"github.com/cloudburrow/cloudburrow/internal/metadata"
@@ -131,6 +132,25 @@ func withOwner(r *http.Request) *http.Request {
 		}
 	}
 	return r
+}
+
+// cliOwnerToken is the instance's own credential for a command run beside
+// its `up` rather than in it (stop's Firestore export): a self-signed JWT
+// of the instance's account, signed with the instance's key, which `up`'s
+// check accepts without a record of it (metadata.BearerAccount), as Google
+// accepts a service account's self-signed JWT. An access token minted here
+// would be in this process's log of issued tokens alone, which `up` never
+// reads. "" when the credentials cannot be read.
+func cliOwnerToken(cfg config.Config) string {
+	creds, err := metadata.LoadOrCreate(cfg.InstanceDir(), cfg.DefaultProject(), tokenURI(cfg))
+	if err != nil || creds.Email == "" {
+		return ""
+	}
+	tok, err := creds.MintIDTokenClaims(map[string]any{"iss": creds.Email, "sub": creds.Email}, time.Now(), 10*time.Minute)
+	if err != nil {
+		return ""
+	}
+	return tok
 }
 
 // ownerTokenSource is ownerSource for a caller wanting an oauth2 one.

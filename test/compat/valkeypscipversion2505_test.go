@@ -40,12 +40,12 @@ func TestValkeyPscIPVersion2505(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
 	rest := "http://" + stripScheme(endpoint) + "/memorystore"
-	v1REST, err := memorystore.NewRESTClient(ctx, option.WithEndpoint(rest), option.WithoutAuthentication())
+	v1REST, err := memorystore.NewRESTClient(ctx, option.WithEndpoint(rest), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer v1REST.Close()
-	betaREST, err := memorystorebeta.NewRESTClient(ctx, option.WithEndpoint(rest), option.WithoutAuthentication())
+	betaREST, err := memorystorebeta.NewRESTClient(ctx, option.WithEndpoint(rest), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

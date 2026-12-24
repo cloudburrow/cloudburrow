@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/apienable"
 	"github.com/cloudburrow/cloudburrow/internal/frontready"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
@@ -106,7 +107,14 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// Disabled APIs (#1914) are the host's too.
 		apienable.Use(&apienable.Remote{Base: *resourceManager})
 		defer apienable.Use(nil)
+		// Whether a credential is the instance's (#3413) is the host's
+		// to say; without a Resource Manager every call is refused.
+		apiauth.Use(apiauth.Remote(*resourceManager))
+		defer apiauth.Use(nil)
 	}
+	// The front's calls of the instance's other services present the
+	// pod's credential (#3413), as BigQuery's service agent's on Google.
+	useInstanceHosts(*storage, *storagePublic, *resourceManager, *vertexai, *timesfm)
 	handler := Wrap(results, WithStorage(*storage), WithStoragePublic(*storagePublic), func(o *options) {
 		o.restarts, o.ids, o.records, o.stateDir, o.logf = watch, ids, records, *stateDir, logger.Printf
 		o.policies, o.hubs, o.resourceManager = policies, hubs, *resourceManager
@@ -136,7 +144,9 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// way, comes here directly. Pods name the Service (ServiceName), and
 	// a kubelet probe the pod's address, which the Host check passes.
 	srv := &http.Server{
-		Handler:           hostguard.WrapService(frontready.Wrap(apienable.Gate(nil, "bigquery.googleapis.com", SystemParams(handler)), ready...), ServiceName),
+		// Every call needs a credential the instance issued (#3413).
+		Handler: hostguard.WrapService(frontready.Wrap(apiauth.Wrap(apienable.Gate(nil, "bigquery.googleapis.com", SystemParams(handler)),
+			apiauth.Options{Service: "bigquery.googleapis.com", Envelope: apiauth.V1Envelope, Open: engineLiveness}), ready...), ServiceName),
 		ReadHeaderTimeout: 30 * time.Second,
 		ErrorLog:          log.New(stderr, "bigquery-front: ", log.LstdFlags|log.LUTC),
 	}
@@ -168,6 +178,18 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		_ = srv.Shutdown(sctx)
 		return nil
 	}
+}
+
+// engineLiveness reports the backend container's liveness probe
+// (EngineLivenessPath), which carries no credential.
+func engineLiveness(r *http.Request) bool { return r.URL.Path == EngineLivenessPath }
+
+// useInstanceHosts makes the front's HTTP calls of the instance's
+// endpoints (URLs or host:port) present the pod's credential (#3413), and
+// no other host's.
+func useInstanceHosts(hosts ...string) {
+	serviceClient.Transport = apiauth.PodTransport(serviceTransport, hosts...)
+	http.DefaultTransport = apiauth.PodTransport(http.DefaultTransport, hosts...)
 }
 
 // Proxy is the path from the front to the emulator at upstream: a reverse

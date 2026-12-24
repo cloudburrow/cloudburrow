@@ -33,7 +33,7 @@ func valkeyAdminClient(t *testing.T, h *Harness) (*memorystore.Client, string) {
 		t.Skipf("%s is not set", EnvMemorystoreProject)
 	}
 	c, err := memorystore.NewClient(h.Context(), option.WithEndpoint(endpoint),
-		option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithoutAuthentication(), instanceGRPC(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}

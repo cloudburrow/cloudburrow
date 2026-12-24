@@ -838,7 +838,7 @@ func uniqueProject(t *testing.T) string {
 
 func consoleDo(t *testing.T, method, path, body string) (int, string) {
 	t.Helper()
-	return do(t, method, "http://"+endpoint(t, envConsole)+path, body, "")
+	return do(t, method, "http://"+endpoint(t, envConsole)+path, body, noToken)
 }
 
 // consoleDeploy is consoleDo for a request that waits on a Cloud Run
@@ -847,7 +847,7 @@ func consoleDo(t *testing.T, method, path, body string) (int, string) {
 // longer than do's minute: the first CI run hit its deadline (#765).
 func consoleDeploy(t *testing.T, method, path, body string) (int, string) {
 	t.Helper()
-	return doWithin(t, 5*time.Minute, method, "http://"+endpoint(t, envConsole)+path, body, "")
+	return doWithin(t, 5*time.Minute, method, "http://"+endpoint(t, envConsole)+path, body, noToken)
 }
 
 func adminDo(t *testing.T, method, path, body string) (int, string) {
@@ -859,6 +859,16 @@ func adminDo(t *testing.T, method, path, body string) (int, string) {
 	return do(t, method, "http://"+endpoint(t, envControl)+path, body, token)
 }
 
+// noToken is do's token for a request that sends no credential: the
+// console's own (it forwards a caller's Authorization to the admin port as
+// the admin token) or a check of a tokenless refusal. An empty token is the
+// instance's own (instanceBearer), unless the URL carries its own (a signed
+// URL): every service API call needs a credential the instance issued
+// (#3413).
+const noToken = "\x00none"
+
+// do sends a request with token as its bearer credential: "" is the
+// instance's token, noToken none.
 func do(t *testing.T, method, u, body, token string) (int, string) {
 	t.Helper()
 	return doWithin(t, 60*time.Second, method, u, body, token)
@@ -879,7 +889,13 @@ func doWithin(t *testing.T, timeout time.Duration, method, u, body, token string
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if token != "" {
+	switch token {
+	case noToken:
+	case "":
+		if !carriesCredential(req) {
+			req.Header.Set("Authorization", "Bearer "+instanceBearer(t))
+		}
+	default:
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := http.DefaultClient.Do(req)

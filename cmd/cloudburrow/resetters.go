@@ -136,7 +136,7 @@ func (s *builtinStorageResetter) reset(ctx context.Context, project string) erro
 	if err != nil {
 		return err
 	}
-	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	resp, err := ownerHTTPWith(&http.Client{Timeout: 30 * time.Second}).Do(req)
 	if err != nil {
 		return err
 	}
@@ -313,7 +313,7 @@ func (s *frontStateResetter) Reset(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	resp, err := (&http.Client{Timeout: 2 * time.Minute}).Do(req)
+	resp, err := ownerHTTPWith(&http.Client{Timeout: 2 * time.Minute}).Do(req)
 	if err != nil {
 		return err
 	}

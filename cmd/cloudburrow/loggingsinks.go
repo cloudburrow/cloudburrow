@@ -202,7 +202,8 @@ type linkedTransport struct{ next http.RoundTripper }
 func (t linkedTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	r.Header.Set(logging.LinkedWriterHeader, "1")
-	return t.next.RoundTrip(r)
+	// The instance's own BigQuery, which needs the owner's token (#3413).
+	return bearerTransport{token: ownerToken, base: t.next}.RoundTrip(r)
 }
 
 func (t linkedTables) client(ctx context.Context, project string) (*bigquery.Client, error) {

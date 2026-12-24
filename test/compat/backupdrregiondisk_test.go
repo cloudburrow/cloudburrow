@@ -34,11 +34,11 @@ func TestBackupDRRegionalDiskRoundTrip(t *testing.T) {
 	bdrAddr, computeAddr := backupDRComputeFixture(t, h)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	t.Cleanup(cancel)
-	bdr, err := backupdr.NewRESTClient(ctx, option.WithEndpoint("http://"+bdrAddr), option.WithoutAuthentication())
+	bdr, err := backupdr.NewRESTClient(ctx, option.WithEndpoint("http://"+bdrAddr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
-	copts := []option.ClientOption{option.WithEndpoint("http://" + computeAddr), option.WithoutAuthentication()}
+	copts := []option.ClientOption{option.WithEndpoint("http://" + computeAddr), instanceREST()}
 	insts, err := computeapi.NewInstancesRESTClient(ctx, copts...)
 	if err != nil {
 		t.Fatal(err)

@@ -12,6 +12,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 )
 
 // A CSV load from Cloud Storage (sourceUris) is read by the front (#944).
@@ -51,7 +53,7 @@ func newStorageReader(endpoint string) *storageReader {
 		endpoint = "http://" + endpoint
 	}
 	return &storageReader{base: strings.TrimRight(endpoint, "/"), client: &http.Client{Timeout: 10 * time.Minute,
-		Transport: storageRetry{next: storageTransport}}}
+		Transport: storageRetry{next: apiauth.PodTransport(storageTransport, endpoint)}}} // #3413
 }
 
 // gsObject is one object a load reads.

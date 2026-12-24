@@ -19,7 +19,6 @@ import (
 	secretmanager "cloud.google.com/go/secretmanager/apiv1"
 	secretmanagerpb "cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 	"golang.org/x/oauth2"
-	"golang.org/x/oauth2/google"
 	"google.golang.org/api/option"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
@@ -53,29 +52,11 @@ type ownerToken struct {
 // for the ADC fixture's assertion.
 func instanceToken(t *testing.T, h *Harness) string {
 	t.Helper()
-	path := credentialsFixture(t)
-	ownerTokens.Lock()
-	defer ownerTokens.Unlock()
-	if c, ok := ownerTokens.m[path]; ok && time.Since(c.at) < 30*time.Minute {
-		return c.tok
-	}
-	b, err := os.ReadFile(path)
+	tok, err := mintInstanceToken(h.Context(), credentialsFixture(t))
 	if err != nil {
 		t.Fatal(err)
 	}
-	creds, err := google.CredentialsFromJSON(h.Context(), b, "https://www.googleapis.com/auth/cloud-platform")
-	if err != nil {
-		t.Fatalf("the ADC fixture: %v", err)
-	}
-	tok, err := creds.TokenSource.Token()
-	if err != nil || tok.AccessToken == "" {
-		t.Fatalf("the instance's token for the ADC fixture: %v", err)
-	}
-	if ownerTokens.m == nil {
-		ownerTokens.m = map[string]ownerToken{}
-	}
-	ownerTokens.m[path] = ownerToken{tok: tok.AccessToken, at: time.Now()}
-	return tok.AccessToken
+	return tok
 }
 
 // instanceCreds is instanceToken as a gRPC client's per-call credential.

@@ -831,7 +831,7 @@ func (o memorystoreObjects) Write(ctx context.Context, bucket, object string, da
 		return err
 	}
 	req.Header.Set("Content-Type", "application/octet-stream")
-	resp, err := o.f.client.Do(req)
+	resp, err := o.f.client.Do(withOwner(req))
 	if err != nil {
 		return fmt.Errorf("write gs://%s/%s: %w", bucket, object, err)
 	}

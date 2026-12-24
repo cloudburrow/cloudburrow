@@ -69,7 +69,7 @@ func TestCloudRunSourceManagerPermissionsAndDeveloperConnectThroughThePage(t *te
 		t.Skipf("%s is not set: every change is read back through Secure Source Manager and Developer Connect themselves", envRun)
 	}
 	ctx := context.Background()
-	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	c, err := securesourcemanager.NewClient(ctx, opts...)
 	if err != nil {

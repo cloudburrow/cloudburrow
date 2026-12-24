@@ -4,12 +4,19 @@
 // but the environment it exported (#282). No endpoint, project or credential
 // is passed in code: if these clients reach CloudBurrow, the action set the
 // job up the way `cloudburrow env` sets up a developer's shell.
+//
+// Every service API call needs a credential the instance issued (#3413), as
+// on Google, and a client given an emulator variable sends none, so each
+// client is handed the application default credentials the action exported
+// (GOOGLE_APPLICATION_CREDENTIALS, the instance's fixture, whose token_uri
+// is the instance's own token endpoint), as a developer's code would.
 package actionselftest
 
 import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"testing"
 	"time"
@@ -17,6 +24,10 @@ import (
 	"cloud.google.com/go/pubsub/v2"
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"cloud.google.com/go/storage"
+	"golang.org/x/oauth2"
+	"golang.org/x/oauth2/google"
+	"google.golang.org/api/option"
+	"google.golang.org/grpc"
 )
 
 // requireEnv fails rather than skips: a self-test that skipped because the
@@ -31,13 +42,19 @@ func requireEnv(t *testing.T, names ...string) {
 }
 
 func TestTheExportedEnvironmentReachesStorageAndPubSub(t *testing.T) {
-	requireEnv(t, "STORAGE_EMULATOR_HOST", "PUBSUB_EMULATOR_HOST", "GOOGLE_CLOUD_PROJECT")
+	requireEnv(t, "STORAGE_EMULATOR_HOST", "PUBSUB_EMULATOR_HOST", "GOOGLE_CLOUD_PROJECT", "GOOGLE_APPLICATION_CREDENTIALS")
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	project := os.Getenv("GOOGLE_CLOUD_PROJECT")
 	suffix := fmt.Sprint(time.Now().UnixNano() % 1e9)
+	creds, err := google.FindDefaultCredentials(ctx, "https://www.googleapis.com/auth/cloud-platform")
+	if err != nil {
+		t.Fatalf("the exported application default credentials: %v", err)
+	}
+	tokens := oauth2.ReuseTokenSource(nil, creds.TokenSource)
 
-	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics())
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(),
+		option.WithHTTPClient(&http.Client{Transport: &oauth2.Transport{Source: tokens, Base: http.DefaultTransport}}))
 	if err != nil {
 		t.Fatalf("storage.NewClient: %v", err)
 	}
@@ -61,7 +78,7 @@ func TestTheExportedEnvironmentReachesStorageAndPubSub(t *testing.T) {
 		t.Errorf("read back %q", got)
 	}
 
-	pc, err := pubsub.NewClient(ctx, project)
+	pc, err := pubsub.NewClient(ctx, project, option.WithGRPCDialOption(grpc.WithPerRPCCredentials(plaintextTokens{tokens})))
 	if err != nil {
 		t.Fatalf("pubsub.NewClient: %v", err)
 	}
@@ -90,3 +107,18 @@ func TestTheExportedEnvironmentReachesStorageAndPubSub(t *testing.T) {
 		t.Errorf("message %s was published but %q was received", id, received)
 	}
 }
+
+// plaintextTokens is a token source as a per-call credential over the
+// instance's plaintext local channel (grpc's oauth.TokenSource refuses a
+// channel without transport security).
+type plaintextTokens struct{ ts oauth2.TokenSource }
+
+func (p plaintextTokens) GetRequestMetadata(context.Context, ...string) (map[string]string, error) {
+	tok, err := p.ts.Token()
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{"authorization": "Bearer " + tok.AccessToken}, nil
+}
+
+func (plaintextTokens) RequireTransportSecurity() bool { return false }

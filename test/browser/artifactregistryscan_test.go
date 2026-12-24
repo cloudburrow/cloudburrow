@@ -39,7 +39,7 @@ func TestCloudRunArtifactRegistryVulnerabilitiesTabThroughThePage(t *testing.T) 
 	project := uniqueProject(t)
 	id := fmt.Sprintf("browser-scan-%d", time.Now().UnixNano()%1e6)
 	parent := "projects/" + project + "/locations/us-central1"
-	hc := &http.Client{Timeout: 30 * time.Second}
+	hc := &http.Client{Timeout: 30 * time.Second, Transport: &instanceTransport{}}
 	t.Cleanup(hc.CloseIdleConnections)
 	api := "http://" + strings.TrimPrefix(su, "http://") + "/v1/projects/" + project + "/services/containerscanning.googleapis.com"
 	resp, err := hc.Post(api+":enable", "application/json", strings.NewReader("{}"))

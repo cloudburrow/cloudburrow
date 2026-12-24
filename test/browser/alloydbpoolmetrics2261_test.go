@@ -88,7 +88,7 @@ func TestAlloyDBPoolMetricsThroughThePage2261(t *testing.T) {
 			} `json:"connectionPoolConfig"`
 			PublicIPAddress string `json:"publicIpAddress"`
 		}
-		if r, err := http.Get("http://" + endpoint(t, envAlloyDBBrowser) + "/v1/" + instance); err == nil {
+		if r, err := instanceHTTP.Get("http://" + endpoint(t, envAlloyDBBrowser) + "/v1/" + instance); err == nil {
 			_ = json.NewDecoder(r.Body).Decode(&in)
 			r.Body.Close()
 		}

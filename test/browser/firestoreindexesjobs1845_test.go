@@ -38,7 +38,7 @@ func TestFirestoreIndexesAndImportExportMatchGooglesThroughTheBrowser(t *testing
 		t.Skipf("%s is not set: every change is read back through the APIs themselves", envFirestore)
 	}
 	ctx := context.Background()
-	ac, err := admin.NewFirestoreAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	ac, err := admin.NewFirestoreAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +90,7 @@ func TestFirestoreIndexesAndImportExportMatchGooglesThroughTheBrowser(t *testing
 		t.Error("after Create vector index, ListIndexes has no 3-dimension vector index on docs.embedding")
 	}
 	t.Setenv("FIRESTORE_EMULATOR_HOST", addr)
-	fs, err := firestore.NewClient(ctx, project)
+	fs, err := firestore.NewClient(ctx, project, instanceEmulator(t, "FIRESTORE_EMULATOR_HOST"))
 	if err != nil {
 		t.Fatal(err)
 	}

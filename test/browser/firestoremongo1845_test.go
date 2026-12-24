@@ -25,7 +25,7 @@ func enterpriseDatabase(t *testing.T, project, dbID string) *admin.FirestoreAdmi
 		t.Skipf("%s is not set: every change is read back through the Admin API itself", envFirestore)
 	}
 	ctx := context.Background()
-	ac, err := admin.NewFirestoreAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	ac, err := admin.NewFirestoreAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

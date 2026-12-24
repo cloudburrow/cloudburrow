@@ -46,7 +46,7 @@ func TestSpannerProtoColumnsThroughTheDataTab(t *testing.T) {
 	q := "?project=" + project
 	inst := fmt.Sprintf("browser-proto-%d", time.Now().UnixNano()%1e8)
 	ctx := context.Background()
-	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 
 	ia, err := instance.NewInstanceAdminClient(ctx, opts...)

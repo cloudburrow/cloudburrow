@@ -28,6 +28,8 @@ import (
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // benchUpstream is an emulator that answers every call at once:
@@ -130,7 +132,7 @@ func startBenchFront(b *testing.B, mode, upstream string) *grpc.ClientConn {
 		b.Fatalf("mode %q", mode)
 	}
 	b.Cleanup(cancel)
-	conn, err := grpc.NewClient(l.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(l.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()), apiauthtest.DialOption())
 	if err != nil {
 		b.Fatal(err)
 	}

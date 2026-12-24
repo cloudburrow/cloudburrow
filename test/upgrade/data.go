@@ -98,7 +98,7 @@ func (in instance) check(ctx context.Context, results *[]result, service string,
 }
 
 func (in instance) storage(ctx context.Context, t *testing.T) *storage.Client {
-	c, err := storage.NewClient(ctx, append(httpOpts(t, in.env.need(t, "STORAGE_EMULATOR_HOST")+"/storage/v1/"), storage.WithDisabledClientMetrics())...)
+	c, err := storage.NewClient(ctx, append(in.env.httpOpts(t, in.env.need(t, "STORAGE_EMULATOR_HOST")+"/storage/v1/"), storage.WithDisabledClientMetrics())...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 		return nil
 	})
 	in.check(ctx, &rs, "pubsub", func(ctx context.Context) error {
-		c, err := pubsub.NewClient(ctx, p, grpcOpts(t, in.env.need(t, "PUBSUB_EMULATOR_HOST"))...)
+		c, err := pubsub.NewClient(ctx, p, in.env.grpcOpts(t, in.env.need(t, "PUBSUB_EMULATOR_HOST"))...)
 		if err != nil {
 			return err
 		}
@@ -153,7 +153,7 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 		return nil
 	})
 	in.check(ctx, &rs, "tasks", func(ctx context.Context) error {
-		c, err := tasks.NewClient(ctx, grpcOpts(t, in.env.need(t, "CLOUDBURROW_TASKS_ENDPOINT"))...)
+		c, err := tasks.NewClient(ctx, in.env.grpcOpts(t, in.env.need(t, "CLOUDBURROW_TASKS_ENDPOINT"))...)
 		if err != nil {
 			return err
 		}
@@ -200,7 +200,7 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 		return err
 	})
 	in.check(ctx, &rs, "kms", func(ctx context.Context) error {
-		c, err := kms.NewKeyManagementClient(ctx, grpcOpts(t, in.env.need(t, "CLOUDBURROW_KMS_ENDPOINT"))...)
+		c, err := kms.NewKeyManagementClient(ctx, in.env.grpcOpts(t, in.env.need(t, "CLOUDBURROW_KMS_ENDPOINT"))...)
 		if err != nil {
 			return err
 		}
@@ -231,7 +231,7 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 		return w.Close()
 	})
 	in.check(ctx, &rs, "scheduler", func(ctx context.Context) error {
-		c, err := scheduler.NewCloudSchedulerClient(ctx, grpcOpts(t, in.env.need(t, "CLOUDBURROW_SCHEDULER_ENDPOINT"))...)
+		c, err := scheduler.NewCloudSchedulerClient(ctx, in.env.grpcOpts(t, in.env.need(t, "CLOUDBURROW_SCHEDULER_ENDPOINT"))...)
 		if err != nil {
 			return err
 		}
@@ -247,7 +247,7 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 		return err
 	})
 	in.check(ctx, &rs, "projects", func(ctx context.Context) error {
-		c, err := rm.NewProjectsRESTClient(ctx, httpOpts(t, "http://"+in.env.need(t, "CLOUDBURROW_RESOURCEMANAGER_ENDPOINT"))...)
+		c, err := rm.NewProjectsRESTClient(ctx, in.env.httpOpts(t, "http://"+in.env.need(t, "CLOUDBURROW_RESOURCEMANAGER_ENDPOINT"))...)
 		if err != nil {
 			return err
 		}
@@ -260,7 +260,7 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 		return err
 	})
 	in.check(ctx, &rs, "logging", func(ctx context.Context) error {
-		c, err := logging.NewClient(ctx, "projects/"+p, grpcOpts(t, in.env.need(t, "CLOUDBURROW_LOGGING_ENDPOINT"))...)
+		c, err := logging.NewClient(ctx, "projects/"+p, in.env.grpcOpts(t, in.env.need(t, "CLOUDBURROW_LOGGING_ENDPOINT"))...)
 		if err != nil {
 			return err
 		}
@@ -274,7 +274,7 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 		return nil
 	})
 	in.check(ctx, &rs, "bigquery", func(ctx context.Context) error {
-		c, err := bigquery.NewClient(ctx, p, httpOpts(t, in.env.need(t, "CLOUDBURROW_BIGQUERY_ENDPOINT"))...)
+		c, err := bigquery.NewClient(ctx, p, in.env.httpOpts(t, in.env.need(t, "CLOUDBURROW_BIGQUERY_ENDPOINT"))...)
 		if err != nil {
 			return err
 		}
@@ -291,7 +291,7 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 	in.check(ctx, &rs, "firestore", func(ctx context.Context) error {
 		in.env.need(t, "FIRESTORE_EMULATOR_HOST")
 		t.Setenv("FIRESTORE_EMULATOR_HOST", in.env["FIRESTORE_EMULATOR_HOST"])
-		c, err := firestore.NewClient(ctx, p)
+		c, err := firestore.NewClient(ctx, p, in.env.grpcConn(t, in.env["FIRESTORE_EMULATOR_HOST"]))
 		if err != nil {
 			return err
 		}
@@ -302,7 +302,7 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 	in.check(ctx, &rs, "datastore", func(ctx context.Context) error {
 		in.env.need(t, "DATASTORE_EMULATOR_HOST")
 		t.Setenv("DATASTORE_EMULATOR_HOST", in.env["DATASTORE_EMULATOR_HOST"])
-		c, err := datastore.NewClient(ctx, p)
+		c, err := datastore.NewClient(ctx, p, in.env.grpcCreds())
 		if err != nil {
 			return err
 		}
@@ -314,7 +314,7 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 	in.check(ctx, &rs, "bigtable", func(ctx context.Context) error {
 		in.env.need(t, "BIGTABLE_EMULATOR_HOST")
 		t.Setenv("BIGTABLE_EMULATOR_HOST", in.env["BIGTABLE_EMULATOR_HOST"])
-		ac, err := bigtable.NewAdminClient(ctx, p, "upgrade")
+		ac, err := bigtable.NewAdminClient(ctx, p, "upgrade", in.env.grpcConn(t, in.env["BIGTABLE_EMULATOR_HOST"]))
 		if err != nil {
 			return err
 		}
@@ -325,7 +325,7 @@ func seed(ctx context.Context, t *testing.T, in instance) map[string]error {
 		if err := ac.CreateColumnFamily(ctx, bigtableTable, "f"); err != nil {
 			return err
 		}
-		c, err := localclient.Bigtable(ctx, p, "upgrade")
+		c, err := localclient.Bigtable(ctx, p, "upgrade", in.env.grpcConn(t, in.env["BIGTABLE_EMULATOR_HOST"]))
 		if err != nil {
 			return err
 		}
@@ -399,7 +399,7 @@ func runQuery(ctx context.Context, c *bigquery.Client, q string) error {
 func seedSpanner(ctx context.Context, t *testing.T, in instance) error {
 	host := in.env.need(t, "SPANNER_EMULATOR_HOST")
 	p := in.project
-	ic, err := spannerinst.NewInstanceAdminClient(ctx, grpcOpts(t, host)...)
+	ic, err := spannerinst.NewInstanceAdminClient(ctx, in.env.grpcOpts(t, host)...)
 	if err != nil {
 		return err
 	}
@@ -412,7 +412,7 @@ func seedSpanner(ctx context.Context, t *testing.T, in instance) error {
 	if _, err := op.Wait(ctx); err != nil {
 		return err
 	}
-	dc, err := spannerdb.NewDatabaseAdminClient(ctx, grpcOpts(t, host)...)
+	dc, err := spannerdb.NewDatabaseAdminClient(ctx, in.env.grpcOpts(t, host)...)
 	if err != nil {
 		return err
 	}
@@ -425,7 +425,7 @@ func seedSpanner(ctx context.Context, t *testing.T, in instance) error {
 	if _, err := dop.Wait(ctx); err != nil {
 		return err
 	}
-	c, err := localclient.Spanner(ctx, spannerDBName(p), grpcOpts(t, host)...)
+	c, err := localclient.Spanner(ctx, spannerDBName(p), in.env.grpcOpts(t, host)...)
 	if err != nil {
 		return err
 	}
@@ -458,7 +458,7 @@ func verify(ctx context.Context, t *testing.T, in instance, want map[string]bool
 	run("storage", storageCheck(true))
 	run("storage-bytes", storageCheck(false))
 	run("pubsub", func(ctx context.Context) error {
-		c, err := pubsub.NewClient(ctx, p, grpcOpts(t, in.env.need(t, "PUBSUB_EMULATOR_HOST"))...)
+		c, err := pubsub.NewClient(ctx, p, in.env.grpcOpts(t, in.env.need(t, "PUBSUB_EMULATOR_HOST"))...)
 		if err != nil {
 			return err
 		}
@@ -473,7 +473,7 @@ func verify(ctx context.Context, t *testing.T, in instance, want map[string]bool
 		return nil
 	})
 	run("tasks", func(ctx context.Context) error {
-		c, err := tasks.NewClient(ctx, grpcOpts(t, in.env.need(t, "CLOUDBURROW_TASKS_ENDPOINT"))...)
+		c, err := tasks.NewClient(ctx, in.env.grpcOpts(t, in.env.need(t, "CLOUDBURROW_TASKS_ENDPOINT"))...)
 		if err != nil {
 			return err
 		}
@@ -548,7 +548,7 @@ func verify(ctx context.Context, t *testing.T, in instance, want map[string]bool
 		return err
 	})
 	run("kms", func(ctx context.Context) error {
-		c, err := kms.NewKeyManagementClient(ctx, grpcOpts(t, in.env.need(t, "CLOUDBURROW_KMS_ENDPOINT"))...)
+		c, err := kms.NewKeyManagementClient(ctx, in.env.grpcOpts(t, in.env.need(t, "CLOUDBURROW_KMS_ENDPOINT"))...)
 		if err != nil {
 			return err
 		}
@@ -575,7 +575,7 @@ func verify(ctx context.Context, t *testing.T, in instance, want map[string]bool
 		return nil
 	})
 	run("scheduler", func(ctx context.Context) error {
-		c, err := scheduler.NewCloudSchedulerClient(ctx, grpcOpts(t, in.env.need(t, "CLOUDBURROW_SCHEDULER_ENDPOINT"))...)
+		c, err := scheduler.NewCloudSchedulerClient(ctx, in.env.grpcOpts(t, in.env.need(t, "CLOUDBURROW_SCHEDULER_ENDPOINT"))...)
 		if err != nil {
 			return err
 		}
@@ -590,7 +590,7 @@ func verify(ctx context.Context, t *testing.T, in instance, want map[string]bool
 		return nil
 	})
 	run("projects", func(ctx context.Context) error {
-		c, err := rm.NewProjectsRESTClient(ctx, httpOpts(t, "http://"+in.env.need(t, "CLOUDBURROW_RESOURCEMANAGER_ENDPOINT"))...)
+		c, err := rm.NewProjectsRESTClient(ctx, in.env.httpOpts(t, "http://"+in.env.need(t, "CLOUDBURROW_RESOURCEMANAGER_ENDPOINT"))...)
 		if err != nil {
 			return err
 		}
@@ -610,7 +610,7 @@ func verify(ctx context.Context, t *testing.T, in instance, want map[string]bool
 		return nil
 	})
 	run("logging", func(ctx context.Context) error {
-		c, err := logadmin.NewClient(ctx, "projects/"+p, grpcOpts(t, in.env.need(t, "CLOUDBURROW_LOGGING_ENDPOINT"))...)
+		c, err := logadmin.NewClient(ctx, "projects/"+p, in.env.grpcOpts(t, in.env.need(t, "CLOUDBURROW_LOGGING_ENDPOINT"))...)
 		if err != nil {
 			return err
 		}
@@ -633,7 +633,7 @@ func verify(ctx context.Context, t *testing.T, in instance, want map[string]bool
 		return nil
 	})
 	run("bigquery", func(ctx context.Context) error {
-		c, err := bigquery.NewClient(ctx, p, httpOpts(t, in.env.need(t, "CLOUDBURROW_BIGQUERY_ENDPOINT"))...)
+		c, err := bigquery.NewClient(ctx, p, in.env.httpOpts(t, in.env.need(t, "CLOUDBURROW_BIGQUERY_ENDPOINT"))...)
 		if err != nil {
 			return err
 		}
@@ -661,7 +661,7 @@ func verify(ctx context.Context, t *testing.T, in instance, want map[string]bool
 	})
 	run("firestore", func(ctx context.Context) error {
 		t.Setenv("FIRESTORE_EMULATOR_HOST", in.env.need(t, "FIRESTORE_EMULATOR_HOST"))
-		c, err := firestore.NewClient(ctx, p)
+		c, err := firestore.NewClient(ctx, p, in.env.grpcConn(t, in.env["FIRESTORE_EMULATOR_HOST"]))
 		if err != nil {
 			return err
 		}
@@ -677,7 +677,7 @@ func verify(ctx context.Context, t *testing.T, in instance, want map[string]bool
 	})
 	run("datastore", func(ctx context.Context) error {
 		t.Setenv("DATASTORE_EMULATOR_HOST", in.env.need(t, "DATASTORE_EMULATOR_HOST"))
-		c, err := datastore.NewClient(ctx, p)
+		c, err := datastore.NewClient(ctx, p, in.env.grpcCreds())
 		if err != nil {
 			return err
 		}
@@ -692,7 +692,7 @@ func verify(ctx context.Context, t *testing.T, in instance, want map[string]bool
 		return nil
 	})
 	run("spanner", func(ctx context.Context) error {
-		c, err := localclient.Spanner(ctx, spannerDBName(p), grpcOpts(t, in.env.need(t, "SPANNER_EMULATOR_HOST"))...)
+		c, err := localclient.Spanner(ctx, spannerDBName(p), in.env.grpcOpts(t, in.env.need(t, "SPANNER_EMULATOR_HOST"))...)
 		if err != nil {
 			return err
 		}
@@ -709,7 +709,7 @@ func verify(ctx context.Context, t *testing.T, in instance, want map[string]bool
 	})
 	run("bigtable", func(ctx context.Context) error {
 		t.Setenv("BIGTABLE_EMULATOR_HOST", in.env.need(t, "BIGTABLE_EMULATOR_HOST"))
-		c, err := localclient.Bigtable(ctx, p, "upgrade")
+		c, err := localclient.Bigtable(ctx, p, "upgrade", in.env.grpcConn(t, in.env["BIGTABLE_EMULATOR_HOST"]))
 		if err != nil {
 			return err
 		}

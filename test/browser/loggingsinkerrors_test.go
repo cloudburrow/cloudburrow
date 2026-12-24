@@ -54,7 +54,7 @@ func TestLoggingAdminSinkExportErrorsThroughTheBrowser(t *testing.T) {
 	if project == "" {
 		project = servedProject(t)
 	}
-	lopts := []option.ClientOption{option.WithEndpoint(logAddr), option.WithoutAuthentication(),
+	lopts := []option.ClientOption{option.WithEndpoint(logAddr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	lc, err := vlogging.NewClient(ctx, lopts...)
 	if err != nil {
@@ -66,7 +66,7 @@ func TestLoggingAdminSinkExportErrorsThroughTheBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cc.Close() })
-	bq, err := bigquery.NewClient(ctx, project, option.WithEndpoint(bqAddr), option.WithoutAuthentication())
+	bq, err := bigquery.NewClient(ctx, project, option.WithEndpoint(bqAddr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

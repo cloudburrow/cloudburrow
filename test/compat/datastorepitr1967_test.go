@@ -157,7 +157,7 @@ func TestDatastorePointInTimeReads(t *testing.T) {
 	}
 
 	// GQL, through the API itself.
-	conn, err := grpc.NewClient(ep, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(ep, grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

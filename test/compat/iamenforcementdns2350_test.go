@@ -26,7 +26,7 @@ func TestIAMEnforcementDNS2350(t *testing.T) {
 	ctx := h.Context()
 	project := iamProject(t, h, "iedns-")
 	p := newIAMPrincipal(t, h, project, "iedns")
-	owner, err := dnsv1.NewService(ctx, option.WithEndpoint("http://"+stripScheme(endpoint)+"/"), option.WithoutAuthentication())
+	owner, err := dnsv1.NewService(ctx, option.WithEndpoint("http://"+stripScheme(endpoint)+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

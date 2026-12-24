@@ -285,7 +285,7 @@ func bigQueryNow(tunnel func() *netfwd.Forwarder) (time.Time, error) {
 		return time.Time{}, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return time.Time{}, err
 	}

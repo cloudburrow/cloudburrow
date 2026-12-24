@@ -62,7 +62,7 @@ func newStorageJobs(cfg config.Config, storage, pubsubTunnel, bq func() *netfwd.
 			return ""
 		}
 	}
-	gcs := &storagejobs.GCS{Base: src.base, Client: &http.Client{Timeout: 30 * time.Minute}}
+	gcs := &storagejobs.GCS{Base: src.base, Client: ownerHTTPWith(&http.Client{Timeout: 30 * time.Minute})}
 	var pub storagejobs.Publisher
 	if serviceEnabled(cfg, config.ServicePubSub) && pubsubTunnel != nil {
 		pub = transferPublisher{tunnel: pubsubTunnel}

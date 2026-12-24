@@ -123,7 +123,7 @@ func TestLoggingLinksToBigQuery(t *testing.T) {
 	// The bucket's project must be the one the instance's BigQuery serves
 	// (#1423).
 	_, bqProject := bigqueryClient(t, h)
-	c, err := vlogging.NewConfigClient(ctx, option.WithEndpoint(logging), option.WithoutAuthentication(),
+	c, err := vlogging.NewConfigClient(ctx, option.WithEndpoint(logging), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

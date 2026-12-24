@@ -33,7 +33,7 @@ func TestFirestoreDataPanelBrowsesEveryDatabaseThroughTheBrowser(t *testing.T) {
 		t.Skipf("%s is not set: every change is read back through the APIs themselves", envFirestore)
 	}
 	ctx := context.Background()
-	ac, err := admin.NewFirestoreAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	ac, err := admin.NewFirestoreAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -50,12 +50,12 @@ func TestFirestoreDataPanelBrowsesEveryDatabaseThroughTheBrowser(t *testing.T) {
 		t.Fatalf("CreateDatabase: %v", err)
 	}
 	t.Setenv("FIRESTORE_EMULATOR_HOST", addr)
-	fs, err := firestore.NewClientWithDatabase(ctx, project, dbID)
+	fs, err := firestore.NewClientWithDatabase(ctx, project, dbID, instanceEmulator(t, "FIRESTORE_EMULATOR_HOST"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = fs.Close() })
-	def, err := firestore.NewClient(ctx, project)
+	def, err := firestore.NewClient(ctx, project, instanceEmulator(t, "FIRESTORE_EMULATOR_HOST"))
 	if err != nil {
 		t.Fatal(err)
 	}

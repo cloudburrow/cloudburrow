@@ -31,9 +31,9 @@ func inventoryClients(t *testing.T, h *Harness) (map[string]*inventory.KeyTracki
 	if addr == "" {
 		t.Fatal("no Cloud KMS endpoint")
 	}
-	grpcOpts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+	grpcOpts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
-	restOpts := []option.ClientOption{option.WithEndpoint("http://" + addr), option.WithoutAuthentication()}
+	restOpts := []option.ClientOption{option.WithEndpoint("http://" + addr), instanceREST()}
 	tg, err := inventory.NewKeyTrackingClient(ctx, grpcOpts...)
 	if err != nil {
 		t.Fatal(err)

@@ -50,7 +50,7 @@ func TestGKEPodResolvesServiceNetworkingDNSZone2508(t *testing.T) {
 	// The cluster's network: the default network, connected through a
 	// range of its own.
 	rng := "ct-pdg-r-" + sfx
-	gaddrs, err := computeapi.NewGlobalAddressesRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	gaddrs, err := computeapi.NewGlobalAddressesRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

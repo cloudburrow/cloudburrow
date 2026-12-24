@@ -42,7 +42,7 @@ func appEngineAddr(t *testing.T, env string) string {
 }
 
 func appEngineClientOpts(addr string) []option.ClientOption {
-	return []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+	return []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 }
 

@@ -63,7 +63,7 @@ func pushTrainer(t *testing.T, ctx context.Context, h *Harness) string {
 
 // vertexOpts dials the Vertex AI shard at endpoint.
 func vertexOpts(endpoint string) []option.ClientOption {
-	return []option.ClientOption{option.WithEndpoint(endpoint), option.WithoutAuthentication(),
+	return []option.ClientOption{option.WithEndpoint(endpoint), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 }
 

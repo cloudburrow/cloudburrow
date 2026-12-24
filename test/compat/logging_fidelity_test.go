@@ -31,7 +31,7 @@ import (
 func TestLoggingPartialSuccessAndScopedPaging(t *testing.T) {
 	h := New(t)
 	ctx := h.Context()
-	c, err := vlogging.NewClient(ctx, option.WithEndpoint(h.Endpoint(EnvLogging)), option.WithoutAuthentication(),
+	c, err := vlogging.NewClient(ctx, option.WithEndpoint(h.Endpoint(EnvLogging)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

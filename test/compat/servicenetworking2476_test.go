@@ -35,7 +35,7 @@ func snClient(t *testing.T, addr string) *sn.APIService {
 	if addr == "" {
 		t.Fatal("no Compute Engine endpoint for Service Networking")
 	}
-	c, err := sn.NewService(context.Background(), option.WithEndpoint("http://"+addr+"/"), option.WithoutAuthentication())
+	c, err := sn.NewService(context.Background(), option.WithEndpoint("http://"+addr+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestServiceNetworkingConnections2476(t *testing.T) {
 	}
 	h.requireLocal(addr)
 	project := h.Project()
-	opts := []option.ClientOption{option.WithEndpoint("http://" + addr), option.WithoutAuthentication()}
+	opts := []option.ClientOption{option.WithEndpoint("http://" + addr), instanceREST()}
 	ctx := context.Background()
 	nets, err := computeapi.NewNetworksRESTClient(ctx, opts...)
 	if err != nil {
@@ -326,7 +326,7 @@ func TestRangeWithoutConnectionIsNotPeered2476(t *testing.T) {
 	svc := sqlAdminService(t, h)
 	project := h.Project()
 	ctx := context.Background()
-	opts := []option.ClientOption{option.WithEndpoint("http://" + addr), option.WithoutAuthentication()}
+	opts := []option.ClientOption{option.WithEndpoint("http://" + addr), instanceREST()}
 	nets, err := computeapi.NewNetworksRESTClient(ctx, opts...)
 	if err != nil {
 		t.Fatal(err)

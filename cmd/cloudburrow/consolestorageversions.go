@@ -275,7 +275,7 @@ func (p storageProvider) patchObject(ctx context.Context, bucket, name string, q
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return err
 	}
@@ -440,7 +440,7 @@ func (p storageProvider) runLifecycle(ctx context.Context) (*console.Listing, er
 	if err != nil {
 		return nil, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return nil, err
 	}

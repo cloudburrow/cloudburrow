@@ -300,7 +300,9 @@ func fetchSparkConnector(ctx context.Context, dir string, rt sparkRuntime, out i
 // entry's labels.component DRIVER or EXECUTOR
 // (https://docs.cloud.google.com/bigquery/docs/spark-procedures).
 func sparkLogger(logging func() string) func(sparkproc.LogEntry) {
-	client := egress.Client(&http.Client{Timeout: 10 * time.Second})
+	// The instance's own Cloud Logging, the one URL this client is given,
+	// with the owner's token (#3413).
+	client := ownerHTTPWith(egress.Client(&http.Client{Timeout: 10 * time.Second}))
 	return func(e sparkproc.LogEntry) {
 		base := logging()
 		if base == "" {

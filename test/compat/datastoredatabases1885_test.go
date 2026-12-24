@@ -240,7 +240,7 @@ func TestDatastoreNamedDatabasesKeepTheirEntitiesApart(t *testing.T) {
 	}
 
 	// GQL, through the official v1 stubs.
-	conn, err := grpc.NewClient(dsAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(dsAddr, grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -40,9 +40,9 @@ func dataLineageClients(t *testing.T, h *Harness) (map[string]*lineage.Client, m
 	t.Helper()
 	addr := h.Endpoint(EnvDataLineage)
 	ctx := h.Context()
-	grpcOpts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+	grpcOpts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
-	restOpts := []option.ClientOption{option.WithEndpoint("http://" + addr), option.WithoutAuthentication()}
+	restOpts := []option.ClientOption{option.WithEndpoint("http://" + addr), instanceREST()}
 	lg, err := lineage.NewClient(ctx, grpcOpts...)
 	if err != nil {
 		t.Fatal(err)

@@ -394,7 +394,9 @@ func (l dataflowLogger) Log(project, location, jobID, jobName, severity, text st
 	if err != nil {
 		return
 	}
-	client := egress.Client(&http.Client{Timeout: 10 * time.Second})
+	// The instance's own Cloud Logging, the one URL this client is given,
+	// with the owner's token (#3413).
+	client := ownerHTTPWith(egress.Client(&http.Client{Timeout: 10 * time.Second}))
 	resp, err := client.Post("http://"+base+"/v2/entries:write", "application/json", bytes.NewReader(b))
 	if err != nil {
 		slog.Warn("dataflow: a log entry to Cloud Logging failed", "err", err)

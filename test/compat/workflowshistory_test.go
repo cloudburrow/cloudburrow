@@ -137,7 +137,7 @@ func TestWorkflowsCloudSchedulerTrigger(t *testing.T) {
 	schedAddr := runShardEndpoint(h, "CLOUDBURROW_TEST_RUN_SCHEDULER", EnvScheduler)
 	ctx := h.Context()
 	wf := w.deploy(t, h, "scheduled", "main:\n  params: [args]\n  steps:\n    - r:\n        return: ${args.n * 2}\n")
-	sc, err := scheduler.NewCloudSchedulerClient(ctx, option.WithEndpoint(schedAddr), option.WithoutAuthentication(),
+	sc, err := scheduler.NewCloudSchedulerClient(ctx, option.WithEndpoint(schedAddr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

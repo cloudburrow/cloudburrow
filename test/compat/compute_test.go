@@ -33,7 +33,7 @@ func computeOpts(t *testing.T, h *Harness) []option.ClientOption {
 	if addr == "" {
 		t.Fatal("no Compute Engine endpoint")
 	}
-	return []option.ClientOption{option.WithEndpoint("http://" + addr), option.WithoutAuthentication()}
+	return []option.ClientOption{option.WithEndpoint("http://" + addr), instanceREST()}
 }
 
 func computeCode(err error) int {

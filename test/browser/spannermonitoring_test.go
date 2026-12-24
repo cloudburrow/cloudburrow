@@ -36,7 +36,7 @@ func TestSpannerOnMonitoringChartsItsCalls(t *testing.T) {
 	p := open(t)
 	project := uniqueProject(t)
 	ctx := context.Background()
-	c, err := instance.NewInstanceAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := instance.NewInstanceAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

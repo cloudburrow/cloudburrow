@@ -226,7 +226,7 @@ func TestSpannerCMEK(t *testing.T) {
 	var rc *sp.Client
 	if os.Getenv(EnvSpannerREST) != "" {
 		rest := h.Endpoint(EnvSpannerREST)
-		rc, err = sp.NewRESTClient(ctx, option.WithEndpoint(rest), option.WithoutAuthentication())
+		rc, err = sp.NewRESTClient(ctx, option.WithEndpoint(rest), instanceREST())
 		if err != nil {
 			t.Fatalf("spanner.NewRESTClient: %v", err)
 		}

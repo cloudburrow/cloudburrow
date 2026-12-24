@@ -34,7 +34,7 @@ func TestBigQueryAnalyticsHubThroughThePage(t *testing.T) {
 	needService(t, "bigquery")
 	ctx := context.Background()
 	c, err := analyticshub.NewClient(ctx, option.WithEndpoint(endpoint(t, envAnalyticsHub)),
-		option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithoutAuthentication(), instanceGRPC(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestBigQueryAnalyticsHubEditThroughThePage(t *testing.T) {
 	needService(t, "bigquery")
 	ctx := context.Background()
 	c, err := analyticshub.NewClient(ctx, option.WithEndpoint(endpoint(t, envAnalyticsHub)),
-		option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithoutAuthentication(), instanceGRPC(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}

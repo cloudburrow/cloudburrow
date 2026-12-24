@@ -29,13 +29,13 @@ import (
 // Managed Service for Apache Kafka's schema registry (#2358 round 6).
 
 // mkRegistryClients are the official schema registry client over gRPC
-// and over REST, with token ("" none).
+// and over REST, with token ("" the instance's own).
 func mkRegistryClients(t *testing.T, addr, token string) map[string]*schemaregistry.ManagedSchemaRegistryClient {
 	t.Helper()
 	ctx := context.Background()
 	var auth []option.ClientOption
 	if token == "" {
-		auth = []option.ClientOption{option.WithoutAuthentication()}
+		auth = []option.ClientOption{instanceREST()}
 	} else {
 		auth = []option.ClientOption{option.WithTokenSource(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token, TokenType: "Bearer"}))}
 	}

@@ -201,7 +201,7 @@ func TestStorageAnywhereCachesJSON(t *testing.T) {
 func storageControlGRPC(t *testing.T, h *Harness) *control.StorageControlClient {
 	t.Helper()
 	c, err := control.NewStorageControlClient(h.Context(), option.WithEndpoint(stripScheme(h.Endpoint(EnvStorage))),
-		option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithoutAuthentication(), instanceGRPC(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("NewStorageControlClient: %v", err)
 	}

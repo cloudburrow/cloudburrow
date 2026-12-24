@@ -150,7 +150,7 @@ func (p cloudSQLInstancesProvider) maintenanceAct(ctx context.Context, svc *sqla
 			return true, err
 		}
 		req.Header.Set("Content-Type", "application/json")
-		res, err := http.DefaultClient.Do(req)
+		res, err := ownerHTTP().Do(req)
 		if err != nil {
 			return true, err
 		}

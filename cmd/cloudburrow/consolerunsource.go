@@ -250,7 +250,7 @@ func (p runProvider) uploadSource(ctx context.Context, project, bucket, object s
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return fmt.Errorf("create bucket %s: %w", bucket, err)
 	}
@@ -264,7 +264,7 @@ func (p runProvider) uploadSource(ctx context.Context, project, bucket, object s
 		return err
 	}
 	req.Header.Set("Content-Type", "application/gzip")
-	resp, err = http.DefaultClient.Do(req)
+	resp, err = ownerHTTP().Do(req)
 	if err != nil {
 		return fmt.Errorf("upload the source: %w", err)
 	}

@@ -44,7 +44,7 @@ const (
 func sinkClients(t *testing.T, h *Harness) (*vlogging.Client, *vlogging.ConfigClient, *pubsub.Client, *storage.Client) {
 	t.Helper()
 	logEndpoint := runShardEndpoint(h, envSinkLogging, EnvLogging)
-	opts := []option.ClientOption{option.WithEndpoint(logEndpoint), option.WithoutAuthentication(),
+	opts := []option.ClientOption{option.WithEndpoint(logEndpoint), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	lc, err := vlogging.NewClient(h.Context(), opts...)
 	if err != nil {
@@ -64,7 +64,7 @@ func sinkClients(t *testing.T, h *Harness) (*vlogging.Client, *vlogging.ConfigCl
 	t.Cleanup(func() { _ = ps.Close() })
 	se := runShardEndpoint(h, envSinkStorage, EnvStorage)
 	t.Setenv("STORAGE_EMULATOR_HOST", se)
-	sc, err := storage.NewClient(h.Context(), storage.WithDisabledClientMetrics(), option.WithoutAuthentication(), option.WithEndpoint(se+"/storage/v1/"))
+	sc, err := storage.NewClient(h.Context(), storage.WithDisabledClientMetrics(), instanceREST(), option.WithEndpoint(se+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)
 	}
