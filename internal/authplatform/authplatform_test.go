@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -54,18 +53,9 @@ func TestAuthorizationCodeFlow(t *testing.T) {
 		t.Fatalf("an unlisted redirect = %v", err)
 	}
 	e := &Endpoints{Store: s, User: "user@example.com"}
-	w := httptest.NewRecorder()
-	e.ServeHTTP(w, httptest.NewRequest(http.MethodGet, AuthorizePath+"?"+q.Encode(), nil))
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "Demo wants to access your account") {
-		t.Fatalf("consent page = %d %s", w.Code, w.Body.String())
-	}
-	body := w.Body.String()
-	i := strings.Index(body, `name="nonce" value="`) + len(`name="nonce" value="`)
-	nonce := body[i : i+strings.Index(body[i:], `"`)]
-	w = httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodPost, AuthorizePath, strings.NewReader(url.Values{"nonce": {nonce}, "decision": {"allow"}}.Encode()))
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	e.ServeHTTP(w, r)
+	sid := signIn(t, e)
+	nonce := consentNonce(t, e, q, sid)
+	w := submit(e, nonce, "allow", sid, browserHeaders)
 	loc, _ := url.Parse(w.Header().Get("Location"))
 	code := loc.Query().Get("code")
 	if w.Code != http.StatusFound || code == "" || loc.Query().Get("state") != "xyz" {

@@ -244,6 +244,49 @@ where the source credential is the fixture and every call stays on loopback.
 | **Validation** | None, anywhere. CloudBurrow never checks a token, an assertion, a signature or an expiry. The token endpoint checks only that an assertion was *sent*, so a client silently sending none finds out. |
 | **Authorization** | None by default: no scopes enforcement, and every caller can do everything. With `up --iam-enforcement=on` (#1879) the mapped methods check the account a minted token names against the stored allow policies ([compatibility.md](compatibility.md#iam-enforcement)); the ADC fixture's account and a request with no token are the project owner. |
 
+## OAuth consent needs a signed-in browser (#3399)
+
+The metadata server serves Google Auth Platform's authorization endpoint
+(`/o/oauth2/v2/auth` and `/o/oauth2/auth`) for the OAuth clients made on the
+console's Google Auth Platform pages, and for IAP's and Developer Connect's
+sign-ins. On Google, that endpoint shows its consent screen only to the user
+signed in to `accounts.google.com` in their browser, and only that browser's
+Allow issues an authorization code. Here it works the same way:
+
+- A browser is signed in to the instance by a **one-time sign-in link**. Run
+  `cloudburrow signin` (`--name` for another instance; `--no-browser` prints
+  the link instead of opening it). The command mints the link through the
+  admin API with the instance's admin token, which only you can read in the
+  state directory. The link works once, within 5 minutes, and sets an
+  HttpOnly session cookie (`CLOUDBURROW_SID_<instance>`, path `/o/oauth2/`,
+  `SameSite=Lax`) that lasts 12 hours or until `up` ends.
+- A browser that is not signed in gets a **Sign in** page with that command
+  and nothing to submit. Once you run the command, the page continues to the
+  consent screen by itself.
+- The consent screen's **Allow** (and Cancel) is accepted only from the
+  session that was shown the screen, as the page's own form submission:
+  `Origin` must name the page, and `Sec-Fetch-Site`, `Sec-Fetch-Mode` and
+  `Sec-Fetch-Dest`, when the browser sends them, must be `same-origin`,
+  `navigate` and `document`. The per-request token on the form is bound to
+  the session and used once. Anything else is refused with 403
+  `access_denied` and issues no code.
+
+So a process that only reaches the port (any local process, another account
+on the machine, a pod through `cloudburrow-host`) or a web page gets the sign-in
+page and no code. What this does not stop: a process running as you that reads
+the admin token in the state directory can sign in, as it can already read the
+ADC key file and `~/.config/gcloud`; that boundary is the same as for every
+other credential in the state directory (ADR-0004).
+
+The installed-app (loopback) flow of Google's auth libraries
+(`google-auth-oauthlib`'s `InstalledAppFlow.run_local_server`,
+`golang.org/x/oauth2` with a loopback redirect) works unchanged once your
+browser is signed in: the library opens the authorization URL, you click
+Allow, and the library receives the code on its loopback port. Automated
+tests sign in through the admin API (`POST /admin/oauth/signin` with the
+admin token answers `url`, `path` and `expiresIn`) and submit Allow as the
+browser does; the browser tests click it.
+
 ## Host Docker credentials are never used
 
 CloudBurrow never uses your Docker registry credentials (#3377). Every

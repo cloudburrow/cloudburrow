@@ -64,6 +64,8 @@ Commands:
               (onprem list|get|apply -f <file>|delete)
   events      Print a running up's recent admin events, newest first
               (--service, --kind, --since, --limit, --format json)
+  signin      Sign your browser in to a running up's OAuth consent screen
+              (--no-browser prints the one-time link)
   delete      Destroy the cluster CloudBurrow created
   gc          List, and with --yes remove, Docker images and volumes past
               CloudBurrow builds left behind (stop and delete remove an
@@ -164,6 +166,12 @@ func run(args []string, stdout, stderr io.Writer) error {
 			return printCommandHelp(stdout, "events")
 		}
 		return runEvents(args[1:], stdout, stderr)
+
+	case "signin":
+		if hasHelpFlag(args[1:]) {
+			return printCommandHelp(stdout, "signin")
+		}
+		return runSignIn(args[1:], stdout, stderr)
 
 	case "delete":
 		if hasHelpFlag(args[1:]) {
@@ -533,6 +541,18 @@ Flags of events:
     	at most n events (default 100)
   -format text|json
     	one JSON object per line with json
+
+`)
+	case "signin":
+		fmt.Fprint(w, `Sign your browser in to the running up's OAuth consent screen (Google Auth
+Platform's authorization endpoint). An app's sign-in shows its consent screen,
+and issues a code on Allow, only in a signed-in browser; the session lasts 12
+hours or until up ends. The link is minted with the instance's admin token and
+works once, within 5 minutes.
+
+Flags of signin:
+  -no-browser
+    	print the link instead of opening it in the default browser
 
 `)
 	case "logs":

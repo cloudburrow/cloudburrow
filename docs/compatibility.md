@@ -3763,10 +3763,14 @@ down on 2026-03-19 (<https://docs.cloud.google.com/iap/docs/deprecations>), so i
 keep the app and its clients locally ([console-parity.md](console-parity.md)); the metadata server serves
 the authorization endpoint (`/o/oauth2/v2/auth`, and `/o/oauth2/auth`), the token endpoint's
 `authorization_code` and `refresh_token` grants for those clients (`/token`) and `/revoke`.
+As on Google, the consent screen is shown only to a browser signed in as the user, and only its
+Allow issues a code (#3399): `cloudburrow signin` signs a browser in with a one-time link
+([credentials.md](credentials.md#oauth-consent-needs-a-signed-in-browser-3399)).
 
 | Claim | Status | Notes |
 |---|---|---|
 | An OAuth client used with `golang.org/x/oauth2` | **Verified** | `TestOAuthClientSignsInTheInstanceUser`: a Web client made on the console's pages; the consent screen names the app and signs the instance's user in; Allow redirects with `code` and `state`; the exchange with PKCE (S256) answers an access token, a refresh token (`access_type=offline`) and an ID token (`openid`), whose audience is the client ID; a wrong secret is `invalid_client`; the refresh grant answers a new access token. Redirect URIs must match a Web client's exactly (a Desktop client takes any loopback port); an External app in Testing signs in only its test users (`access_denied`). Codes live 10 minutes in memory and are used once. |
+| Consent only from the signed-in user's browser (#3399) | **Verified** | `TestOAuthConsentRefusesAProcessWithoutTheUser`: a caller not signed in gets the sign-in page, with no form and no token; an Allow posted with a token scraped from a signed-in browser's page but without its session, a plain form post without `Origin`, or one from another origin is 403 `access_denied` and issues no code; the signed-in browser's own Allow issues it. Unit tests in `internal/authplatform` (`TestConsentNeedsTheSignedInUsersBrowser`: another session's Allow, cross-site, non-navigation and iframe fetch metadata refused; a sign-in link works once; sessions expire) and `cmd/cloudburrow` (`TestOAuthSignInLinkNeedsTheAdminToken`); the browser test `TestIAPBrowserSignIn2160` signs in from another tab, and the sign-in page continues to the consent screen by itself. Google's own sign-in (password, 2-step verification, account chooser) is not emulated: the instance has one user, and the sign-in link stands for it. |
 | Brand verification, the Verification Center, logo upload, app monitoring | **Unimplemented** | Google's own review and console-only features with nothing to emulate locally. |
 
 ## Firebase Rules — `firebaserules.googleapis.com` v1
