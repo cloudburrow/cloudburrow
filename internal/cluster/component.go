@@ -22,6 +22,11 @@ type Component struct {
 	// serverVersion is recorded on a successful start, for reporting.
 	serverVersion string
 
+	// secretsKeyDir, when set, is the state directory that keeps the etcd
+	// encryption key, and Start encrypts the cluster's Secrets at rest
+	// with it (#3385).
+	secretsKeyDir string
+
 	// nodes is the wait for a created cluster's nodes to be Ready, running
 	// in the background from the create; nil when Start found the cluster
 	// rather than creating it (#1588).
@@ -44,6 +49,11 @@ func (c *Component) Name() string { return "cluster" }
 
 // ServerVersion returns the Kubernetes version observed at start, if any.
 func (c *Component) ServerVersion() string { return c.serverVersion }
+
+// EncryptSecrets makes Start encrypt the cluster's Secrets at rest with the
+// key kept in stateDir (#3385), on a new cluster and on one that already
+// exists alike.
+func (c *Component) EncryptSecrets(stateDir string) { c.secretsKeyDir = stateDir }
 
 // Cluster exposes the underlying cluster for callers that need it.
 func (c *Component) Cluster() *Cluster { return c.cluster }
@@ -101,6 +111,19 @@ func (c *Component) Start(ctx context.Context) error {
 		}
 		if changed && c.out != nil {
 			fmt.Fprintf(c.out, "cluster %s: the controller manager and the scheduler now run without leader election\n", c.cluster.Name())
+		}
+	}
+
+	if c.secretsKeyDir != "" {
+		if c.out != nil {
+			fmt.Fprintf(c.out, "cluster %s: checking Secrets are encrypted at rest...\n", c.cluster.Name())
+		}
+		note, err := c.cluster.EncryptSecrets(ctx, c.secretsKeyDir, EncryptionTimeout)
+		if err != nil {
+			return fmt.Errorf("encrypt the cluster's Secrets at rest: %w", err)
+		}
+		if note != "" && c.out != nil {
+			fmt.Fprintf(c.out, "cluster %s: %s\n", c.cluster.Name(), note)
 		}
 	}
 

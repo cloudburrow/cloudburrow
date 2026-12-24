@@ -239,6 +239,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	coord := lifecycle.New(time.Duration(cfg.ShutdownTimeout))
 	control := lifecycle.NewControlServer(cfg.Endpoints.Control, coord)
 	clusterComp := cluster.NewComponent(c, kindConfig, time.Duration(cfg.ReadyTimeout), stdout)
+	// Secrets, Secret Manager's payloads among them, are encrypted at rest
+	// in etcd with a key kept owner-only in the state directory (#3385).
+	clusterComp.EncryptSecrets(cfg.InstanceDir())
 	comps := components.NewLifecycleComponent(cfg.KubeconfigPath(), cfg, stdout)
 	// A warm start replaces Knative's pods once the Service network
 	// answers, rather than waiting out their restart backoff (#1610).
@@ -420,6 +423,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	secretsSvc := newSecretsService(cfg)
 	if secretsSvc != nil {
 		secretsSvc.pubsub = func() *netfwd.Forwarder { return forwarderFor(forwarders, "pubsub") }
+		// Payloads are served only to a credential this instance issued
+		// (#3385).
+		secretsSvc.bearer = func(tok string) bool {
+			_, ok := creds.BearerAccount(tok, time.Now())
+			return ok
+		}
 	}
 	secretsSvc.register(coord)
 	kmsSvc := newKMSService(cfg)
@@ -493,6 +502,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	parameterManagerSvc := newParameterManagerService(cfg)
 	if parameterManagerSvc != nil {
 		parameterManagerSvc.secrets = secretsSvc
+		// Rendering answers secret payloads (#3385).
+		parameterManagerSvc.bearer = func(tok string) bool {
+			_, ok := creds.BearerAccount(tok, time.Now())
+			return ok
+		}
 	}
 	// The request quotas (#2063): Google's documented per-minute limits,
 	// those the configuration sets, and the admin API's overrides.

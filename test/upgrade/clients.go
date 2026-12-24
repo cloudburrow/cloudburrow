@@ -12,7 +12,9 @@ package upgrade
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"os/exec"
 	"strings"
 	"testing"
@@ -74,6 +76,48 @@ func grpcOpts(t *testing.T, addr string) []option.ClientOption {
 		option.WithoutAuthentication(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
 	}
+}
+
+// bearer is a per-call bearer credential over a plaintext local channel.
+type bearer string
+
+func (b bearer) GetRequestMetadata(context.Context, ...string) (map[string]string, error) {
+	return map[string]string{"authorization": "Bearer " + string(b)}, nil
+}
+
+func (bearer) RequireTransportSecurity() bool { return false }
+
+// metadataToken is an access token the instance's metadata server mints
+// for its own account, as a workload's client library gets one.
+func (e env) metadataToken(t *testing.T) string {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, "http://"+e.need(t, "GCE_METADATA_HOST")+
+		"/computeMetadata/v1/instance/service-accounts/default/token", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Metadata-Flavor", "Google")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("metadata token: %v", err)
+	}
+	defer resp.Body.Close()
+	var tok struct {
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&tok); err != nil || tok.AccessToken == "" {
+		t.Fatalf("metadata token: %v (status %d)", err, resp.StatusCode)
+	}
+	return tok.AccessToken
+}
+
+// secretOpts are grpcOpts with a bearer credential the instance minted:
+// Secret Manager serves a payload only to one (#3385). An older release
+// ignores it.
+func (e env) secretOpts(t *testing.T) []option.ClientOption {
+	t.Helper()
+	return append(grpcOpts(t, e.need(t, "CLOUDBURROW_SECRETMANAGER_ENDPOINT")),
+		option.WithGRPCDialOption(grpc.WithPerRPCCredentials(bearer(e.metadataToken(t)))))
 }
 
 // httpOpts are the options of a REST client of a local endpoint.

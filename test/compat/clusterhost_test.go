@@ -20,7 +20,8 @@ import (
 const hostProbeImage = "dev.local/cloudburrow-hostprobe:compat"
 
 // TestAPodReachesTheCLIHostedServices (#575): a pod in the namespace Cloud
-// Run workloads use reads a secret the host wrote and creates a task,
+// Run workloads use reads a secret the host wrote (refused without a token,
+// served with its metadata server's, #3385) and creates a task,
 // through the official clients, at the cloudburrow-host addresses `status
 // --format json` reports — never 127.0.0.1. On the CI runner that is Docker
 // Engine on Linux, so it is the gateway relay that carries it. The host then
@@ -64,6 +65,12 @@ func TestAPodReachesTheCLIHostedServices(t *testing.T) {
 			t.Fatalf("status reports %s's in-cluster address as %q; want the cloudburrow-host name", id, a)
 		}
 	}
+
+	// The metadata server, at the same host name: the pod reads the secret
+	// with the token it mints, and is refused without one (#3385).
+	smHost, _, _ := strings.Cut(inCluster["secretmanager"], ":")
+	_, mdPort, _ := strings.Cut(h.Endpoint(EnvMetadata), ":")
+	metadataAddr := smHost + ":" + mdPort
 
 	id := "host-probe"
 	secret := secretsParent(h) + "/secrets/" + id
@@ -127,7 +134,8 @@ spec:
         - {name: PROBE_ID, value: %q}
         - {name: SECRETS_ADDR, value: %q}
         - {name: TASKS_ADDR, value: %q}
-`, job, hostProbeImage, h.Project(), id, inCluster["secretmanager"], inCluster["tasks"])
+        - {name: METADATA_ADDR, value: %q}
+`, job, hostProbeImage, h.Project(), id, inCluster["secretmanager"], inCluster["tasks"], metadataAddr)
 	apply := exec.CommandContext(ctx, "kubectl", "--kubeconfig", kubeconfig, "-n", ns, "apply", "-f", "-")
 	apply.Stdin = strings.NewReader(manifest)
 	if b, err := apply.CombinedOutput(); err != nil {

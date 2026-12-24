@@ -4,6 +4,7 @@ package upgrade
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -324,6 +325,9 @@ func TestUpgradeFromOlderRelease(t *testing.T) {
 	up(t, newBin, append([]string{"--mode", "persistent"}, moved...))
 	cur := connect(t, newBin, name, stateDir, moved)
 	report(t, "state directory", verify(ctx, t, cur, rel.dirExpected(seeded)))
+	// The older release's Secrets, Secret Manager's payloads among them,
+	// were stored unencrypted; this one rewrote them encrypted (#3385).
+	secretsEncrypted(ctx, t, stateDir, name)
 	checkStateFormat(t, filepath.Join(stateDir, name), rel, before)
 
 	// The older archive, loaded into this release.
@@ -334,6 +338,43 @@ func TestUpgradeFromOlderRelease(t *testing.T) {
 	// is touched (#2624).
 	cli(t, newBin, "stop", "--name", name, "--state-dir", stateDir)
 	refusesNewerFormat(t, newBin, filepath.Join(stateDir, name), append([]string{"--mode", "persistent"}, moved...))
+}
+
+// secretsEncrypted fails the test if the instance's etcd holds a Secret
+// stored without secretbox encryption (#3385), read from etcd itself in the
+// node, and checks the key is owner-only in the state directory.
+func secretsEncrypted(ctx context.Context, t *testing.T, stateDir, name string) {
+	t.Helper()
+	if fi, err := os.Stat(filepath.Join(stateDir, name, "etcd-encryption-key")); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("etcd encryption key: %v, mode %v; want a 0600 file", err, fi)
+	}
+	cluster := "cloudburrow"
+	if name != cluster {
+		cluster += "-" + name
+	}
+	out, err := kubectl(ctx, filepath.Join(stateDir, name, "kubeconfig"), "", "-n", "kube-system", "exec", "etcd-"+cluster+"-control-plane", "--",
+		"etcdctl", "--endpoints=https://127.0.0.1:2379", "--cacert=/etc/kubernetes/pki/etcd/ca.crt",
+		"--cert=/etc/kubernetes/pki/etcd/server.crt", "--key=/etc/kubernetes/pki/etcd/server.key",
+		"get", "/registry/secrets/", "--prefix", "-w", "json")
+	if err != nil {
+		t.Errorf("read Secrets from etcd: %v", err)
+		return
+	}
+	var resp struct {
+		KVs []struct {
+			Key   []byte `json:"key"`
+			Value []byte `json:"value"`
+		} `json:"kvs"`
+	}
+	if err := json.Unmarshal([]byte(out), &resp); err != nil || len(resp.KVs) == 0 {
+		t.Errorf("read Secrets from etcd: %v, %d keys", err, len(resp.KVs))
+		return
+	}
+	for _, kv := range resp.KVs {
+		if !strings.HasPrefix(string(kv.Value), "k8s:enc:secretbox:v1:") {
+			t.Errorf("etcd holds %s unencrypted", kv.Key)
+		}
+	}
 }
 
 // olderStateFormat checks the record the older release left in its stopped

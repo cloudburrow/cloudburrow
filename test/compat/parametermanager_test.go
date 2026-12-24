@@ -38,12 +38,14 @@ func parameterManagerClients(t *testing.T, h *Harness) map[string]*parametermana
 	t.Helper()
 	addr := h.Endpoint(EnvParameterManager)
 	ctx := h.Context()
+	// The instance's own token: a rendered version carries secret
+	// payloads, which need a credential the instance issued (#3385).
 	g, err := parametermanager.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), instanceCreds(t, h))
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := parametermanager.NewRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	r, err := parametermanager.NewRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceTokenSource(t, h))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -447,12 +449,14 @@ func TestIAMEnforcementParameterManagerRender(t *testing.T) {
 	requireIAMEnforcement(t)
 	ctx := h.Context()
 	project := iamProject(t, h, "iepm-")
-	sm, err := secretmanager.NewClient(ctx, grpcAs(smEndpoint, "")...)
+	// The instance's own token: a payload needs a credential (#3385).
+	sm, err := secretmanager.NewClient(ctx, grpcAs(smEndpoint, instanceToken(t, h))...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sm.Close() })
-	pm, err := parametermanager.NewClient(ctx, grpcAs(endpoint, "")...)
+	// The instance's own token: a payload needs a credential (#3385).
+	pm, err := parametermanager.NewClient(ctx, grpcAs(endpoint, instanceToken(t, h))...)
 	if err != nil {
 		t.Fatal(err)
 	}
