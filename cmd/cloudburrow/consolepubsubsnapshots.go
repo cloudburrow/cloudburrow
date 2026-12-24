@@ -69,7 +69,7 @@ type pubsubSnapshotsProvider struct{ endpoint string }
 func (pubsubSnapshotsProvider) ID() string    { return "pubsub-snapshots" }
 func (pubsubSnapshotsProvider) Title() string { return "Pub/Sub snapshots" }
 
-func (p pubsubSnapshotsProvider) topics() pubsubProvider { return pubsubProvider(p) }
+func (p pubsubSnapshotsProvider) topics() pubsubProvider { return pubsubProvider{endpoint: p.endpoint} }
 
 // snapshotExpiry is the expiry column: when the emulator will drop the
 // snapshot.

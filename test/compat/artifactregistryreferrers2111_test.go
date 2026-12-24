@@ -410,7 +410,7 @@ func TestIAMEnforcementArtifactRegistryDocker(t *testing.T) {
 	waitGranted(t, "push as a writer", func() error { return crane.Push(other, local+":v2", as(p.token)...) })
 
 	// _json_key: a key of the account's.
-	key, err := iamAdmin(t, h).CreateServiceAccountKey(ctx, &adminpb.CreateServiceAccountKeyRequest{Name: "projects/-/serviceAccounts/" + p.email})
+	key, err := iamAdmin(t, h).CreateServiceAccountKey(authed(t, h, ctx), &adminpb.CreateServiceAccountKeyRequest{Name: "projects/-/serviceAccounts/" + p.email})
 	if err != nil {
 		t.Fatalf("CreateServiceAccountKey: %v", err)
 	}

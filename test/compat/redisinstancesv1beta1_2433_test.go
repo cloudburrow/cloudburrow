@@ -106,7 +106,7 @@ func TestRedisInstancesV1Beta1(t *testing.T) {
 	if !found {
 		t.Errorf("v1beta1 ListInstances does not list %s", name)
 	}
-	auth, err := c.GetInstanceAuthString(h.Context(), &redisbetapb.GetInstanceAuthStringRequest{Name: name})
+	auth, err := c.GetInstanceAuthString(authed(t, h, h.Context()), &redisbetapb.GetInstanceAuthStringRequest{Name: name})
 	if err != nil || auth.GetAuthString() == "" {
 		t.Errorf("v1beta1 GetInstanceAuthString = %v, %v", auth, err)
 	}

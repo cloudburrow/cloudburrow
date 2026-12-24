@@ -52,7 +52,7 @@ func signHMACV4(t *testing.T, base, path, accessID, secret string, at time.Time,
 
 func hmacKeyFor(t *testing.T, base string) (id, secret string) {
 	t.Helper()
-	code, body := raw(t, "POST", base+"/storage/v1/projects/p/hmacKeys?serviceAccountEmail=signer@p.iam.gserviceaccount.com", "")
+	code, body := createHMAC(t, base, "p", "signer@p.iam.gserviceaccount.com")
 	var k struct {
 		Metadata struct {
 			AccessID string `json:"accessId"`
@@ -67,6 +67,9 @@ func hmacKeyFor(t *testing.T, base string) (id, secret string) {
 
 func signedServer(t *testing.T, o Options) (*Server, string) {
 	t.Helper()
+	if o.Credentials == nil {
+		o.Credentials = testCredentials(t)
+	}
 	s, err := NewServer(o)
 	if err != nil {
 		t.Fatal(err)

@@ -31,7 +31,7 @@ Cloud KMS in `(served)`, and Memorystore, Cloud SQL for MySQL and Datastore in `
 | **Pub/Sub** | Google's own emulator | Topics, subscriptions, publish, pull, **StreamingPull**, push delivery |
 | **Cloud Tasks** | CloudBurrow itself | Queues, tasks, pause/resume, HTTP dispatch with retry |
 | **Cloud Run** | Knative Serving | Create, get, list, delete services; deploys real containers; env from Secret Manager |
-| **Secret Manager** | CloudBurrow itself | Secrets and versions, enable/disable/destroy, access, over gRPC and JSON. **Not a secret store** — nothing is authenticated |
+| **Secret Manager** | CloudBurrow itself | Secrets and versions, enable/disable/destroy, access, over gRPC and JSON. **Not a secret store** — a payload is served only to a credential the instance issued (#3385), which any local process can get |
 | **Resource Manager** | CloudBurrow itself (#298, #301) | Always served, not chosen with `--services`. v3 Projects create, get, search, update labels and delete over gRPC and REST, and v1 `projects.list/get/create/delete`, from the same project registry the console lists; `gcloud projects list` and Terraform's `google_project` work. Folders, the local organization, tags and liens are served too, and IAM policies are stored, not enforced (#1294, #1368); a deleted project stays `DELETE_REQUESTED` for 30 days and can be undeleted |
 
 Opt-in, with `--services`:
@@ -130,7 +130,7 @@ and a rough size, is in [gaps.md](gaps.md).
   rule, not that a policy is right on Google. **Do not use CloudBurrow to test whether your
   permissions are correct.**
 - **Cloud KMS is not a security boundary, and has no IAM enforcement.** Key material sits
-  unencrypted in Kubernetes Secrets. IAM policies on key rings and keys are stored, never
+  in Kubernetes Secrets, encrypted only at rest in etcd (#3385). IAM policies on key rings and keys are stored, never
   enforced ([ADR-0006](adr/0006-iam-policy-surface.md), #428): a binding neither grants nor
   denies Encrypt or Decrypt. They are served over gRPC and JSON, and
   Terraform's `google_kms_key_ring_iam_member`, `google_kms_crypto_key_iam_member` and

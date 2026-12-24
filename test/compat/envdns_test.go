@@ -259,9 +259,9 @@ func TestEnvResolvesNoGoogleName(t *testing.T) {
 		// The fixture as gcloud's credential: gcloud's bundled google-auth
 		// would look up its Regional Access Boundary at
 		// iamcredentials.googleapis.com, a host no property moves, but
-		// `env` exports CLOUDSDK_AUTH_DISABLE_CREDENTIALS, as gcloud-setup
-		// writes auth/disable_credentials, so no credential is loaded
-		// (#2040).
+		// `env` exports CLOUDSDK_AUTH_DISABLE_CREDENTIALS, so no credential
+		// is loaded (#2040). gcloud-setup's own configuration loads an
+		// authorized_user instead (#2303, #3385), which has no boundary.
 		{client: "gcloud-fixture", withEnv: true, want: []string{"gcloud storage-ls"}},
 		// gtoken's hard-coded token URL: a program's own getAccessToken()
 		// for a service-account key. No variable, fixture field or

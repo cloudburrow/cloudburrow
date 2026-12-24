@@ -70,7 +70,7 @@ output "auth" {
 		inst.GetPersistenceConfig().GetRdbSnapshotPeriod() != redispb.PersistenceConfig_TWELVE_HOURS {
 		t.Errorf("after apply, the instance reads back as %v", inst)
 	}
-	auth, err := c.GetInstanceAuthString(h.Context(), &redispb.GetInstanceAuthStringRequest{Name: name})
+	auth, err := c.GetInstanceAuthString(authed(t, h, h.Context()), &redispb.GetInstanceAuthStringRequest{Name: name})
 	if err != nil {
 		t.Fatal(err)
 	}

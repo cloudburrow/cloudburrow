@@ -150,6 +150,56 @@ func moduleCallsIAMCredentials(dir string) bool {
 	return false
 }
 
+// payloadReaders are the resources and data sources whose reads return a
+// secret's payload (#3385): a secret version, which the provider reads back
+// with AccessSecretVersion, global or regional, the version access data
+// sources, and a rendered Parameter Manager version, which carries the
+// payloads of the secrets it references. With them are the resources whose
+// create or read answers other credential material, which needs a
+// credential this instance issued too (#3386): a service account key
+// (privateKeyData), an API key (getKeyString), an HMAC key (secret), a
+// Cloud SQL client certificate (its private key), a Memorystore for Redis
+// instance (getAuthString, when AUTH is on), a GKE cluster (its client
+// certificate's key, when one is issued) and a Firestore user's
+// credentials (its generated password).
+var payloadReaders = regexp.MustCompile(`(?m)^\s*(resource|data)\s+"google_(secret_manager_(regional_)?secret_version(_access)?|parameter_manager_(regional_)?parameter_version_render|` +
+	`service_account_key|apikeys_key|storage_hmac_key|sql_ssl_cert|redis_instance|container_cluster|firestore_user_creds)"`)
+
+// moduleReadsPayloads reports whether a .tf file in dir, or in a module
+// under it (a local module's directory, or one `init` fetched into
+// .terraform/modules), declares one of payloadReaders: Secret Manager
+// serves a payload only to a credential this instance issued (#3385), so the
+// provider then signs in as a principal (terraformEnforcedAuth), the
+// instance's owner by default, though the instance does not enforce IAM.
+func moduleReadsPayloads(dir string) bool {
+	found := false
+	_ = filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			// An unreadable directory is skipped; a file error skips the
+			// file.
+			if d != nil && d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			if path != dir && (d.Name() == "providers" && filepath.Base(filepath.Dir(path)) == ".terraform") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(path, ".tf") || strings.HasPrefix(d.Name(), "cloudburrow_providers") {
+			return nil
+		}
+		if b, err := os.ReadFile(path); err == nil && payloadReaders.Match(b) {
+			found = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return found
+}
+
 // moduleImpersonates reports whether a .tf file in dir sets
 // impersonate_service_account.
 func moduleImpersonates(dir string) bool {

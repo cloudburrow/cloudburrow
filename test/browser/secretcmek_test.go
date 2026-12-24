@@ -36,7 +36,9 @@ func TestKMSKeyChangesASecretsEncryptionThroughTheBrowser(t *testing.T) {
 	}
 	ctx := context.Background()
 	c, err := secretmanager.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+		// A payload needs a credential the instance issued (#3385).
+		option.WithGRPCDialOption(grpc.WithPerRPCCredentials(&instanceToken{})))
 	if err != nil {
 		t.Fatal(err)
 	}

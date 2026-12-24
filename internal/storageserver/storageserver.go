@@ -93,6 +93,9 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		opts.KMS = keys
 	}
 	if *resourceManager != "" {
+		// An HMAC key's secret needs a credential the host issued
+		// (#3386): the host is asked, whatever --iam-check.
+		opts.Credentials = &iamcheck.Credentials{Base: *resourceManager}
 		opts.Hierarchy = storage.ResourceManagerHierarchy{Base: *resourceManager}
 		// Organization policies are the host's, enforced whatever IAM
 		// enforcement (#1890).

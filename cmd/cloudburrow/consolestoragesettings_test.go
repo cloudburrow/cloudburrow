@@ -25,14 +25,14 @@ import (
 func storageSettingsConsole(t *testing.T) (*httptest.Server, *storage.Client) {
 	t.Helper()
 	rec := admin.NewRecorder(1000, time.Now)
-	gcs, err := gcsbuiltin.NewServer(gcsbuiltin.Options{Observe: storageEvents(rec, nil)})
+	gcs, err := gcsbuiltin.NewServer(gcsbuiltin.Options{Observe: storageEvents(rec, nil), Credentials: storageHost(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	backend := httptest.NewServer(gcs)
 	t.Cleanup(backend.Close)
 	endpoint := strings.TrimPrefix(backend.URL, "http://")
-	srv := console.New("127.0.0.1:0", nil, storageSettingsProvider{endpoint: endpoint})
+	srv := console.New("127.0.0.1:0", nil, storageSettingsProvider{endpoint: endpoint, token: func() string { return storageHostBearer }})
 	srv.SetRequests(&consoleRequests{rec: rec, unmeasured: func() []string { return nil }})
 	h := httptest.NewServer(srv.Handler())
 	t.Cleanup(h.Close)

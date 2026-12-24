@@ -239,9 +239,9 @@ where the source credential is the fixture and every call stays on loopback.
 
 | | |
 |---|---|
-| **Access tokens** | Opaque `cbl_…` strings, as they are opaque on Google. Deliberately **not** JWTs: making one look verifiable invites someone to try to verify it. The instance keeps each one's SHA-256, with the account it was minted for and its expiry, in `issued-tokens.json` beside the key, so Memorystore's IAM auth can check a client's token (#1614); nothing else checks one. |
+| **Access tokens** | Opaque `cbl_…` strings, as they are opaque on Google. Deliberately **not** JWTs: making one look verifiable invites someone to try to verify it. The instance keeps each one's SHA-256, with the account it was minted for and its expiry, in `issued-tokens.json` beside the key, so Memorystore's IAM auth can check a client's token (#1614), and Secret Manager can check the caller of a payload read (#3385, below). |
 | **ID tokens** | Real RS256 JWTs, signed with the instance's own key and verifiable against `/certs`. They will **not** verify against Google's public certificates, because Google did not issue them. |
-| **Validation** | None, anywhere. CloudBurrow never checks a token, an assertion, a signature or an expiry. The token endpoint checks only that an assertion was *sent*, so a client silently sending none finds out. |
+| **Validation** | None, except a secret's payload (#3385, below), the credential material listed below (#3386), IAM enforcement when it is on, and the IAM sign-in paths of Cloud SQL and Memorystore. Elsewhere CloudBurrow never checks a token, an assertion, a signature or an expiry. The token endpoint checks only that an assertion was *sent*, so a client silently sending none finds out. |
 | **Authorization** | None by default: no scopes enforcement, and every caller can do everything. With `up --iam-enforcement=on` (#1879) the mapped methods check the account a minted token names against the stored allow policies ([compatibility.md](compatibility.md#iam-enforcement)); the ADC fixture's account and a request with no token are the project owner. |
 
 ## OAuth consent needs a signed-in browser (#3399)
@@ -286,6 +286,116 @@ Allow, and the library receives the code on its loopback port. Automated
 tests sign in through the admin API (`POST /admin/oauth/signin` with the
 admin token answers `url`, `path` and `expiresIn`) and submit Allow as the
 browser does; the browser tests click it.
+
+## A secret's payload needs a credential (#3385)
+
+Secret Manager's `AccessSecretVersion` (gRPC, and `GET …/versions/{v}:access` over JSON, global
+and regional) and Parameter Manager's `RenderParameterVersion`, which renders secret payloads into a
+parameter, are served only to a caller presenting a bearer credential this instance issued (in
+`Authorization: Bearer`, or over JSON the `access_token` system parameter, as Google takes them): an
+access token it minted that is still live (its token endpoint's, its metadata server's, IAM
+Credentials'), or a self-signed JWT signed by a key it holds (the ADC fixture's, or a key its IAM
+API created) for that key's own account. Every other method still serves any caller. There is no
+setting that turns this off. Without a credential the answer is Google's 401:
+
+```
+$ curl -s http://127.0.0.1:9006/v1/projects/demo-local/secrets/db/versions/latest:access
+{"error": {"code": 401, "message": "Request is missing required authentication credential. …",
+ "status": "UNAUTHENTICATED", "details": [{"@type": "type.googleapis.com/google.rpc.ErrorInfo",
+ "reason": "CREDENTIALS_MISSING", "domain": "googleapis.com", …}]}}
+```
+
+and a token the instance did not mint, an expired one, an identity token or `owner` is 401
+"Request had invalid authentication credentials." (Google's texts; not in its reference documents,
+so UNVERIFIED, docs re-read 2026-12-23: <https://docs.cloud.google.com/docs/authentication/troubleshoot-adc>.) What keeps working, unchanged for you:
+
+- the official clients after `eval "$(cloudburrow env)"`: they send the ADC fixture's self-signed
+  JWT or a token from the token endpoint;
+- a Cloud Run service or job's `secretKeyRef` and secret volumes, which the instance resolves
+  itself, and a pod calling the API, which sends the token its metadata server gives it, as on
+  Google (a pod that sends none is refused);
+- the console, which reads payloads in process;
+- `cloudburrow terraform`, which signs in with the fixture when a module reads a payload
+  (`google_secret_manager_secret_version`, its `data` sources, a rendered parameter version);
+- gcloud through `gcloud-setup`'s configuration, which now sends gcloud's own credential (below).
+  `cloudburrow env` still exports `CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true`, so a gcloud that uses
+  only `env`'s variables is refused `gcloud secrets versions access`; use `gcloud-setup`.
+
+**What this does not protect against.** The metadata server mints a token for anyone who can reach
+it, any local process and any pod, as a Compute Engine metadata server does for anything on the
+VM. The ADC key file, the instance's signing key and gcloud's credential sit in the state directory and gcloud's configuration directory: **a process running as the same macOS user
+can read them, and so the payloads**, exactly as it can read `~/.config/gcloud` and act as you on
+Google. The guard stops a caller that holds nothing: a web page's `fetch`, a stray `curl`, a client
+that was never given credentials.
+
+**At rest.** A secret's versions are kept as Kubernetes Secrets in the cluster's etcd, which every
+`up` now encrypts with `secretbox` under `etcd-encryption-key` in the state directory (32 random
+bytes, `0600`). An instance from an earlier release has its Secrets rewritten encrypted on its next
+`up`. Anyone who can use the cluster's API still reads them decrypted, as on any Kubernetes.
+
+## Credential material needs a credential (#3386)
+
+The same rule, the same check and the same 401 apply to every other method whose answer is itself a
+credential. Each is served only to a caller presenting a bearer credential this instance issued, over
+gRPC and JSON alike; there is no setting that turns it off, and the service's other methods still
+serve any caller:
+
+| API | Method | What it answers |
+|---|---|---|
+| IAM | `projects.serviceAccounts.keys.create` (`CreateServiceAccountKey`) | the key's `privateKeyData` |
+| IAM | a workforce pool SCIM tenant's `tokens.create` | the token's `securityToken` |
+| API Keys | `keys.create`, `operations.get` of a create, `keys.getKeyString` | the key string |
+| Cloud Storage | `projects.hmacKeys.create` | the HMAC key's `secret` |
+| Cloud SQL Admin | `sslCerts.insert` (v1 and v1beta4) | the client certificate's `certPrivateKey` |
+| Memorystore for Redis | `instances.getAuthString` (v1 and v1beta1) | the AUTH string |
+| Cloud Workstations | `workstations.generateAccessToken` | an access token to the workstation |
+| Firestore | `userCreds.create`, `userCreds.resetPassword` | the user's `securePassword` |
+| GKE | `clusters.get`, `clusters.list`, **only** when an answer carries a client key or password (a cluster made with `issueClientCertificate`) | the cluster's admin client key |
+
+Cloud Storage and Firestore are served in the cluster; they ask the host whether it issued the
+caller's credential (`/cloudburrow/v1/credentials:check` on the Resource Manager port), and refuse
+when they cannot ask. The check runs ahead of IAM enforcement, so with `--iam-enforcement=on` a
+tokenless caller is 401 here, not the owner.
+
+What keeps working: the official clients after `eval "$(cloudburrow env)"`, gcloud through
+`gcloud-setup`, `cloudburrow terraform` (which signs in when a module declares
+`google_service_account_key`, `google_apikeys_key`, `google_storage_hmac_key`, `google_sql_ssl_cert`,
+`google_redis_instance`, `google_container_cluster` or `google_firestore_user_creds`), and the
+console. A client built with no credentials must send the metadata server's token for these calls.
+
+Not changed, because nothing they answer is a secret: `keys.get` and `keys.list` (no private key),
+Cloud SQL and AlloyDB users (passwords are input only and never answered), AlloyDB's
+`generateClientCertificate` and Cloud SQL's `generateEphemeralCert` (the caller sends its public key),
+and Cloud KMS, which never answers key material (`Decrypt`, `AsymmetricSign` and the others are
+operations with the key, not the key).
+
+**At rest.** A service account's private keys, API key strings and a Redis instance's AUTH string are
+kept as JSON files of mode `0600` inside the instance's state directory (itself `0700`), not
+encrypted; an HMAC key's secret is kept by the Storage server in the cluster; a Firestore user's
+password is kept only as its SCRAM verifier; a workstation's tokens are kept in memory only. As with
+the ADC key, **a process running as the same macOS user can read them**.
+
+### Naming the instance's own account needs its credential
+
+Cloud Tasks (`oidcToken`/`oauthToken`), Cloud Scheduler (the same), Workflows (`serviceAccount`),
+Eventarc triggers, Cloud Functions (`serviceAccountEmail`), Cloud Run (`serviceAccount`) and Pub/Sub
+push subscriptions (`pushConfig.oidcToken.serviceAccountEmail`) mint a token for the account a
+configuration names and send it to the target it names. The instance's own account
+(`cloudburrow-local@…`) is the owner: its ID token is the owner at Cloud Run's invoke check. On
+Google, naming an account there needs `iam.serviceAccounts.actAs` on it, which a caller without
+credentials never holds. So, **whatever `--iam-enforcement`**, a create or update that names the
+instance's own account (its email, `projects/-/serviceAccounts/EMAIL`, or `-`) in any service
+account field is refused `PERMISSION_DENIED` (`Permission 'iam.serviceAccounts.actAs' denied on
+service account …`) unless the caller presents the instance's own token; a token minted for another
+account does not count. An owner-named token is then only ever minted for a configuration the owner
+made. Other accounts are unchanged (IAM enforcement checks `actAs` on them as before). The in-cluster
+Pub/Sub front asks the host (`/cloudburrow/v1/credentials:actAs` on Resource Manager) about every
+push account it attaches and attaches none when it cannot ask. The console sends the instance's
+token, so it can still pick the instance's account.
+
+Configurations made before this change, in kept state, are not rechecked: a task, job or subscription
+that already names the owner keeps minting its tokens. #3402 additionally decides "owner" at the
+invoke check by how a token was minted rather than by its email.
 
 ## Host Docker credentials are never used
 
@@ -546,10 +656,12 @@ eval "$(cloudburrow gcloud-teardown)"  # unset CLOUDSDK_ACTIVE_CONFIG_NAME
 
 `gcloud-setup` (#305) writes a gcloud configuration named `cloudburrow-<name>` as a file in
 gcloud's configuration directory (`CLOUDSDK_CONFIG`, or `~/.config/gcloud`). It sets
-`core/project`, turns on `auth/disable_credentials` and names a credential of gcloud's own as
-`auth/credential_file_override`, for the commands that need credentials turned back on (a tunnel's
-`gcloud compute start-iap-tunnel`): an `authorized_user` file, refreshed at the instance's token
-endpoint for the instance's account, since a service account would make gcloud's google-auth look up
+`core/project`, sets `auth/disable_credentials` to `false` and names a credential of gcloud's own
+as `auth/credential_file_override`, which gcloud sends with every call, so `gcloud secrets versions
+access` is served (#3385; before it, the configuration turned credentials off): an
+`authorized_user` file, refreshed at the instance's token endpoint for the instance's account
+(`iamcredentials` is overridden to the metadata server too, so `--impersonate-service-account`
+stays local), since a service account would make gcloud's google-auth look up
 its Regional Access Boundary at `iamcredentials.googleapis.com` (#2303, docs/security.md). It writes
 `api_endpoint_overrides` **only** for the services whose gcloud use is Verified below.
 Overrides written: `storage`, `pubsub`, `cloudkms`, `kmsinventory`, `secretmanager`, `cloudtasks`, `cloudscheduler`, `logging`, `observability`, `run`, `artifactregistry`, `cloudbuild`, `cloudfunctions`, `securesourcemanager`, `cloudresourcemanager`, `iam`, `cloudidentity`, `policytroubleshooter`, `cloudasset`, `orgpolicy`, `cloudquotas`, `cloudbilling`, `serviceusage`, `parametermanager`, `apphub`, `file`, `alloydb`, `apikeys`, `transfer`, `storagebatchoperations`, `storageinsights`, `sql`, `redis`, `memorystore`, `bigtableadmin`, `spanner`, `firestore`, `datastore`, `developerconnect`, `eventarc`, `eventarcpublishing`, `containeranalysis`, `privateca`, `container`, `gkehub`, `monitoring`, `compute`, `dns`, `servicedirectory`, `networkconnectivity`, `backupdr`, `workflows`, `workflowexecutions`, `dataproc`, `dataflow`, `datamigration`, `managedkafka`, `datastream`, `workstations` and `aiplatform` (`managedkafka` since #2358, Managed Service for Apache Kafka at its port, with `managedkafka`, driven by `TestGcloudManagedKafka`; `dataproc` since #2162, the Dataproc API at its port, with `dataproc`, driven by `TestGcloudDataproc`; `datamigration` since #2252, Database Migration Service at its port, driven by `TestGcloudDatabaseMigration`; `dataflow` since #2215, the Dataflow API at its port, with `dataflow`, driven by `TestGcloudDataflow`; `alloydb`, AlloyDB for PostgreSQL, with `alloydb`, #2191, driven by `TestGcloudAlloyDB`; `kmsinventory` since #2053, the Cloud KMS Inventory API at the Cloud KMS port, with `kms`, driven by `TestGcloudKMSInventory`; `workflows` and `workflowexecutions`, Workflows and Workflow Executions on one port, with `workflows`, #1986; `compute`, the Compute Engine API's VPC networking at `/compute/v1/` on its port, with `compute`, #1936; `dns`, Cloud DNS at `/dns/v1/` on the Compute port, with `compute`, #2350, driven by `TestGcloudDNS`; `servicedirectory`, Service Directory at its own port (`--port-servicedirectory`, default 9079, since #2357 round 4; gcloud appends `v1/`), with `compute`, #2357, driven by `TestGcloudServiceDirectory`; `networkconnectivity`, the Network Connectivity API at the Compute port's root (gcloud appends `v1/`), with `compute`, #2400, driven by `TestGcloudNetworkConnectivity2400`; `container`, the Kubernetes Engine API, with `gke`, #1913; `gkehub`, the GKE Hub API's memberships and `servicedirectory` feature at `/gkehub/` on the Kubernetes Engine port, with `gke`, #2357 round 5, driven by `TestGcloudFleetServiceDirectory2357`; `privateca`, Certificate Authority Service, with `privateca`, #1834; `monitoring`, Cloud Monitoring, with `monitoring`, #1964; `backupdr`, the Backup and DR Service, with `backupdr` and a Cloud SQL service, #1433)
@@ -627,7 +739,9 @@ client = tasks_v2.CloudTasksClient(transport=CloudTasksGrpcTransport(channel=cha
 
 Secret Manager is the same, with `SecretManagerServiceGrpcTransport` from
 `google.cloud.secretmanager_v1.services.secret_manager_service.transports`. The transport carries
-the channel, so no credentials are sent. The complete examples in
+the channel, so no credentials are sent; reading a payload needs one (#3385), so
+`access_secret_version` passes `metadata=[("authorization", f"Bearer {token}")]` with the token the
+metadata server at `GCE_METADATA_HOST` mints. The complete examples in
 [examples/python.md](examples/python.md) are run by the Python suite.
 
 ## Cloud Run v2 from code
@@ -661,7 +775,7 @@ default credentials resolve to the fixture rather than to your own login; the su
 | Firestore | `FIRESTORE_EMULATOR_HOST`, read by the client | the emulator's `Bearer owner` token |
 | Cloud Storage | `apiEndpoint` set to the value of `STORAGE_EMULATOR_HOST`, **with the variable unset** | none: `authClient: new PassThroughClient()` (`@google-cloud/storage` 9 authenticates a custom endpoint too) |
 | Cloud Tasks | `apiEndpoint` and `port` from `CLOUDBURROW_TASKS_ENDPOINT`, and `sslCreds: grpc.credentials.createInsecure()` | none: a plaintext channel |
-| Secret Manager | the same, from `CLOUDBURROW_SECRETMANAGER_ENDPOINT` | none: a plaintext channel |
+| Secret Manager | the same, from `CLOUDBURROW_SECRETMANAGER_ENDPOINT` | none on the channel; `accessSecretVersion` sends the metadata server's token as `otherArgs.headers.authorization` (#3385, [examples/node.md](examples/node.md)) |
 
 **`@google-cloud/storage` cannot use `STORAGE_EMULATOR_HOST` as exported** (found in #589). It
 uses the variable verbatim as the JSON API's base URL, so `POST /b` reaches the XML API and gets

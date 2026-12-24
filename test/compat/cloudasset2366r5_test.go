@@ -457,7 +457,8 @@ func invVPCAccess(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invM
 
 func invAPIKeys(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMade {
 	addr := shardEndpoint(h, "CLOUDBURROW_TEST_RUN_APIKEYS", EnvAPIKeys)
-	c, err := ak.NewService(ctx, option.WithEndpoint("http://"+addr+"/"), option.WithoutAuthentication())
+	c, err := ak.NewService(ctx, option.WithEndpoint("http://"+addr+"/"), option.WithoutAuthentication(),
+		option.WithHTTPClient(instanceHTTPClient(t, h))) // a key's string needs a credential (#3386)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -860,7 +861,7 @@ func TestGcloudAsset2366Round5(t *testing.T) {
 		_ = nc.DeleteNotificationChannel(context.Background(), &monitoringpb.DeleteNotificationChannelRequest{Name: ch.GetName(), Force: true})
 	})
 	keys, err := ak.NewService(ctx, option.WithEndpoint("http://"+shardEndpoint(h, "CLOUDBURROW_TEST_RUN_APIKEYS", EnvAPIKeys)+"/"),
-		option.WithoutAuthentication())
+		option.WithoutAuthentication(), option.WithHTTPClient(instanceHTTPClient(t, h))) // a key's string needs a credential (#3386)
 	if err != nil {
 		t.Fatal(err)
 	}

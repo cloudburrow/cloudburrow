@@ -59,7 +59,7 @@ func newMongoDataflowDB(t *testing.T, h *Harness, project, id string) *mongoData
 			_, _ = op.Wait(context.Background())
 		}
 	})
-	uc, err := admin.CreateUserCreds(ctx, &adminpb.CreateUserCredsRequest{Parent: db.Name, UserCredsId: "app-user", UserCreds: &adminpb.UserCreds{}})
+	uc, err := admin.CreateUserCreds(authed(t, h, ctx), &adminpb.CreateUserCredsRequest{Parent: db.Name, UserCredsId: "app-user", UserCreds: &adminpb.UserCreds{}})
 	if err != nil {
 		t.Fatalf("CreateUserCreds: %v", err)
 	}

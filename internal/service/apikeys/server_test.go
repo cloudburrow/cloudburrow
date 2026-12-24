@@ -242,3 +242,27 @@ func TestEveryMethodRouted(t *testing.T) {
 		}
 	}
 }
+
+// TestOperationAnswersKeyString (#3386): a create's operation answers the
+// key string, so reading it needs a credential; an update's or a delete's
+// does not, and an unknown operation answers nothing.
+func TestOperationAnswersKeyString(t *testing.T) {
+	s, ts := newTest(t)
+	code, op := call(t, ts, "POST", parent+"?keyId=op-key", map[string]any{"displayName": "Op"})
+	if code != 200 {
+		t.Fatalf("create: %d %v", code, op)
+	}
+	if !s.OperationAnswersKeyString(op["name"].(string)) {
+		t.Errorf("create's operation %v does not answer the key string", op["name"])
+	}
+	code, upd := call(t, ts, "PATCH", parent+"/op-key?updateMask=displayName", map[string]any{"displayName": "Renamed"})
+	if code != 200 {
+		t.Fatalf("patch: %d %v", code, upd)
+	}
+	if s.OperationAnswersKeyString(upd["name"].(string)) {
+		t.Errorf("patch's operation %v answers a key string", upd["name"])
+	}
+	if s.OperationAnswersKeyString("operations/none") {
+		t.Error("an unknown operation answers a key string")
+	}
+}

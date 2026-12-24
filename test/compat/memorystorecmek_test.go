@@ -79,7 +79,7 @@ func TestMemorystoreCustomerManagedKey(t *testing.T) {
 	if inst.GetCustomerManagedKey() != key || len(inst.GetSuspensionReasons()) != 0 || inst.GetState() != redispb.Instance_READY {
 		t.Fatalf("created: customer_managed_key %q, state %v, suspension_reasons %v", inst.GetCustomerManagedKey(), inst.GetState(), inst.GetSuspensionReasons())
 	}
-	auth, err := c.GetInstanceAuthString(ctx, &redispb.GetInstanceAuthStringRequest{Name: name})
+	auth, err := c.GetInstanceAuthString(authed(t, h, ctx), &redispb.GetInstanceAuthStringRequest{Name: name})
 	if err != nil {
 		t.Fatal(err)
 	}

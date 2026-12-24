@@ -23,7 +23,10 @@ import (
 // lists every subscription of the project through ListSubscriptions, opens
 // each one, and deletes it, all through the official pubsub/v2 admin client
 // against the emulator, so what it shows is what an SDK reads.
-type pubsubSubscriptionsProvider struct{ endpoint string }
+type pubsubSubscriptionsProvider struct {
+	endpoint string
+	token    func() string
+}
 
 func (pubsubSubscriptionsProvider) ID() string    { return "pubsub-subscriptions" }
 func (pubsubSubscriptionsProvider) Title() string { return "Pub/Sub subscriptions" }

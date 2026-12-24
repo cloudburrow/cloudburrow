@@ -10,6 +10,8 @@ import (
 	admin "cloud.google.com/go/firestore/apiv1/admin"
 	adminpb "cloud.google.com/go/firestore/apiv1/admin/adminpb"
 	"google.golang.org/api/iterator"
+	"google.golang.org/api/option"
+	"google.golang.org/grpc"
 
 	"github.com/cloudburrow/cloudburrow/internal/console"
 	"github.com/cloudburrow/cloudburrow/internal/service/resourcemanager"
@@ -36,6 +38,9 @@ type firestoreDatabasesProvider struct {
 	projects *resourcemanager.Registry
 	// rules is the Firebase Rules API's host address (#2048), or "".
 	rules func() string
+	// token mints the instance's access token, which a user's password
+	// needs (#3386); nil sends none.
+	token func() string
 }
 
 // mongoConnectionString is the connection string Google documents for
@@ -57,7 +62,13 @@ func (firestoreDatabasesProvider) ID() string    { return "firestore-databases" 
 func (firestoreDatabasesProvider) Title() string { return "Firestore databases" }
 
 func (p firestoreDatabasesProvider) client(ctx context.Context) (*admin.FirestoreAdminClient, error) {
-	c, err := admin.NewFirestoreAdminClient(ctx, localOpts(p.endpoint)...)
+	opts := localOpts(p.endpoint)
+	if p.token != nil {
+		// CreateUserCreds and ResetUserPassword answer a password, so
+		// they need a credential this instance issued (#3386).
+		opts = append(opts, option.WithGRPCDialOption(grpc.WithPerRPCCredentials(callerToken(p.token()))))
+	}
+	c, err := admin.NewFirestoreAdminClient(ctx, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("cannot reach the Firestore Admin API: %w", err)
 	}

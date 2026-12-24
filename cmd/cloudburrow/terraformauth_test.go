@@ -142,3 +142,49 @@ func TestModuleCallsIAMCredentials(t *testing.T) {
 		t.Error("the wrapper's own file counted")
 	}
 }
+
+// TestModuleReadsPayloads (#3385): a module that reads a secret's payload,
+// directly or through a local or fetched module, signs Terraform in; one
+// that only manages secrets, or names them in the providers file
+// CloudBurrow writes or in a provider's own files, does not.
+func TestModuleReadsPayloads(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		want  bool
+	}{
+		{"secret only", map[string]string{"main.tf": `resource "google_secret_manager_secret" "s" {}`}, false},
+		{"version", map[string]string{"main.tf": `resource "google_secret_manager_secret_version" "v" {}`}, true},
+		{"regional version data", map[string]string{"main.tf": `data "google_secret_manager_regional_secret_version" "v" {}`}, true},
+		{"access data", map[string]string{"main.tf": "  data   \"google_secret_manager_secret_version_access\" \"v\" {}"}, true},
+		{"rendered parameter", map[string]string{"main.tf": `data "google_parameter_manager_parameter_version_render" "r" {}`}, true},
+		{"local module", map[string]string{"main.tf": `module "m" { source = "./m" }`, "m/s.tf": `resource "google_secret_manager_secret_version" "v" {}`}, true},
+		{"fetched module", map[string]string{".terraform/modules/m/s.tf": `data "google_secret_manager_secret_version" "v" {}`}, true},
+		{"provider files", map[string]string{".terraform/providers/x/docs.tf": `resource "google_secret_manager_secret_version" "v" {}`}, false},
+		{"providers file", map[string]string{"cloudburrow_providers_override.tf": `resource "google_secret_manager_secret_version" "v" {}`}, false},
+		{"comment-like mention", map[string]string{"main.tf": `# google_secret_manager_secret_version`}, false},
+		// Other credential material (#3386).
+		{"service account key", map[string]string{"main.tf": `resource "google_service_account_key" "k" {}`}, true},
+		{"api key", map[string]string{"main.tf": `resource "google_apikeys_key" "k" {}`}, true},
+		{"hmac key", map[string]string{"main.tf": `resource "google_storage_hmac_key" "k" {}`}, true},
+		{"sql client cert", map[string]string{"main.tf": `resource "google_sql_ssl_cert" "c" {}`}, true},
+		{"redis instance", map[string]string{"main.tf": `resource "google_redis_instance" "r" {}`}, true},
+		{"gke cluster", map[string]string{"main.tf": `resource "google_container_cluster" "c" {}`}, true},
+		{"firestore user creds", map[string]string{"main.tf": `resource "google_firestore_user_creds" "u" {}`}, true},
+		{"service account alone", map[string]string{"main.tf": `resource "google_service_account" "a" {}`}, false},
+	} {
+		dir := t.TempDir()
+		for name, body := range tc.files {
+			p := filepath.Join(dir, name)
+			if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := moduleReadsPayloads(dir); got != tc.want {
+			t.Errorf("%s: moduleReadsPayloads = %v; want %v", tc.name, got, tc.want)
+		}
+	}
+}

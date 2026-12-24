@@ -36,7 +36,7 @@ func TestStorageHMACKeyLifecycle(t *testing.T) {
 	ctx := h.Context()
 	sa := "lifecycle@" + h.Project() + ".iam.gserviceaccount.com"
 	t.Cleanup(func() { deleteHMACKeys(context.Background(), c, h.Project(), sa) })
-	k, err := c.CreateHMACKey(ctx, h.Project(), sa)
+	k, err := authedStorageClient(t, h).CreateHMACKey(ctx, h.Project(), sa)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,12 +72,14 @@ func TestStorageHMACKeyLimit(t *testing.T) {
 	ctx := h.Context()
 	sa := "limit@" + h.Project() + ".iam.gserviceaccount.com"
 	t.Cleanup(func() { deleteHMACKeys(context.Background(), c, h.Project(), sa) })
+	// hmacKeys.create answers a secret: it needs the instance's token (#3386).
+	ac := authedStorageClient(t, h)
 	for i := 0; i < 10; i++ {
-		if _, err := c.CreateHMACKey(ctx, h.Project(), sa); err != nil {
+		if _, err := ac.CreateHMACKey(ctx, h.Project(), sa); err != nil {
 			t.Fatalf("key %d: %v", i+1, err)
 		}
 	}
-	_, err := c.CreateHMACKey(ctx, h.Project(), sa)
+	_, err := ac.CreateHMACKey(ctx, h.Project(), sa)
 	if err == nil || !strings.Contains(err.Error(), "maximum") {
 		t.Errorf("the 11th key = %v; want it refused", err)
 	}

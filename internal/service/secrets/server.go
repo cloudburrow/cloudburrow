@@ -48,6 +48,9 @@ type Server struct {
 	options   []grpc.ServerOption
 	// wrap wraps the JSON API (IAM enforcement, #1879); nil is none.
 	wrap func(http.Handler) http.Handler
+	// guarded says payloads need a credential payload accepts (#3385).
+	guarded bool
+	payload BearerCheck
 
 	mu   sync.Mutex
 	ln   net.Listener
@@ -68,6 +71,14 @@ func (s *Server) Interpose(i grpc.UnaryServerInterceptor) { s.interpose = append
 // WrapJSON wraps the JSON API's handler, inside the request observer. It
 // must be set before Start.
 func (s *Server) WrapJSON(f func(http.Handler) http.Handler) { s.wrap = f }
+
+// RequirePayloadCredential serves the methods that return payload bytes
+// only to a caller whose bearer credential check accepts (#3385); a nil
+// check refuses every caller. It must be called before Start, and cannot be
+// undone.
+func (s *Server) RequirePayloadCredential(check BearerCheck) {
+	s.guarded, s.payload = true, check
+}
 
 // ServerOptions adds gRPC server options, such as tracing (#313). It must be
 // called before Start.
@@ -107,6 +118,11 @@ func (s *Server) handler(grpcSrv *grpc.Server) http.Handler {
 		if s.wrap != nil {
 			jsonAPI = s.wrap(jsonAPI)
 		}
+		if s.guarded {
+			// Outside IAM enforcement: Google authenticates a caller
+			// before it checks what the caller may do.
+			jsonAPI = PayloadHandler(s.payload, jsonAPI)
+		}
 		// Only the JSON path is wrapped: gRPC calls are already reported by the
 		// interceptors, and wrapping both would record every gRPC call twice.
 		if s.requests != nil {
@@ -127,6 +143,11 @@ func (s *Server) Start(ctx context.Context) error {
 	if s.calls != nil {
 		unary = append(unary, grpcx.UnaryObserver(s.calls))
 		opts = append(opts, grpc.ChainStreamInterceptor(grpcx.StreamObserver(s.calls)))
+	}
+	if s.guarded {
+		// Inside the observer, so the event log records the refusal, and
+		// ahead of everything interposed (IAM enforcement among them).
+		unary = append(unary, PayloadInterceptor(s.payload))
 	}
 	unary = append(unary, s.interpose...)
 	if len(unary) > 0 {

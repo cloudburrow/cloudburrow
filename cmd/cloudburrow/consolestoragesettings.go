@@ -38,7 +38,12 @@ import (
 )
 
 // storageSettingsProvider is the Settings page of Cloud Storage.
-type storageSettingsProvider struct{ endpoint string }
+type storageSettingsProvider struct {
+	endpoint string
+	// token is the instance's own access token, which hmacKeys.create
+	// needs (#3386); nil sends none.
+	token func() string
+}
 
 func (storageSettingsProvider) ID() string    { return "storage-settings" }
 func (storageSettingsProvider) Title() string { return "Cloud Storage settings" }
@@ -70,6 +75,11 @@ func (p storageSettingsProvider) keyURL(project, accessID string) string {
 // storageCall sends one JSON API request and decodes its answer into dst, or
 // returns the API's own message.
 func storageCall(ctx context.Context, method, url string, body any, dst any) error {
+	return storageCallWith(ctx, http.DefaultClient, method, url, body, dst)
+}
+
+// storageCallWith is storageCall through hc.
+func storageCallWith(ctx context.Context, hc *http.Client, method, url string, body any, dst any) error {
 	var rd io.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
@@ -85,7 +95,7 @@ func storageCall(ctx context.Context, method, url string, body any, dst any) err
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := hc.Do(req)
 	if err != nil {
 		return err
 	}
@@ -281,7 +291,7 @@ func (p storageSettingsProvider) CreateOneTime(ctx context.Context, project stri
 		Secret   string      `json:"secret"`
 	}
 	url := p.projectURL(project) + "/hmacKeys?serviceAccountEmail=" + urlpkg.QueryEscape(email)
-	if err := storageCall(ctx, http.MethodPost, url, nil, &created); err != nil {
+	if err := storageCallWith(ctx, consoleHTTPClient(p.token), http.MethodPost, url, nil, &created); err != nil {
 		return "", nil, err
 	}
 	k := created.Metadata

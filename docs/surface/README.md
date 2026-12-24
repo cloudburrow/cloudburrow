@@ -158,3 +158,4 @@ method they alone claim is not tested.
 | `TestModelGardenDeploysAnMLXModelOnTheAppleGPU` | skips on every CI shard that selects it: its guard on runtime.GOOS |
 | `TestModelGardenDeploysHuggingFaceModels` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_HF_DEPLOY |
 | `TestTerraformCloudFunctions2Function` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_FUNCTIONS |
+| `TestWorkstationTokenNeedsCredential` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_WORKSTATIONS |

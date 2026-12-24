@@ -193,7 +193,7 @@ func TestOrgPolicyCustomConstraintsIAM(t *testing.T) {
 		DisplayName: "renamed"}, UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"display_name"}}}); err != nil {
 		t.Errorf("PatchServiceAccount of the display name: %v", err)
 	}
-	_, err = adm.CreateServiceAccountKey(ctx, &adminpb.CreateServiceAccountKeyRequest{Name: sa.GetName()})
+	_, err = adm.CreateServiceAccountKey(authed(t, h, ctx), &adminpb.CreateServiceAccountKeyRequest{Name: sa.GetName()})
 	if st, _ := status.FromError(err); st.Code() != codes.FailedPrecondition || !strings.Contains(st.Message(), keys) {
 		t.Errorf("CreateServiceAccountKey under the key constraint = %v, want FAILED_PRECONDITION naming %s", err, keys)
 	}

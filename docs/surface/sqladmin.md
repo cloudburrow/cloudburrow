@@ -100,7 +100,7 @@ Each answers `501 Not Implemented` (REST) or `UNIMPLEMENTED` (gRPC), with a mess
 | `sql.sslCerts.createEphemeral` | call | TestSQLAdminSSLCerts |
 | `sql.sslCerts.delete` | call | TestSQLAdminSSLCerts |
 | `sql.sslCerts.get` | call | TestSQLAdminSSLCerts, TestTerraformSQLSSLCertAndReplica |
-| `sql.sslCerts.insert` | call | TestSQLAdminSSLCerts |
+| `sql.sslCerts.insert` | call | TestSQLAdminSSLCerts, TestSSLCertKeyNeedsCredential |
 | `sql.sslCerts.list` | call | TestSQLAdminSSLCerts |
 | `sql.tiers.list` | call | TestSQLAdminTiersAndFlags, TestTerraformSQLDataSources |
 | `sql.users.delete` | call | TestCloudSQLDatabaseRoles1524, TestCloudSQLIAMDatabaseAuthentication, TestCloudSQLIAMGroupAuthentication, TestCloudSQLMySQLRootDeleted, TestCloudSQLMySQLRootDeletedReplica, TestSQLAdminDatabasesAndUsersAreTheServers |

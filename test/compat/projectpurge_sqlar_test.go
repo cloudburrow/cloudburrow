@@ -123,7 +123,7 @@ func TestAPurgedProjectsSQLBackupAndRegistryStartEmpty(t *testing.T) {
 		}
 		waitSQLOp(t, sql, id, op)
 		for _, in := range []string{inst, upInstance} {
-			if _, err := sql.SslCerts.Insert(id, in, &sqladmin.SslCertsInsertRequest{CommonName: "purged"}).Do(); err != nil {
+			if _, err := withBearer(t, h, sql.SslCerts.Insert(id, in, &sqladmin.SslCertsInsertRequest{CommonName: "purged"})).Do(); err != nil {
 				t.Fatalf("sslCerts.insert on %s: %v", in, err)
 			}
 		}

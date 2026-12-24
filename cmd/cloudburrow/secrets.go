@@ -52,8 +52,11 @@ type secretsService struct {
 	apiGate apienable.Decider
 	// wrapJSON wraps the JSON API (IAM enforcement, #1879); nil is none.
 	wrapJSON func(http.Handler) http.Handler
-	db       store.Store
-	store    *secrets.Store
+	// bearer accepts the credentials that may read a payload (#3385). It
+	// is always applied: nil refuses every caller.
+	bearer secrets.BearerCheck
+	db     store.Store
+	store  *secrets.Store
 	// stopSweep ends the expiry sweep (#1225); swept closes when it has.
 	stopSweep context.CancelFunc
 	swept     chan struct{}
@@ -214,6 +217,8 @@ func (s *secretsService) Start(ctx context.Context) error {
 	addr := net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.Secrets))
 	s.server = secrets.NewServer(addr, st)
 	s.server.Observe(s.calls, s.requests)
+	// No setting turns this off, as on Google (#3385).
+	s.server.RequirePayloadCredential(s.bearer)
 	if s.tracing != nil {
 		s.server.ServerOptions(s.tracing.ServerOptions()...)
 	}

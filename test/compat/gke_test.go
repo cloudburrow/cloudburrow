@@ -31,12 +31,15 @@ func gkeClients(t *testing.T, h *Harness) (grpcClient, restClient *container.Clu
 	t.Helper()
 	addr := h.Endpoint(EnvGKE)
 	ctx := context.Background()
+	// Both present the instance's token: a cluster's client key is
+	// answered only to a credential this instance issued (#3386).
 	g, err := container.NewClusterManagerClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), instanceCreds(t, h))
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := container.NewClusterManagerRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	r, err := container.NewClusterManagerRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication(),
+		option.WithHTTPClient(instanceHTTPClient(t, h)))
 	if err != nil {
 		t.Fatal(err)
 	}

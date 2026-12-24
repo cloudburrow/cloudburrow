@@ -67,7 +67,7 @@ func TestStorageSignedURLV4HMAC(t *testing.T) {
 	putObject(t, ctx, bh.Object("secret.txt"), "classified")
 	sa := "signer@" + h.Project() + ".iam.gserviceaccount.com"
 	t.Cleanup(func() { deleteHMACKeys(ctx, c, h.Project(), sa) })
-	k, err := c.CreateHMACKey(ctx, h.Project(), sa)
+	k, err := authedStorageClient(t, h).CreateHMACKey(ctx, h.Project(), sa)
 	if err != nil {
 		t.Fatal(err)
 	}
