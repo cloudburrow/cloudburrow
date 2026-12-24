@@ -137,7 +137,8 @@ var iamKeyMethods = map[string]string{
 
 // iamKeyRoutes are IAM's JSON methods that answer a private key or a
 // token. The SCIM token method has no published gRPC definition; its name
-// here follows the IAM API's others (UNVERIFIED, searched 2026-12-23).
+// here follows the IAM API's others (UNVERIFIED, docs re-read 2026-12-23:
+// https://docs.cloud.google.com/iam/docs/reference/rest publishes REST only).
 var iamKeyRoutes = []credentialRoute{
 	{"google.iam.admin.v1.IAM.CreateServiceAccountKey", route(http.MethodPost, "/v1/projects/*/serviceAccounts/*/keys")},
 	{"google.iam.admin.v1.WorkforcePools.CreateWorkforcePoolProviderScimToken",

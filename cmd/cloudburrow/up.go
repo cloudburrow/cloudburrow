@@ -2084,7 +2084,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	consoleSrv := buildConsole(consoleDeps{
 		cfg: cfg, iam: iamEnforcer, notebooks: notebooks, assetOut: assetOut, coord: coord, cluster: clusterComp, localAI: localAISrv, localModels: localModels,
-		token:    func() string { return creds.MintAccessTokenFor(creds.Email, metadata.TokenTTL) },
+		// The console is the instance's own service: its token is the
+		// owner's (#3402), as credential checks need (#3386).
+		token:    func() string { return creds.MintOwnerAccessToken(metadata.TokenTTL) },
 		hfModels: hfModels, garden: garden,
 		projects: projects,
 		tasks:    tasksSvc, secrets: secretsSvc, forwarders: forwarders,
