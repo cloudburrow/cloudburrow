@@ -65,10 +65,10 @@ type Server struct {
 	openJSON    func(*http.Request) bool
 	// jsonNames name a JSON request's API and method in a refusal
 	// (NameJSON).
-	jsonNames []func(*http.Request) (service, method string)
-	openMethod  func(fullMethod string) bool
-	srv         *grpc.Server
-	ln          net.Listener
+	jsonNames  []func(*http.Request) (service, method string)
+	openMethod func(fullMethod string) bool
+	srv        *grpc.Server
+	ln         net.Listener
 	// held is a listener already bound to addr (UseListener), which Start
 	// serves instead of binding addr again.
 	held net.Listener

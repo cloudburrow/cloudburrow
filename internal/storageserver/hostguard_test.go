@@ -40,6 +40,9 @@ func TestStorageServerRefusesForeignHosts(t *testing.T) {
 	for i := 0; ; i++ {
 		resp, err := http.Get(base + "/storage/v1/b?project=p")
 		if err == nil {
+			// Read to the end, so the connection goes idle and Run's
+			// shutdown does not wait out a busy one.
+			_, _ = io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
 			break
 		}
