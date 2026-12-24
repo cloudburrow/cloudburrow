@@ -230,7 +230,8 @@ func TestOAuthClientSignsInTheInstanceUser(t *testing.T) {
 		Endpoint: oauth2.Endpoint{AuthURL: "http://" + meta + "/o/oauth2/v2/auth", TokenURL: "http://" + meta + "/token"}}
 	verifier := oauth2.GenerateVerifier()
 	authURL := conf.AuthCodeURL("state-1", oauth2.AccessTypeOffline, oauth2.S256ChallengeOption(verifier))
-	noFollow := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	// The user's browser, signed in to the consent screen (#3399).
+	noFollow := signInBrowser(t, h, nil, meta)
 	resp, err := noFollow.Get(authURL)
 	if err != nil {
 		t.Fatal(err)
@@ -243,7 +244,7 @@ func TestOAuthClientSignsInTheInstanceUser(t *testing.T) {
 	body := string(page)
 	i := strings.Index(body, `name="nonce" value="`) + len(`name="nonce" value="`)
 	nonce := body[i : i+strings.Index(body[i:], `"`)]
-	resp, err = noFollow.PostForm("http://"+meta+"/o/oauth2/v2/auth", url.Values{"nonce": {nonce}, "decision": {"allow"}})
+	resp, err = browserPostForm(noFollow, "http://"+meta+"/o/oauth2/v2/auth", url.Values{"nonce": {nonce}, "decision": {"allow"}})
 	if err != nil {
 		t.Fatal(err)
 	}

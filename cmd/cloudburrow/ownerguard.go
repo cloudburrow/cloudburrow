@@ -48,15 +48,14 @@ func ownerActAsDenied(account string) error {
 		"Permission 'iam.serviceAccounts.actAs' denied on service account %s (or it may not exist).", account)
 }
 
-// ownerBearer accepts a credential the instance issued for its own account.
+// ownerBearer accepts the instance's own credential, decided as #3402
+// decides it: by how the credential was minted (BearerOwner), never by
+// the email it names.
 func ownerBearer(creds *metadata.Credentials) func(string) bool {
 	if creds == nil {
 		return func(string) bool { return false }
 	}
-	return func(tok string) bool {
-		email, ok := creds.BearerAccount(tok, time.Now())
-		return ok && strings.EqualFold(email, creds.Email)
-	}
+	return func(tok string) bool { return creds.BearerOwner(tok, time.Now()) }
 }
 
 // mayActAs is the host's verdict for ActAsPath: an account other than the

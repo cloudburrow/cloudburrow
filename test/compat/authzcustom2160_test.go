@@ -213,9 +213,10 @@ func TestCustomAuthorizationThroughALoadBalancer(t *testing.T) {
 	}
 	waitFor(t, "IAP to refuse a request without a token", time.Minute, func() bool {
 		// The client follows IAP's 302 to the sign-in, this instance's
-		// consent page.
+		// consent page, or its sign-in page before it for a client not
+		// signed in to the instance (#3399).
 		code, body, _ := l.get("/api/x", map[string]string{"Accept": "application/json"})
-		return code == 401 || code == 302 || code == 200 && strings.Contains(body, `id="oauth-title"`)
+		return code == 401 || code == 302 || code == 200 && (strings.Contains(body, `id="oauth-title"`) || strings.Contains(body, `id="oauth-signin"`))
 	})
 	if code, body, _ := l.get("/api/x", map[string]string{"Authorization": "Bearer not-a-token"}); code != 401 {
 		t.Errorf("a bad token: %d %q", code, body)

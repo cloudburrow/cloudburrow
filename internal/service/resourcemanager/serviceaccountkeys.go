@@ -469,7 +469,8 @@ func (r *Registry) ServiceAccountKeyState(keyID string, now time.Time) (pub *rsa
 				continue
 			}
 			pub := k.publicKey()
-			ok := !a.Deleted && !a.Disabled && !k.Disabled && !k.Deleted && !now.Before(k.ValidAfter) && now.Before(k.ValidBefore) && pub != nil
+			// An account with the owner's ID (#3402) signs as nobody.
+			ok := !a.ownerID() && !a.Deleted && !a.Disabled && !k.Disabled && !k.Deleted && !now.Before(k.ValidAfter) && now.Before(k.ValidBefore) && pub != nil
 			return pub, a.email(), true, ok
 		}
 	}
@@ -494,7 +495,7 @@ func (r *Registry) ServiceAccountPublicCerts(account string) (certs []ServiceAcc
 	r.mu.Lock()
 	defer r.unlock()
 	a, err := r.findSALocked("projects/-/serviceAccounts/"+account, false)
-	if err != nil {
+	if err != nil || a.ownerID() {
 		return nil, false
 	}
 	now := r.now()

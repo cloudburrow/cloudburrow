@@ -77,7 +77,7 @@ func (b withBearer) RoundTrip(r *http.Request) (*http.Response, error) {
 
 // ownerClient is localClient with the instance's own account's token.
 func ownerClient(t *testing.T, c *Credentials, srvURL string, guard http.RoundTripper) *http.Client {
-	return localClient(t, srvURL, withBearer{tok: c.MintAccessTokenFor(c.Email, TokenTTL), next: guard})
+	return localClient(t, srvURL, withBearer{tok: c.MintOwnerAccessToken(TokenTTL), next: guard})
 }
 
 func TestImpersonatedAccessTokenThroughTheOfficialLibrary(t *testing.T) {
@@ -155,7 +155,7 @@ func TestImpersonatedIDTokenVerifiesAgainstTheLocalCerts(t *testing.T) {
 func TestSignJwtAndSignBlob(t *testing.T) {
 	c, _ := testCreds(t)
 	srv := serve(t, c)
-	owner := c.MintAccessTokenFor(c.Email, TokenTTL)
+	owner := c.MintOwnerAccessToken(TokenTTL)
 	post := func(verb, body string) (int, map[string]any) {
 		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/v1/projects/-/serviceAccounts/a@b.iam.gserviceaccount.com:"+verb,
 			strings.NewReader(body))
@@ -229,7 +229,7 @@ func TestIAMCredentialsOwnAccountNeedsItsCredential(t *testing.T) {
 	c, _ := testCreds(t)
 	srv := serve(t, c)
 	other := c.MintAccessTokenFor("someone@demo-project.iam.gserviceaccount.com", TokenTTL)
-	owner := c.MintAccessTokenFor(c.Email, TokenTTL)
+	owner := c.MintOwnerAccessToken(TokenTTL)
 	for _, account := range []string{c.Email, "-"} {
 		for _, verb := range []string{"generateAccessToken", "generateIdToken", "signJwt"} {
 			for _, tc := range []struct {

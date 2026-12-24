@@ -3813,6 +3813,10 @@ var parityRows = []parityRow{
 	{Resource: "Trust and lifecycle hooks",
 		Commands: []string{"trust"},
 		Excluded: "trusting ./cloudburrow.json and its hooks lets `up` run host scripts; that decision stays at the terminal of whoever owns the checkout, so no page can grant it"},
+	{Resource: "Signing a browser in to the OAuth consent screen",
+		Commands: []string{"signin"}, Routes: []string{"POST /admin/oauth/signin"},
+		Excluded: "the sign-in proves the browser is the developer's to the consent screen (#3399), so it must come from the admin token, " +
+			"never from a page any local process can drive; the console's Google Auth Platform overview names the command"},
 	{Resource: "Scripting and standalone tools",
 		Commands: []string{"wait", "storage-server", "gcloud-teardown", "help"},
 		Excluded: "a script's exit status (wait), a server run without a console by design (storage-server), removing host gcloud configuration the console never writes (gcloud-teardown), and usage text (help)"},
@@ -3992,6 +3996,8 @@ func adminRoutes(t *testing.T) map[string]bool {
 	// The on-premises sites' routes (#2383), served beside the admin API's
 	// behind its token (admin.API.Authorized).
 	files = append(files, "onprem.go")
+	// The OAuth consent screen's browser sign-in (#3399), behind the token.
+	files = append(files, "oauthsignin.go")
 	re := regexp.MustCompile(`HandleFunc\("([A-Z]+ /admin/[^"]*)"`)
 	out := map[string]bool{}
 	for _, f := range files {

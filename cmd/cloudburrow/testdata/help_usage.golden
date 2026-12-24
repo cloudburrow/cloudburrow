@@ -40,6 +40,8 @@ Commands:
               (onprem list|get|apply -f <file>|delete)
   events      Print a running up's recent admin events, newest first
               (--service, --kind, --since, --limit, --format json)
+  signin      Sign your browser in to a running up's OAuth consent screen
+              (--no-browser prints the one-time link)
   delete      Destroy the cluster CloudBurrow created
   gc          List, and with --yes remove, Docker images and volumes past
               CloudBurrow builds left behind (stop and delete remove an

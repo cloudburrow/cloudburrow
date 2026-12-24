@@ -228,12 +228,18 @@ func DefaultComputeAccount(project string) string {
 //     credentials (the ADC fixture `cloudburrow env` names, or
 //     gcloud-setup's gcloud), as on a developer's machine, where no
 //     metadata server answers at all.
+//
+// A workload's or pod's account with the owner account's ID (#3402: a
+// service account an earlier release let a user create, whose email is
+// the instance's) is named but never minted: the owner's identity is the
+// instance's own, never a workload's.
 func (s *Server) accountOf(r *http.Request) (email string, mint bool) {
 	if email, ok := s.workloadAccount(r); ok {
-		return email, true
+		return email, !resource.IsOwnerServiceAccountEmail(email)
 	}
 	if p, ok := podOf(r); ok {
-		return s.podAccount(r, p), true
+		email := s.podAccount(r, p)
+		return email, !resource.IsOwnerServiceAccountEmail(email)
 	}
 	return s.creds.Email, false
 }
@@ -543,9 +549,21 @@ func (s *Server) serviceAccounts(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// writeAccessToken mints a token for email (issued.go) and writes it.
+// writeAccessToken mints a token for email (issued.go) and writes it. It
+// is never the owner's (#3402): see writeOwnerAccessToken.
 func (s *Server) writeAccessToken(w http.ResponseWriter, email string) {
-	tok := s.creds.MintAccessTokenFor(email, TokenTTL)
+	writeTokenJSON(w, s.creds.MintAccessTokenFor(email, TokenTTL))
+}
+
+// writeOwnerAccessToken mints a token for the instance's own identity
+// (MintOwnerAccessToken, #3402) and writes it: only for a caller already
+// shown to be the instance (the fixture's assertion, gcloud-setup's
+// refresh token).
+func (s *Server) writeOwnerAccessToken(w http.ResponseWriter) {
+	writeTokenJSON(w, s.creds.MintOwnerAccessToken(TokenTTL))
+}
+
+func writeTokenJSON(w http.ResponseWriter, tok string) {
 	w.Header().Set("Content-Type", "application/json")
 	fmt.Fprintf(w, `{"access_token":%q,"expires_in":%d,"token_type":"Bearer"}`,
 		tok, int(TokenTTL.Seconds()))
@@ -577,7 +595,7 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 	// fixture's assertion is.
 	if rt := r.PostForm.Get("refresh_token"); r.PostForm.Get("grant_type") == "refresh_token" && rt != "" &&
 		subtle.ConstantTimeCompare([]byte(rt), []byte(s.creds.GcloudRefreshToken())) == 1 {
-		s.writeAccessToken(w, s.creds.Email)
+		s.writeOwnerAccessToken(w)
 		return
 	}
 	if r.PostForm.Get("assertion") == "" && r.PostForm.Get("refresh_token") == "" {
@@ -589,13 +607,17 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 	// instance's key signed it (the ADC fixture's), and for no account
 	// otherwise: it is still served, but no check that needs an account
 	// (Memorystore's IAM auth, #1614) passes with it.
-	email, refuse := s.creds.assertionAccountChecked(r.PostForm.Get("assertion"))
+	email, owner, refuse := s.creds.assertionIdentity(r.PostForm.Get("assertion"))
 	if refuse {
 		// A service account key that is disabled or deleted, or whose
 		// account is (#1747): Google's token endpoint answers the same.
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(`{"error":"invalid_grant","error_description":"Invalid JWT Signature."}`))
+		return
+	}
+	if owner {
+		s.writeOwnerAccessToken(w)
 		return
 	}
 	s.writeAccessToken(w, email)
@@ -626,7 +648,16 @@ func (s *Server) oauthToken(w http.ResponseWriter, r *http.Request) bool {
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": oerr.OAuth, "error_description": oerr.Detail})
 		return true
 	}
-	out := map[string]any{"access_token": s.creds.MintAccessTokenFor(g.Email, TokenTTL),
+	// A grant's email is the authorization endpoint's own user (Approve
+	// is given only Endpoints.User, the instance's identity): its token is
+	// the owner's (#3402), minted as such, not decided by the email.
+	access := ""
+	if s.oauth.User != "" && strings.EqualFold(g.Email, s.oauth.User) && strings.EqualFold(s.oauth.User, s.creds.Email) {
+		access = s.creds.MintOwnerAccessToken(TokenTTL)
+	} else {
+		access = s.creds.MintAccessTokenFor(g.Email, TokenTTL)
+	}
+	out := map[string]any{"access_token": access,
 		"expires_in": int(TokenTTL.Seconds()), "token_type": "Bearer", "scope": g.Scope}
 	if g.RefreshToken != "" {
 		out["refresh_token"] = g.RefreshToken

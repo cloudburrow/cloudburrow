@@ -101,7 +101,8 @@ func TestIAPBrowserSignInThroughAGoClient(t *testing.T) {
 	if err := iapLocalOnly(&http.Request{URL: loc}, nil); err != nil {
 		t.Fatal(err)
 	}
-	// The consent page, then Allow.
+	// The consent page, in the browser signed in to it (#3399), then Allow.
+	signInBrowser(t, h, jar, loc.Host)
 	resp, err = c.Get(loc.String())
 	if err != nil {
 		t.Fatal(err)
@@ -122,7 +123,7 @@ func TestIAPBrowserSignInThroughAGoClient(t *testing.T) {
 			action = a
 		}
 	}
-	resp, err = c.PostForm(action.String(), url.Values{"nonce": {nonce}, "decision": {"allow"}})
+	resp, err = browserPostForm(c, action.String(), url.Values{"nonce": {nonce}, "decision": {"allow"}})
 	if err != nil {
 		t.Fatal(err)
 	}

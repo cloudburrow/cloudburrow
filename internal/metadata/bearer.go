@@ -73,3 +73,27 @@ func (c *Credentials) selfSignedJWTAccount(tok string, now time.Time) (string, b
 	}
 	return email, true
 }
+
+// BearerOwner reports whether a bearer credential BearerAccount accepts is
+// the instance's own identity (#3402): an access token minted as the
+// owner's (TokenOwner), or a self-signed JWT signed with the instance's
+// key naming the instance's account. It is decided by the credential,
+// never by the email it names.
+func (c *Credentials) BearerOwner(tok string, now time.Time) bool {
+	if c == nil {
+		return false
+	}
+	tok = strings.TrimSpace(tok)
+	if tok == "" {
+		return false
+	}
+	if _, ok := c.tokenAccount(tok, now); ok {
+		return c.TokenOwner(tok, now)
+	}
+	email, ok := c.selfSignedJWTAccount(tok, now)
+	if !ok {
+		return false
+	}
+	_, owner, refuse := c.assertionIdentity(tok)
+	return owner && !refuse && strings.EqualFold(email, c.Email)
+}

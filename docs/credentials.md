@@ -158,6 +158,21 @@ service account `{number}-compute@developer.gserviceaccount.com`, as a GKE node'
 Workload Identity are. **Never as the instance's account.** `cloudburrow env --format kubernetes`
 now sets `GCE_METADATA_HOST=metadata.google.internal`.
 
+**A Vertex AI Workbench instance's notebook is told its instance's account** (#3398), as on a
+Workbench VM: the account in `gce_setup.service_accounts`, or the project's Compute Engine default
+service account when none is set. Each running instance has a metadata server of its own (on the
+host's loopback, an OS-assigned port), which its notebook reaches at `GCE_METADATA_HOST`
+(`host.docker.internal:8082`) through the instance's relay container, the notebook's one peer on
+its `--internal` Docker network. As the node relays above do, the relay begins each connection with
+a PROXY protocol v2 header carrying the notebook's address on that network and a token made at the
+instance's start and given to the relay container alone (by name, never on a command line, never
+to the notebook's container). The server closes every other connection unanswered: a program on
+this machine, a pod, or another container that reached the relay over Docker's default bridge gets
+nothing from it, not even the project. It never mints the CloudBurrow instance's own account's
+token, even for an instance whose service account has that email (`403`). A Colab Enterprise
+runtime has no metadata server; an execution's runtime is given its run identity's token alone
+(`CB_ACCESS_TOKEN`, #2173).
+
 **The metadata key.** `metadata-key` in the state directory (32 random bytes, hex, `0600`, made at
 the first `up`) keys the node tokens and the account host labels below. It sits beside the ADC
 fixture's private key, which already lets its reader act as the instance's account, so the boundary
@@ -189,6 +204,20 @@ minted its token as before.
 Google's server requires it so that a web page cannot read tokens from `169.254.169.254` with
 a plain cross-origin request. CloudBurrow enforces it too: a local server that accepted what a
 real one rejects would teach code to work here and fail in production.
+
+**The owner's account ID is kept (#3402).** The instance's own account is
+`cloudburrow-local@PROJECT.iam.gserviceaccount.com`, so the IAM API keeps the ID `cloudburrow-local`
+in every project: `gcloud iam service-accounts create cloudburrow-local` (or the API, Terraform, the
+console) is answered `ALREADY_EXISTS`, as Google answers a taken ID. Owner rights belong to how a
+token was minted, never to the email it names: the ADC fixture's assertion (signed with the
+instance's key), gcloud-setup's refresh token, IAM Credentials called by the owner, and the
+instance's own services mint owner tokens; any other token for an email with that ID names nobody.
+The metadata server, a Workbench instance's metadata server and IAM Credentials mint nothing for an
+account with that ID, and its keys are refused at the token endpoint and as self-signed JWTs. State
+from a release before #3402 may hold such an account: it stays listed, readable and deletable, gets
+no credentials, and `up` names it in a warning (`cloudburrow up: warning: the service account(s) …`)
+and revokes the access tokens the earlier release minted for its email. Delete it and give its
+workloads an account of their own.
 
 ## Service-account impersonation (IAM Credentials)
 
@@ -440,6 +469,49 @@ secret from SQL inside the database rather than through an API call (Google chec
 agent's `secretmanager.secretAccessor` grant); a workload's own calls (a build step, a Run container
 or a workflow step calling with a token the instance minted for its service account); and a
 workflow source that builds Secret Manager's URL at run time. These are tracked as follow-up issues.
+
+## OAuth consent needs a signed-in browser (#3399)
+
+The metadata server serves Google Auth Platform's authorization endpoint
+(`/o/oauth2/v2/auth` and `/o/oauth2/auth`) for the OAuth clients made on the
+console's Google Auth Platform pages, and for IAP's and Developer Connect's
+sign-ins. On Google, that endpoint shows its consent screen only to the user
+signed in to `accounts.google.com` in their browser, and only that browser's
+Allow issues an authorization code. Here it works the same way:
+
+- A browser is signed in to the instance by a **one-time sign-in link**. Run
+  `cloudburrow signin` (`--name` for another instance; `--no-browser` prints
+  the link instead of opening it). The command mints the link through the
+  admin API with the instance's admin token, which only you can read in the
+  state directory. The link works once, within 5 minutes, and sets an
+  HttpOnly session cookie (`CLOUDBURROW_SID_<instance>`, path `/o/oauth2/`,
+  `SameSite=Lax`) that lasts 12 hours or until `up` ends.
+- A browser that is not signed in gets a **Sign in** page with that command
+  and nothing to submit. Once you run the command, the page continues to the
+  consent screen by itself.
+- The consent screen's **Allow** (and Cancel) is accepted only from the
+  session that was shown the screen, as the page's own form submission:
+  `Origin` must name the page, and `Sec-Fetch-Site`, `Sec-Fetch-Mode` and
+  `Sec-Fetch-Dest`, when the browser sends them, must be `same-origin`,
+  `navigate` and `document`. The per-request token on the form is bound to
+  the session and used once. Anything else is refused with 403
+  `access_denied` and issues no code.
+
+So a process that only reaches the port (any local process, another account
+on the machine, a pod through `cloudburrow-host`) or a web page gets the sign-in
+page and no code. What this does not stop: a process running as you that reads
+the admin token in the state directory can sign in, as it can already read the
+ADC key file and `~/.config/gcloud`; that boundary is the same as for every
+other credential in the state directory (ADR-0004).
+
+The installed-app (loopback) flow of Google's auth libraries
+(`google-auth-oauthlib`'s `InstalledAppFlow.run_local_server`,
+`golang.org/x/oauth2` with a loopback redirect) works unchanged once your
+browser is signed in: the library opens the authorization URL, you click
+Allow, and the library receives the code on its loopback port. Automated
+tests sign in through the admin API (`POST /admin/oauth/signin` with the
+admin token answers `url`, `path` and `expiresIn`) and submit Allow as the
+browser does; the browser tests click it.
 
 ## Host Docker credentials are never used
 

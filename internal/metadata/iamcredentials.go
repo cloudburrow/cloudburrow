@@ -100,8 +100,20 @@ func (s *Server) iamCredentials(w http.ResponseWriter, r *http.Request) {
 			}
 			ttl = d
 		}
+		// The instance's own account is minted as the owner (#3402): the
+		// caller was shown to be the owner (ownAccountCaller); a
+		// directory account is never the owner, whatever its email.
+		tok := ""
+		switch name := s.creds.accountName(account); {
+		case target == nil && strings.EqualFold(name, s.creds.Email):
+			tok = s.creds.MintOwnerAccessToken(ttl)
+		case target != nil:
+			tok = s.creds.MintAccessTokenFor(target.Email, ttl)
+		default:
+			tok = s.creds.MintAccessTokenFor(name, ttl)
+		}
 		writeJSON(w, map[string]string{
-			"accessToken": s.creds.MintAccessTokenFor(s.creds.accountName(account), ttl),
+			"accessToken": tok,
 			"expireTime":  time.Now().Add(ttl).UTC().Format(time.RFC3339),
 		})
 	case "generateIdToken":
@@ -188,7 +200,10 @@ func (s *Server) ownAccountCaller(w http.ResponseWriter, r *http.Request) bool {
 		iamError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "Request had invalid authentication credentials. Expected OAuth 2 access token, login cookie or other valid authentication credential.")
 		return false
 	}
-	if !strings.EqualFold(caller, s.creds.Email) {
+	// The owner by its identity (#3402): a token minted as the owner's,
+	// or a self-signed JWT signed with the instance's key; never another
+	// credential that names the owner's email.
+	if !strings.EqualFold(caller, s.creds.Email) || !s.creds.BearerOwner(bearer, time.Now()) {
 		iamDenied(w, "iam.serviceAccounts.getAccessToken")
 		return false
 	}
