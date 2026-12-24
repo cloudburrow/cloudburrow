@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"strings"
@@ -66,11 +68,20 @@ func TestAPodReachesTheCLIHostedServices(t *testing.T) {
 		}
 	}
 
-	// The metadata server, at the same host name: the pod reads the secret
-	// with the token it mints, and is refused without one (#3385).
+	// The metadata server: at metadata.google.internal, through its
+	// node's relay, the pod is minted its own account's token (the
+	// project's Compute Engine default service account, as a GKE pod
+	// without Workload Identity is) and reads the secret with it (#3385,
+	// #3388). At the same cloudburrow-host name, which any process on this
+	// machine reaches too, it is minted nothing, and never the instance's
+	// token.
 	smHost, _, _ := strings.Cut(inCluster["secretmanager"], ":")
 	_, mdPort, _ := strings.Cut(h.Endpoint(EnvMetadata), ":")
-	metadataAddr := smHost + ":" + mdPort
+	hostMetadataAddr := smHost + ":" + mdPort
+	ownerEmail, err := metadataText(h.Endpoint(EnvMetadata), "/computeMetadata/v1/instance/service-accounts/default/email")
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	id := "host-probe"
 	secret := secretsParent(h) + "/secrets/" + id
@@ -134,8 +145,10 @@ spec:
         - {name: PROBE_ID, value: %q}
         - {name: SECRETS_ADDR, value: %q}
         - {name: TASKS_ADDR, value: %q}
-        - {name: METADATA_ADDR, value: %q}
-`, job, hostProbeImage, h.Project(), id, inCluster["secretmanager"], inCluster["tasks"], metadataAddr)
+        - {name: METADATA_ADDR, value: metadata.google.internal}
+        - {name: HOST_METADATA_ADDR, value: %q}
+        - {name: OWNER_EMAIL, value: %q}
+`, job, hostProbeImage, h.Project(), id, inCluster["secretmanager"], inCluster["tasks"], hostMetadataAddr, ownerEmail)
 	apply := exec.CommandContext(ctx, "kubectl", "--kubeconfig", kubeconfig, "-n", ns, "apply", "-f", "-")
 	apply.Stdin = strings.NewReader(manifest)
 	if b, err := apply.CombinedOutput(); err != nil {
@@ -153,4 +166,23 @@ spec:
 	if task, err := it.Next(); err != nil || task == nil {
 		t.Errorf("the host sees no task from the pod: %v", err)
 	}
+}
+
+// metadataText is a metadata value from the server at addr.
+func metadataText(addr, path string) (string, error) {
+	req, err := http.NewRequest(http.MethodGet, "http://"+addr+path, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Metadata-Flavor", "Google")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("GET %s = %d %s", path, resp.StatusCode, b)
+	}
+	return string(b), nil
 }

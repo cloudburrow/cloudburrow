@@ -291,7 +291,7 @@ turns this off, as there is none on Google. It is authentication only: which acc
 which secret is still IAM's, enforced only under `--iam-enforcement=on` (ADR-0006). The console
 reads payloads in process and is unaffected; Cloud Run's `secretKeyRef` and secret volumes are
 resolved by the instance and unaffected; a pod calling the API sends the token its metadata server
-gives it, as on Google; `cloudburrow terraform` signs in with the fixture when a module reads a
+gives it, its own account's (#3388), as on Google; `cloudburrow terraform` signs in with the fixture when a module reads a
 payload; `gcloud-setup`'s configuration now sends gcloud's credential (credentials were disabled
 before).
 
@@ -302,6 +302,58 @@ the state directory and the gcloud configuration directory, readable by any proc
 same macOS user, exactly like `~/.config/gcloud`. The guard stops a caller that holds nothing: a
 browser page's `fetch`, a stray `curl`, a process of another user that cannot reach the metadata
 server's token.
+
+**Amendment (#3388, 2026-12-23): the metadata server mints no token to this machine.** Until
+then the metadata server minted the instance owner's access token for any caller that sent
+`Metadata-Flavor: Google`: any local process, any other macOS user over loopback, and any pod
+through `cloudburrow-host`, and with it a caller read every secret's payload. On Google the
+metadata server answers only on its VM, or to the pods of its node, and names that VM's or that
+pod's service account. CloudBurrow now matches that, with a per-instance secret as the boundary
+(a peer's uid cannot be used: Docker Desktop delivers every pod's and container's connection
+from 127.0.0.1, indistinguishable from a local process's):
+
+- **The metadata key.** Each instance has `metadata-key` in its state directory (32 random bytes,
+  `0600`, made at the first `up`, beside the ADC fixture's key, which already lets its reader sign as
+  the instance's account). Nothing outside the state directory can derive what it keys.
+- **A caller on this machine** (any local process, another user's, a container, a pod dialling
+  `cloudburrow-host` directly) is still served the metadata values, the project, the email and the
+  rest, but a token or identity token request is `403` naming application default credentials.
+  Applications on this machine authenticate as Google's guidance for a developer machine says,
+  with ADC: `cloudburrow env` sets `GOOGLE_APPLICATION_CREDENTIALS` to the fixture, whose
+  assertion the instance's token endpoint exchanges; `gcloud-setup`, Terraform and the console
+  already authenticate without the metadata server. IAM Credentials for the owner's own account
+  (`generateAccessToken`, `signJwt`, … of the fixture's account or `-`) now needs the owner's own
+  credential as its bearer (401 without one, 403 for another account's), or it would mint the
+  owner's token to anyone.
+- **A pod** reaches `169.254.169.254` / `metadata.google.internal` through a relay on its node (a
+  small Perl program under systemd in each kind node, in place of the address translation it had),
+  which begins each connection with a PROXY protocol v2 header carrying the pod's address and the
+  node's relay token, an HMAC of the cluster's name under the metadata key, kept in a root-only
+  file on the node, never in a pod. A connection whose header does not verify is closed. The pod is
+  answered as its own account: a Cloud Run revision's service account (the pod's address looked up
+  in the instance's cluster), and for any other pod, the project's Compute Engine default service
+  account, as a GKE node's pods without Workload Identity are; never the instance's.
+- **A workload's account host** (`cloudburrow-sa-<label>`, #1388) is now an HMAC of the email
+  under the metadata key, so only a workload the instance gave it to holds it. The labels of earlier
+  releases, an unkeyed hash anyone could compute, are no longer answered as a host. A revision that
+  carries one is not changed (a revision is immutable, here as on Cloud Run): `up` points its alias
+  Service at `metadata.google.internal`, the node relay also listens on the metadata port, and the
+  old label is answered only for a pod the relay names whose spec carries it. An upgrade needs no
+  redeploy, and makes no new revision.
+
+- **A Vertex AI Workbench instance's metadata server** (internal/nbruntime, #3398) is one per
+  running instance, on the host's loopback, reached by its notebook through the instance's relay
+  container. It follows the same design: the relay begins each connection with a PROXY protocol v2
+  header (the notebook's address on the instance's `--internal` network, and a token made at the
+  instance's start and given to the relay container alone), and every other connection is closed
+  unanswered. It names and mints the instance's service account (or the Compute Engine default
+  one), as on a Workbench VM, and never the instance owner's account.
+
+What this does not protect against: a process running as the same macOS user can read the state
+directory, the metadata key and the ADC key with it, as it can read `~/.config/gcloud`; a pod given
+the node's network or privileges (`hostNetwork`, `privileged`) can read its node's relay token; a
+workload's container can pass its account host on to another. The boundary is the macOS user, as
+for every other credential on the machine.
 
 **Secrets are encrypted at rest in etcd (#3385).** Every `up` configures the kube-apiserver with
 an `EncryptionConfiguration` whose first provider is `secretbox` (XSalsa20-Poly1305), keyed by

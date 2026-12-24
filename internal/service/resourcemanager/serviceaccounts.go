@@ -22,7 +22,12 @@ package resourcemanager
 //     unique ID only, unless an account with the same email was created
 //     since; then it is gone;
 //   - a disabled account is listed and read, and cannot authenticate
-//     (credentials.go's checks).
+//     (credentials.go's checks);
+//   - the account ID resource.OwnerServiceAccountID is the instance's own
+//     account's (#3402), kept in every project: create and undelete refuse
+//     it, and an account with it that state from an earlier release holds
+//     is listed, read and deletable but never resolves for credentials
+//     (ServiceAccountByName, ServiceAccountSigner, its keys and certs).
 //
 // Keys are in serviceaccountkeys.go, the account's own IAM policy in iam.go.
 
@@ -48,6 +53,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/orgpolicy"
 	"github.com/cloudburrow/cloudburrow/internal/quotalimit"
+	"github.com/cloudburrow/cloudburrow/internal/resource"
 )
 
 const saPrefix = "resourcemanager/serviceaccounts/"
@@ -88,6 +94,45 @@ type serviceAccount struct {
 }
 
 func (a *serviceAccount) email() string { return a.AccountID + "@" + a.Project + serviceAccountDomain }
+
+// ownerID reports whether the account has the instance owner's account ID
+// (#3402): only state from a release before the ID was kept can hold one.
+// Such an account never stands for the owner, nor for itself: nothing
+// that resolves accounts for credentials returns it.
+func (a *serviceAccount) ownerID() bool { return a.AccountID == resource.OwnerServiceAccountID }
+
+// ownerIDTaken is create's (and undelete's) answer for the owner account's
+// ID (#3402). The ID is taken in every project by the instance's own
+// account, so the answer is the one Google gives for a taken ID.
+// UNVERIFIED (docs re-read 2026-12-23): Google's pages document no reserved account IDs
+// and no error codes for create
+// (https://docs.cloud.google.com/iam/docs/reference/rest/v1/projects.serviceAccounts/create,
+// https://docs.cloud.google.com/iam/docs/service-accounts-create, read
+// 2026-12-23); ALREADY_EXISTS with the taken-ID message is chosen because
+// the ID is in use by an account that exists, and it is what clients such
+// as Terraform already handle for an ID that cannot be had.
+func ownerIDTaken(project string) error {
+	return apierror.AlreadyExists("Service account %s already exists within project projects/%s.", resource.OwnerServiceAccountID, project)
+}
+
+// OwnerIDAccounts are the emails of the live accounts with the owner
+// account's ID (#3402), which state from an earlier release may hold: `up`
+// names them in a warning. They get no credentials.
+func (r *Registry) OwnerIDAccounts() []string {
+	r.mu.Lock()
+	defer r.unlock()
+	all, err := r.accountsLocked("")
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, a := range all {
+		if a.ownerID() && !a.Deleted {
+			out = append(out, a.email())
+		}
+	}
+	return out
+}
 
 func (a *serviceAccount) name() string {
 	return "projects/" + a.Project + "/serviceAccounts/" + a.email()
@@ -259,6 +304,9 @@ func (r *Registry) CreateServiceAccount(req *adminpb.CreateServiceAccountRequest
 	}
 	if pr, err := r.load(project); err == nil && pr.State == StateDeleteRequested {
 		return nil, apierror.FailedPrecondition("project %s is pending deletion", project)
+	}
+	if id == resource.OwnerServiceAccountID {
+		return nil, ownerIDTaken(project)
 	}
 	all, err := r.accountsLocked(project)
 	if err != nil {
@@ -444,6 +492,9 @@ func (r *Registry) UndeleteServiceAccount(name string) (*adminpb.UndeleteService
 	if err != nil {
 		return nil, err
 	}
+	if a.ownerID() {
+		return nil, ownerIDTaken(a.Project)
+	}
 	if a.Deleted {
 		a.Deleted, a.DeleteTime = false, time.Time{}
 		a.Etag = newSAEtag()
@@ -492,7 +543,7 @@ func (r *Registry) ServiceAccountByName(account string) (AccountState, bool) {
 	r.mu.Lock()
 	defer r.unlock()
 	a, err := r.findSALocked(name, false)
-	if err != nil {
+	if err != nil || a.ownerID() {
 		return AccountState{}, false
 	}
 	return AccountState{Email: a.email(), UniqueID: a.UniqueID, Disabled: a.Disabled}, true
@@ -511,6 +562,9 @@ func (r *Registry) ServiceAccountSigner(account string) (*rsa.PrivateKey, string
 	a, err := r.findSALocked(name, false)
 	if err != nil {
 		return nil, "", err
+	}
+	if a.ownerID() {
+		return nil, "", apierror.NotFound(serviceAccountNotFound)
 	}
 	k := a.systemKey(r.now())
 	if k == nil {

@@ -31,7 +31,9 @@ package nbruntime
 // instance's project, zone, name, ID and metadata attributes. Google's
 // clients in the container (google.auth.default, GCE_METADATA_HOST) take
 // their credentials from it; cloudburrow_endpoints.py gives them the
-// relay's ports as their default endpoints.
+// relay's ports as their default endpoints. It answers that notebook
+// alone, through the relay's PROXY header, and never mints the
+// CloudBurrow instance's own account's token (metadatachannel.go, #3398).
 //
 // Files: /home/jupyter is a Docker volume, the instance's data disk
 // ("Local files in the /home/jupyter directory | Preserved",
@@ -57,6 +59,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"sort"
 	"strconv"
@@ -225,16 +228,21 @@ func (m *Manager) launchJupyter(ctx context.Context, s *session) error {
 		addStop(stop)
 		return port + "=" + t, nil
 	}
-	// The instance's metadata server, on the host's loopback.
-	metaAddr := ""
+	// The instance's metadata server, on the host's loopback, answering
+	// only its own notebook through its own relay (metadatachannel.go,
+	// #3398).
+	metaAddr, relayToken := "", ""
+	peer := newNotebookPeer()
 	if !colab {
 		ln, err := portrange.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			return err
 		}
+		relayToken = randomHex(32)
+		rl := newRelayedListener(ln, relayToken, peer)
 		meta := &http.Server{Handler: hostguard.Wrap(m.metadataHandler(s), "metadata.google.internal"), ReadHeaderTimeout: 10 * time.Second}
-		go func() { _ = meta.Serve(ln) }()
-		addStop(func() { _ = meta.Close() })
+		go func() { _ = meta.Serve(rl) }()
+		addStop(func() { _ = meta.Close(); _ = rl.Close() })
 		metaAddr = ln.Addr().String()
 	}
 
@@ -247,6 +255,10 @@ func (m *Manager) launchJupyter(ctx context.Context, s *session) error {
 		a, err := relayTo(r.port, r.addr)
 		if err != nil {
 			return err
+		}
+		if a != "" && r.port == metadataPort {
+			// Each connection begun with the relay's PROXY header.
+			a = metadataPort + "=proxy:" + strings.TrimPrefix(a, metadataPort+"=")
 		}
 		if a != "" {
 			relays = append(relays, a)
@@ -268,12 +280,18 @@ func (m *Manager) launchJupyter(ctx context.Context, s *session) error {
 	m.setNames(s, network)
 	relayArgs := []string{"run", "-d", "--name", relay, "--label", label}
 	// The host port from the instance's range when it has one (#2376).
+	var relayEnv []string
+	if relayToken != "" {
+		// Passed by name, so the token is not on docker's command line.
+		relayArgs = append(relayArgs, "-e", "CB_RELAY_TOKEN")
+		relayEnv = []string{"CB_RELAY_TOKEN=" + relayToken}
+	}
 	published, out, err := portrange.RunPublishing("127.0.0.1", []string{jupyterRelayPort}, func(publish []string) (string, error) {
 		a := append(append([]string(nil), relayArgs...), "-p", publish[0], "--entrypoint", "python3")
 		if !m.desktop {
 			a = append(a, "--add-host", "host.docker.internal:host-gateway")
 		}
-		return m.docker(ctx, append(append(a, image, "-I", "/opt/cloudburrow/relay.py"), relays...)...)
+		return m.dockerEnv(ctx, relayEnv, append(append(a, image, "-I", "/opt/cloudburrow/relay.py"), relays...)...)
 	}, func() { _, _ = m.docker(context.Background(), "rm", "-f", "-v", relay) })
 	if err != nil {
 		return errors.New("start the instance's relay: " + out)
@@ -350,6 +368,10 @@ func (m *Manager) launchJupyter(ctx context.Context, s *session) error {
 	ip, err := m.docker(ctx, "inspect", "--format", `{{(index .NetworkSettings.Networks "`+network+`").IPAddress}}`, kernel)
 	if err != nil || net.ParseIP(ip) == nil {
 		return errors.New("find the instance's address on its network: " + ip)
+	}
+	// The one address the metadata server answers (#3398).
+	if a, err := netip.ParseAddr(ip); err == nil {
+		peer.set(a.Unmap())
 	}
 	if out, err := m.docker(ctx, "exec", "-d", relay, "python3", "-I", "/opt/cloudburrow/relay.py", "in", jupyterRelayPort+"="+ip+":"+jupyterPort); err != nil {
 		return errors.New("relay the instance's JupyterLab: " + out)
@@ -772,6 +794,10 @@ func (m *Manager) metadataHandler(s *session) http.Handler {
 				http.Error(w, "this instance mints no identity tokens", http.StatusNotFound)
 				return
 			}
+			if m.isOwner(email) {
+				refuseOwner(w, email)
+				return
+			}
 			sub := accountID(email)
 			claims := map[string]any{"aud": audience, "azp": sub, "sub": sub}
 			if format == "full" {
@@ -790,6 +816,10 @@ func (m *Manager) metadataHandler(s *session) http.Handler {
 			}
 			text(w, tok)
 		case "token":
+			if m.isOwner(email) {
+				refuseOwner(w, email)
+				return
+			}
 			tok := "cloudburrow-local"
 			if j.Mint != nil {
 				t, err := j.Mint(email)
@@ -809,4 +839,24 @@ func (m *Manager) metadataHandler(s *session) http.Handler {
 			http.NotFound(w, r)
 		}
 	})
+}
+
+// isOwner reports whether email is the instance's own account (Owner), or
+// has its account ID in any project (#3402): a service account with that
+// ID, which an earlier release let a user create, is never the instance,
+// and a notebook naming it gets no token of either.
+func (m *Manager) isOwner(email string) bool {
+	if resource.IsOwnerServiceAccountEmail(email) {
+		return true
+	}
+	return m.Owner != "" && strings.EqualFold(strings.TrimSpace(email), m.Owner)
+}
+
+// refuseOwner is the answer to a token or identity request for the
+// instance's own account (#3398): a Workbench instance's metadata server
+// mints only its own service account's tokens, and the instance owner's
+// credential is never one of them.
+func refuseOwner(w http.ResponseWriter, email string) {
+	http.Error(w, "the metadata server of a Workbench instance mints no token for "+email+
+		", the CloudBurrow instance's own account; give the instance a service account of its own (gce_setup.service_accounts)", http.StatusForbidden)
 }

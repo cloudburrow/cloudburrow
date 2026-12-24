@@ -27,8 +27,8 @@ func TestBearerAccount(t *testing.T) {
 		return tok
 	}
 	live := now.Add(time.Hour).Unix()
-	minted := creds.MintAccessTokenFor(creds.Email, time.Hour)
-	expired := creds.MintAccessTokenFor(creds.Email, time.Millisecond)
+	minted := creds.MintOwnerAccessToken(time.Hour)
+	expired := creds.MintOwnerAccessToken(time.Millisecond)
 	idToken, err := creds.MintIDToken("https://example.test", now, time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +47,7 @@ func TestBearerAccount(t *testing.T) {
 		{"self-signed JWT acting as another", jwt(creds, map[string]any{"iss": creds.Email, "sub": "x@p.iam.gserviceaccount.com", "exp": live}), now, ""},
 		{"JWT another key signed", jwt(other, map[string]any{"iss": creds.Email, "exp": live}), now, ""},
 		{"identity token", idToken, now, ""},
-		{"another instance's token", other.MintAccessTokenFor(other.Email, time.Hour), now, ""},
+		{"another instance's token", other.MintOwnerAccessToken(time.Hour), now, ""},
 		{"owner", "owner", now, ""},
 		{"empty", "", now, ""},
 	} {

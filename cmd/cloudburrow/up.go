@@ -399,6 +399,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		return "", false
 	})
+	// A pod, through its node's relay, is told its own account (#3388).
+	metaSrv.WithPods(newMetadataPods(cfg, metaSrv.LabelAccount).resolve)
 	if runSvc != nil { // nil without Cloud Run
 		// Each Cloud Run workload is told its own service account (#1388).
 		accountResolvers = append(accountResolvers, runSvc.metadataAccount)
@@ -1330,7 +1332,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// The metadata server where a GKE pod finds it, at
 	// metadata.google.internal and 169.254.169.254 (#2641), before any
 	// pod runs.
-	coord.Register(newClusterMetadata(cfg, stdout, metaSrv.Addr))
+	relayToken := func(cluster string) (string, error) { return metadataRelayTokenFile(cfg, creds, cluster) }
+	coord.Register(newClusterMetadata(cfg, stdout, metaSrv.Addr, relayToken))
 	// Knative's install, the longest step of a cold start, begins as soon
 	// as the cluster (and, offline, its images) is there, and runs while
 	// the images load, the backends roll out and their tunnels bind; the
@@ -1431,6 +1434,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// resolve accounts and keys in the registry.
 		projects.SetServiceAccountTokenURI(tokenURI(cfg))
 		creds.SetServiceAccounts(serviceAccountDirectory{reg: projects})
+		// Accounts with the owner's ID (#3402) that an earlier release
+		// let a user create: named, never minted the owner's rights.
+		warnOwnerIDAccounts(stderr, creds, projects)
 		// Workload Identity Federation (#1941): the STS exchanges
 		// against the registry's pools and providers.
 		creds.SetFederation(projects)
@@ -1576,7 +1582,15 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			}
 			return ""
 		},
-		Mint: func(email string) string { return creds.MintAccessTokenFor(email, metadata.TokenTTL) }, TTL: metadata.TokenTTL})
+		// A grant names the authorization server's own user, the
+		// instance's identity (authplatform's Approve), so its token is
+		// minted as the owner's (#3402).
+		Mint: func(email string) string {
+			if strings.EqualFold(email, creds.Email) {
+				return creds.MintOwnerAccessToken(metadata.TokenTTL)
+			}
+			return creds.MintAccessTokenFor(email, metadata.TokenTTL)
+		}, TTL: metadata.TokenTTL})
 	// IAM enforcement (#1879) of Resource Manager, IAM, deny and
 	// organization policies, on this port.
 	useIAMEnforcement11(iamEnforcer, rmSrv, func() *resourcemanager.Registry { return projects })
@@ -1955,7 +1969,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// them, so it cannot answer from a store of its own.
 	// BigQuery Studio's notebook runtimes (#2094), deleted when up stops.
 	notebooks := &nbruntime.Manager{Instance: cfg.Name,
-		Logf: func(format string, args ...any) { fmt.Fprintf(stdout, "cloudburrow: "+format+"\n", args...) },
+		// A Workbench instance's metadata server never mints the
+		// instance's own token (#3398).
+		Owner: creds.Email,
+		Logf:  func(format string, args ...any) { fmt.Fprintf(stdout, "cloudburrow: "+format+"\n", args...) },
 		BigQuery: func() string {
 			if f := forwarderFor(forwarders, "bigquery"); f != nil {
 				return f.HostAddr()
@@ -2191,10 +2208,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			email = a.Email
 		}
 		return creds.MintAccessTokenFor(email, metadata.TokenTTL), nil
-	}, cmekKeys(kmsSvc, iamEnforcer).Usable, func() string { return creds.MintAccessTokenFor(creds.Email, metadata.TokenTTL) })
+	}, cmekKeys(kmsSvc, iamEnforcer).Usable, func() string { return creds.MintOwnerAccessToken(metadata.TokenTTL) })
 	if dataflowSvc != nil {
 		// A Flex Template's image is read as the instance's account (#2215).
-		dataflowSvc.registryToken = func() string { return creds.MintAccessTokenFor(creds.Email, metadata.TokenTTL) }
+		dataflowSvc.registryToken = func() string { return creds.MintOwnerAccessToken(metadata.TokenTTL) }
 	}
 	if sparkRunner != nil {
 		coord.Register(sparkRunner)
@@ -2490,7 +2507,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		coord.Register(hostComp)
 		if gkeSvc != nil {
 			// Kubernetes Engine clusters' pods reach the relay too (#2689).
-			coord.RegisterWorker(&gkeGoogleAPIs{gke: gkeSvc, host: hostComp, relay: googleAPIs, out: stdout})
+			coord.RegisterWorker(&gkeGoogleAPIs{gke: gkeSvc, host: hostComp, relay: googleAPIs, out: stdout, relayToken: relayToken})
 		}
 		if managedKafkaSvc != nil {
 			managedKafkaSvc.host = func() *clusterHost { return hostComp }

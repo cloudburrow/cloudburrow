@@ -66,7 +66,6 @@ func (s *Server) iamCredentials(w http.ResponseWriter, r *http.Request) {
 	}
 	// With the IAM service accounts (#1747), the call is Google's:
 	// authenticated, authorised and on a live account (serviceaccounts.go).
-	// The instance's own account keeps the earlier behaviour.
 	var target *DirectoryAccount
 	if d := s.creds.directory(); d != nil && account != "-" && !strings.EqualFold(account, s.creds.Email) {
 		t, ok := s.authorize(w, r, d, verb, account, body.Delegates)
@@ -75,6 +74,12 @@ func (s *Server) iamCredentials(w http.ResponseWriter, r *http.Request) {
 		}
 		target = &t
 		account = t.Email
+	} else if !s.ownAccountCaller(w, r) {
+		// The instance's own account (#3388): only a caller that is
+		// already that account (gcloud-setup's gcloud, an ADC client of
+		// the fixture) gets its tokens or signatures, as Google allows
+		// only a caller granted the account's Token Creator role.
+		return
 	}
 	maxLifetime := 12 * time.Hour
 	if target != nil {
@@ -95,8 +100,20 @@ func (s *Server) iamCredentials(w http.ResponseWriter, r *http.Request) {
 			}
 			ttl = d
 		}
+		// The instance's own account is minted as the owner (#3402): the
+		// caller was shown to be the owner (ownAccountCaller); a
+		// directory account is never the owner, whatever its email.
+		tok := ""
+		switch name := s.creds.accountName(account); {
+		case target == nil && strings.EqualFold(name, s.creds.Email):
+			tok = s.creds.MintOwnerAccessToken(ttl)
+		case target != nil:
+			tok = s.creds.MintAccessTokenFor(target.Email, ttl)
+		default:
+			tok = s.creds.MintAccessTokenFor(name, ttl)
+		}
 		writeJSON(w, map[string]string{
-			"accessToken": s.creds.MintAccessTokenFor(s.creds.accountName(account), ttl),
+			"accessToken": tok,
 			"expireTime":  time.Now().Add(ttl).UTC().Format(time.RFC3339),
 		})
 	case "generateIdToken":
@@ -167,6 +184,30 @@ func (s *Server) iamCredentials(w http.ResponseWriter, r *http.Request) {
 	default:
 		iamError(w, http.StatusNotImplemented, "UNIMPLEMENTED", verb+" is not implemented")
 	}
+}
+
+// ownAccountCaller checks that r's bearer credential is one the instance
+// issued for its own account, writing Google's refusal when it is not:
+// 401 for no credential or one the instance did not issue, 403 for
+// another account's.
+func (s *Server) ownAccountCaller(w http.ResponseWriter, r *http.Request) bool {
+	bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	caller, live := "", false
+	if ok {
+		caller, live = s.creds.BearerAccount(bearer, time.Now())
+	}
+	if !live {
+		iamError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "Request had invalid authentication credentials. Expected OAuth 2 access token, login cookie or other valid authentication credential.")
+		return false
+	}
+	// The owner by its identity (#3402): a token minted as the owner's,
+	// or a self-signed JWT signed with the instance's key; never another
+	// credential that names the owner's email.
+	if !strings.EqualFold(caller, s.creds.Email) || !s.creds.BearerOwner(bearer, time.Now()) {
+		iamDenied(w, "iam.serviceAccounts.getAccessToken")
+		return false
+	}
+	return true
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

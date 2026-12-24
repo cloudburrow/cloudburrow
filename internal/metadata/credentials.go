@@ -24,6 +24,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/resource"
 )
 
 // CredentialsFileName is the ADC fixture CloudBurrow writes.
@@ -35,9 +37,11 @@ const KeyFileName = "credentials-key.pem"
 // ServiceAccountEmail returns the account name the fixture presents.
 //
 // The domain is the real one because clients parse and sometimes validate its
-// shape; the local part says plainly where it came from.
+// shape; the local part says plainly where it came from. The IAM API keeps
+// that ID for it in every project (#3402), so no user-created account has
+// this email.
 func ServiceAccountEmail(project string) string {
-	return fmt.Sprintf("cloudburrow-local@%s.iam.gserviceaccount.com", project)
+	return resource.OwnerServiceAccountID + "@" + project + ".iam.gserviceaccount.com"
 }
 
 // Credentials is a locally generated service-account identity.
@@ -60,6 +64,10 @@ type Credentials struct {
 	// fed is the workload identity pools the STS exchanges against
 	// (#1941, sts.go).
 	fed FederationDirectory
+
+	// hostKeyBytes is the metadata server's key (hostkey.go, #3388).
+	hostKeyOnce  sync.Once
+	hostKeyBytes []byte
 }
 
 // adcFile is the JSON layout Google's clients expect for a service account.
@@ -96,7 +104,7 @@ func LoadOrCreate(dir, project, tokenURI string) (*Credentials, error) {
 		}
 		c := newCredentials(project, key, tokenURI)
 		c.log = newIssuedLog(dir)
-		return c, nil
+		return c, c.useHostKey(dir)
 	} else if !os.IsNotExist(err) {
 		return nil, fmt.Errorf("read %s: %w", keyPath, err)
 	}
@@ -120,7 +128,19 @@ func LoadOrCreate(dir, project, tokenURI string) (*Credentials, error) {
 	}
 	c := newCredentials(project, key, tokenURI)
 	c.log = newIssuedLog(dir)
-	return c, nil
+	return c, c.useHostKey(dir)
+}
+
+// useHostKey reads (or makes) the instance's metadata key in dir and makes
+// it the one this process derives account host labels with (#3388).
+func (c *Credentials) useHostKey(dir string) error {
+	k, err := loadOrCreateHostKey(dir)
+	if err != nil {
+		return err
+	}
+	c.hostKeyOnce.Do(func() { c.hostKeyBytes = k })
+	setAccountHostKey(k)
+	return nil
 }
 
 func newCredentials(project string, key *rsa.PrivateKey, tokenURI string) *Credentials {

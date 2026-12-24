@@ -201,6 +201,9 @@ type gkeGoogleAPIs struct {
 	// metadata is, for each kind cluster, the metadata server's address
 	// its nodes were given and the nodes that serve it.
 	metadata map[string]*gkeMetadata
+	// relayToken is the path of a kind cluster's node relay token
+	// (metadataRelayTokenFile, #3388).
+	relayToken func(cluster string) (string, error)
 }
 
 // gkeMetadata is a cluster's nodes serving the metadata server at dest.
@@ -255,9 +258,16 @@ func (w *gkeGoogleAPIs) reconcile(ctx context.Context) {
 			m = &gkeMetadata{dest: meta, nodes: map[string]bool{}}
 			w.metadata[cl.Kind] = m
 		}
-		mctx, mcancel := context.WithTimeout(ctx, 60*time.Second)
-		err := w.gke.kind.ServeMetadata(mctx, cl.Kind, meta, m.nodes)
-		mcancel()
+		var tokenFile string
+		err := fmt.Errorf("no node relay token")
+		if w.relayToken != nil {
+			tokenFile, err = w.relayToken(cl.Kind)
+		}
+		if err == nil {
+			mctx, mcancel := context.WithTimeout(ctx, 60*time.Second)
+			err = w.gke.kind.ServeMetadata(mctx, cl.Kind, meta, tokenFile, m.nodes)
+			mcancel()
+		}
 		if err != nil {
 			fmt.Fprintf(w.out, "  warning: %s's pods cannot reach the metadata server yet: %v\n", cl.Name, err)
 			continue

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -19,12 +20,14 @@ import (
 // clusterMetadata gives every pod of the instance's cluster the metadata
 // server where a GKE pod finds it (#2641): metadata.google.internal
 // resolves to 169.254.169.254 in the cluster's DNS, and 169.254.169.254:80
-// on each node is this machine's metadata server. A client that never
-// reads GCE_METADATA_HOST, and so asks Google's name or address (gcloud,
-// which Pub/Sub's and the other emulators run, checks for Compute Engine
-// that way as it starts; gcsfuse, which Cloud Run's Cloud Storage volumes
-// mount with, dials 169.254.169.254), is answered here, by the server
-// whose tokens authorise nothing, instead of reaching for Google's.
+// on each node is a relay to this machine's metadata server, which tells
+// the server which pod asks, so a pod is answered as its own account and
+// never as the instance's (#3388). A client that never reads
+// GCE_METADATA_HOST, and so asks Google's name or address (gcloud, which
+// Pub/Sub's and the other emulators run, checks for Compute Engine that
+// way as it starts; gcsfuse, which Cloud Run's Cloud Storage volumes mount
+// with, dials 169.254.169.254), is answered here instead of reaching for
+// Google's.
 //
 // It starts once the cluster exists and before anything is installed in
 // it, so the first pod already has both. It runs on every up: a node's
@@ -42,14 +45,17 @@ type clusterMetadata struct {
 	out    io.Writer
 	// host discovers how pods reach this machine (clusterHost.discover).
 	host *clusterHost
+	// relayToken is the path of a kind cluster's node relay token
+	// (metadataRelayTokenFile, #3388).
+	relayToken func(cluster string) (string, error)
 
 	mu    sync.Mutex
 	relay *hostrelay.Relay
 }
 
-func newClusterMetadata(cfg config.Config, out io.Writer, meta func() string) *clusterMetadata {
+func newClusterMetadata(cfg config.Config, out io.Writer, meta func() string, relayToken func(cluster string) (string, error)) *clusterMetadata {
 	r := images.ExecRunner{}
-	return &clusterMetadata{cfg: cfg, docker: r, meta: meta, out: out,
+	return &clusterMetadata{cfg: cfg, docker: r, meta: meta, out: out, relayToken: relayToken,
 		host: &clusterHost{cfg: cfg, docker: r, out: out, listen: portrange.Listen, goos: runtime.GOOS}}
 }
 
@@ -102,10 +108,28 @@ func (m *clusterMetadata) start(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("list the cluster's nodes: %w", err)
 	}
+	if m.relayToken == nil {
+		return fmt.Errorf("no node relay token for the cluster's nodes")
+	}
+	tokenFile, err := m.relayToken(m.cfg.ClusterName())
+	if err != nil {
+		return fmt.Errorf("the nodes' relay token: %w", err)
+	}
+	// The relay also listens on the metadata server's port, where the
+	// pods of an earlier release's workloads dial it (#3388).
+	legacyPort, err := strconv.Atoi(port)
+	if err != nil {
+		return fmt.Errorf("the metadata server's port %q: %w", port, err)
+	}
 	for _, n := range strings.Fields(nodes) {
-		if out, err := m.docker.Run(ctx, "docker", "exec", n, "sh", "-c", cluster.MetadataNodeScript, "sh", dest); err != nil {
-			return fmt.Errorf("serve the metadata server at %s on node %s: %w %s", cluster.MetadataIP, n, err, strings.TrimSpace(out))
+		if err := cluster.ServeMetadataOnNode(ctx, m.docker, n, dest, tokenFile, legacyPort); err != nil {
+			return fmt.Errorf("serve the metadata server at %s on node %s: %w", cluster.MetadataIP, n, err)
 		}
+	}
+	if found, err := migrateLegacyAccountHosts(ctx, m.docker, m.cfg.KubeconfigPath()); err != nil {
+		fmt.Fprintf(m.out, "  warning: the workloads of an earlier release may not reach their account at the metadata server: %v\n", err)
+	} else if found > 0 {
+		fmt.Fprintf(m.out, "  %d workload account host(s) of an earlier release now reach the metadata server through their node (#3388)\n", found)
 	}
 	if _, err := cluster.SetGoogleDNS(ctx, m.docker, m.cfg.KubeconfigPath(), googleAPIsRelayTarget(m.cfg)); err != nil {
 		return err

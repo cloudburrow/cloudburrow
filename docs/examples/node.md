@@ -114,12 +114,15 @@ await client.close();
 
 The same, with `CLOUDBURROW_SECRETMANAGER_ENDPOINT`. Reading a payload needs a credential the
 instance issued (#3385, [credentials.md](../credentials.md#a-secrets-payload-needs-a-credential-3385)):
-the token its metadata server mints, sent as a workload on Google sends its own.
+the self-signed JWT application default credentials (the fixture `cloudburrow env` names) give,
+which Google's APIs accept in place of an access token. The metadata server mints no token to a
+program on your machine (#3388).
 
 ```js
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { SecretManagerServiceClient } from '@google-cloud/secret-manager';
+import { GoogleAuth } from 'google-auth-library';
 import { grpc } from 'google-gax';
 
 const endpoint = new URL(`http://${process.env.CLOUDBURROW_SECRETMANAGER_ENDPOINT}`);
@@ -135,10 +138,10 @@ const [secret] = await client.createSecret({
   secret: { replication: { automatic: {} } },
 });
 await client.addSecretVersion({ parent: secret.name, payload: { data: Buffer.from('s3cret') } });
-const res = await fetch(
-  `http://${process.env.GCE_METADATA_HOST}/computeMetadata/v1/instance/service-accounts/default/token`,
-  { headers: { 'Metadata-Flavor': 'Google' } });
-const auth = { otherArgs: { headers: { authorization: `Bearer ${(await res.json()).access_token}` } } };
+const adc = await new GoogleAuth().getClient();
+const headers = await adc.getRequestHeaders('https://secretmanager.googleapis.com/');
+const authorization = typeof headers.get === 'function' ? headers.get('authorization') : headers.Authorization;
+const auth = { otherArgs: { headers: { authorization } } };
 const [version] = await client.accessSecretVersion({ name: `${secret.name}/versions/latest` }, auth);
 assert.equal(Buffer.from(version.payload.data).toString(), 's3cret');
 await client.deleteSecret({ name: secret.name });

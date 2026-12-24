@@ -64,6 +64,19 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   (`iam.serviceAccounts.actAs`) unless the caller presents the instance's own token, whatever
   `--iam-enforcement` (#3386). Before, any tokenless caller could have the owner's ID token minted and
   sent to an endpoint of its choosing. Other accounts are unchanged.
+- Security: a user can no longer create a service account whose email is the instance's own
+  (#3402). The account ID `cloudburrow-local`, the owner account's, is now kept in every project:
+  `serviceAccounts.create` (and undelete) answers `ALREADY_EXISTS`, as Google does for a taken ID
+  (UNVERIFIED, docs re-read 2026-12-23: Google documents no reserved IDs,
+  https://docs.cloud.google.com/iam/docs/reference/rest/v1/projects.serviceAccounts/create). Owner rights are now decided by how a token was
+  minted, never by the email it names: only the ADC fixture's assertion, gcloud-setup's refresh
+  token, IAM Credentials called by the owner and the instance's own services mint owner tokens. The
+  metadata server and Workbench instances mint nothing for an account with that ID, IAM Credentials
+  never impersonates one, and its keys are refused. State from an earlier release that already
+  holds such an account keeps it (listed, readable, deletable), but it gets no credentials; `up`
+  names it in a warning and revokes the tokens the earlier release minted for its email. Delete it
+  and give its workloads an account of their own.
+
 - Security: Secret Manager no longer serves a secret's payload without authentication, and secrets
   are encrypted at rest in the cluster (#3385). `AccessSecretVersion` (gRPC, and `GET …:access`
   over JSON, global and regional) and Parameter Manager's `RenderParameterVersion` now require a
@@ -75,13 +88,41 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   `secretKeyRef` and secret volumes, pods using their metadata server's token, `cloudburrow
   terraform` and gcloud through `gcloud-setup` (whose configuration now sends gcloud's credential)
   keep working; a client built with no credentials (`WithoutAuthentication`, a bare insecure
-  channel) must now send the metadata server's token to read a payload. This stops a caller that
+  channel) must now send application default credentials' token to read a payload. This stops a caller that
   holds nothing, such as a web page or a stray request; **a process running as the same macOS user
-  can still read the instance's key files or ask its metadata server for a token, and so the
-  payloads**, as it can read `~/.config/gcloud`. Kubernetes Secrets (where versions are kept) are
+  can still read the instance's key files, and so the payloads**, as it can read
+  `~/.config/gcloud`. Kubernetes Secrets (where versions are kept) are
   now encrypted in etcd with `secretbox`, keyed by `etcd-encryption-key` (`0600`) in the state
   directory; an instance from an earlier release has its existing Secrets rewritten encrypted on
   its next `up`, which restarts the cluster's API server once.
+- Security: the metadata server no longer mints the instance's token to any caller (#3388). It
+  minted the owner's access token to anything that sent `Metadata-Flavor: Google`: any local
+  process, another macOS user over loopback, any pod through `cloudburrow-host`, and with it a
+  caller read every secret's payload. Now, as on Google, where the server answers only its own VM
+  or its node's pods: **a token or identity token request from a program on this machine is 403**
+  (the metadata values are still served); use application default credentials, which `cloudburrow
+  env` already points at the fixture. **A pod is told and minted its own account** through a relay
+  on its node at `169.254.169.254` / `metadata.google.internal` (no app change), which tags each
+  connection with the pod's address and a node token keyed by the new per-instance `metadata-key`
+  (`0600`) in the state directory: a Cloud Run revision's service account, otherwise the project's
+  Compute Engine default service account, never the instance's. `cloudburrow env --format
+  kubernetes` now sets `GCE_METADATA_HOST=metadata.google.internal`. Workload account hosts
+  (`cloudburrow-sa-…`) are now keyed by the same key. A Cloud Run revision deployed by an earlier
+  release keeps working with no redeploy and no new revision: `up` points its old account host at the
+  node relay, where only its own pods are answered as its account. IAM Credentials for the instance's
+  own account now needs that account's credential as its bearer (401 without, 403 with another's).
+  A process running as the same macOS user can still read the state directory.
+- Security: a Vertex AI Workbench instance's metadata server now answers its own notebook alone
+  (#3398). It listened on the host's loopback and minted the instance's service account's token to
+  any caller that found its port: any local process, another macOS user, a container through
+  `host.docker.internal`, or a container on Docker's default bridge through the instance's relay.
+  Now, as #3388 did for the instance's own metadata server, the relay begins each connection with a
+  PROXY protocol v2 header carrying the notebook's address and a token made at the instance's start
+  and given to the relay container alone; every other connection is closed unanswered. The notebook
+  is still told and minted its instance's service account (or the Compute Engine default one), as
+  on a Workbench VM, and never the CloudBurrow instance's own account's token (`403`, even for an
+  instance whose service account has that email). No change in the notebook; a running instance
+  picks this up when it is next started.
 - Security: CloudBurrow never runs your Docker credential helpers or uses your host registry
   credentials (#3377). A host `docker pull` of a `*-docker.pkg.dev` image, on a machine where
   `gcloud auth configure-docker` had run, executed `docker-credential-gcloud`, which runs gcloud and

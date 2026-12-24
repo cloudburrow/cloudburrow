@@ -36,6 +36,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -163,6 +164,10 @@ type Manager struct {
 	Logf func(format string, args ...any)
 	// Docker is the docker command ("" for "docker"); tests swap it.
 	Docker string
+	// Owner is the instance's own account (its credentials' email), whose
+	// token a Workbench instance's metadata server never mints, whatever
+	// account the instance names (#3398).
+	Owner string
 
 	mu       sync.Mutex
 	sessions map[string]*session
@@ -198,11 +203,21 @@ func (m *Manager) logf(format string, args ...any) {
 }
 
 func (m *Manager) docker(ctx context.Context, args ...string) (string, error) {
+	return m.dockerEnv(ctx, nil, args...)
+}
+
+// dockerEnv is docker with env added to its environment: a secret a
+// container is given by name (-e NAME), never on the command line.
+func (m *Manager) dockerEnv(ctx context.Context, env []string, args ...string) (string, error) {
 	bin := m.Docker
 	if bin == "" {
 		bin = "docker"
 	}
-	out, err := hostdocker.CommandContext(ctx, bin, args...).CombinedOutput()
+	cmd := hostdocker.CommandContext(ctx, bin, args...)
+	if len(env) > 0 {
+		cmd.Env = hostdocker.Env(append(os.Environ(), env...))
+	}
+	out, err := cmd.CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }
 

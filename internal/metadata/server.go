@@ -3,9 +3,7 @@ package metadata
 import (
 	"context"
 	"crypto"
-	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -54,14 +52,6 @@ const TokenTTL = time.Hour
 // cloudburrow-host. The name the client dialed arrives as Host, and says
 // which account to name.
 const AccountHostPrefix = "cloudburrow-sa-"
-
-// AccountHostLabel is the first label of email's workload metadata host:
-// AccountHostPrefix and a hash of the email, a DNS label however long the
-// email is.
-func AccountHostLabel(email string) string {
-	sum := sha256.Sum256([]byte(strings.ToLower(email)))
-	return AccountHostPrefix + hex.EncodeToString(sum[:])[:16]
-}
 
 // ProjectHostPrefix begins the first label of a project's metadata host
 // (#2798): ProjectHost(project), which a pod maps to the metadata server's
@@ -134,6 +124,11 @@ type Server struct {
 	// oauth is Google Auth Platform's OAuth clients (#2030): the
 	// authorization endpoint, and the token requests of its clients.
 	oauth *authplatform.Endpoints
+	// pods names a relayed pod's own account (podchannel.go, #3388); nil
+	// names every pod the Compute Engine default service account.
+	pods     PodResolver
+	podMu    sync.Mutex
+	podCache map[string]podEntry
 
 	mu   sync.Mutex
 	ln   net.Listener
@@ -178,11 +173,9 @@ func (s *Server) Name() string { return "metadata" }
 var workloadNamespaceSuffix = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?\.svc(\.cluster\.local)?$`)
 
 // workloadAccount is the account a request's Host names, when it is a
-// workload's metadata host the resolver issued.
+// workload's metadata host the instance issued: one a resolver knows, or
+// one RegisterAccountHost issued.
 func (s *Server) workloadAccount(r *http.Request) (string, bool) {
-	if s.accounts == nil {
-		return "", false
-	}
 	host := strings.ToLower(r.Host)
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
@@ -192,16 +185,72 @@ func (s *Server) workloadAccount(r *http.Request) (string, bool) {
 	if !strings.HasPrefix(label, AccountHostPrefix) || (rest != "" && !workloadNamespaceSuffix.MatchString(rest)) {
 		return "", false
 	}
-	return s.accounts(label)
+	return s.LabelAccount(label)
 }
 
-// accountOf is the account a request is answered as: the workload's own, or
-// the instance's.
-func (s *Server) accountOf(r *http.Request) string {
-	if email, ok := s.workloadAccount(r); ok {
-		return email
+// LabelAccount is the account a workload's metadata host's first label
+// stands for, when the instance issued it (#1388): a label is answered
+// only when it is the account's AccountHostLabel under the instance's
+// key (#3388), whatever a resolver says, so a label derived any other way
+// (the unkeyed hash of earlier releases) names nobody.
+func (s *Server) LabelAccount(label string) (string, bool) {
+	if email, ok := registeredAccount(label); ok && s.creds.AccountHostLabel(email) == label {
+		return email, true
 	}
-	return s.creds.Email
+	if s.accounts == nil {
+		return "", false
+	}
+	email, ok := s.accounts(label)
+	if !ok || s.creds.AccountHostLabel(email) != label {
+		return "", false
+	}
+	return email, true
+}
+
+// DefaultComputeAccount is project's Compute Engine default service
+// account, {number}-compute@developer.gserviceaccount.com, with the number
+// every service reports for the project: what a GKE node's pods without
+// Workload Identity, and a Cloud Run workload without an account of its
+// own, are told.
+func DefaultComputeAccount(project string) string {
+	return fmt.Sprintf("%d-compute@developer.gserviceaccount.com", resource.ProjectNumber(project))
+}
+
+// accountOf is the account a request is answered as, and whether the
+// server mints that account's tokens to it (#3388):
+//
+//   - under a workload's account host, that account's;
+//   - from a pod, through its node's relay, the pod's own account
+//     (podAccount), never the instance's;
+//   - to anyone else on this machine, the instance's account is named
+//     (its email, the listing), but no token of it is minted: an
+//     application on this machine authenticates with application default
+//     credentials (the ADC fixture `cloudburrow env` names, or
+//     gcloud-setup's gcloud), as on a developer's machine, where no
+//     metadata server answers at all.
+//
+// A workload's or pod's account with the owner account's ID (#3402: a
+// service account an earlier release let a user create, whose email is
+// the instance's) is named but never minted: the owner's identity is the
+// instance's own, never a workload's.
+func (s *Server) accountOf(r *http.Request) (email string, mint bool) {
+	if email, ok := s.workloadAccount(r); ok {
+		return email, !resource.IsOwnerServiceAccountEmail(email)
+	}
+	if p, ok := podOf(r); ok {
+		email := s.podAccount(r, p)
+		return email, !resource.IsOwnerServiceAccountEmail(email)
+	}
+	return s.creds.Email, false
+}
+
+// refuseMint is the answer to a token or identity request from a caller
+// the server mints nothing for (accountOf).
+func refuseMint(w http.ResponseWriter) {
+	http.Error(w, "this metadata server mints tokens only for the instance's workloads (a pod at metadata.google.internal, "+
+		"or a workload under its account's host); on this machine, use application default credentials "+
+		"(GOOGLE_APPLICATION_CREDENTIALS from `cloudburrow env`, or gcloud-setup's gcloud): docs/credentials.md",
+		http.StatusForbidden)
 }
 
 // Addr returns the resolved listen address, or "" before Start.
@@ -347,6 +396,15 @@ func (s *Server) Handler() http.Handler {
 	inner := s.requireFlavor(mux)
 	guarded := hostguard.Wrap(inner, "metadata.google.internal")
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A pod's connection through its node's relay (#3388) carries the
+		// node's token, which no web page on this machine can send, so the
+		// DNS-rebinding defence has nothing to defend against: the pods of
+		// an earlier release dial their account's host of then
+		// (legacyhost.go).
+		if _, ok := podOf(r); ok {
+			inner.ServeHTTP(w, r)
+			return
+		}
 		if _, ok := s.workloadAccount(r); ok {
 			inner.ServeHTTP(w, r)
 			return
@@ -375,10 +433,10 @@ func InstanceHostname(project string) string {
 // requires.
 //
 // Without it, any web page a developer visited could read tokens from
-// 169.254.169.254 by making a plain cross-origin request. Enforcing it here
-// is not protecting a secret — the tokens grant nothing — but a local server
-// that accepts requests a real one rejects teaches code to work here and fail
-// in production.
+// 169.254.169.254 by making a plain cross-origin request, and a local
+// server that accepts requests a real one rejects teaches code to work here
+// and fail in production. Which callers are minted a token at all is
+// accountOf's (#3388).
 func (s *Server) requireFlavor(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(FlavorHeader, FlavorValue)
@@ -417,7 +475,7 @@ func (s *Server) requireFlavor(next http.Handler) http.Handler {
 func (s *Server) serviceAccounts(w http.ResponseWriter, r *http.Request) {
 	const prefix = "/computeMetadata/v1/instance/service-accounts/"
 	rest := strings.TrimPrefix(r.URL.Path, prefix)
-	email := s.accountOf(r)
+	email, mint := s.accountOf(r)
 
 	if rest == "" {
 		// ?recursive=true is every account's attributes as JSON, keyed by
@@ -463,8 +521,16 @@ func (s *Server) serviceAccounts(w http.ResponseWriter, r *http.Request) {
 	case "scopes":
 		s.text(w, "https://www.googleapis.com/auth/cloud-platform\n")
 	case "token":
+		if !mint {
+			refuseMint(w)
+			return
+		}
 		s.writeAccessToken(w, email)
 	case "identity":
+		if !mint {
+			refuseMint(w)
+			return
+		}
 		audience := r.URL.Query().Get("audience")
 		if audience == "" {
 			// Google returns 400 here, and a client that forgot the audience
@@ -483,9 +549,21 @@ func (s *Server) serviceAccounts(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// writeAccessToken mints a token for email (issued.go) and writes it.
+// writeAccessToken mints a token for email (issued.go) and writes it. It
+// is never the owner's (#3402): see writeOwnerAccessToken.
 func (s *Server) writeAccessToken(w http.ResponseWriter, email string) {
-	tok := s.creds.MintAccessTokenFor(email, TokenTTL)
+	writeTokenJSON(w, s.creds.MintAccessTokenFor(email, TokenTTL))
+}
+
+// writeOwnerAccessToken mints a token for the instance's own identity
+// (MintOwnerAccessToken, #3402) and writes it: only for a caller already
+// shown to be the instance (the fixture's assertion, gcloud-setup's
+// refresh token).
+func (s *Server) writeOwnerAccessToken(w http.ResponseWriter) {
+	writeTokenJSON(w, s.creds.MintOwnerAccessToken(TokenTTL))
+}
+
+func writeTokenJSON(w http.ResponseWriter, tok string) {
 	w.Header().Set("Content-Type", "application/json")
 	fmt.Fprintf(w, `{"access_token":%q,"expires_in":%d,"token_type":"Bearer"}`,
 		tok, int(TokenTTL.Seconds()))
@@ -517,7 +595,7 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 	// fixture's assertion is.
 	if rt := r.PostForm.Get("refresh_token"); r.PostForm.Get("grant_type") == "refresh_token" && rt != "" &&
 		subtle.ConstantTimeCompare([]byte(rt), []byte(s.creds.GcloudRefreshToken())) == 1 {
-		s.writeAccessToken(w, s.creds.Email)
+		s.writeOwnerAccessToken(w)
 		return
 	}
 	if r.PostForm.Get("assertion") == "" && r.PostForm.Get("refresh_token") == "" {
@@ -529,13 +607,17 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 	// instance's key signed it (the ADC fixture's), and for no account
 	// otherwise: it is still served, but no check that needs an account
 	// (Memorystore's IAM auth, #1614) passes with it.
-	email, refuse := s.creds.assertionAccountChecked(r.PostForm.Get("assertion"))
+	email, owner, refuse := s.creds.assertionIdentity(r.PostForm.Get("assertion"))
 	if refuse {
 		// A service account key that is disabled or deleted, or whose
 		// account is (#1747): Google's token endpoint answers the same.
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(`{"error":"invalid_grant","error_description":"Invalid JWT Signature."}`))
+		return
+	}
+	if owner {
+		s.writeOwnerAccessToken(w)
 		return
 	}
 	s.writeAccessToken(w, email)
@@ -566,7 +648,16 @@ func (s *Server) oauthToken(w http.ResponseWriter, r *http.Request) bool {
 		_ = json.NewEncoder(w).Encode(map[string]string{"error": oerr.OAuth, "error_description": oerr.Detail})
 		return true
 	}
-	out := map[string]any{"access_token": s.creds.MintAccessTokenFor(g.Email, TokenTTL),
+	// A grant's email is the authorization endpoint's own user (Approve
+	// is given only Endpoints.User, the instance's identity): its token is
+	// the owner's (#3402), minted as such, not decided by the email.
+	access := ""
+	if s.oauth.User != "" && strings.EqualFold(g.Email, s.oauth.User) && strings.EqualFold(s.oauth.User, s.creds.Email) {
+		access = s.creds.MintOwnerAccessToken(TokenTTL)
+	} else {
+		access = s.creds.MintAccessTokenFor(g.Email, TokenTTL)
+	}
+	out := map[string]any{"access_token": access,
 		"expires_in": int(TokenTTL.Seconds()), "token_type": "Bearer", "scope": g.Scope}
 	if g.RefreshToken != "" {
 		out["refresh_token"] = g.RefreshToken
@@ -620,7 +711,10 @@ func (s *Server) Start(ctx context.Context) error {
 		}
 	}
 
-	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second}
+	// A pod's connection, through its node's relay, says which pod it is
+	// (podchannel.go, #3388).
+	ln = newRelayListener(ln, s.creds)
+	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 5 * time.Second, ConnContext: connContext}
 	done := make(chan struct{})
 
 	s.mu.Lock()
