@@ -2707,7 +2707,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if consoleSrv != nil {
 		consoleSrv.SetTerminal(newConsoleTerminal(cfg, func() map[string]string {
 			return podAddresses(forwarders, hostComp)
-		}, googleAPIs.TrustEnv, termWarm))
+		}, googleAPIs.TrustEnv, termWarm, creds))
 		// The Instance page (#801): state save and load, reset and seed,
 		// through the admin API in process with the token the page sends,
 		// never one the console holds (#553).

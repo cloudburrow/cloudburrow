@@ -57,6 +57,10 @@ type Credentials struct {
 	// log is the minted access tokens (issued.go).
 	issuedOnce sync.Once
 	log        *issuedLog
+	// sessions are the console terminal sessions' refresh tokens
+	// (sessions.go).
+	sessionsOnce sync.Once
+	sessions     *sessionStore
 
 	// dir is the IAM service accounts (serviceaccounts.go), nil until set.
 	dirMu sync.Mutex
