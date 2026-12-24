@@ -46,6 +46,18 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Security: a user can no longer create a service account whose email is the instance's own
+  (#3402). The account ID `cloudburrow-local`, the owner account's, is now kept in every project:
+  `serviceAccounts.create` (and undelete) answers `ALREADY_EXISTS`, as Google does for a taken ID
+  (UNVERIFIED: Google documents no reserved IDs). Owner rights are now decided by how a token was
+  minted, never by the email it names: only the ADC fixture's assertion, gcloud-setup's refresh
+  token, IAM Credentials called by the owner and the instance's own services mint owner tokens. The
+  metadata server and Workbench instances mint nothing for an account with that ID, IAM Credentials
+  never impersonates one, and its keys are refused. State from an earlier release that already
+  holds such an account keeps it (listed, readable, deletable), but it gets no credentials; `up`
+  names it in a warning and revokes the tokens the earlier release minted for its email. Delete it
+  and give its workloads an account of their own.
+
 - Security: Secret Manager no longer serves a secret's payload without authentication, and secrets
   are encrypted at rest in the cluster (#3385). `AccessSecretVersion` (gRPC, and `GET …:access`
   over JSON, global and regional) and Parameter Manager's `RenderParameterVersion` now require a

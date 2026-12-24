@@ -205,6 +205,20 @@ Google's server requires it so that a web page cannot read tokens from `169.254.
 a plain cross-origin request. CloudBurrow enforces it too: a local server that accepted what a
 real one rejects would teach code to work here and fail in production.
 
+**The owner's account ID is kept (#3402).** The instance's own account is
+`cloudburrow-local@PROJECT.iam.gserviceaccount.com`, so the IAM API keeps the ID `cloudburrow-local`
+in every project: `gcloud iam service-accounts create cloudburrow-local` (or the API, Terraform, the
+console) is answered `ALREADY_EXISTS`, as Google answers a taken ID. Owner rights belong to how a
+token was minted, never to the email it names: the ADC fixture's assertion (signed with the
+instance's key), gcloud-setup's refresh token, IAM Credentials called by the owner, and the
+instance's own services mint owner tokens; any other token for an email with that ID names nobody.
+The metadata server, a Workbench instance's metadata server and IAM Credentials mint nothing for an
+account with that ID, and its keys are refused at the token endpoint and as self-signed JWTs. State
+from a release before #3402 may hold such an account: it stays listed, readable and deletable, gets
+no credentials, and `up` names it in a warning (`cloudburrow up: warning: the service account(s) …`)
+and revokes the access tokens the earlier release minted for its email. Delete it and give its
+workloads an account of their own.
+
 ## Service-account impersonation (IAM Credentials)
 
 The metadata server also serves the IAM Credentials methods that impersonation calls (#303):
