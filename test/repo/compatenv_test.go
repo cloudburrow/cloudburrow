@@ -644,7 +644,7 @@ func TestWorkflowsSetCompatEnvThroughTheScript(t *testing.T) {
 		// The browser step's variables, and per shard only the services
 		// that shard's instance serves, which its browser tests read back
 		// through the official clients: --strict would fail elsewhere (#895).
-		`BROWSER_VARS=CONSOLE,CONTROL,ADMIN_TOKEN,CLUSTER` + "\n",
+		`BROWSER_VARS=CONSOLE,CONTROL,ADMIN_TOKEN,CLUSTER,CREDENTIALS` + "\n",
 		`if [ "$SHARD" = emulators ]; then BROWSER_VARS+=,DATASTORE,FIRESTORE,BIGTABLE,SPANNER,KMS,DATATRANSFER,ANALYTICSHUB,BIGQUERY; fi`,
 		`if [ "$SHARD" = memorystore ]; then BROWSER_VARS+=,MEMORYSTORE_ADMIN,MEMORYSTORE_PROJECT; fi`,
 		`if [ "$SHARD" = storage ]; then BROWSER_VARS+=,LOGGING,STORAGE,PUBSUB,TASKS,SCHEDULER,RESOURCEMANAGER,SERVICEUSAGE,APIKEYS,STORAGE_BATCH,STORAGE_INSIGHTS,STORAGE_TRANSFER,KUBECONFIG,MONITORING; fi`,
@@ -662,7 +662,7 @@ func TestWorkflowsSetCompatEnvThroughTheScript(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		`BROWSER_VARS=CONSOLE,CONTROL,ADMIN_TOKEN,CLUSTER` + "\n",
+		`BROWSER_VARS=CONSOLE,CONTROL,ADMIN_TOKEN,CLUSTER,CREDENTIALS` + "\n",
 		`if [ "$shard" = emulators ]; then BROWSER_VARS+=,DATASTORE,FIRESTORE,BIGTABLE,SPANNER,KMS,DATATRANSFER,ANALYTICSHUB,BIGQUERY; fi`,
 		`if [ "$shard" = memorystore ]; then BROWSER_VARS+=,MEMORYSTORE_ADMIN,MEMORYSTORE_PROJECT; fi`,
 		`if [ "$shard" = storage ]; then BROWSER_VARS+=,LOGGING,STORAGE,PUBSUB,TASKS,SCHEDULER,RESOURCEMANAGER,SERVICEUSAGE,APIKEYS,STORAGE_BATCH,STORAGE_INSIGHTS,STORAGE_TRANSFER,KUBECONFIG,MONITORING; fi`,
