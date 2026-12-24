@@ -1923,7 +1923,9 @@ compat_shard() {
         # Compute Engine's encrypted disks across stop and up (#2572):
         # three running VMs with Cloud KMS and customer-supplied disks,
         # one restarted and two terminated as host events, and the
-        # console's view of them. The probe reads the console too.
+        # console's view of them. The probe reads the console too, which
+        # needs a browser session (#3392) minted through the restarted
+        # instance's admin API with its own, new admin token.
         # And a plain VM's host tunnels across them (#2679): SSH at its
         # cloudburrowSshAddress and through the console's SSH action, and
         # its port 80 through a forwarding rule.
@@ -1932,6 +1934,8 @@ compat_shard() {
         PROBE_VARS=COMPUTE,KMS,CONSOLE
         # The two restarts of the instance, as gke's (140).
         PART1_SECONDS=140
+        # The console's session (#3392), from the restarted instance.
+        PROBE_VARS+=,CONTROL,ADMIN_TOKEN
       elif [ "$1" = vpcvms ]; then
         # The served shard's instance again, for the VPC tests that carry
         # VM traffic (COMPAT_VPC_VM_TESTS), and Resource Manager, which every

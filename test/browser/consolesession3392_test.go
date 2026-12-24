@@ -40,6 +40,10 @@ func TestMain(m *testing.M) {
 type consoleSessionTransport struct {
 	base    http.RoundTripper
 	console string
+	// token, when set, is the admin token to mint with instead of
+	// CLOUDBURROW_TEST_ADMIN_TOKEN: every `up` makes a new one, so a test
+	// that restarts the instance (a BYOC move) reads it again.
+	token func() string
 
 	mu     sync.Mutex
 	cookie *http.Cookie
@@ -96,7 +100,11 @@ func (c *consoleSessionTransport) session(renew bool) (*http.Cookie, error) {
 	if c.cookie != nil && !renew {
 		return c.cookie, nil
 	}
-	link, err := mintConsoleSignIn(c.base)
+	tok := strings.TrimSpace(os.Getenv(envAdminToken))
+	if c.token != nil {
+		tok = c.token()
+	}
+	link, err := mintConsoleSignIn(c.base, tok)
 	if err != nil {
 		return nil, fmt.Errorf("sign in to the console (#3392): %w", err)
 	}
@@ -117,9 +125,8 @@ func (c *consoleSessionTransport) session(renew bool) (*http.Cookie, error) {
 
 // mintConsoleSignIn asks POST /admin/console/signin, with the admin token,
 // for a one-time console sign-in link.
-func mintConsoleSignIn(rt http.RoundTripper) (string, error) {
+func mintConsoleSignIn(rt http.RoundTripper, token string) (string, error) {
 	control := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(os.Getenv(envControl)), "http://"), "/")
-	token := strings.TrimSpace(os.Getenv(envAdminToken))
 	if control == "" || token == "" {
 		return "", fmt.Errorf("%s and %s are needed to mint a sign-in link", envControl, envAdminToken)
 	}
@@ -159,6 +166,23 @@ func consoleSignInLink(t *testing.T) string {
 // signInConsole gives p's Chrome the suite's console session (renewed when
 // renew is set, after the instance restarted), when p is on the instance's
 // console rather than one the test serves itself.
+// useAdminTokenFrom makes the suite's console sign-ins mint with the admin
+// token tok answers, read afresh each time (the instance's admin-token file,
+// for a test that restarts the instance), until the test ends.
+func useAdminTokenFrom(t *testing.T, tok func() string) {
+	if consoleSessions == nil {
+		return
+	}
+	consoleSessions.mu.Lock()
+	consoleSessions.token = tok
+	consoleSessions.mu.Unlock()
+	t.Cleanup(func() {
+		consoleSessions.mu.Lock()
+		consoleSessions.token = nil
+		consoleSessions.mu.Unlock()
+	})
+}
+
 func (p *tab) signInConsole(renew bool) {
 	p.t.Helper()
 	if consoleSessions == nil || p.origin != "http://"+consoleSessions.console {
