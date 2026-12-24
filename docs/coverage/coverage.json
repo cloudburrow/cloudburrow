@@ -224,7 +224,7 @@
           "test/compat/secretcmek_test.go:246 TestTerraformSecretCMEK",
           "test/compat/secretcmek_test.go:74 TestSecretManagerCMEK",
           "test/compat/secretmanyversions_test.go:26 TestSecretTwoThousandVersions",
-          "test/compat/secretpayloadauth_test.go:132 TestSecretPayloadNeedsCredential",
+          "test/compat/secretpayloadauth_test.go:131 TestSecretPayloadNeedsCredential",
           "test/compat/secretregional_test.go:38 TestSecretManagerRegionalSecrets",
           "test/compat/secrets_test.go:122 TestSecretVersionLifecycle",
           "test/compat/terraform_batch10_test.go:162 TestTerraformDataSourcesBatch10",
@@ -8227,7 +8227,7 @@
         "tests": [
           "test/compat/colabenterprise2105_test.go:199 TestColabEnterpriseRuntimes",
           "test/compat/terraform_colab1578_test.go:118 TestTerraformColabEnterprise",
-          "test/compat/workbench2198b_test.go:276 TestColabEnterpriseRuntimeJupyterServer"
+          "test/compat/workbench2198b_test.go:266 TestColabEnterpriseRuntimeJupyterServer"
         ]
       },
       {
@@ -8284,7 +8284,7 @@
         "tests": [
           "test/compat/colabenterprise2105_test.go:199 TestColabEnterpriseRuntimes",
           "test/compat/terraform_colab1578_test.go:118 TestTerraformColabEnterprise",
-          "test/compat/workbench2198b_test.go:276 TestColabEnterpriseRuntimeJupyterServer"
+          "test/compat/workbench2198b_test.go:266 TestColabEnterpriseRuntimeJupyterServer"
         ]
       },
       {
@@ -8331,7 +8331,7 @@
           "test/compat/colabenterprise2105_test.go:199 TestColabEnterpriseRuntimes",
           "test/compat/pipelines2173_test.go:356 TestIAMEnforcementVertexAIRunIdentity",
           "test/compat/terraform_colab1578_test.go:118 TestTerraformColabEnterprise",
-          "test/compat/workbench2198b_test.go:276 TestColabEnterpriseRuntimeJupyterServer"
+          "test/compat/workbench2198b_test.go:266 TestColabEnterpriseRuntimeJupyterServer"
         ]
       },
       {
@@ -9409,7 +9409,7 @@
           "test/compat/terraform_colab1578_test.go:304 TestTerraformWorkbenchInstance",
           "test/compat/workbench2173_test.go:58 TestWorkbenchInstances",
           "test/compat/workbench2198_test.go:180 TestWorkbenchJupyterLab",
-          "test/compat/workbench2198b_test.go:373 TestIAMEnforcementWorkbenchProxyBearer",
+          "test/compat/workbench2198b_test.go:363 TestIAMEnforcementWorkbenchProxyBearer",
           "test/compat/workbench2198b_test.go:94 TestWorkbenchJupyterLabBearerAndIdentity"
         ]
       },
@@ -30987,7 +30987,7 @@
           "test/compat/parametermanager_test.go:112 TestParameterManagerLifecycle",
           "test/compat/parametermanager_test.go:279 TestParameterManagerRenderSecretReference",
           "test/compat/parametermanager_test.go:443 TestIAMEnforcementParameterManagerRender",
-          "test/compat/secretpayloadauth_test.go:240 TestParameterRenderNeedsCredential"
+          "test/compat/secretpayloadauth_test.go:239 TestParameterRenderNeedsCredential"
         ]
       },
       {
@@ -32799,10 +32799,10 @@
         "tests": [
           "test/compat/dataflow2215_test.go:250 TestPythonDataflowWordCount",
           "test/compat/dataflowbigtable2215_test.go:24 TestJavaDataflowBigtableRead",
-          "test/compat/dataflowgo2215_test.go:170 TestGoDataflowPubsub",
-          "test/compat/dataflowgo2215_test.go:265 TestGoDataflowBigQuery",
-          "test/compat/dataflowgo2215_test.go:340 TestGoDataflowBigQueryRead",
-          "test/compat/dataflowgo2215_test.go:97 TestGoDataflowWordCount",
+          "test/compat/dataflowgo2215_test.go:126 TestGoDataflowWordCount",
+          "test/compat/dataflowgo2215_test.go:199 TestGoDataflowPubsub",
+          "test/compat/dataflowgo2215_test.go:294 TestGoDataflowBigQuery",
+          "test/compat/dataflowgo2215_test.go:369 TestGoDataflowBigQueryRead",
           "test/compat/dataflowjava2215_test.go:89 TestJavaDataflowWordCount",
           "test/compat/dataflowjavapubsub2215_test.go:30 TestJavaDataflowPubsub",
           "test/compat/dataflowvpc2266_test.go:261 TestPythonDataflowWorkersTakeConnections",
@@ -32815,7 +32815,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataflow2215_test.go:250 TestPythonDataflowWordCount",
-          "test/compat/dataflowgo2215_test.go:97 TestGoDataflowWordCount",
+          "test/compat/dataflowgo2215_test.go:126 TestGoDataflowWordCount",
           "test/compat/dataflowjava2215_test.go:89 TestJavaDataflowWordCount",
           "test/compat/pipelinesdataflow2362_test.go:171 TestPythonDataflowPipelineComponents"
         ]
@@ -32840,7 +32840,7 @@
         "tests": [
           "test/compat/dataflow2215_test.go:250 TestPythonDataflowWordCount",
           "test/compat/dataflow2215_test.go:398 TestPythonDataflowStreamingDrain",
-          "test/compat/dataflowgo2215_test.go:170 TestGoDataflowPubsub",
+          "test/compat/dataflowgo2215_test.go:199 TestGoDataflowPubsub",
           "test/compat/dataflowjavapubsub2215_test.go:30 TestJavaDataflowPubsub",
           "test/compat/pipelinesdataflow2362_test.go:304 TestPythonDataflowPipelineComponentsCancel"
         ]
@@ -32865,7 +32865,7 @@
         "tests": [
           "test/compat/dataflow2215_test.go:250 TestPythonDataflowWordCount",
           "test/compat/dataflow2215_test.go:543 TestPythonDataflowCommittedAndTentative",
-          "test/compat/dataflowgo2215_test.go:97 TestGoDataflowWordCount",
+          "test/compat/dataflowgo2215_test.go:126 TestGoDataflowWordCount",
           "test/compat/dataflowjava2215_test.go:89 TestJavaDataflowWordCount",
           "test/compat/dataflowjavapubsub2215_test.go:30 TestJavaDataflowPubsub"
         ]
