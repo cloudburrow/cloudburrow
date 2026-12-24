@@ -392,6 +392,12 @@ func (d *Docker) LaunchFlex(ctx context.Context, f Flex) error {
 		return err
 	}
 	netArgs := append(append([]string{"--network", network}, googleHostArgs(live, relayIP)...), privateHostArgs(private)...)
+	var metaEnv []string
+	if f.Provided != nil && live[launcherMetadata] != "" {
+		var metaHosts []string
+		metaEnv, metaHosts = metadataHost(f.Project, f.ServiceAccount, relayIP)
+		netArgs = append(netArgs, metaHosts...)
+	}
 	if len(private) > 0 || vpc != nil {
 		// The launcher joins the network namespace of a container that
 		// holds the private services addresses (privateServices), and its
@@ -434,11 +440,7 @@ func (d *Docker) LaunchFlex(ctx context.Context, f Flex) error {
 	}
 	args := append(append(append([]string{"run", "--rm", "--name", launch, "--label", label}, netArgs...), "-v", dir+":/cb:ro"), mounts...)
 	args = append(args, cenv...)
-	if f.Provided != nil {
-		if live[launcherMetadata] != "" {
-			args = append(args, "-e", fmt.Sprintf("GCE_METADATA_HOST=%s:%d", relayIP, metadataPort))
-		}
-	}
+	args = append(args, metaEnv...)
 	program := main
 	if main != "" {
 		cp := env["FLEX_TEMPLATE_JAVA_CLASSPATH"]

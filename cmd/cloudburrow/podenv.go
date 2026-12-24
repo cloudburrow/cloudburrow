@@ -141,8 +141,10 @@ func podEnvVars(inCluster map[string]string) []envVar {
 			vars = append(vars, envVar{"CLOUDBURROW_BIGQUERY_STORAGE_ENDPOINT", addr,
 				"the Storage Read API (gRPC); read by no client library"})
 		case service == "metadata":
+			// The Cloud Run adapter puts the workload's account host in
+			// its place (#1388), where tokens are minted (#3388).
 			vars = append(vars, envVar{"GCE_METADATA_HOST", addr,
-				"the metadata server: project, and tokens that authorise nothing"})
+				"the metadata server: project, and the workload's account's tokens under its account host"})
 		case cliEndpointVar(service) != "":
 			vars = append(vars, envVar{cliEndpointVar(service), addr,
 				"gRPC, plaintext; read by no client library: give it to a channel in code"})
@@ -229,6 +231,16 @@ func kubernetesEnvVars(cfg config.Config, info runtimeInfo, project string) []en
 	}
 	vars := append(podEnvVars(addrs), envVar{"GOOGLE_CLOUD_PROJECT", project,
 		"the project every local resource lives under"})
+	// A pod of the user's own is minted its token where a GKE pod is, at
+	// metadata.google.internal, through its node's relay (#3388): the
+	// metadata server mints nothing to a caller at cloudburrow-host, which
+	// any process on this machine reaches too.
+	for i := range vars {
+		if vars[i].Name == "GCE_METADATA_HOST" {
+			vars[i] = envVar{"GCE_METADATA_HOST", "metadata.google.internal",
+				"the metadata server, as on GKE: the project, and tokens of the project's Compute Engine default service account"}
+		}
+	}
 	sort.Slice(vars, func(i, j int) bool { return vars[i].Name < vars[j].Name })
 	return vars
 }

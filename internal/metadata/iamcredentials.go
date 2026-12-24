@@ -66,7 +66,6 @@ func (s *Server) iamCredentials(w http.ResponseWriter, r *http.Request) {
 	}
 	// With the IAM service accounts (#1747), the call is Google's:
 	// authenticated, authorised and on a live account (serviceaccounts.go).
-	// The instance's own account keeps the earlier behaviour.
 	var target *DirectoryAccount
 	if d := s.creds.directory(); d != nil && account != "-" && !strings.EqualFold(account, s.creds.Email) {
 		t, ok := s.authorize(w, r, d, verb, account, body.Delegates)
@@ -75,6 +74,12 @@ func (s *Server) iamCredentials(w http.ResponseWriter, r *http.Request) {
 		}
 		target = &t
 		account = t.Email
+	} else if !s.ownAccountCaller(w, r) {
+		// The instance's own account (#3388): only a caller that is
+		// already that account (gcloud-setup's gcloud, an ADC client of
+		// the fixture) gets its tokens or signatures, as Google allows
+		// only a caller granted the account's Token Creator role.
+		return
 	}
 	maxLifetime := 12 * time.Hour
 	if target != nil {
@@ -167,6 +172,27 @@ func (s *Server) iamCredentials(w http.ResponseWriter, r *http.Request) {
 	default:
 		iamError(w, http.StatusNotImplemented, "UNIMPLEMENTED", verb+" is not implemented")
 	}
+}
+
+// ownAccountCaller checks that r's bearer credential is one the instance
+// issued for its own account, writing Google's refusal when it is not:
+// 401 for no credential or one the instance did not issue, 403 for
+// another account's.
+func (s *Server) ownAccountCaller(w http.ResponseWriter, r *http.Request) bool {
+	bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	caller, live := "", false
+	if ok {
+		caller, live = s.creds.BearerAccount(bearer, time.Now())
+	}
+	if !live {
+		iamError(w, http.StatusUnauthorized, "UNAUTHENTICATED", "Request had invalid authentication credentials. Expected OAuth 2 access token, login cookie or other valid authentication credential.")
+		return false
+	}
+	if !strings.EqualFold(caller, s.creds.Email) {
+		iamDenied(w, "iam.serviceAccounts.getAccessToken")
+		return false
+	}
+	return true
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

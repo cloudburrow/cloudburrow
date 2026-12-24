@@ -2,12 +2,15 @@
 over an explicit plaintext channel to CLOUDBURROW_SECRETMANAGER_ENDPOINT.
 
 A payload is served only to a credential the instance issued (#3385): the
-access calls send the token the instance's metadata server (GCE_METADATA_HOST)
-mints, as a workload on Google sends its own."""
+access calls send the token application default credentials (the fixture
+`cloudburrow env` names) are exchanged for at the instance's token endpoint,
+as a client on a developer's machine sends one. The metadata server mints no
+token to a caller on this machine (#3388)."""
 
-import json
 import os
-import urllib.request
+
+import google.auth
+import google.auth.transport.requests
 
 import grpc
 from google.cloud import secretmanager
@@ -22,11 +25,9 @@ def secrets_client():
 
 
 def instance_token():
-    req = urllib.request.Request(
-        f"http://{os.environ['GCE_METADATA_HOST']}/computeMetadata/v1/instance/service-accounts/default/token",
-        headers={"Metadata-Flavor": "Google"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return json.load(resp)["access_token"]
+    creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+    creds.refresh(google.auth.transport.requests.Request())
+    return creds.token
 
 
 def test_secret_version_add_and_access(project, suffix):

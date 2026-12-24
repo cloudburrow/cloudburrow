@@ -61,6 +61,25 @@ func localClient(t *testing.T, srvURL string, guard http.RoundTripper) *http.Cli
 	return &http.Client{Transport: toLocal{local: u, next: guard}}
 }
 
+// withBearer sends tok as every request's bearer credential: the caller's
+// own credential, which impersonation needs (#3388), as the impersonate
+// package's base credentials send it.
+type withBearer struct {
+	tok  string
+	next http.RoundTripper
+}
+
+func (b withBearer) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+b.tok)
+	return b.next.RoundTrip(r)
+}
+
+// ownerClient is localClient with the instance's own account's token.
+func ownerClient(t *testing.T, c *Credentials, srvURL string, guard http.RoundTripper) *http.Client {
+	return localClient(t, srvURL, withBearer{tok: c.MintAccessTokenFor(c.Email, TokenTTL), next: guard})
+}
+
 func TestImpersonatedAccessTokenThroughTheOfficialLibrary(t *testing.T) {
 	c, _ := testCreds(t)
 	srv := serve(t, c)
@@ -68,7 +87,7 @@ func TestImpersonatedAccessTokenThroughTheOfficialLibrary(t *testing.T) {
 	ts, err := impersonate.CredentialsTokenSource(context.Background(), impersonate.CredentialsConfig{
 		TargetPrincipal: "worker@demo-project.iam.gserviceaccount.com",
 		Scopes:          []string{"https://www.googleapis.com/auth/cloud-platform"},
-	}, option.WithHTTPClient(localClient(t, srv.URL, guard)))
+	}, option.WithHTTPClient(ownerClient(t, c, srv.URL, guard)))
 	if err != nil {
 		t.Fatalf("impersonate.CredentialsTokenSource: %v", err)
 	}
@@ -92,7 +111,7 @@ func TestImpersonatedIDTokenVerifiesAgainstTheLocalCerts(t *testing.T) {
 	const account = "worker@demo-project.iam.gserviceaccount.com"
 	ts, err := impersonate.IDTokenSource(context.Background(), impersonate.IDTokenConfig{
 		TargetPrincipal: account, Audience: audience, IncludeEmail: true,
-	}, option.WithHTTPClient(localClient(t, srv.URL, guard)))
+	}, option.WithHTTPClient(ownerClient(t, c, srv.URL, guard)))
 	if err != nil {
 		t.Fatalf("impersonate.IDTokenSource: %v", err)
 	}
@@ -136,9 +155,13 @@ func TestImpersonatedIDTokenVerifiesAgainstTheLocalCerts(t *testing.T) {
 func TestSignJwtAndSignBlob(t *testing.T) {
 	c, _ := testCreds(t)
 	srv := serve(t, c)
+	owner := c.MintAccessTokenFor(c.Email, TokenTTL)
 	post := func(verb, body string) (int, map[string]any) {
-		resp, err := http.Post(srv.URL+"/v1/projects/-/serviceAccounts/a@b.iam.gserviceaccount.com:"+verb,
-			"application/json", strings.NewReader(body))
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/v1/projects/-/serviceAccounts/a@b.iam.gserviceaccount.com:"+verb,
+			strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+owner)
+		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -194,5 +217,51 @@ func TestServiceAccountIDTokenClaims(t *testing.T) {
 	}
 	if a, _ := creds.ServiceAccountAccessToken("sa@p", "s"); a == "" {
 		t.Error("empty access token")
+	}
+}
+
+// The instance's own account's tokens and signatures (and, without the IAM
+// service accounts, any account's) go only to a caller that already is that
+// account (#3388): IAM Credentials was the metadata server's second way to
+// the instance's token for anyone on the machine. No credential, or one the
+// instance did not issue, is Google's 401; another account's is 403.
+func TestIAMCredentialsOwnAccountNeedsItsCredential(t *testing.T) {
+	c, _ := testCreds(t)
+	srv := serve(t, c)
+	other := c.MintAccessTokenFor("someone@demo-project.iam.gserviceaccount.com", TokenTTL)
+	owner := c.MintAccessTokenFor(c.Email, TokenTTL)
+	for _, account := range []string{c.Email, "-"} {
+		for _, verb := range []string{"generateAccessToken", "generateIdToken", "signJwt"} {
+			for _, tc := range []struct {
+				name, bearer string
+				want         int
+			}{
+				{"no credential", "", http.StatusUnauthorized},
+				{"not issued here", "ya29.not-ours", http.StatusUnauthorized},
+				{"owner", "owner", http.StatusUnauthorized},
+				{"another account", other, http.StatusForbidden},
+				{"the account itself", owner, http.StatusOK},
+			} {
+				body := `{"scope":["https://www.googleapis.com/auth/cloud-platform"],"audience":"https://x","payload":"{\"sub\":\"x\"}"}`
+				req, _ := http.NewRequest(http.MethodPost, srv.URL+"/v1/projects/-/serviceAccounts/"+account+":"+verb, strings.NewReader(body))
+				req.Header.Set("Content-Type", "application/json")
+				if tc.bearer != "" {
+					req.Header.Set("Authorization", "Bearer "+tc.bearer)
+				}
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var out map[string]any
+				_ = json.NewDecoder(resp.Body).Decode(&out)
+				resp.Body.Close()
+				if resp.StatusCode != tc.want {
+					t.Errorf("%s %s with %s = %d %v, want %d", account, verb, tc.name, resp.StatusCode, out, tc.want)
+				}
+				if tc.want != http.StatusOK && (out["accessToken"] != nil || out["token"] != nil || out["signedJwt"] != nil) {
+					t.Errorf("%s %s with %s returned a credential: %v", account, verb, tc.name, out)
+				}
+			}
+		}
 	}
 }

@@ -128,27 +128,67 @@ rather than for an ADC file.
 | `/computeMetadata/v1/project/project-id` | the instance's project |
 | `/computeMetadata/v1/instance/zone` | `projects/<n>/zones/us-central1-a`, fully qualified |
 | `.../service-accounts/` | `default/` and the account's email |
-| `.../service-accounts/default/token` | `{"access_token":"cbl_…","expires_in":3600,"token_type":"Bearer"}` |
-| `.../service-accounts/default/identity?audience=…` | an RS256 JWT |
+| `.../service-accounts/default/token` | to a pod or a workload (below): `{"access_token":"cbl_…","expires_in":3600,"token_type":"Bearer"}`; to a program on this machine, `403` (#3388) |
+| `.../service-accounts/default/identity?audience=…` | to a pod or a workload: an RS256 JWT; to a program on this machine, `403` |
 | `.../service-accounts/default/email`, `/aliases`, `/scopes` | as Google returns them |
 | `/certs` | the JWKS for the instance's signing key |
 
 Point clients at it with `GCE_METADATA_HOST`.
 
+**It mints no token to a program on this machine (#3388).** On Google the metadata server answers
+only on its VM, or to the pods of its node. Here its port is reachable by every local process, by
+every other user of the Mac, and by every pod and container through Docker, so a token or identity
+token request from any of them is `403` ("…use application default credentials…"); the other
+values (project, email, zone, scopes, `/certs`) are still served. A program on your machine
+authenticates as Google's guidance for a development machine says, with application default
+credentials: after `eval "$(cloudburrow env)"`, `GOOGLE_APPLICATION_CREDENTIALS` names the fixture,
+whose signed assertion the instance's token endpoint exchanges for a token. gcloud through
+`gcloud-setup`, `cloudburrow terraform` and the console never used the metadata server.
+
+**A pod is told its own account**, through its node. `up` runs a small relay on every node of the
+instance's clusters (a Perl program under systemd, `cloudburrow-metadata-relay`), listening at
+`169.254.169.254:80`, which `metadata.google.internal` resolves to, so a client library finds it
+with no setting, as on GKE. The relay begins each connection with a PROXY protocol v2 header
+carrying the pod's address and the node's token, an HMAC of the cluster's name under the
+instance's metadata key; the token sits in a root-only file on the node (`/etc/cloudburrow/
+metadata-relay.token`), never in a pod. A header that does not verify has its connection closed.
+The server answers the pod as a Cloud Run revision's service account when the pod is one (found by
+its address in the instance's cluster), and otherwise as the project's Compute Engine default
+service account `{number}-compute@developer.gserviceaccount.com`, as a GKE node's pods without
+Workload Identity are. **Never as the instance's account.** `cloudburrow env --format kubernetes`
+now sets `GCE_METADATA_HOST=metadata.google.internal`.
+
+**The metadata key.** `metadata-key` in the state directory (32 random bytes, hex, `0600`, made at
+the first `up`) keys the node tokens and the account host labels below. It sits beside the ADC
+fixture's private key, which already lets its reader act as the instance's account, so the boundary
+is the macOS user, as for `~/.config/gcloud`: **a process running as you can read both**, and with
+them sign in as the instance's account. A pod given its node's network or privileges
+(`hostNetwork`, `privileged`) can read its node's token.
+
 **A Cloud Run workload is told its own account** (#1388), as on Cloud Run: its template's
 `serviceAccount`, or the project's Compute Engine default account
 `{number}-compute@developer.gserviceaccount.com` when none is set. Its injected
-`GCE_METADATA_HOST` names `cloudburrow-sa-<hash>.<namespace>.svc.cluster.local`, an
+`GCE_METADATA_HOST` names `cloudburrow-sa-<label>.<namespace>.svc.cluster.local`, an
 ExternalName alias of `cloudburrow-host` that the Cloud Run adapter creates per account, and the
-server answers `email`, the listing and the identity token's `email` claim as the account that
-name stands for. Every other caller, including the host and `cloudburrow-host` itself, is
-answered as the instance's `cloudburrow-local@…`. Nothing checks the account (ADR-0004).
+server answers `email`, the token, the listing and the identity token's `email` claim as the
+account that name stands for. The label is an HMAC of the email under the metadata key (#3388), so
+only a workload the instance gave it to holds it; a Cloud Build step, a Managed Kafka Connect worker
+and a Dataflow job get one the same way. A caller under any other name, including the host and
+`cloudburrow-host` itself, is told the instance's `cloudburrow-local@…` email and is minted nothing.
+
+**Workloads deployed by an earlier release keep working, with nothing to do.** A revision deployed
+before #3388 carries the old label, an unkeyed hash of the email that anyone could compute, which is
+no longer answered as a host. The revision is not changed: on every `up`, its alias Service is
+pointed at `metadata.google.internal` instead of `cloudburrow-host`, and the node relay also listens
+on the metadata port, so the revision's pods reach the server through their node's relay, which
+names the pod. The server answers the old label only on that path, for a pod whose spec carries it,
+never as a request's host. The revision keeps its name and its traffic, and is told its account and
+minted its token as before.
 
 **`Metadata-Flavor: Google` is required**, and set on every response including refusals.
 Google's server requires it so that a web page cannot read tokens from `169.254.169.254` with
-a plain cross-origin request. CloudBurrow enforces it even though its tokens grant nothing:
-a local server that accepted what a real one rejects would teach code to work here and fail
-in production.
+a plain cross-origin request. CloudBurrow enforces it too: a local server that accepted what a
+real one rejects would teach code to work here and fail in production.
 
 ## Service-account impersonation (IAM Credentials)
 
@@ -172,8 +212,11 @@ system-managed key, whose certificate `gcloud iam service-accounts keys get-publ
 A key file from `keys create` names this instance's token endpoint, so a client that loads it
 signs in locally, as that account; a disabled or deleted key is refused (`invalid_grant`).
 
-The instance's own account (`-`, or the fixture's email) is not an IAM service account, and keeps
-the earlier behaviour: **no permission is checked** for it, and `signBlob` as it is UNIMPLEMENTED.
+The instance's own account (`-`, or the fixture's email) is not an IAM service account: **no
+role is checked** for it, and `signBlob` as it is UNIMPLEMENTED, but the call must carry the
+account's own credential as its bearer (#3388), a token minted for it or the fixture's self-signed
+JWT, as the official clients send from the fixture: without one it is 401, with another account's
+403. Otherwise it would mint the instance's token to anyone who asked.
 
 Everything here is local. The access tokens are opaque local tokens. The ID tokens carry the
 requested audience and the account's email, are signed with this instance's key, and verify against
@@ -269,8 +312,8 @@ so UNVERIFIED, docs re-read 2026-12-23: <https://docs.cloud.google.com/docs/auth
 - the official clients after `eval "$(cloudburrow env)"`: they send the ADC fixture's self-signed
   JWT or a token from the token endpoint;
 - a Cloud Run service or job's `secretKeyRef` and secret volumes, which the instance resolves
-  itself, and a pod calling the API, which sends the token its metadata server gives it, as on
-  Google (a pod that sends none is refused);
+  itself, and a pod calling the API, which sends the token its metadata server gives it, its own
+  account's (#3388), as on Google (a pod that sends none is refused);
 - the console, which reads payloads in process;
 - `cloudburrow terraform`, which signs in with the fixture when a module reads a payload
   (`google_secret_manager_secret_version`, its `data` sources, a rendered parameter version);
@@ -278,9 +321,9 @@ so UNVERIFIED, docs re-read 2026-12-23: <https://docs.cloud.google.com/docs/auth
   `cloudburrow env` still exports `CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true`, so a gcloud that uses
   only `env`'s variables is refused `gcloud secrets versions access`; use `gcloud-setup`.
 
-**What this does not protect against.** The metadata server mints a token for anyone who can reach
-it, any local process and any pod, as a Compute Engine metadata server does for anything on the
-VM. The ADC key file, the instance's signing key and gcloud's credential sit in the state directory and gcloud's configuration directory: **a process running as the same macOS user
+**What this does not protect against.** The metadata server no longer mints a token to a program on
+this machine, and a pod gets only its own account's (#3388, above). The ADC key file, the metadata
+key, the instance's signing key and gcloud's credential sit in the state directory and gcloud's configuration directory: **a process running as the same macOS user
 can read them, and so the payloads**, exactly as it can read `~/.config/gcloud` and act as you on
 Google. The guard stops a caller that holds nothing: a web page's `fetch`, a stray `curl`, a client
 that was never given credentials.
@@ -741,8 +784,9 @@ client = tasks_v2.CloudTasksClient(transport=CloudTasksGrpcTransport(channel=cha
 Secret Manager is the same, with `SecretManagerServiceGrpcTransport` from
 `google.cloud.secretmanager_v1.services.secret_manager_service.transports`. The transport carries
 the channel, so no credentials are sent; reading a payload needs one (#3385), so
-`access_secret_version` passes `metadata=[("authorization", f"Bearer {token}")]` with the token the
-metadata server at `GCE_METADATA_HOST` mints. The complete examples in
+`access_secret_version` passes `metadata=[("authorization", f"Bearer {token}")]` with the token
+application default credentials give (`google.auth.default()`, the fixture; the metadata server
+mints none to a program on your machine, #3388). The complete examples in
 [examples/python.md](examples/python.md) are run by the Python suite.
 
 ## Cloud Run v2 from code
@@ -776,7 +820,7 @@ default credentials resolve to the fixture rather than to your own login; the su
 | Firestore | `FIRESTORE_EMULATOR_HOST`, read by the client | the emulator's `Bearer owner` token |
 | Cloud Storage | `apiEndpoint` set to the value of `STORAGE_EMULATOR_HOST`, **with the variable unset** | none: `authClient: new PassThroughClient()` (`@google-cloud/storage` 9 authenticates a custom endpoint too) |
 | Cloud Tasks | `apiEndpoint` and `port` from `CLOUDBURROW_TASKS_ENDPOINT`, and `sslCreds: grpc.credentials.createInsecure()` | none: a plaintext channel |
-| Secret Manager | the same, from `CLOUDBURROW_SECRETMANAGER_ENDPOINT` | none on the channel; `accessSecretVersion` sends the metadata server's token as `otherArgs.headers.authorization` (#3385, [examples/node.md](examples/node.md)) |
+| Secret Manager | the same, from `CLOUDBURROW_SECRETMANAGER_ENDPOINT` | none on the channel; `accessSecretVersion` sends application default credentials' bearer (the fixture's self-signed JWT) as `otherArgs.headers.authorization` (#3385, [examples/node.md](examples/node.md)) |
 
 **`@google-cloud/storage` cannot use `STORAGE_EMULATOR_HOST` as exported** (found in #589). It
 uses the variable verbatim as the JSON API's base URL, so `POST /b` reaches the XML API and gets
@@ -828,7 +872,9 @@ documents no endpoint mechanism for them, and CloudBurrow makes no claim that th
 
 ## If you want to point a pod at this
 
-The metadata server binds loopback. When Cloud Run is enabled, `up` also publishes it to pods as
+The metadata server binds loopback. A pod reaches it with no setting at `metadata.google.internal`
+(`169.254.169.254`), through its node's relay, and is minted its own account's token (#3388,
+[above](#the-metadata-server)). When Cloud Run is enabled, `up` also publishes the port to pods as
 `cloudburrow-host.cloudburrow.svc.cluster.local:<port>` (#575, see
-[networking.md](networking.md#reaching-your-machine-from-a-pod)). Pointing a pod's
-`GCE_METADATA_HOST` at that address is how a container gets a token from it.
+[networking.md](networking.md#reaching-your-machine-from-a-pod)); there it serves the metadata
+values but mints no token, since every process on your machine reaches it the same way.

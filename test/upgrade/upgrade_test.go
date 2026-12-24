@@ -314,6 +314,18 @@ func TestUpgradeFromOlderRelease(t *testing.T) {
 	for _, f := range seedFailures(tag, pt, seeded) {
 		t.Errorf("seed with %s: %s", tag, f)
 	}
+	// A Cloud Run revision with a service account of its own, deployed by
+	// the older release under its account host of then (#3388): after
+	// the upgrade the same revision must be told its account and minted
+	// its token, with no redeploy. The core part serves Cloud Run.
+	var runRevision string
+	if pt == "core" {
+		rev, err := newRunIdentityInstance(old, stateDir, name).seedRunIdentity(ctx, t)
+		if err != nil {
+			t.Errorf("seed a Cloud Run revision with %s: %v", tag, err)
+		}
+		runRevision = rev
+	}
 	archive := filepath.Join(tmp, "older.tar.gz")
 	cli(t, oldBin, append([]string{"state", "save", archive}, olderFlags...)...)
 	cli(t, oldBin, "stop", "--name", name, "--state-dir", stateDir)
@@ -325,6 +337,11 @@ func TestUpgradeFromOlderRelease(t *testing.T) {
 	up(t, newBin, append([]string{"--mode", "persistent"}, moved...))
 	cur := connect(t, newBin, name, stateDir, moved)
 	report(t, "state directory", verify(ctx, t, cur, rel.dirExpected(seeded)))
+	if runRevision != "" {
+		if err := newRunIdentityInstance(cur, stateDir, name).verifyRunIdentity(ctx, t, runRevision); err != nil {
+			t.Errorf("the older release's Cloud Run revision: %v", err)
+		}
+	}
 	// The older release's Secrets, Secret Manager's payloads among them,
 	// were stored unencrypted; this one rewrote them encrypted (#3385).
 	secretsEncrypted(ctx, t, stateDir, name)

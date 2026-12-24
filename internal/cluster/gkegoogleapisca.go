@@ -100,7 +100,9 @@ func (g *GKE) SetGoogleAPIsCA(ctx context.Context, kind string, caPEM []byte, st
 // instance's metadata server as the cluster's nodes reach this machine.
 // The cluster's DNS answers metadata.google.internal with the address
 // (gkeGoogleAPIs) only once its nodes serve it. done gains each node set.
-func (g *GKE) ServeMetadata(ctx context.Context, kind, dest string, done map[string]bool) error {
+// tokenFile is the cluster's node relay token (#3388,
+// ServeMetadataOnNode), a file on this machine.
+func (g *GKE) ServeMetadata(ctx context.Context, kind, dest, tokenFile string, done map[string]bool) error {
 	if !strings.HasPrefix(kind, OwnerPrefix) {
 		return fmt.Errorf("%w: %q", ErrNotOwned, kind)
 	}
@@ -113,8 +115,8 @@ func (g *GKE) ServeMetadata(ctx context.Context, kind, dest string, done map[str
 		if done[n] {
 			continue
 		}
-		if out, err := r.Run(ctx, "docker", "exec", n, "sh", "-c", MetadataNodeScript, "sh", dest); err != nil {
-			return fmt.Errorf("serve the metadata server at %s on node %s: %w %s", MetadataIP, n, err, strings.TrimSpace(out))
+		if err := ServeMetadataOnNode(ctx, r, n, dest, tokenFile, 0); err != nil {
+			return fmt.Errorf("serve the metadata server at %s on node %s: %w", MetadataIP, n, err)
 		}
 		done[n] = true
 	}

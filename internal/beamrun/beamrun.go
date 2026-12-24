@@ -62,6 +62,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
 	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/hostrelay"
+	"github.com/cloudburrow/cloudburrow/internal/metadata"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 )
 
@@ -569,8 +570,11 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 	// The job's JVMs (the job server, where a Java source splits, and the
 	// Java worker pool) read their default credentials from it.
 	javaEnv := env
+	var metaHosts []string
 	if live[launcherMetadata] != "" {
-		javaEnv = append(append([]string{}, env...), "-e", fmt.Sprintf("GCE_METADATA_HOST=%s:%d", relayIP, metadataPort))
+		var menv []string
+		menv, metaHosts = metadataHost(job.Project, job.ServiceAccount, relayIP)
+		javaEnv = append(append([]string{}, env...), menv...)
 	}
 	// The job server's JVM gets the emulator variables too: Java I/O whose
 	// splitting runs there (a Google-provided template's SpannerIO read
@@ -579,7 +583,7 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 	// Its workers share its network namespace and hosts file, so they
 	// resolve the googleHosts to the relay too.
 	jsArgs := append(append([]string{"run", "-d", "--name", js, "--label", label, "--network", network, "--memory", "3g",
-		"-v", filepath.Join(dir, "flink") + ":/cb-flink:ro"}, append(googleHostArgs(live, relayIP), privateHostArgs(private)...)...), javaEnv...)
+		"-v", filepath.Join(dir, "flink") + ":/cb-flink:ro"}, append(append(googleHostArgs(live, relayIP), privateHostArgs(private)...), metaHosts...)...), javaEnv...)
 	if _, err := os.Stat(filepath.Join(dir, "tls")); err == nil {
 		jsArgs = append(jsArgs, "-v", filepath.Join(dir, "tls")+":/cb/tls:ro")
 	}
@@ -1521,6 +1525,22 @@ func jobGoogleHosts(live map[string]string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// metadataHost is the job's metadata server under its worker service
+// account's host (#3388), the relay's metadata port: the -e flag that
+// names it in GCE_METADATA_HOST and the --add-host flag that resolves it
+// to the relay. The instance's metadata server mints a token only to a
+// workload under its account's host (metadata.RegisterAccountHost), and
+// answers it as the job's account, as a Dataflow worker VM's metadata
+// server names the job's service account (the project's Compute Engine
+// default service account when it names none).
+func metadataHost(project, account, relayIP string) (env, hosts []string) {
+	if account == "" {
+		account = metadata.DefaultComputeAccount(project)
+	}
+	label := metadata.RegisterAccountHost(account)
+	return []string{"-e", fmt.Sprintf("GCE_METADATA_HOST=%s:%d", label, metadataPort)}, []string{"--add-host", label + ":" + relayIP}
 }
 
 // googleHostArgs are docker run's --add-host flags resolving the

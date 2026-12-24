@@ -90,7 +90,9 @@ func TestEnvKubernetesListsTheInClusterAddressOfEveryEnabledService(t *testing.T
 	for _, s := range []string{"tasks", "secretmanager", "kms", "scheduler", "logging", "resourcemanager", "run"} {
 		want[cliEndpointVar(s)] = host.InCluster(s)
 	}
-	want["GCE_METADATA_HOST"] = host.InCluster("metadata")
+	// A pod of the user's is minted tokens through its node's relay, at
+	// metadata.google.internal, as a GKE pod is (#3388).
+	want["GCE_METADATA_HOST"] = "metadata.google.internal"
 	for _, name := range []string{"STORAGE_EMULATOR_HOST", "PUBSUB_EMULATOR_HOST", "FIRESTORE_EMULATOR_HOST",
 		"DATASTORE_EMULATOR_HOST", "BIGTABLE_EMULATOR_HOST", "SPANNER_EMULATOR_HOST", "CLOUDBURROW_BIGQUERY_ENDPOINT"} {
 		if want[name] == "" {
@@ -114,9 +116,12 @@ func TestEnvKubernetesListsTheInClusterAddressOfEveryEnabledService(t *testing.T
 	}
 
 	// The Cloud Run adapter injects the same table, less the project,
-	// which it takes from each service's own name.
+	// which it takes from each service's own name, and with the metadata
+	// server at cloudburrow-host, whose host the adapter replaces with the
+	// workload's account host (#1388, #3388).
 	injected := podEnvMap(podAddresses(buildForwarders(cfg), host))
 	delete(want, "GOOGLE_CLOUD_PROJECT")
+	want["GCE_METADATA_HOST"] = host.InCluster("metadata")
 	if !maps.Equal(injected, want) {
 		t.Errorf("the adapter's injected environment differs from env --format kubernetes:\n got %v\nwant %v", injected, want)
 	}
@@ -173,7 +178,7 @@ func TestEnvKubernetesNeedsARunningInstance(t *testing.T) {
 	}
 	got := parseKubernetesEnv(t, stdout.String())
 	if got["PUBSUB_EMULATOR_HOST"] != "pubsub.cloudburrow.svc.cluster.local:8085" ||
-		got["GCE_METADATA_HOST"] != "cloudburrow-host.cloudburrow.svc.cluster.local:9004" || got["GOOGLE_CLOUD_PROJECT"] == "" {
+		got["GCE_METADATA_HOST"] != "metadata.google.internal" || got["GOOGLE_CLOUD_PROJECT"] == "" {
 		t.Errorf("env --format kubernetes for a running instance:\n%s", stdout.String())
 	}
 }

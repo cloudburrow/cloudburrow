@@ -3,16 +3,20 @@
 // (#575): what a Cloud Run container does when it reads a secret and
 // enqueues a task. Secret Manager serves the payload only to a credential
 // the instance issued (#3385): the probe checks it is refused without one,
-// then reads it with the token the instance's metadata server gives it, as a
-// workload's client library does.
+// then reads it with the token the instance's metadata server gives it at
+// metadata.google.internal, as a GKE workload's client library does: its
+// own account's, never the instance's; at cloudburrow-host, which any
+// process on the host reaches too, it is given nothing (#3388).
 package main
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	cloudtasks "cloud.google.com/go/cloudtasks/apiv2"
@@ -35,23 +39,33 @@ func (b bearer) GetRequestMetadata(context.Context, ...string) (map[string]strin
 
 func (bearer) RequireTransportSecurity() bool { return false }
 
-// metadataToken is the access token the metadata server at addr mints.
-func metadataToken(ctx context.Context, addr string) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+"/computeMetadata/v1/instance/service-accounts/default/token", nil)
+// metadataGet is a metadata request to the server at addr.
+func metadataGet(ctx context.Context, addr, path string) (int, []byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+addr+path, nil)
 	if err != nil {
-		return "", err
+		return 0, nil, err
 	}
 	req.Header.Set("Metadata-Flavor", "Google")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return "", err
+		return 0, nil, err
 	}
 	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	return resp.StatusCode, b, err
+}
+
+// metadataToken is the access token the metadata server at addr mints.
+func metadataToken(ctx context.Context, addr string) (string, error) {
+	code, b, err := metadataGet(ctx, addr, "/computeMetadata/v1/instance/service-accounts/default/token")
+	if err != nil {
+		return "", err
+	}
 	var body struct {
 		AccessToken string `json:"access_token"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil || body.AccessToken == "" {
-		return "", fmt.Errorf("metadata server token: %v (status %d)", err, resp.StatusCode)
+	if err := json.Unmarshal(b, &body); err != nil || body.AccessToken == "" {
+		return "", fmt.Errorf("metadata server token: %v (status %d)", err, code)
 	}
 	return body.AccessToken, nil
 }
@@ -84,7 +98,22 @@ func run() error {
 	if _, err := anon.AccessSecretVersion(ctx, access); status.Code(err) != codes.Unauthenticated {
 		return fmt.Errorf("read the secret without a token = %v; want UNAUTHENTICATED", err)
 	}
-	tok, err := metadataToken(ctx, os.Getenv("METADATA_ADDR"))
+	// At cloudburrow-host, as any process on the host could ask: nothing.
+	if host := os.Getenv("HOST_METADATA_ADDR"); host != "" {
+		code, b, err := metadataGet(ctx, host, "/computeMetadata/v1/instance/service-accounts/default/token")
+		if err != nil || code != http.StatusForbidden || strings.Contains(string(b), "access_token") {
+			return fmt.Errorf("the metadata server at %s minted a token to the pod: %d %v", host, code, err)
+		}
+	}
+	md := os.Getenv("METADATA_ADDR")
+	code, email, err := metadataGet(ctx, md, "/computeMetadata/v1/instance/service-accounts/default/email")
+	if err != nil || code != http.StatusOK {
+		return fmt.Errorf("the pod's account at %s: %d %v", md, code, err)
+	}
+	if owner := os.Getenv("OWNER_EMAIL"); string(email) == owner || !strings.HasSuffix(string(email), "-compute@developer.gserviceaccount.com") {
+		return fmt.Errorf("the pod was told %q; want its own account, the project's Compute Engine default, never the instance's %q", email, owner)
+	}
+	tok, err := metadataToken(ctx, md)
 	if err != nil {
 		return err
 	}
@@ -112,6 +141,6 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("create a task: %w", err)
 	}
-	fmt.Printf("HOST PROBE: OK secret=%s via %s (refused without a token) task=%s via %s\n", payload.GetName(), secretsAddr, task.GetName(), tasksAddr)
+	fmt.Printf("HOST PROBE: OK secret=%s via %s (refused without a token, read as %s) task=%s via %s\n", payload.GetName(), secretsAddr, email, task.GetName(), tasksAddr)
 	return nil
 }

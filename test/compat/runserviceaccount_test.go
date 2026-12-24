@@ -30,7 +30,7 @@ func identityField(body, k string) string {
 
 // covers: google.cloud.run.v2.Services/CreateService, google.cloud.run.v2.Services/GetService, google.cloud.run.v2.Jobs/CreateJob, google.cloud.run.v2.Jobs/RunJob
 //
-// TestCloudRunWorkloadIsToldItsServiceAccount (#1388): the metadata server
+// TestCloudRunWorkloadIsToldItsServiceAccount (#1388, #3388): the metadata server
 // a Cloud Run workload reaches names the account it runs as, as on Cloud
 // Run. A service whose template sets serviceAccount reads that account
 // through cloud.google.com/go/compute/metadata, and an identity token from
@@ -87,6 +87,15 @@ func TestCloudRunWorkloadIsToldItsServiceAccount(t *testing.T) {
 		if identityField(body, "access_token") != "local" {
 			t.Errorf("%s: no local access token: %s", tc.id, body)
 		}
+		// At 169.254.169.254, through its node's relay, the pod is its
+		// own account too, and at cloudburrow-host it is minted nothing,
+		// never the instance's token (#3388).
+		if e := identityField(body, "node_email"); e != tc.want {
+			t.Errorf("%s: 169.254.169.254 named %q, want %q", tc.id, e, tc.want)
+		}
+		if r := identityField(body, "host_token"); r != "refused" {
+			t.Errorf("%s: the metadata server at cloudburrow-host answered a token request: %s", tc.id, r)
+		}
 	}
 
 	// A job's task, through the same server.
@@ -127,5 +136,8 @@ func TestCloudRunWorkloadIsToldItsServiceAccount(t *testing.T) {
 	}
 	if e := identityField(string(logs), "id_token_email"); e != sa {
 		t.Errorf("the job's identity token names %q, want %q", e, sa)
+	}
+	if e := identityField(string(logs), "node_email"); e != sa {
+		t.Errorf("the job's task was told %q at 169.254.169.254, want %q", e, sa)
 	}
 }
