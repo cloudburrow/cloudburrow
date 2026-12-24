@@ -2,10 +2,10 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 
 	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
+	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/metadata"
 )
 
@@ -45,39 +45,21 @@ var legacyAliasKinds = []struct{ label, annotation string }{
 func migrateLegacyAccountHosts(ctx context.Context, r dockerRunner, kubeconfig string) (int, error) {
 	found := 0
 	for _, k := range legacyAliasKinds {
-		out, err := r.Run(ctx, "kubectl", "--kubeconfig", kubeconfig, "get", "services", "--all-namespaces",
-			"-l", k.label+"=true", "-o", "json")
+		svcs, err := cluster.MetadataAliases(ctx, r, kubeconfig, k.label)
 		if err != nil {
-			return found, fmt.Errorf("list the metadata server's aliases: %w %s", err, out)
+			return found, fmt.Errorf("list the metadata server's aliases: %w", err)
 		}
-		var list struct {
-			Items []struct {
-				Metadata struct {
-					Name        string            `json:"name"`
-					Namespace   string            `json:"namespace"`
-					Annotations map[string]string `json:"annotations"`
-				} `json:"metadata"`
-				Spec struct {
-					ExternalName string `json:"externalName"`
-				} `json:"spec"`
-			} `json:"items"`
-		}
-		if err := json.Unmarshal([]byte(out), &list); err != nil {
-			return found, fmt.Errorf("the metadata server's aliases: %w", err)
-		}
-		for _, it := range list.Items {
-			if !metadata.RegisterLegacyAccountHost(it.Metadata.Name, it.Metadata.Annotations[k.annotation]) {
+		for _, it := range svcs {
+			if !metadata.RegisterLegacyAccountHost(it.Name, it.Annotations[k.annotation]) {
 				// A current alias, keyed (#3388), or not an alias of ours.
 				continue
 			}
 			found++
-			if it.Spec.ExternalName == legacyAliasTarget {
+			if it.ExternalName == legacyAliasTarget {
 				continue
 			}
-			patch := fmt.Sprintf(`{"spec":{"externalName":%q}}`, legacyAliasTarget)
-			if out, err := r.Run(ctx, "kubectl", "--kubeconfig", kubeconfig, "-n", it.Metadata.Namespace,
-				"patch", "service", it.Metadata.Name, "--type", "merge", "-p", patch); err != nil {
-				return found, fmt.Errorf("point %s/%s at the node relay: %w %s", it.Metadata.Namespace, it.Metadata.Name, err, out)
+			if err := cluster.SetExternalName(ctx, r, kubeconfig, it.Namespace, it.Name, legacyAliasTarget); err != nil {
+				return found, fmt.Errorf("point %s/%s at the node relay: %w", it.Namespace, it.Name, err)
 			}
 		}
 	}
