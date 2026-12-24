@@ -284,6 +284,20 @@ second exception to "no authentication", and like the admin token it puts the bo
 state directory: a process running as the developer that reads it can sign in, as it can read
 the ADC key and `~/.config/gcloud`.
 
+*Amended by #3392 (decided 2026-12-23):* **The console needs the user's signed-in browser.** The
+console answered credential material (a secret's payload, a service account key, an API key's
+string, a Redis AUTH string, an HMAC secret, a Firestore user's password) to any local caller that
+was not a cross-site browser, because `sameOriginOnly` refuses only requests a browser marks as
+another site's; `curl` sends no such marks. Google serves its console only to a signed-in browser.
+The console now does the same for every page and every `/api/` call, not only the credential ones
+(as Google does, and so the terminal and every other page's data are covered too): it needs the
+instance's browser session, the one #3399 introduced for the consent screen, from one store, so
+one sign-in serves both. Only the holder of the admin token can sign a browser in, through a
+one-time link that `up` prints and `cloudburrow console` opens; without the session a page is a
+sign-in page naming the command and `/api/` is 401. The boundary is the state directory again, as
+for the admin token; cookies are per host, not per port, so a web server on the same loopback host
+name that the browser visits receives the cookie, which the console and the documentation say.
+
 **Amendment (#3385, 2026-12-23): a secret's payload needs a credential.** Secret Manager's
 payloads were readable by any process that could reach the port, `curl` without a token included,
 and were kept as plain Kubernetes Secrets in the cluster's etcd. Google answers every call without

@@ -10,6 +10,19 @@
  */
 "use strict";
 
+// The console is served only to a browser signed in to the instance
+// (#3392). A call answered "not signed in" (the instance's `up` restarted,
+// or the session ended) reloads the page, which the server then answers
+// with its sign-in page, rather than leaving every screen showing a 401.
+{
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = async (...args) => {
+    const res = await nativeFetch(...args);
+    if (res.status === 401 && res.headers.get("X-CloudBurrow-Signin") === "required") location.reload();
+    return res;
+  };
+}
+
 // Routes carry the section they belong to. A flat list of fourteen entries is
 // a list to read; grouped, it is a place to look — which is the whole reason
 // the console this mirrors groups its products rather than listing them.
