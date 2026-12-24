@@ -24,7 +24,7 @@ const envAPIKeys = "CLOUDBURROW_TEST_APIKEYS"
 // previous key deletes the first; Restore deleted credentials restores it.
 func TestAPIKeysThroughTheCredentialsPage(t *testing.T) {
 	needService(t, "serviceusage")
-	hc := &http.Client{}
+	hc := &http.Client{Transport: &instanceTransport{}} // a key's string needs a credential (#3386)
 	t.Cleanup(hc.CloseIdleConnections)
 	c, err := ak.NewService(context.Background(), option.WithEndpoint("http://"+endpoint(t, envAPIKeys)+"/"),
 		option.WithoutAuthentication(), option.WithHTTPClient(hc))

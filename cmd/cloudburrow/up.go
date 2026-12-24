@@ -427,10 +427,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		secretsSvc.pubsub = func() *netfwd.Forwarder { return forwarderFor(forwarders, "pubsub") }
 		// Payloads are served only to a credential this instance issued
 		// (#3385).
-		secretsSvc.bearer = func(tok string) bool {
-			_, ok := creds.BearerAccount(tok, time.Now())
-			return ok
-		}
+		secretsSvc.bearer = instanceBearer(creds)
 	}
 	secretsSvc.register(coord)
 	kmsSvc := newKMSService(cfg)
@@ -505,10 +502,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if parameterManagerSvc != nil {
 		parameterManagerSvc.secrets = secretsSvc
 		// Rendering answers secret payloads (#3385).
-		parameterManagerSvc.bearer = func(tok string) bool {
-			_, ok := creds.BearerAccount(tok, time.Now())
-			return ok
-		}
+		parameterManagerSvc.bearer = instanceBearer(creds)
 	}
 	// The request quotas (#2063): Google's documented per-minute limits,
 	// those the configuration sets, and the admin API's overrides.
@@ -1014,6 +1008,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			return projectRegistry.Backing()
 		},
 	}, adminToken)
+	// The OAuth authorization endpoint (#2030), and the admin route that
+	// signs a browser in to its consent screen (#3399).
+	oauthEndpoints := &authplatform.Endpoints{Instance: cfg.Name}
+	mountOAuthSignIn(control, adminAPI, oauthEndpoints, metaSrv.Addr)
 	// Every API call on the ports CloudBurrow serves itself is recorded, so
 	// /admin/events answers "did my call arrive" rather than returning [].
 	// Traffic to Storage, Pub/Sub and the opt-in emulators goes through a raw
@@ -1440,6 +1438,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// resolve accounts and keys in the registry.
 		projects.SetServiceAccountTokenURI(tokenURI(cfg))
 		creds.SetServiceAccounts(serviceAccountDirectory{reg: projects})
+		// Accounts with the owner's ID (#3402) that an earlier release
+		// let a user create: named, never minted the owner's rights.
+		warnOwnerIDAccounts(stderr, creds, projects)
 		// Workload Identity Federation (#1941): the STS exchanges
 		// against the registry's pools and providers.
 		creds.SetFederation(projects)
@@ -1478,6 +1479,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	rmSrv.Observe(callEvents(recorder, requestMetrics, "resourcemanager"),
 		requestEvents(recorder, requestMetrics, "resourcemanager"))
 	rmSrv.ServerOptions(tracing.ServerOptions()...)
+	// A service account key's private key needs a credential this
+	// instance issued, checked ahead of everything else (#3386).
+	rmSrv.Interpose(guardMethods(instanceBearer(creds), "iam.googleapis.com", iamKeyMethods))
 	rmSrv.Interpose(grpctransport.LogInterceptor(logger, "resourcemanager"))
 	rmSrv.Interpose(faults.Interceptor("resourcemanager"))
 	// Fault rules (#2113) reach the servers in the cluster, whose fronts
@@ -1515,6 +1519,15 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// internal/iamcheck), through cloudburrow-host, so every decision is
 	// this evaluator's.
 	rmSrv.HandleJSON(func(r *http.Request) bool { return r.URL.Path == iamcheck.Path }, http.HandlerFunc(iamEnforcer.ServeCheck))
+	// They ask here, whatever --iam-enforcement, whether this instance
+	// issued a bearer credential: Cloud Storage's HMAC keys and
+	// Firestore's user credentials answer secrets only to one (#3386).
+	rmSrv.HandleJSON(func(r *http.Request) bool { return r.URL.Path == iamcheck.CredentialPath },
+		iamcheck.CredentialHandler(instanceBearer(creds)))
+	// The in-cluster Pub/Sub front asks here whether a caller may name an
+	// account for push subscriptions' OIDC tokens (#3386, ownerguard.go).
+	rmSrv.HandleJSON(func(r *http.Request) bool { return r.URL.Path == iamcheck.ActAsPath },
+		iamcheck.ActAsHandler(mayActAs(creds)))
 	// Pub/Sub's front asks for push subscriptions' OIDC tokens here
 	// (#2341), with the key `up` gave it.
 	rmSrv.HandleJSON(func(r *http.Request) bool { return r.URL.Path == pubsubfront.PushTokenPath },
@@ -1560,7 +1573,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// Google Auth Platform's app and OAuth clients (#2030), whose
 	// authorization code flow the metadata server's token endpoint serves.
 	authPlatformRef = authplatform.NewStore(projects.Backing(), resource.ProjectNumber)
-	metaSrv.WithOAuth(&authplatform.Endpoints{Store: authPlatformRef, User: creds.Email, LocalRedirect: computeSvc.iapLocalRedirect})
+	oauthEndpoints.Store, oauthEndpoints.User, oauthEndpoints.LocalRedirect = authPlatformRef, creds.Email, computeSvc.iapLocalRedirect
+	metaSrv.WithOAuth(oauthEndpoints)
 	// IAP's browser sign-in (#2160) is that authorization endpoint's.
 	computeSvc.useIAPSignIn(authPlatformRef, metaSrv.Addr)
 	// Developer Connect's account connectors (#2105) connect a user's
@@ -1573,7 +1587,15 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			}
 			return ""
 		},
-		Mint: func(email string) string { return creds.MintAccessTokenFor(email, metadata.TokenTTL) }, TTL: metadata.TokenTTL})
+		// A grant names the authorization server's own user, the
+		// instance's identity (authplatform's Approve), so its token is
+		// minted as the owner's (#3402).
+		Mint: func(email string) string {
+			if strings.EqualFold(email, creds.Email) {
+				return creds.MintOwnerAccessToken(metadata.TokenTTL)
+			}
+			return creds.MintAccessTokenFor(email, metadata.TokenTTL)
+		}, TTL: metadata.TokenTTL})
 	// IAM enforcement (#1879) of Resource Manager, IAM, deny and
 	// organization policies, on this port.
 	useIAMEnforcement11(iamEnforcer, rmSrv, func() *resourcemanager.Registry { return projects })
@@ -1585,6 +1607,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}, func() *resourcemanager.Registry { return projects })
 	useIAMEnforcement12Identity(iamEnforcer, rmSrv, func() *resourcemanager.Registry { return projects })
 	useIAMEnforcementWorkforce(iamEnforcer, rmSrv)
+	// Outside IAM enforcement's wrappers: a caller is authenticated first
+	// (#3386).
+	rmSrv.WrapJSON(func(next http.Handler) http.Handler {
+		return guardJSON(instanceBearer(creds), "iam.googleapis.com", iamKeyRoutes, next)
+	})
 	coord.Register(rmSrv)
 	// A build's serviceAccount names an IAM account of this registry (#1854).
 	runadapter.UseServiceAccounts(func(name string) (string, bool, bool) {
@@ -1947,7 +1974,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// them, so it cannot answer from a store of its own.
 	// BigQuery Studio's notebook runtimes (#2094), deleted when up stops.
 	notebooks := &nbruntime.Manager{Instance: cfg.Name,
-		Logf: func(format string, args ...any) { fmt.Fprintf(stdout, "cloudburrow: "+format+"\n", args...) },
+		// A Workbench instance's metadata server never mints the
+		// instance's own token (#3398).
+		Owner: creds.Email,
+		Logf:  func(format string, args ...any) { fmt.Fprintf(stdout, "cloudburrow: "+format+"\n", args...) },
 		BigQuery: func() string {
 			if f := forwarderFor(forwarders, "bigquery"); f != nil {
 				return f.HostAddr()
@@ -2054,6 +2084,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	consoleSrv := buildConsole(consoleDeps{
 		cfg: cfg, iam: iamEnforcer, notebooks: notebooks, assetOut: assetOut, coord: coord, cluster: clusterComp, localAI: localAISrv, localModels: localModels,
+		// The console is the instance's own service: its token is the
+		// owner's (#3402), as credential checks need (#3386).
+		token:    func() string { return creds.MintOwnerAccessToken(metadata.TokenTTL) },
 		hfModels: hfModels, garden: garden,
 		projects: projects,
 		tasks:    tasksSvc, secrets: secretsSvc, forwarders: forwarders,
@@ -2182,10 +2215,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			email = a.Email
 		}
 		return creds.MintAccessTokenFor(email, metadata.TokenTTL), nil
-	}, cmekKeys(kmsSvc, iamEnforcer).Usable, func() string { return creds.MintAccessTokenFor(creds.Email, metadata.TokenTTL) })
+	}, cmekKeys(kmsSvc, iamEnforcer).Usable, func() string { return creds.MintOwnerAccessToken(metadata.TokenTTL) })
 	if dataflowSvc != nil {
 		// A Flex Template's image is read as the instance's account (#2215).
-		dataflowSvc.registryToken = func() string { return creds.MintAccessTokenFor(creds.Email, metadata.TokenTTL) }
+		dataflowSvc.registryToken = func() string { return creds.MintOwnerAccessToken(metadata.TokenTTL) }
 	}
 	if sparkRunner != nil {
 		coord.Register(sparkRunner)
@@ -2675,6 +2708,18 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 				Advance: localAISrv.AdvanceClock}})
 		}
 	}
+	// Credential material needs a credential this instance issued
+	// (#3386): installed after IAM enforcement and the enablement gate,
+	// so each guard is the outermost, before anything starts.
+	// Naming the instance's own account for a service to mint its tokens
+	// needs the owner's credential (#3386, ownerguard.go).
+	ownerActAsGuarded{tasks: tasksSvc, scheduler: schedulerSvc, workflows: workflowsSvc, run: runSvc}.use(creds)
+	credentialGuarded{apiKeys: apiKeysSrv, memorystore: memorystoreAdminSvc, workstations: workstationsSvc,
+		gke: gkeSvc, sqlAdmin: sqlAdminSrv}.use(instanceBearer(creds))
+	// Having the instance read a secret, or use one it holds, needs a
+	// credential it issued (#3393, secretrefguard.go): outermost of all.
+	secretGuarded{run: runSvc, dataform: dataformSvc, datastream: datastreamSvc, managedKafka: managedKafkaSvc,
+		workflows: workflowsSvc, sqlAdmin: sqlAdminSrv}.use(instanceBearer(creds))
 	// Last: ready hooks run once everything above has started, and shutdown
 	// hooks run first, before anything they use is stopped.
 	if seedPlan != nil {

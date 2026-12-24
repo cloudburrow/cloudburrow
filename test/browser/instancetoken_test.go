@@ -5,6 +5,7 @@ package browser
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"sync"
@@ -54,3 +55,20 @@ func (c *instanceToken) GetRequestMetadata(ctx context.Context, _ ...string) (ma
 }
 
 func (*instanceToken) RequireTransportSecurity() bool { return false }
+
+// instanceTransport sends the instance's token (see instanceToken) on every
+// HTTP request without an Authorization of its own: the methods that answer
+// credential material need one (#3386).
+type instanceTransport struct{ tok instanceToken }
+
+func (t *instanceTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Header.Get("Authorization") == "" {
+		md, err := t.tok.GetRequestMetadata(r.Context())
+		if err != nil {
+			return nil, err
+		}
+		r = r.Clone(r.Context())
+		r.Header.Set("Authorization", md["authorization"])
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}

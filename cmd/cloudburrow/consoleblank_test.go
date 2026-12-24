@@ -385,7 +385,7 @@ func blankCheckDeps(t *testing.T) consoleDeps {
 
 	// Cloud Storage: the built-in server, a bucket, and an object under a
 	// prefix so the folder level opens too.
-	gcs, err := storage.NewServer(storage.Options{})
+	gcs, err := storage.NewServer(storage.Options{Credentials: storageHost(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -407,7 +407,7 @@ func blankCheckDeps(t *testing.T) consoleDeps {
 		}
 	}
 	// An HMAC key, so Interoperability lists its service account (#2047).
-	if _, _, err := (storageSettingsProvider{endpoint: tunnels["storage"]}).CreateOneTime(ctx, blankProject,
+	if _, _, err := (storageSettingsProvider{endpoint: tunnels["storage"], token: func() string { return storageHostBearer }}).CreateOneTime(ctx, blankProject,
 		map[string]string{"serviceAccountEmail": "blank@" + blankProject + ".iam.gserviceaccount.com"}); err != nil {
 		t.Fatal(err)
 	}

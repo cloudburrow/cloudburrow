@@ -39,7 +39,7 @@ func createBasic(t *testing.T, h *Harness, c *redisadmin.CloudRedisClient, paren
 	if err != nil {
 		t.Fatalf("CreateInstance operation: %v", err)
 	}
-	auth, err := c.GetInstanceAuthString(ctx, &redispb.GetInstanceAuthStringRequest{Name: name})
+	auth, err := c.GetInstanceAuthString(authed(t, h, ctx), &redispb.GetInstanceAuthStringRequest{Name: name})
 	if err != nil {
 		t.Fatal(err)
 	}

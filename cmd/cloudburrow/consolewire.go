@@ -82,7 +82,11 @@ type consoleDeps struct {
 	run        interface{ Addr() string }
 	forwarders []*netfwd.Forwarder
 	metaAddr   func() string
-	ingress    func() string
+	// token mints an access token for the instance's account, which the
+	// console sends to the methods that answer credential material
+	// (#3386); nil sends none.
+	token   func() string
+	ingress func() string
 	// mysql are the instance's generated MySQL passwords, which the Cloud SQL
 	// for MySQL screen reads and administers the server with (#868).
 	mysql components.MySQLCredentials
@@ -175,6 +179,11 @@ func runAddrOf(run interface{ Addr() string }) func() string {
 func buildConsole(d consoleDeps) *console.Server {
 	if d.cfg.Endpoints.Console < 0 {
 		return nil
+	}
+	// Its Cloud Run, Cloud Functions and Cloud Build clients present the
+	// instance's token, which a configuration naming a secret needs (#3393).
+	if d.token != nil {
+		consoleToken.Store(&d.token)
 	}
 
 	kubeconfig := d.cfg.KubeconfigPath()
@@ -283,7 +292,7 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 		sp.insights = companionAddr(d.cfg, d.cfg.Endpoints.StorageInsights)
 		providers = append(providers, sp,
 			storageDeletedProvider{endpoint: storageAddr},
-			storageSettingsProvider{endpoint: storageAddr},
+			storageSettingsProvider{endpoint: storageAddr, token: d.token},
 			// Storage Intelligence (#1519): the project's, the
 			// organization's and each folder's configuration.
 			storageIntelligenceProvider{endpoint: storageAddr, registry: d.projects})
@@ -298,8 +307,8 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 		// Four screens of one product: topics, every subscription of the
 		// project whatever its topic (#595), its snapshots (#787) and its
 		// schemas (#788).
-		providers = append(providers, pubsubProvider{endpoint: pubsubAddr},
-			pubsubSubscriptionsProvider{endpoint: pubsubAddr},
+		providers = append(providers, pubsubProvider{endpoint: pubsubAddr, token: d.token},
+			pubsubSubscriptionsProvider{endpoint: pubsubAddr, token: d.token},
 			pubsubSnapshotsProvider{endpoint: pubsubAddr},
 			pubsubSchemasProvider{endpoint: pubsubAddr})
 	}
@@ -702,7 +711,7 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 		// Databases, indexes and field overrides, through the Admin API the
 		// call front serves (#1331).
 		{config.ServiceFirestore, func(a string) console.Provider {
-			return firestoreDatabasesProvider{endpoint: a, mongo: forwardedAddr(d.forwarders, "firestore-mongodb"),
+			return firestoreDatabasesProvider{endpoint: a, token: d.token, mongo: forwardedAddr(d.forwarders, "firestore-mongodb"),
 				mongoCA: filepath.Join(d.cfg.InstanceDir(), firestoreadmin.MongoCAFile), projects: d.projects,
 				rules: firebaseRulesAddr(d.cfg)}
 		}},
@@ -789,7 +798,7 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 		if host == "" || host == "0.0.0.0" || host == "::" {
 			host = "127.0.0.1"
 		}
-		instances := cloudSQLInstancesProvider{
+		instances := cloudSQLInstancesProvider{token: d.token,
 			endpoint: net.JoinHostPort(host, strconv.Itoa(d.cfg.Endpoints.SQLAdmin)), versions: versions, srv: d.sqlAdmin,
 			metrics:      monitoringAdmin{api: monitoringServerOf(d.monitoring)},
 			savedQueries: filepath.Join(d.cfg.InstanceDir(), databaseSavedQueriesFile),

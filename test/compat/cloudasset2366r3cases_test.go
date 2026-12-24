@@ -73,7 +73,7 @@ func invIAM(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMade {
 	admin := iamAdmin(e.t, h)
 	svc := iamREST(e.t, h)
 	sa := newServiceAccount(e.t, h, e.project, "ak")
-	key, err := admin.CreateServiceAccountKey(ctx, &adminpb.CreateServiceAccountKeyRequest{Name: sa.GetName()})
+	key, err := admin.CreateServiceAccountKey(authed(t, h, ctx), &adminpb.CreateServiceAccountKeyRequest{Name: sa.GetName()})
 	if err != nil {
 		t.Fatalf("CreateServiceAccountKey: %v", err)
 	}

@@ -91,7 +91,7 @@ func TestFirestoreMongoDBDatabaseRoles(t *testing.T) {
 	}
 
 	// A user of database B: user credentials, granted on B, then on A.
-	uc, err := admin.CreateUserCreds(ctx, &adminpb.CreateUserCredsRequest{Parent: "projects/" + project + "/databases/" + b, UserCredsId: "b-user", UserCreds: &adminpb.UserCreds{}})
+	uc, err := admin.CreateUserCreds(authed(t, h, ctx), &adminpb.CreateUserCredsRequest{Parent: "projects/" + project + "/databases/" + b, UserCredsId: "b-user", UserCreds: &adminpb.UserCreds{}})
 	if err != nil {
 		t.Fatalf("CreateUserCreds: %v", err)
 	}

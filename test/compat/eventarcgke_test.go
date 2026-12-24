@@ -58,7 +58,8 @@ func TestEventarcGKEDestination(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 	cm, err := container.NewClusterManagerClient(ctx, option.WithEndpoint(gkeAddr), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+		instanceCreds(t, h)) // the cluster's client key needs a credential (#3386)
 	if err != nil {
 		t.Fatal(err)
 	}

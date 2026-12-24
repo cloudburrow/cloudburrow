@@ -46,6 +46,56 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Security: a create, update or run that has the instance read a Secret Manager secret for the
+  caller now needs authentication (#3393), with the same check as Secret Manager's payloads (#3385).
+  **These tokenless calls are now 401 `UNAUTHENTICATED`** (`CREDENTIALS_MISSING`), over gRPC and
+  JSON, and so is a token the instance did not issue, when the request or the stored resource
+  references a secret: Cloud Run services, jobs (and `jobs.run`) and worker pools with `secretKeyRef`
+  env or secret volumes (v2 and v1); Cloud Functions with secret env or volumes (v2 and v1); Cloud
+  Build builds, triggers (create, patch, run), retries and approvals with `availableSecrets` or
+  `secretEnv`, and 2nd-gen connections; Dataform repositories with a git token, SSH key or `.npmrc`
+  secret, and the calls that reach their remote; Datastream profiles with
+  `secretManagerStoredPassword` and the streams using them; Managed Kafka Connect clusters with
+  `secretPaths` and their connectors; workflows calling Secret Manager, and their executions; and
+  Cloud SQL `executeSql` with `passwordSecretVersion`. The same calls naming no secret are unchanged,
+  and resources from earlier state keep running. The official clients after `eval "$(cloudburrow
+  env)"`, gcloud through `gcloud-setup`, `cloudburrow terraform` and the console keep working. See
+  [credentials.md](docs/credentials.md#having-the-instance-read-a-secret-needs-a-credential-3393).
+- Security: every other method whose answer is a credential now needs authentication too (#3386),
+  with the same check as Secret Manager's payloads (#3385). **These tokenless calls are now 401
+  `UNAUTHENTICATED`** (`CREDENTIALS_MISSING`), over gRPC and JSON, and so is a token the instance did
+  not issue: IAM `serviceAccounts.keys.create` (`privateKeyData`) and a SCIM tenant's
+  `tokens.create`; API Keys `keys.create`, `operations.get` of a create and `keys.getKeyString`;
+  Cloud Storage `hmacKeys.create`; Cloud SQL Admin `sslCerts.insert`; Memorystore for Redis
+  `instances.getAuthString`; Cloud Workstations `generateAccessToken`; Firestore `userCreds.create`
+  and `userCreds.resetPassword`; and GKE `clusters.get`/`clusters.list` when the answer carries a
+  client key or password (`issueClientCertificate`). There is no switch to turn it off. The official
+  clients after `eval "$(cloudburrow env)"`, gcloud through `gcloud-setup`, `cloudburrow terraform`
+  and the console keep working; a client built with no credentials must send the metadata server's
+  token for these calls. See [credentials.md](docs/credentials.md#credential-material-needs-a-credential-3386).
+- `cloudburrow storage-server --credentials DIR` (#3386): run alone, the builtin Storage server is its
+  own credential issuer, writing an ADC fixture (`DIR/credentials.json`) whose `token_uri` is its own;
+  `hmacKeys.create` accepts the tokens it issues. Without it, alone, `hmacKeys.create` is 401 for every
+  caller.
+- Security: naming the instance's own account (`cloudburrow-local@…`, `-`) as the account a Cloud
+  Tasks task, Cloud Scheduler job, Workflows workflow, Eventarc trigger, Cloud Function, Cloud Run
+  service or Pub/Sub push subscription mints tokens for is now `PERMISSION_DENIED`
+  (`iam.serviceAccounts.actAs`) unless the caller presents the instance's own token, whatever
+  `--iam-enforcement` (#3386). Before, any tokenless caller could have the owner's ID token minted and
+  sent to an endpoint of its choosing. Other accounts are unchanged.
+- Security: a user can no longer create a service account whose email is the instance's own
+  (#3402). The account ID `cloudburrow-local`, the owner account's, is now kept in every project:
+  `serviceAccounts.create` (and undelete) answers `ALREADY_EXISTS`, as Google does for a taken ID
+  (UNVERIFIED, docs re-read 2026-12-23: Google documents no reserved IDs,
+  https://docs.cloud.google.com/iam/docs/reference/rest/v1/projects.serviceAccounts/create). Owner rights are now decided by how a token was
+  minted, never by the email it names: only the ADC fixture's assertion, gcloud-setup's refresh
+  token, IAM Credentials called by the owner and the instance's own services mint owner tokens. The
+  metadata server and Workbench instances mint nothing for an account with that ID, IAM Credentials
+  never impersonates one, and its keys are refused. State from an earlier release that already
+  holds such an account keeps it (listed, readable, deletable), but it gets no credentials; `up`
+  names it in a warning and revokes the tokens the earlier release minted for its email. Delete it
+  and give its workloads an account of their own.
+
 - Security: Secret Manager no longer serves a secret's payload without authentication, and secrets
   are encrypted at rest in the cluster (#3385). `AccessSecretVersion` (gRPC, and `GET …:access`
   over JSON, global and regional) and Parameter Manager's `RenderParameterVersion` now require a
@@ -81,6 +131,28 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   node relay, where only its own pods are answered as its account. IAM Credentials for the instance's
   own account now needs that account's credential as its bearer (401 without, 403 with another's).
   A process running as the same macOS user can still read the state directory.
+- Security: a Vertex AI Workbench instance's metadata server now answers its own notebook alone
+  (#3398). It listened on the host's loopback and minted the instance's service account's token to
+  any caller that found its port: any local process, another macOS user, a container through
+  `host.docker.internal`, or a container on Docker's default bridge through the instance's relay.
+  Now, as #3388 did for the instance's own metadata server, the relay begins each connection with a
+  PROXY protocol v2 header carrying the notebook's address and a token made at the instance's start
+  and given to the relay container alone; every other connection is closed unanswered. The notebook
+  is still told and minted its instance's service account (or the Compute Engine default one), as
+  on a Workbench VM, and never the CloudBurrow instance's own account's token (`403`, even for an
+  instance whose service account has that email). No change in the notebook; a running instance
+  picks this up when it is next started.
+- Security: Google Auth Platform's OAuth authorization endpoint no longer grants consent to any
+  local process (#3399). Any process that reached the metadata server could fetch the consent
+  screen, post its Allow and exchange the code for a token, with no user involved. As on Google,
+  the consent screen is now shown only to a browser signed in as the instance's user, and only
+  that browser's own Allow issues a code: `cloudburrow signin` opens a one-time sign-in link
+  (minted through the admin API with the instance's admin token) that sets an HttpOnly session
+  cookie for 12 hours. A browser not signed in gets a sign-in page that continues by itself once
+  you run the command; an Allow without the session that was shown the screen, without `Origin`
+  naming the page, or with cross-site fetch metadata is 403 `access_denied`. The admin API's
+  `POST /admin/oauth/signin` mints the link for test harnesses. docs/credentials.md and ADR-0004
+  describe it.
 - Security: CloudBurrow never runs your Docker credential helpers or uses your host registry
   credentials (#3377). A host `docker pull` of a `*-docker.pkg.dev` image, on a machine where
   `gcloud auth configure-docker` had run, executed `docker-credential-gcloud`, which runs gcloud and

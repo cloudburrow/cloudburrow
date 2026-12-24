@@ -49,7 +49,7 @@ func redisForDataflow(t *testing.T, h *Harness, project, id, network string) (*r
 	if err != nil {
 		t.Fatalf("CreateInstance operation: %v", err)
 	}
-	auth, err := c.GetInstanceAuthString(ctx, &redispb.GetInstanceAuthStringRequest{Name: inst.GetName()})
+	auth, err := c.GetInstanceAuthString(authed(t, h, ctx), &redispb.GetInstanceAuthStringRequest{Name: inst.GetName()})
 	if err != nil {
 		t.Fatalf("GetInstanceAuthString: %v", err)
 	}

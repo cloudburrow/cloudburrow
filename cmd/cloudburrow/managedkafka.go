@@ -389,13 +389,13 @@ func (s *managedKafkaService) authorizeKey(ctx context.Context, cluster string, 
 	if s.creds == nil {
 		return "", errors.New("this instance has no credentials to check the key against")
 	}
-	email, ok := s.creds.KeyFileAccount(keyJSON, time.Now())
+	// The IAM check takes a token: one for the key's account, as Google's
+	// brokers exchange the key for one (the owner's for the ADC fixture's
+	// key, #3402).
+	tok, email, ok := s.creds.MintAccessTokenForKeyFile(keyJSON, time.Minute, time.Now())
 	if !ok {
 		return "", errors.New("the service account key is not a live key this instance issued")
 	}
-	// The IAM check takes a token: one for the key's account, as Google's
-	// brokers exchange the key for one.
-	tok := s.creds.MintAccessTokenFor(email, time.Minute)
 	if err := s.enforcer.Authorize(ctx, iameval.ManagedKafka, tok, "managedkafka.clusters.connect", cluster); err != nil {
 		return "", fmt.Errorf("%s does not have managedkafka.clusters.connect on %s", email, cluster)
 	}

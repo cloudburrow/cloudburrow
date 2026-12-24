@@ -34,7 +34,8 @@ const serviceBusybox = sampleimage.BusyboxPinned
 // the local adapter.
 func runJobClients(t *testing.T, h *Harness) (*run.JobsClient, *run.ExecutionsClient) {
 	t.Helper()
-	jc, err := run.NewJobsClient(h.Context(), runClientOptions(h)...)
+	// A job naming a secret needs a credential this instance issued (#3393).
+	jc, err := run.NewJobsClient(h.Context(), append(runClientOptions(h), instanceCreds(t, h))...)
 	if err != nil {
 		t.Fatalf("run.NewJobsClient: %v", err)
 	}

@@ -105,7 +105,9 @@ func lbLocalAddress(t *testing.T, project, lb string) string {
 // answers the signed-in account; CLEAR_LOGIN_COOKIE signs it out, so the
 // next visit goes to the sign-in again. The keyboard subtest signs in with
 // Tab and Enter alone. The sign-in page is Google Auth Platform's consent
-// page, which its own tests audit.
+// page, which its own tests audit. The browser is signed in to the
+// instance first (#3399): its sign-in page continues to the consent screen
+// once another tab opens a `cloudburrow signin` link.
 func TestIAPBrowserSignIn2160(t *testing.T) {
 	needService(t, "security-iap")
 	project := uniqueProject(t)
@@ -129,7 +131,16 @@ func TestIAPBrowserSignIn2160(t *testing.T) {
 	signIn := func(p *tab, keyboard bool) {
 		p.t.Helper()
 		p.run(chromedp.Navigate(app + "/?gcp-iap-mode=IDENTITY"))
-		p.waitFor(`document.querySelector("#oauth-allow") !== null || document.body.innerText.includes("accounts.google.com:")`)
+		p.waitFor(`document.querySelector("#oauth-allow") !== null || document.querySelector("#oauth-signin") !== null || document.body.innerText.includes("accounts.google.com:")`)
+		// A browser not yet signed in to the instance gets the sign-in page,
+		// with nothing to allow (#3399); signed in from another tab, it
+		// continues to the consent screen by itself.
+		var signInPage bool
+		p.eval(`document.querySelector("#oauth-signin") !== null && document.querySelector("#oauth-allow") === null && document.querySelector("form") === null`, &signInPage)
+		if signInPage {
+			p.signInOAuthElsewhere()
+			p.waitFor(`document.querySelector("#oauth-allow") !== null`)
+		}
 		var signedIn bool
 		p.eval(`document.body.innerText.includes("accounts.google.com:")`, &signedIn)
 		if signedIn {

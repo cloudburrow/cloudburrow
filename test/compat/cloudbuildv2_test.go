@@ -62,7 +62,9 @@ func TestCloudBuildRepositories2ndGen(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ssm.Close() })
-	rm, err := cloudbuildv2.NewRepositoryManagerClient(ctx, runClientOptions(h)...)
+	// A connection naming its tokens' secrets needs a credential this
+	// instance issued (#3393).
+	rm, err := cloudbuildv2.NewRepositoryManagerClient(ctx, append(runClientOptions(h), instanceCreds(t, h))...)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -50,7 +50,7 @@ func TestGcloudRedis(t *testing.T) {
 	if got := g.must("redis", "instances", "list", p, region, "--format=value(name)"); !strings.Contains(got, id) {
 		t.Errorf("list = %q", got)
 	}
-	auth, err := c.GetInstanceAuthString(ctx, &redispb.GetInstanceAuthStringRequest{Name: name})
+	auth, err := c.GetInstanceAuthString(authed(t, h, ctx), &redispb.GetInstanceAuthStringRequest{Name: name})
 	if err != nil {
 		t.Fatal(err)
 	}

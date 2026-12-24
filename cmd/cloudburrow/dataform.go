@@ -226,6 +226,10 @@ func (s *dataformService) linkToken(ctx context.Context, link string) (string, e
 }
 
 func (s *dataformService) accessSecret(ctx context.Context, name string) ([]byte, error) {
+	// Not for a caller without a credential this instance issued (#3393).
+	if err := refuseUncredentialedRead(ctx); err != nil {
+		return nil, err
+	}
 	st := s.secrets.Store()
 	if st == nil {
 		return nil, errors.New("Secret Manager has not started")

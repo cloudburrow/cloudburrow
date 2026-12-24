@@ -433,7 +433,7 @@ func TestGsutilJSONAndHMACXML(t *testing.T) {
 	}
 	gs(jsonCfg, "rm", "gs://"+name+"/json.bin")
 
-	key, err := c.CreateHMACKey(h.Context(), h.Project(), "gsutil@"+h.Project()+".iam.gserviceaccount.com")
+	key, err := authedStorageClient(t, h).CreateHMACKey(h.Context(), h.Project(), "gsutil@"+h.Project()+".iam.gserviceaccount.com")
 	if err != nil {
 		t.Fatal(err)
 	}

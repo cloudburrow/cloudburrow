@@ -99,7 +99,7 @@ func TestMemorystoreAdminDescribesTheServer(t *testing.T) {
 	if _, err := c.GetInstance(ctx, &redispb.GetInstanceRequest{Name: "projects/" + project + "/locations/us-central1/instances/nope"}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetInstance(unknown) = %v, want NOT_FOUND", err)
 	}
-	if auth, err := c.GetInstanceAuthString(ctx, &redispb.GetInstanceAuthStringRequest{Name: name}); err != nil || auth.GetAuthString() != "" {
+	if auth, err := c.GetInstanceAuthString(authed(t, h, ctx), &redispb.GetInstanceAuthStringRequest{Name: name}); err != nil || auth.GetAuthString() != "" {
 		t.Errorf("GetInstanceAuthString with AUTH off = %q, %v; want an empty string", auth.GetAuthString(), err)
 	}
 	if _, err := c.DeleteInstance(ctx, &redispb.DeleteInstanceRequest{Name: name}); status.Code(err) != codes.FailedPrecondition {

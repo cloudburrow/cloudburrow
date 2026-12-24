@@ -60,6 +60,9 @@ func newFixtureOpts(t *testing.T, relay bool, rest string) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = f.Close() })
+	// The host that decides which push accounts a caller may attach, as
+	// `up` gives every front (#3386).
+	f.UseOwnerCheck(ownerHost(t))
 	if rest != "" {
 		f.rest = rest
 	}

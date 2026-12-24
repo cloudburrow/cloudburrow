@@ -154,7 +154,9 @@ method they alone claim is not tested.
 | `TestFunctionsV1BuildsAndServes` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_FUNCTIONS |
 | `TestGcloudFunctions` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_FUNCTIONS |
 | `TestGenerateContentOnTheAppleGPU` | skips on every CI shard that selects it: its guard on runtime.GOOS |
+| `TestManagedKafkaConnectSecretsNeedCredential3393` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_MANAGEDKAFKA |
 | `TestModelGardenDeploysAGGUFModelOnTheAppleGPU` | skips on every CI shard that selects it: its guard on runtime.GOOS |
 | `TestModelGardenDeploysAnMLXModelOnTheAppleGPU` | skips on every CI shard that selects it: its guard on runtime.GOOS |
 | `TestModelGardenDeploysHuggingFaceModels` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_HF_DEPLOY |
 | `TestTerraformCloudFunctions2Function` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_FUNCTIONS |
+| `TestWorkstationTokenNeedsCredential` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_WORKSTATIONS |

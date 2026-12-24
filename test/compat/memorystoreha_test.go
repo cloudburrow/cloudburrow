@@ -89,7 +89,7 @@ func TestMemorystoreStandardTierFailover(t *testing.T) {
 		inst.GetReadReplicasMode() != redispb.Instance_READ_REPLICAS_ENABLED || inst.GetReadEndpointPort() == 0 {
 		t.Fatalf("the created instance reads back as %v", inst)
 	}
-	auth, err := c.GetInstanceAuthString(ctx, &redispb.GetInstanceAuthStringRequest{Name: name})
+	auth, err := c.GetInstanceAuthString(authed(t, h, ctx), &redispb.GetInstanceAuthStringRequest{Name: name})
 	if err != nil {
 		t.Fatal(err)
 	}

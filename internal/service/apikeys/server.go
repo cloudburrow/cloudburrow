@@ -1101,6 +1101,17 @@ func (s *Server) OperationProject(name string) string {
 	return s.opProjects[name]
 }
 
+// OperationAnswersKeyString reports whether the operation name made
+// answers a key string (a create's): reading it needs a credential, as
+// getKeyString does (#3386).
+func (s *Server) OperationAnswersKeyString(name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	resp, _ := s.ops[name]["response"].(map[string]any)
+	ks, _ := resp["keyString"].(string)
+	return ks != ""
+}
+
 // KeyProject is the project of the key whose key string is keyString,
 // ok false for none (IAM enforcement of keys.lookupKey, #1879).
 func (s *Server) KeyProject(keyString string) (project string, ok bool) {

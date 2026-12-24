@@ -144,7 +144,9 @@ func TestIAMEnforcementAPIKeysLookupOperations(t *testing.T) {
 	ctx := h.Context()
 	project := iamProject(t, h, "ieal8-")
 	p := newIAMPrincipal(t, h, project, "ieal8")
-	ownerKeys, err := ak.NewService(ctx, option.WithEndpoint("http://"+stripScheme(keysEndpoint)+"/"), option.WithoutAuthentication())
+	// The instance's own token: a key's string needs a credential (#3386).
+	ownerKeys, err := ak.NewService(ctx, option.WithEndpoint("http://"+stripScheme(keysEndpoint)+"/"), option.WithoutAuthentication(),
+		option.WithHTTPClient(instanceHTTPClient(t, h)))
 	if err != nil {
 		t.Fatal(err)
 	}

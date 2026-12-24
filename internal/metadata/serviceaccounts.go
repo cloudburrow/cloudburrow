@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/resource"
 )
 
 // Service accounts (#1747). With a directory set (the project registry's
@@ -77,16 +79,50 @@ func (c *Credentials) directory() ServiceAccountDirectory {
 }
 
 // tokenAccount is the account a live access token was minted for.
+//
+// A token for an email with the owner account's ID (#3402) names it only
+// when it is the owner's (ownerToken): one minted for any other account
+// with that email (a user-created service account an earlier release
+// allowed, or a workload naming one) names nobody, so no check that
+// compares the caller with the instance's email (IAM enforcement, the
+// adapters' owner checks) can mistake it for the owner.
 func (c *Credentials) tokenAccount(tok string, now time.Time) (string, bool) {
 	h := TokenHash(tok)
 	for _, t := range c.LiveTokens(now) {
 		if t.Hash == h {
+			if resource.IsOwnerServiceAccountEmail(t.Email) && !c.ownerToken(t) {
+				return "", false
+			}
 			// A federated subject's token (#1941) grants nothing while
 			// its pool is disabled or deleted.
 			return t.Email, t.Email != "" && c.federatedLive(t.Email, t.Issued)
 		}
 	}
 	return "", false
+}
+
+// ownerToken reports whether a logged token is the instance's own
+// (#3402): minted by MintOwnerAccessToken for this instance's identity, or
+// logged by an earlier release for the instance's email (V 0, which `up`
+// revokes when the state holds a colliding account).
+func (c *Credentials) ownerToken(t IssuedToken) bool {
+	if !strings.EqualFold(t.Email, c.Email) {
+		return false
+	}
+	return t.Owner || t.V == 0
+}
+
+// TokenOwner reports whether a live access token this instance minted is
+// the instance's own identity's (#3402), decided by how it was minted,
+// never by the email it names.
+func (c *Credentials) TokenOwner(tok string, now time.Time) bool {
+	h := TokenHash(strings.TrimSpace(tok))
+	for _, t := range c.LiveTokens(now) {
+		if t.Hash == h {
+			return c.ownerToken(t)
+		}
+	}
+	return false
 }
 
 // member is an email's IAM principal.
@@ -132,7 +168,9 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, d ServiceAcco
 		return DirectoryAccount{}, false
 	}
 	target, ok := d.Account(account)
-	if !ok {
+	if !ok || resource.IsOwnerServiceAccountEmail(target.Email) {
+		// An account with the owner's ID (#3402) is not one IAM
+		// Credentials acts as, whatever a directory says.
 		iamDenied(w, perm)
 		return DirectoryAccount{}, false
 	}

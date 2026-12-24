@@ -285,7 +285,7 @@ func TestIAMServiceAccountCertURLs(t *testing.T) {
 		t.Errorf("jwk has no key %s", sj.GetKeyId())
 	}
 
-	key, err := adm.CreateServiceAccountKey(ctx, &adminpb.CreateServiceAccountKeyRequest{Name: target.GetName()})
+	key, err := adm.CreateServiceAccountKey(authed(t, h, ctx), &adminpb.CreateServiceAccountKeyRequest{Name: target.GetName()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +330,7 @@ func TestIAMServiceAccountKeyFormats(t *testing.T) {
 	project := iamProject(t, h, "sak-")
 	sa := newServiceAccount(t, h, project, "formats")
 
-	p12, err := adm.CreateServiceAccountKey(ctx, &adminpb.CreateServiceAccountKeyRequest{Name: sa.GetName(),
+	p12, err := adm.CreateServiceAccountKey(authed(t, h, ctx), &adminpb.CreateServiceAccountKeyRequest{Name: sa.GetName(),
 		PrivateKeyType: adminpb.ServiceAccountPrivateKeyType_TYPE_PKCS12_FILE})
 	if err != nil {
 		t.Fatalf("CreateServiceAccountKey(PKCS12): %v", err)
@@ -356,7 +356,7 @@ func TestIAMServiceAccountKeyFormats(t *testing.T) {
 		t.Error("the PKCS#12 file's key and certificate are not the key GetServiceAccountKey returns")
 	}
 
-	k1024, err := adm.CreateServiceAccountKey(ctx, &adminpb.CreateServiceAccountKeyRequest{Name: sa.GetName(),
+	k1024, err := adm.CreateServiceAccountKey(authed(t, h, ctx), &adminpb.CreateServiceAccountKeyRequest{Name: sa.GetName(),
 		KeyAlgorithm: adminpb.ServiceAccountKeyAlgorithm_KEY_ALG_RSA_1024})
 	if err != nil {
 		t.Fatalf("CreateServiceAccountKey(RSA 1024): %v", err)

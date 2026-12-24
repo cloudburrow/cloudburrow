@@ -24,7 +24,9 @@ import (
 
 func cloudBuildClient(ctx context.Context, t *testing.T, h *Harness) *cloudbuild.Client {
 	t.Helper()
-	cb, err := cloudbuild.NewClient(ctx, runClientOptions(h)...)
+	// A build naming a secret needs a credential this instance issued
+	// (#3393), as a workload's client library presents.
+	cb, err := cloudbuild.NewClient(ctx, append(runClientOptions(h), instanceCreds(t, h))...)
 	if err != nil {
 		t.Fatal(err)
 	}

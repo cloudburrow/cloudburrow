@@ -15,7 +15,7 @@ import (
 
 // Create, deactivate, delete; a delete while ACTIVE is 400 (#505).
 func TestStorageHMACKeyLifecycleInProcess(t *testing.T) {
-	c, _ := sdk(t)
+	c := authedSDK(t)
 	ctx := context.Background()
 	const sa = "app@demo-project.iam.gserviceaccount.com"
 	k, err := c.CreateHMACKey(ctx, "demo-project", sa)
@@ -52,7 +52,7 @@ func TestStorageHMACKeyLifecycleInProcess(t *testing.T) {
 
 // A service account has at most 10 keys; deleted ones do not count.
 func TestStorageHMACKeyLimitInProcess(t *testing.T) {
-	c, _ := sdk(t)
+	c := authedSDK(t)
 	ctx := context.Background()
 	const sa = "busy@demo-project.iam.gserviceaccount.com"
 	var first *gcs.HMACKey
@@ -86,14 +86,14 @@ func TestStorageHMACKeyLimitInProcess(t *testing.T) {
 // The secret appears in the create response and nowhere else: not in the
 // events the server's traffic produces, nor in any later response.
 func TestHMACSecretNotInEvents(t *testing.T) {
-	s, err := NewServer(Options{})
+	s, err := NewServer(Options{Credentials: testCredentials(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var events []rest.Request
 	h := httptest.NewServer(rest.Observe(s, func(r rest.Request) { events = append(events, r) }))
 	t.Cleanup(h.Close)
-	code, body := raw(t, "POST", h.URL+"/storage/v1/projects/p/hmacKeys?serviceAccountEmail=a@p.iam.gserviceaccount.com", "")
+	code, body := createHMAC(t, h.URL, "p", "a@p.iam.gserviceaccount.com")
 	var k struct {
 		Metadata struct {
 			AccessID string `json:"accessId"`

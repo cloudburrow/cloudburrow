@@ -260,7 +260,7 @@ func TestIAMServiceAccountKeys(t *testing.T) {
 	project := iamProject(t, h, "iamk-")
 	ctx := h.Context()
 	sa := newServiceAccount(t, h, project, "keys")
-	key, err := c.CreateServiceAccountKey(ctx, &adminpb.CreateServiceAccountKeyRequest{Name: sa.GetName()})
+	key, err := c.CreateServiceAccountKey(authed(t, h, ctx), &adminpb.CreateServiceAccountKeyRequest{Name: sa.GetName()})
 	if err != nil {
 		t.Fatalf("CreateServiceAccountKey: %v", err)
 	}
@@ -334,11 +334,11 @@ func TestIAMServiceAccountKeys(t *testing.T) {
 		t.Errorf("%d user-managed and %d system-managed keys, want 2 and 1", u, s)
 	}
 	for keys(adminpb.ListServiceAccountKeysRequest_USER_MANAGED) < 10 {
-		if _, err := c.CreateServiceAccountKey(ctx, &adminpb.CreateServiceAccountKeyRequest{Name: sa.GetName()}); err != nil {
+		if _, err := c.CreateServiceAccountKey(authed(t, h, ctx), &adminpb.CreateServiceAccountKeyRequest{Name: sa.GetName()}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := c.CreateServiceAccountKey(ctx, &adminpb.CreateServiceAccountKeyRequest{Name: sa.GetName()}); status.Code(err) != codes.FailedPrecondition {
+	if _, err := c.CreateServiceAccountKey(authed(t, h, ctx), &adminpb.CreateServiceAccountKeyRequest{Name: sa.GetName()}); status.Code(err) != codes.FailedPrecondition {
 		t.Errorf("an 11th key = %v, want FAILED_PRECONDITION", err)
 	}
 	if err := c.DeleteServiceAccountKey(ctx, &adminpb.DeleteServiceAccountKeyRequest{Name: key.GetName()}); err != nil {

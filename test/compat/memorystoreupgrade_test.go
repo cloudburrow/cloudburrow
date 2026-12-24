@@ -52,7 +52,7 @@ func TestMemorystoreVersionsAndUpgrade(t *testing.T) {
 	if inst.GetRedisVersion() != "REDIS_6_X" {
 		t.Errorf("redis_version = %s", inst.GetRedisVersion())
 	}
-	auth, err := c.GetInstanceAuthString(ctx, &redispb.GetInstanceAuthStringRequest{Name: name})
+	auth, err := c.GetInstanceAuthString(authed(t, h, ctx), &redispb.GetInstanceAuthStringRequest{Name: name})
 	if err != nil {
 		t.Fatal(err)
 	}
