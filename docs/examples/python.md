@@ -72,10 +72,13 @@ client.delete_queue(name=queue.name)
 
 The same, with `CLOUDBURROW_SECRETMANAGER_ENDPOINT`. Reading a payload needs a credential the
 instance issued (#3385, [credentials.md](../credentials.md#a-secrets-payload-needs-a-credential-3385)):
-the token its metadata server mints, sent as a workload on Google sends its own.
+the access token application default credentials (the fixture `cloudburrow env` names) are
+exchanged for at the instance's token endpoint. The metadata server mints no token to a program on
+your machine (#3388).
 
 ```python
-import json, os, urllib.request, uuid, grpc
+import os, uuid, grpc
+import google.auth, google.auth.transport.requests
 from google.cloud import secretmanager
 from google.cloud.secretmanager_v1.services.secret_manager_service.transports import SecretManagerServiceGrpcTransport
 
@@ -86,11 +89,9 @@ secret = client.create_secret(parent=f"projects/{os.environ['GOOGLE_CLOUD_PROJEC
                               secret_id=f"example-{uuid.uuid4().hex[:12]}",
                               secret={"replication": {"automatic": {}}})
 client.add_secret_version(parent=secret.name, payload={"data": b"s3cret"})
-req = urllib.request.Request(
-    f"http://{os.environ['GCE_METADATA_HOST']}/computeMetadata/v1/instance/service-accounts/default/token",
-    headers={"Metadata-Flavor": "Google"})
-token = json.load(urllib.request.urlopen(req))["access_token"]
-auth = [("authorization", f"Bearer {token}")]
+creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+creds.refresh(google.auth.transport.requests.Request())
+auth = [("authorization", f"Bearer {creds.token}")]
 assert client.access_secret_version(name=f"{secret.name}/versions/latest", metadata=auth).payload.data == b"s3cret"
 client.delete_secret(name=secret.name)
 ```

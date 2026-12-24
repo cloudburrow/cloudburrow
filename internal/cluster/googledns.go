@@ -327,10 +327,20 @@ const googleDNSRollout = "3m"
 // MetadataNodeScript is the shell script that makes a kind node of the
 // instance's cluster serve the metadata server at 169.254.169.254:80, as a
 // GKE node does for its pods (#2641): the address on the node's loopback,
-// and a nat chain, CLOUDBURROW-METADATA, first in PREROUTING (the pods)
-// and OUTPUT (the node and host-network pods), that sends its port 80 to
-// $1, the address and port this machine's metadata server is reached at
-// from the node. Re-running it replaces the chain.
+// and the node's metadata relay listening there (#3388), a systemd unit,
+// cloudburrow-metadata-relay, that hands each connection on to $1, the
+// address and port this machine's metadata server is reached at from the
+// node, beginning it with a PROXY protocol version 2 header that carries
+// the pod's address and the node's relay token (MetadataRelayTokenPath,
+// root-only, which up copies to the node before it runs the script):
+// how the metadata server tells a pod, which it names its own account,
+// from a process on this machine, which it mints nothing for
+// (internal/metadata's podchannel.go). Re-running it replaces the relay's
+// destination and restarts it.
+//
+// The nat chain CLOUDBURROW-METADATA, which sent the port to $1 by address
+// translation before the relay, is kept empty (an older node's rule is
+// flushed): a pod's connection is delivered to the relay on the node.
 //
 // It first installs and runs the node's hold (metadataHoldScript, #2687),
 // and makes the hold a systemd unit of the node that containerd and the
@@ -341,8 +351,9 @@ const googleDNSRollout = "3m"
 // that dialled 169.254.169.254 left the node for Google's metadata server
 // (on a Linux host on Compute Engine, the real one). With the unit, the
 // address is on the node, and refused there, before any pod can run; the
-// destination is not kept, since the next up's may differ (a relay's
-// port), and up points the address at it again.
+// relay is not started with the node, since the next up's destination
+// may differ (a relay's port), and only once up has started it does the
+// hold let port 80 through to it.
 const MetadataNodeScript = `set -e
 mkdir -p /etc/cloudburrow /etc/systemd/system/containerd.service.requires /etc/systemd/system/kubelet.service.requires
 cat > ` + metadataHoldPath + ` <<'CLOUDBURROW_EOF'
@@ -354,10 +365,168 @@ for u in containerd kubelet; do
 done
 sh ` + metadataHoldPath + `
 iptables -t nat -N CLOUDBURROW-METADATA 2>/dev/null || iptables -t nat -F CLOUDBURROW-METADATA
-iptables -t nat -A CLOUDBURROW-METADATA -d ` + MetadataIP + `/32 -p tcp --dport 80 -j DNAT --to-destination "$1"
 for c in PREROUTING OUTPUT; do
   iptables -t nat -C "$c" -j CLOUDBURROW-METADATA 2>/dev/null || iptables -t nat -I "$c" 1 -j CLOUDBURROW-METADATA
 done
+test -s ` + MetadataRelayTokenPath + `
+chown root:root ` + MetadataRelayTokenPath + ` 2>/dev/null || true
+chmod 600 ` + MetadataRelayTokenPath + `
+LISTEN=` + MetadataIP + `:80
+case "${2:-}" in
+  ''|80) ;;
+  *[!0-9]*) echo "the legacy metadata port $2 is not a port" >&2; exit 1 ;;
+  *) LISTEN="$LISTEN,` + MetadataIP + `:$2"
+     iptables -C ` + metadataHoldChain + ` -d ` + MetadataIP + `/32 -p tcp --dport "$2" -j RETURN 2>/dev/null || iptables -I ` + metadataHoldChain + ` 1 -d ` + MetadataIP + `/32 -p tcp --dport "$2" -j RETURN ;;
+esac
+cat > ` + metadataRelayPath + ` <<'CLOUDBURROW_EOF'
+` + metadataRelayScript + `CLOUDBURROW_EOF
+cat > /etc/systemd/system/` + metadataRelayUnit + ` <<CLOUDBURROW_EOF
+[Unit]
+Description=CloudBurrow: the metadata server at ` + MetadataIP + `:80 for this node's pods (#3388)
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/perl ` + metadataRelayPath + ` $LISTEN $1 ` + MetadataRelayTokenPath + `
+Restart=always
+RestartSec=1
+CLOUDBURROW_EOF
+systemctl daemon-reload
+systemctl restart ` + metadataRelayUnit + `
+iptables -C ` + metadataHoldChain + ` -d ` + MetadataIP + `/32 -p tcp --dport 80 -j RETURN 2>/dev/null || iptables -I ` + metadataHoldChain + ` 1 -d ` + MetadataIP + `/32 -p tcp --dport 80 -j RETURN
+i=0
+until perl -MIO::Socket::INET -e 'exit(IO::Socket::INET->new(PeerAddr => "` + MetadataIP + `:80", Timeout => 1) ? 0 : 1)'; do
+  i=$((i+1))
+  if [ "$i" -ge 50 ]; then
+    echo "the metadata relay is not listening at ` + MetadataIP + `:80" >&2
+    systemctl status --no-pager ` + metadataRelayUnit + ` >&2 || true
+    exit 1
+  fi
+  sleep 0.2
+done
+`
+
+// ServeMetadataOnNode makes node serve the metadata server at
+// 169.254.169.254:80 to its pods (MetadataNodeScript), through its relay
+// to dest: it first copies tokenFile, the node's relay token, a file on
+// this machine, to MetadataRelayTokenPath on the node, so the token is on
+// no command line (another user's ps would show it).
+//
+// legacyPort, when not 0, is the metadata server's port as pods dial it
+// at cloudburrow-host: the relay listens at 169.254.169.254 on it too, for
+// the workloads of releases before #3388, whose account hosts up points at
+// the relay (migrateLegacyAccountHosts).
+func ServeMetadataOnNode(ctx context.Context, r Runner, node, dest, tokenFile string, legacyPort int) error {
+	if _, _, err := net.SplitHostPort(dest); err != nil || strings.ContainsAny(dest, " \t\n'\"$`;&|<>\\") {
+		return fmt.Errorf("the metadata server's address %q", dest)
+	}
+	if out, err := r.Run(ctx, "docker", "exec", node, "mkdir", "-p", filepath.Dir(MetadataRelayTokenPath)); err != nil {
+		return fmt.Errorf("%w %s", err, strings.TrimSpace(out))
+	}
+	if out, err := r.Run(ctx, "docker", "cp", tokenFile, node+":"+MetadataRelayTokenPath); err != nil {
+		return fmt.Errorf("copy the relay token: %w %s", err, strings.TrimSpace(out))
+	}
+	if legacyPort < 0 || legacyPort > 65535 {
+		return fmt.Errorf("the legacy metadata port %d", legacyPort)
+	}
+	port := ""
+	if legacyPort != 0 {
+		port = strconv.Itoa(legacyPort)
+	}
+	if out, err := r.Run(ctx, "docker", "exec", node, "sh", "-c", MetadataNodeScript, "sh", dest, port); err != nil {
+		return fmt.Errorf("%w %s", err, strings.TrimSpace(out))
+	}
+	return nil
+}
+
+// The node's metadata relay (#3388): its token, its program and its unit.
+const (
+	// MetadataRelayTokenPath is the node's relay token
+	// (metadata.Credentials.NodeRelayToken), which up copies to the node
+	// before it runs MetadataNodeScript.
+	MetadataRelayTokenPath = "/etc/cloudburrow/metadata-relay.token"
+	metadataRelayPath      = "/etc/cloudburrow/metadata-relay.pl"
+	metadataRelayUnit      = "cloudburrow-metadata-relay.service"
+	metadataHoldChain      = "CLOUDBURROW-METADATA-HOLD"
+)
+
+// metadataRelayScript is the relay: Perl, which every kind node image has
+// (perl-base, with IO::Socket::INET and IO::Select), as it has no socat or
+// netcat. It listens at its first argument; for each connection, in a
+// child of its own, it dials its second, writes a PROXY protocol version
+// 2 header (internal/vmrelay's: the PROXY command, TCP over IPv4, the
+// pod's address and port, the address it dialled, and the token in a TLV
+// of type 0xE0), and copies bytes both ways until both sides have closed.
+// The token is read from the file its third argument names.
+const metadataRelayScript = `use strict;
+use warnings;
+use IO::Socket::INET;
+use IO::Select;
+use Socket qw(inet_aton);
+
+my ($listen, $dest, $tokfile) = @ARGV;
+open(my $fh, '<', $tokfile) or die "read $tokfile: $!\n";
+my $tok = do { local $/; <$fh> };
+close $fh;
+$tok =~ s/\s+\z//;
+die "$tokfile is empty\n" unless length $tok;
+my @srv;
+for my $l (split /,/, $listen) {
+	my ($lhost, $lport) = split /:/, $l;
+	my $s = IO::Socket::INET->new(LocalAddr => $lhost, LocalPort => $lport, Listen => 512,
+		ReuseAddr => 1, Proto => 'tcp') or die "listen $l: $!\n";
+	push @srv, $s;
+}
+my $listeners = IO::Select->new(@srv);
+$SIG{CHLD} = 'IGNORE';
+
+sub write_all {
+	my ($s, $b) = @_;
+	my $off = 0;
+	while ($off < length $b) {
+		my $w = syswrite($s, $b, length($b) - $off, $off);
+		return 0 unless $w;
+		$off += $w;
+	}
+	return 1;
+}
+
+sub serve;
+while (1) {
+	for my $l ($listeners->can_read) {
+		my $c = $l->accept or next;
+		my $pid = fork;
+		if (!defined $pid || $pid) {
+			close $c;
+			next;
+		}
+		close $_ for @srv;
+		serve($c);
+	}
+}
+
+sub serve {
+	my ($c) = @_;
+	my $src = inet_aton($c->peerhost // '');
+	my $dst = inet_aton($c->sockhost // '');
+	exit 0 unless defined $src && defined $dst && length($src) == 4 && length($dst) == 4;
+	my $u = IO::Socket::INET->new(PeerAddr => $dest, Proto => 'tcp', Timeout => 10) or exit 0;
+	my $body = $src . $dst . pack('nn', $c->peerport, $c->sockport) . pack('Cn', 0xE0, length $tok) . $tok;
+	write_all($u, "\r\n\r\n\x00\r\nQUIT\n" . pack('CCn', 0x21, 0x11, length $body) . $body) or exit 0;
+	my $sel = IO::Select->new($c, $u);
+	while ($sel->count) {
+		for my $h ($sel->can_read) {
+			my $o = $h == $c ? $u : $c;
+			my $n = sysread($h, my $buf, 65536);
+			if (!$n) {
+				$sel->remove($h);
+				shutdown($o, 1);
+				next;
+			}
+			write_all($o, $buf) or exit 0;
+		}
+	}
+	exit 0;
+}
 `
 
 // The node's hold of the metadata address (#2687): the script, and the

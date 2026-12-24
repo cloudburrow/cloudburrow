@@ -19,6 +19,7 @@ import (
 	secretmanager "cloud.google.com/go/secretmanager/apiv1"
 	secretmanagerpb "cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 	"golang.org/x/oauth2"
+	"golang.org/x/oauth2/google"
 	"google.golang.org/api/option"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
@@ -29,13 +30,15 @@ import (
 
 // Secret Manager serves a payload only to a credential this instance issued
 // (#3385). The harness's own clients present the instance's account's
-// access token, minted by its metadata server, as a workload's client
-// library gets one; the tests below check what a caller without one, or
-// with one the instance did not issue, is answered.
+// access token, exchanged for the ADC fixture's signed assertion at the
+// instance's token endpoint, as a client on a developer's machine gets one
+// from application default credentials: the metadata server mints no token
+// to a caller on this machine (#3388). The tests below check what a caller
+// without one, or with one the instance did not issue, is answered.
 
-// ownerTokens caches the metadata server's token per address: it is live
-// for an hour (metadata.TokenTTL), longer than any shard runs, and is
-// fetched again after half of that.
+// ownerTokens caches the instance's token per fixture: it is live for an
+// hour (metadata.TokenTTL), longer than any shard runs, and is fetched
+// again after half of that.
 var ownerTokens struct {
 	sync.Mutex
 	m map[string]ownerToken
@@ -46,37 +49,33 @@ type ownerToken struct {
 	at  time.Time
 }
 
-// instanceToken is an access token the instance's metadata server mints for
-// its own account.
+// instanceToken is an access token the instance mints for its own account,
+// for the ADC fixture's assertion.
 func instanceToken(t *testing.T, h *Harness) string {
 	t.Helper()
-	addr := h.Endpoint(EnvMetadata)
+	path := credentialsFixture(t)
 	ownerTokens.Lock()
 	defer ownerTokens.Unlock()
-	if c, ok := ownerTokens.m[addr]; ok && time.Since(c.at) < 30*time.Minute {
+	if c, ok := ownerTokens.m[path]; ok && time.Since(c.at) < 30*time.Minute {
 		return c.tok
 	}
-	req, err := http.NewRequest(http.MethodGet, "http://"+addr+"/computeMetadata/v1/instance/service-accounts/default/token", nil)
+	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set("Metadata-Flavor", "Google")
-	resp, err := http.DefaultClient.Do(req)
+	creds, err := google.CredentialsFromJSON(h.Context(), b, "https://www.googleapis.com/auth/cloud-platform")
 	if err != nil {
-		t.Fatalf("metadata server token: %v", err)
+		t.Fatalf("the ADC fixture: %v", err)
 	}
-	defer resp.Body.Close()
-	var body struct {
-		AccessToken string `json:"access_token"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil || body.AccessToken == "" {
-		t.Fatalf("metadata server token: %v (status %d)", err, resp.StatusCode)
+	tok, err := creds.TokenSource.Token()
+	if err != nil || tok.AccessToken == "" {
+		t.Fatalf("the instance's token for the ADC fixture: %v", err)
 	}
 	if ownerTokens.m == nil {
 		ownerTokens.m = map[string]ownerToken{}
 	}
-	ownerTokens.m[addr] = ownerToken{tok: body.AccessToken, at: time.Now()}
-	return body.AccessToken
+	ownerTokens.m[path] = ownerToken{tok: tok.AccessToken, at: time.Now()}
+	return tok.AccessToken
 }
 
 // instanceCreds is instanceToken as a gRPC client's per-call credential.

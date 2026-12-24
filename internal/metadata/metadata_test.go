@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -214,12 +215,23 @@ func TestUnknownServiceAccountIsNotFound(t *testing.T) {
 	}
 }
 
+// podMeta is a GET from a pod of the instance's cluster, through its
+// node's relay: the caller the server mints tokens for (#3388).
+func podMeta(t *testing.T, c *Credentials, path string) (int, string) {
+	t.Helper()
+	addr := startServer(t, NewServer(c, "demo", "127.0.0.1", 0))
+	code, body, err := metaGet(t, podClient(c.NodeRelayToken("cloudburrow-demo"), netip.MustParseAddr("10.244.0.5")), addr, "metadata.google.internal", path)
+	if err != nil {
+		t.Fatalf("GET %s: %v", path, err)
+	}
+	return code, body
+}
+
 func TestAccessTokenHasTheOAuthShape(t *testing.T) {
 	t.Parallel()
 	c, _ := testCreds(t)
-	srv := serve(t, c)
 
-	code, body, _ := getMeta(t, srv, "/computeMetadata/v1/instance/service-accounts/default/token")
+	code, body := podMeta(t, c, "/computeMetadata/v1/instance/service-accounts/default/token")
 	if code != http.StatusOK {
 		t.Fatalf("token = %d: %s", code, body)
 	}
@@ -246,9 +258,8 @@ func TestAccessTokenHasTheOAuthShape(t *testing.T) {
 func TestIdentityRequiresAnAudience(t *testing.T) {
 	t.Parallel()
 	c, _ := testCreds(t)
-	srv := serve(t, c)
 
-	code, _, _ := getMeta(t, srv, "/computeMetadata/v1/instance/service-accounts/default/identity")
+	code, _ := podMeta(t, c, "/computeMetadata/v1/instance/service-accounts/default/identity")
 	if code != http.StatusBadRequest {
 		t.Errorf("identity without an audience = %d, want 400", code)
 	}
@@ -260,10 +271,9 @@ func TestIdentityRequiresAnAudience(t *testing.T) {
 func TestIdentityTokenVerifiesAgainstThePublishedKey(t *testing.T) {
 	t.Parallel()
 	c, _ := testCreds(t)
-	srv := serve(t, c)
 
 	const audience = "https://example.test/callback"
-	code, token, _ := getMeta(t, srv,
+	code, token := podMeta(t, c,
 		"/computeMetadata/v1/instance/service-accounts/default/identity?audience="+url.QueryEscape(audience))
 	if code != http.StatusOK {
 		t.Fatalf("identity = %d: %s", code, token)

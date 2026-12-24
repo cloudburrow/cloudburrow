@@ -97,9 +97,14 @@ func TestMetadataServerAnswersTheContract(t *testing.T) {
 		{"root probe", "/", true, 200, "computeMetadata/"},
 		{"header required", "/", false, 403, ""},
 		{"project", "/computeMetadata/v1/project/project-id", true, 200, ""},
-		{"token", "/computeMetadata/v1/instance/service-accounts/default/token", true, 200, "Bearer"},
+		// A caller on this machine is minted nothing (#3388): any local
+		// process, or another user's, reaches this port. An application
+		// here authenticates with the ADC fixture; a pod is minted its own
+		// account's token through its node's relay.
+		{"no token on this machine", "/computeMetadata/v1/instance/service-accounts/default/token", true, 403, "application default credentials"},
 		{"email", "/computeMetadata/v1/instance/service-accounts/default/email", true, 200, "iam.gserviceaccount.com"},
-		{"identity needs audience", "/computeMetadata/v1/instance/service-accounts/default/identity", true, 400, ""},
+		{"no identity token on this machine", "/computeMetadata/v1/instance/service-accounts/default/identity?audience=https://x.example", true, 403, ""},
+		{"no identity token without an audience either", "/computeMetadata/v1/instance/service-accounts/default/identity", true, 403, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, body := metadataGet(t, addr, tc.path, tc.flavor)
