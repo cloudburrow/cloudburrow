@@ -564,7 +564,7 @@ browser_suite() {  # <shard> <dir> <flags...>
     check "up --detach for the browser suite" fail "$(grep -E '^ *cloudburrow: ' "$dir/up-browser.out" | sed 's/^ *//' | head -2 | tr '\n' ' ')"
     return
   fi
-  local BROWSER_ENV BROWSER_VARS=CONSOLE,CONTROL,ADMIN_TOKEN,CLUSTER
+  local BROWSER_ENV BROWSER_VARS=CONSOLE,CONTROL,ADMIN_TOKEN,CLUSTER,CREDENTIALS
   # As in CI: the emulators shard's tests also read back through the
   # Datastore, Firestore and Bigtable emulators (#895, #1198).
   # And Cloud KMS, whose key the Create a Firestore database page chooses

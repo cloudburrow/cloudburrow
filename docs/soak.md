@@ -85,10 +85,12 @@ The emulator keeps its tables in a temporary file of its container, so restartin
 them: set it before the run, as above.
 
 Then export the endpoints (never print them: they include the
-admin token) and run:
+admin token) and run. `CREDENTIALS` is the ADC fixture: the secretmanager
+group reads payloads with the token the instance mints for it (#3385), since
+the metadata server mints none to a process on this machine (#3388).
 
 ```sh
-eval "$(scripts/compat-env.sh --only STORAGE,PUBSUB,TASKS,SECRETS,FIRESTORE,BIGQUERY,BIGQUERY_PROJECT,LOGGING \
+eval "$(scripts/compat-env.sh --only CREDENTIALS,STORAGE,PUBSUB,TASKS,SECRETS,FIRESTORE,BIGQUERY,BIGQUERY_PROJECT,LOGGING \
   --name soak-1 --state-dir "$state" 2>/dev/null)"
 CLOUDBURROW_SOAK_PID=<the pid up printed> \
 CLOUDBURROW_SOAK_NODE=cloudburrow-soak-1-control-plane \
