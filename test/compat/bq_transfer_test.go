@@ -38,7 +38,7 @@ func TestBqTransferConfigMkLsShow(t *testing.T) {
 	if err != nil || !creds.GetHasValidCreds() {
 		t.Fatalf("CheckValidCreds(scheduled_query) = %v, %v; want true", creds, err)
 	}
-	b := newBqSession(t, nil, "--api", endpoint, "--project_id", project, bqToken)
+	b := newBqSession(t, nil, "--api", endpoint, "--project_id", project, bqToken(t))
 
 	out := b.must("mk", "--transfer_config", "--data_source=scheduled_query", "--target_dataset="+dataset,
 		"--display_name=bq nightly", "--schedule=every 24 hours",

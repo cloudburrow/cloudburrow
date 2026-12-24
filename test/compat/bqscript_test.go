@@ -17,7 +17,7 @@ import (
 func TestBqRunsAScriptWithControlFlow(t *testing.T) {
 	h := New(t)
 	vars := bqEnv(t, h)
-	b := newBqSession(t, vars, "--nouse_google_auth", bqToken)
+	b := newBqSession(t, vars, "--nouse_google_auth", bqToken(t))
 	script := "DECLARE i INT64 DEFAULT 0;\n" +
 		"WHILE i < 3 DO\n  SET i = i + 1;\nEND WHILE;\n" +
 		"IF i = 3 THEN\n  SELECT 'three' AS s, i AS n;\nELSE\n  SELECT 'other' AS s, i AS n;\nEND IF"

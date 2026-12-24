@@ -2226,6 +2226,14 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if dataflowSvc != nil {
 		// A Flex Template's image is read as the instance's account (#2215).
 		dataflowSvc.registryToken = func() string { return creds.MintOwnerAccessToken(metadata.TokenTTL) }
+		// A job's workers call the instance as its service account, as a
+		// Dataflow worker VM's metadata server names it (#3413).
+		dataflowSvc.accountToken = func(account string) (string, error) {
+			if creds == nil {
+				return "", errors.New("the instance has no credentials to mint the job's token with")
+			}
+			return creds.MintAccessTokenFor(account, metadata.TokenTTL), nil
+		}
 	}
 	if sparkRunner != nil {
 		coord.Register(sparkRunner)

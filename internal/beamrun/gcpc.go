@@ -104,7 +104,13 @@ func (d *Docker) RunProgram(ctx context.Context, p Program, line func(string) bo
 	network, relay, launch := "cb-df-net-gcpc-"+suffix, "cb-df-relay-gcpc-"+suffix, "cb-df-gcpc-"+suffix
 	label := InstanceLabel + "=" + d.Instance
 	image := PythonImages["3.12"]
-	relayIP, stop, err := d.jobNetwork(ctx, network, relay, dir, image, label, live, "")
+	// The program runs as its project's Compute Engine default service
+	// account, as on the launcher VM it is given.
+	cred, err := d.credential(p.Project, "")
+	if err != nil {
+		return err
+	}
+	relayIP, stop, err := d.jobNetwork(ctx, network, relay, dir, image, label, live, cred, "")
 	defer stop()
 	if err != nil {
 		return err

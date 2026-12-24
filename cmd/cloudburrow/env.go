@@ -552,8 +552,8 @@ func envVars(cfg config.Config, project, adcPath string) []envVar {
 	// clients, which the compat suites use, need the endpoint passed in client
 	// options. Other languages' clients are untested.
 	// CLOUDSDK_API_ENDPOINT_OVERRIDES_BIGQUERY is for bq, the Cloud SDK's
-	// BigQuery CLI (#696), and only with --nouse_google_auth and a placeholder
-	// --oauth_access_token: without the first bq reads no gcloud property and
+	// BigQuery CLI (#696), and only with --nouse_google_auth and an
+	// --oauth_access_token, the instance's own (#3413): without the first bq reads no gcloud property and
 	// goes to bigquery.googleapis.com. TestBqThroughTheExportedOverride drives
 	// it; TestBqIgnoresTheOverrideWithoutNouseGoogleAuth pins the failure.
 	// gcloud-setup does not write it. No gcloud command is tested through it.
@@ -561,7 +561,7 @@ func envVars(cfg config.Config, project, adcPath string) []envVar {
 		rest := "http://" + addr(cfg.Endpoints.BigQuery)
 		vars = append(vars,
 			envVar{"CLOUDSDK_API_ENDPOINT_OVERRIDES_BIGQUERY", rest + "/",
-				"read by bq, given --nouse_google_auth --oauth_access_token=unused; client libraries ignore it"},
+				"read by bq, given --nouse_google_auth --oauth_access_token=\"$(gcloud auth print-access-token)\" after gcloud-setup; client libraries ignore it"},
 			envVar{"CLOUDBURROW_BIGQUERY_ENDPOINT", rest,
 				"read by no client library: pass it to option.WithEndpoint, with this instance's project"})
 		if cfg.Endpoints.BigQueryStorage != 0 {

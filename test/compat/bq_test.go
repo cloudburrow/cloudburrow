@@ -4,6 +4,7 @@ package compat
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -22,7 +23,8 @@ import (
 // start: its gcloud wrapper refuses every command with "You do not currently
 // have an active account selected" unless --oauth_access_token=<value> is on
 // the command line, and then passes no --project_id of its own. The token is
-// a placeholder; the emulator checks nothing.
+// the instance's: every API needs a credential the instance issued (#3413),
+// and bq sends the one it is given.
 //
 // Measured with bq 2.1.38 (Google Cloud CLI 586.0.0), and pinned below:
 //
@@ -35,8 +37,17 @@ import (
 //   - --api http://<endpoint> with --project_id works whatever the auth flag:
 //     a flag set on the command line wins over gcloud's properties.
 
-// bqToken is the placeholder bq's wrapper requires before it runs a command.
-const bqToken = "--oauth_access_token=cloudburrow-unused"
+// bqToken is the token flag bq's wrapper requires before it runs a command:
+// the instance's token (#3413). Only bq's arguments are ever logged, never
+// its flags, so the token is not.
+func bqToken(t *testing.T) string {
+	t.Helper()
+	tok, err := theInstanceToken(context.Background())
+	if err != nil {
+		t.Skip(err)
+	}
+	return "--oauth_access_token=" + tok
+}
 
 type bqSession struct {
 	t     *testing.T
@@ -173,17 +184,17 @@ func bqEnv(t *testing.T, h *Harness) map[string]string {
 
 // TestBqThroughTheExportedOverride (#696): with the variables `cloudburrow
 // env` exports, and no other configuration, bq --nouse_google_auth
-// --oauth_access_token=<placeholder> makes a dataset and a table, inserts
+// --oauth_access_token=<the instance's token> makes a dataset and a table, inserts
 // rows, runs a GoogleSQL query and removes both, against the emulator.
 func TestBqThroughTheExportedOverride(t *testing.T) {
 	h := New(t)
 	vars := bqEnv(t, h)
-	b := newBqSession(t, vars, "--nouse_google_auth", bqToken)
+	b := newBqSession(t, vars, "--nouse_google_auth", bqToken(t))
 	exerciseBq(t, h, b, strings.ReplaceAll(h.Project(), "-", "_")+"_bqenv")
 }
 
 // TestBqThroughTheAPIFlag (#696): with no override in the environment,
-// --api http://<endpoint> and --project_id, and the placeholder token, are
+// --api http://<endpoint> and --project_id, and the instance's token, are
 // enough: bq runs the same commands against the emulator. gcloud's
 // config-helper still complains of no account on stderr; --nouse_google_auth
 // quiets it.
@@ -191,7 +202,7 @@ func TestBqThroughTheAPIFlag(t *testing.T) {
 	h := New(t)
 	endpoint := strings.TrimSuffix(h.Endpoint(EnvBigQuery), "/")
 	_, project := bigqueryClient(t, h)
-	b := newBqSession(t, nil, "--api", endpoint, "--project_id", project, bqToken)
+	b := newBqSession(t, nil, "--api", endpoint, "--project_id", project, bqToken(t))
 	for _, kv := range b.env {
 		if strings.HasPrefix(kv, "CLOUDSDK_API_ENDPOINT_OVERRIDES_BIGQUERY=") {
 			t.Fatalf("the session inherited %s; this test is of the flag alone", kv)
@@ -202,7 +213,7 @@ func TestBqThroughTheAPIFlag(t *testing.T) {
 
 // TestBqIgnoresTheOverrideWithoutNouseGoogleAuth (#696) pins why the flags
 // are needed. With the exported variables alone, bq's wrapper refuses before
-// any request. With the placeholder token but not --nouse_google_auth, bq
+// any request. With the token but not --nouse_google_auth, bq
 // reads no gcloud property, and its only request is to bigquery.googleapis.com,
 // which the tools container's internal network blocks and logs (#2174):
 // the test expects exactly that escape and asserts it was made.
@@ -226,7 +237,7 @@ func TestBqIgnoresTheOverrideWithoutNouseGoogleAuth(t *testing.T) {
 	})
 
 	t.Run("token without --nouse_google_auth", func(t *testing.T) {
-		b := newBqSession(t, vars, bqToken)
+		b := newBqSession(t, vars, bqToken(t))
 		all := toolEscapes(t)
 		google := expectEscapes(t, []string{"bigquery.googleapis.com"}, 443)
 		out, errOut, err := b.run(nil, "ls")

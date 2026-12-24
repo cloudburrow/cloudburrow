@@ -276,7 +276,7 @@ func TestBqSchemalessTable2368(t *testing.T) {
 		t.Fatalf("create dataset: %v", err)
 	}
 	t.Cleanup(func() { _ = ds.DeleteWithContents(h.Context()) })
-	b := newBqSession(t, vars, "--nouse_google_auth", bqToken)
+	b := newBqSession(t, vars, "--nouse_google_auth", bqToken(t))
 	ref := project + ":" + d + ".t"
 
 	b.must("mk", "--table", ref)

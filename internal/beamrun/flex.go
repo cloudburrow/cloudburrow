@@ -386,7 +386,12 @@ func (d *Docker) LaunchFlex(ctx context.Context, f Flex) error {
 	if err := d.firestoreMongo(f.Project, dir, live); err != nil {
 		return err
 	}
-	relayIP, stop, err := d.jobNetwork(ctx, network, relay, dir, PythonImages["3.12"], label, live, vpcTarget, private...)
+	// The launcher VM runs as the job's service account.
+	cred, err := d.credential(f.Project, f.ServiceAccount)
+	if err != nil {
+		return err
+	}
+	relayIP, stop, err := d.jobNetwork(ctx, network, relay, dir, PythonImages["3.12"], label, live, cred, vpcTarget, private...)
 	defer stop()
 	if err != nil {
 		return err

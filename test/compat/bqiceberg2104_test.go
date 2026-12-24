@@ -23,7 +23,7 @@ func TestBqIcebergNestedTypesAndRefusedTypes(t *testing.T) {
 	c, project := bigqueryClient(t, h)
 	sc := instanceStorage(t, h)
 	vars := bqEnv(t, h)
-	b := newBqSession(t, vars, "--nouse_google_auth", bqToken)
+	b := newBqSession(t, vars, "--nouse_google_auth", bqToken(t))
 	ds := strings.ReplaceAll(h.Project(), "-", "_") + "_bqice2104"
 	b.must("mk", "--dataset", project+":"+ds)
 	t.Cleanup(func() { _ = c.Dataset(ds).DeleteWithContents(context.Background()) })

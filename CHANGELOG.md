@@ -61,6 +61,28 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   repositories, signed URLs, unauthenticated Cloud Run and Functions invoke, Firebase client SDK
   calls under Security Rules, and health, readiness, token and certificate endpoints. The console,
   controllers and fronts present the instance's own credentials. ADR-0004 is amended.
+  **For existing setups:**
+  - Terraform: `cloudburrow terraform` and `cloudburrow env --format terraform` no longer send the
+    literal `owner`, which every API now answers with 401. The provider signs in with the
+    instance's credentials file (`credentials`, exchanged at the instance's token endpoint and
+    refreshed as each token nears expiry, so a long apply keeps working). The env output now
+    exports `GOOGLE_CREDENTIALS` and unsets `GOOGLE_OAUTH_ACCESS_TOKEN`: run `eval "$(cloudburrow
+    env --format terraform)"` again in an open shell. The wrapper ignores a leftover
+    `GOOGLE_OAUTH_ACCESS_TOKEN=owner` and says so. A module's own provider blocks, aliased ones
+    and `google-beta` included, are overridden: the wrapper's credential replaces a placeholder
+    `access_token` or a `credentials` there, and the other argument is set to null. Before, an
+    aliased provider block got neither the credential nor the instance's endpoints.
+  - Cloud Run Cloud Storage FUSE volumes now read the bucket as the workload's service account,
+    one mount per account, instead of anonymously. Redeploy each service, worker pool and
+    instance that mounts a bucket. Until then its old mount gets 401 on a bucket that is not
+    public. Jobs pick up the new mount on their next execution, and old mounts are removed once
+    nothing uses them. The account needs access to the bucket.
+  - Eventarc and Cloud Build trigger push subscriptions made before this release carry no OIDC
+    token, so their deliveries are refused. Update or recreate those triggers.
+  - Workflows calling Firestore and the Firestore with MongoDB compatibility endpoint now
+    present their service account's or the front's own credential.
+  - Cluster image pulls now need the node pull key that `up` writes into each node's
+    registry configuration. A cluster made by an older version needs `cloudburrow up` again.
 
 ### Fixed
 
