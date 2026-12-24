@@ -123,7 +123,7 @@ func wantJSON401(t *testing.T, what string, code int, body, service, method stri
 // v1 (Knative) API; and a job that has one, run or updated.
 func TestRunSecretRefsNeedCredential3393(t *testing.T) {
 	h := New(t)
-	ctx, cancel := context.WithTimeout(h.Context(), 4*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	suffix := uuid.NewString()[:8]
 	version := dummySecretVersion(t, h, "run-3393-"+suffix)
@@ -222,7 +222,7 @@ func TestRunSecretRefsNeedCredential3393(t *testing.T) {
 // or secretEnv, a trigger whose build has them, and a run or update of one.
 func TestCloudBuildSecretRefsNeedCredential3393(t *testing.T) {
 	h := New(t)
-	ctx, cancel := context.WithTimeout(h.Context(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	suffix := uuid.NewString()[:8]
 	version := dummySecretVersion(t, h, "build-3393-"+suffix)
@@ -249,8 +249,12 @@ func TestCloudBuildSecretRefsNeedCredential3393(t *testing.T) {
 	_, err = cb.CreateBuild(authed(t, h, ctx), &cbpb.CreateBuildRequest{ProjectId: h.Project(), Build: stepOnly})
 	notRefused(t, "CreateBuild with a step's secretEnv", err)
 
-	trigger := &cbpb.BuildTrigger{Name: "t3393-" + suffix, BuildTemplate: &cbpb.BuildTrigger_Build{Build: secretBuild()},
-		SourceToBuild: &cbpb.GitRepoSource{Uri: "https://example.invalid/r.git", Ref: "refs/heads/main", RepoType: cbpb.GitFileSource_GITHUB}}
+	// A trigger with an inline build from a Cloud Storage archive, the kind
+	// CloudBurrow runs; it is never run here with a credential.
+	bucket := uploadSource(ctx, t, h, "s3393.tar.gz", argSource(t, ""))
+	inline := secretBuild()
+	inline.Source = &cbpb.Source{Source: &cbpb.Source_StorageSource{StorageSource: &cbpb.StorageSource{Bucket: bucket, Object: "s3393.tar.gz"}}}
+	trigger := &cbpb.BuildTrigger{Name: "t3393-" + suffix, BuildTemplate: &cbpb.BuildTrigger_Build{Build: inline}}
 	_, err = cb.CreateBuildTrigger(ctx, &cbpb.CreateBuildTriggerRequest{ProjectId: h.Project(), Trigger: trigger})
 	wantCredentialRefused(t, "CreateBuildTrigger with availableSecrets, no credential", err, true, api, "google.devtools.cloudbuild.v1.CloudBuild.CreateBuildTrigger")
 	tr, err := cb.CreateBuildTrigger(authed(t, h, ctx), &cbpb.CreateBuildTriggerRequest{ProjectId: h.Project(), Trigger: trigger})
@@ -304,9 +308,9 @@ func TestCloudBuildConnectionSecretsNeedCredential3393(t *testing.T) {
 
 // covers: google.cloud.functions.v2.FunctionService/CreateFunction, google.cloud.functions.v1.CloudFunctionsService/CreateFunction
 //
-// TestFunctionsSecretRefsNeedCredential3393: a function's secret
+// TestCloudFunctionsSecretRefsNeedCredential3393: a function's secret
 // environment variables, 2nd gen over gRPC and 1st gen over JSON.
-func TestFunctionsSecretRefsNeedCredential3393(t *testing.T) {
+func TestCloudFunctionsSecretRefsNeedCredential3393(t *testing.T) {
 	h := New(t)
 	ctx := h.Context()
 	fc, err := functions.NewFunctionClient(ctx, tokenlessRunOptions(h)...)
@@ -338,7 +342,7 @@ func TestFunctionsSecretRefsNeedCredential3393(t *testing.T) {
 // created and run by anyone.
 func TestWorkflowsSecretConnectorNeedsCredential3393(t *testing.T) {
 	h := New(t)
-	ctx, cancel := context.WithTimeout(h.Context(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	addr := h.Endpoint(EnvWorkflows)
 	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
@@ -401,7 +405,8 @@ func TestWorkflowsSecretConnectorNeedsCredential3393(t *testing.T) {
 // covers: google.cloud.dataform.v1.Dataform/CreateRepository, google.cloud.dataform.v1.Dataform/FetchRemoteBranches
 //
 // TestDataformGitTokenNeedsCredential3393: a repository whose git remote's
-// token is a secret version, and a call that reaches that remote.
+// token, or whose .npmrc variables, are a secret version, and a call that
+// reaches such a repository's remote.
 func TestDataformGitTokenNeedsCredential3393(t *testing.T) {
 	h := New(t)
 	ctx := h.Context()
@@ -416,13 +421,23 @@ func TestDataformGitTokenNeedsCredential3393(t *testing.T) {
 	const api = "dataform.googleapis.com"
 	parent := "projects/" + h.Project() + "/locations/us-central1"
 	id := "r3393-" + uuid.NewString()[:8]
-	repo := &dfpb.Repository{GitRemoteSettings: &dfpb.Repository_GitRemoteSettings{Url: "https://example.invalid/r.git",
+	// The remote is checked once past the credential check (it must be a
+	// Secure Source Manager repository of this instance): no clone happens.
+	remote := &dfpb.Repository{GitRemoteSettings: &dfpb.Repository_GitRemoteSettings{Url: "https://example.invalid/r.git",
 		DefaultBranch: "main", AuthenticationTokenSecretVersion: version}}
-	_, err = c.CreateRepository(ctx, &dfpb.CreateRepositoryRequest{Parent: parent, RepositoryId: id, Repository: repo})
+	_, err = c.CreateRepository(ctx, &dfpb.CreateRepositoryRequest{Parent: parent, RepositoryId: id, Repository: remote})
 	wantCredentialRefused(t, "CreateRepository with a git token, no credential", err, true, api, "google.cloud.dataform.v1.Dataform.CreateRepository")
-	got, err := c.CreateRepository(authed(t, h, ctx), &dfpb.CreateRepositoryRequest{Parent: parent, RepositoryId: id, Repository: repo})
+	_, err = c.CreateRepository(foreign(ctx), &dfpb.CreateRepositoryRequest{Parent: parent, RepositoryId: id, Repository: remote})
+	wantCredentialRefused(t, "CreateRepository with a git token, a foreign token", err, false, api, "google.cloud.dataform.v1.Dataform.CreateRepository")
+	_, err = c.CreateRepository(authed(t, h, ctx), &dfpb.CreateRepositoryRequest{Parent: parent, RepositoryId: id, Repository: remote})
+	notRefused(t, "CreateRepository with a git token", err)
+
+	npmrc := &dfpb.Repository{NpmrcEnvironmentVariablesSecretVersion: version}
+	_, err = c.CreateRepository(ctx, &dfpb.CreateRepositoryRequest{Parent: parent, RepositoryId: id, Repository: npmrc})
+	wantCredentialRefused(t, "CreateRepository with .npmrc variables, no credential", err, true, api, "google.cloud.dataform.v1.Dataform.CreateRepository")
+	got, err := c.CreateRepository(authed(t, h, ctx), &dfpb.CreateRepositoryRequest{Parent: parent, RepositoryId: id, Repository: npmrc})
 	if err != nil {
-		t.Fatalf("CreateRepository with a git token, the instance's token: %v", err)
+		t.Fatalf("CreateRepository with .npmrc variables, the instance's token: %v", err)
 	}
 	t.Cleanup(func() {
 		_ = c.DeleteRepository(context.Background(), &dfpb.DeleteRepositoryRequest{Name: got.GetName(), Force: true})

@@ -206,7 +206,7 @@ func TestSecretGuardJSON(t *testing.T) {
 		{"dataform write file", "dataform", http.MethodPost, "/v1beta1/projects/p/locations/l/repositories/r/workspaces/w:writeFile",
 			`{"path":"a","contents":"YQ=="}`, "", "", false},
 		{"dataform internal push", "dataform", http.MethodPost, "/v1beta1/projects/p/locations/l/repositories/internal/workspaces/w:push", `{}`, "", "", false},
-		{"executeSql", "sqladmin", http.MethodPost, "/v1/projects/p/instances/i:executeSql",
+		{"executeSql", "sqladmin", http.MethodPost, "/v1/projects/p/instances/i/executeSql",
 			`{"user":"u","passwordSecretVersion":"` + testSecretVersion + `","sqlStatement":"select 1"}`,
 			"sqladmin.googleapis.com", "google.cloud.sql.v1.SqlInstancesService.ExecuteSql", true},
 	}

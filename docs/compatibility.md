@@ -1910,7 +1910,7 @@ against a fake kubectl.
 Optional. The Cloud Functions v2 API (#1377) builds and serves through the same path. See
 [functions-and-builds.md](functions-and-builds.md).
 
-**Since #3393**, a function with `secretEnvironmentVariables` or `secretVolumes` (v2 and v1), and a Cloud Build build, trigger, run, retry or approval with `availableSecrets` or a step's `secretEnv`, or a 2nd-gen connection naming token secrets, needs a credential the instance issued: Google's 401 `CREDENTIALS_MISSING` otherwise (`TestFunctionsSecretRefsNeedCredential3393`, `TestCloudBuildSecretRefsNeedCredential3393`, `TestCloudBuildConnectionSecretsNeedCredential3393`); see [credentials.md](credentials.md#having-the-instance-read-a-secret-needs-a-credential-3393).
+**Since #3393**, a function with `secretEnvironmentVariables` or `secretVolumes` (v2 and v1), and a Cloud Build build, trigger, run, retry or approval with `availableSecrets` or a step's `secretEnv`, or a 2nd-gen connection naming token secrets, needs a credential the instance issued: Google's 401 `CREDENTIALS_MISSING` otherwise (`TestCloudFunctionsSecretRefsNeedCredential3393`, `TestCloudBuildSecretRefsNeedCredential3393`, `TestCloudBuildConnectionSecretsNeedCredential3393`); see [credentials.md](credentials.md#having-the-instance-read-a-secret-needs-a-credential-3393).
 
 | Capability | Status | Evidence |
 |---|---|---|

@@ -722,9 +722,11 @@ func runSecretRules() map[string]secretRule {
 	}
 }
 
-// runV1Routes are Cloud Run's v1 (Knative) methods, which no proto binds.
-// Their names in ErrorInfo follow the v2 API's (UNVERIFIED: Google
-// publishes no gRPC definition of v1; searched 2026-12-23).
+// runV1Routes are Cloud Run's v1 (Knative) JSON methods. Their names in
+// ErrorInfo are the v1 RPC reference's (google.cloud.run.v1.Services and
+// Jobs: CreateService, CreateJob, RunJob; docs read 2026-12-23:
+// https://docs.cloud.google.com/run/docs/reference/rpc), Replace* after
+// the REST methods replaceService and replaceJob.
 func runV1Routes() []jsonSecretRoute {
 	self := func(r *http.Request) string { p, _, _ := strings.Cut(r.URL.Path, ":"); return p }
 	var out []jsonSecretRoute
@@ -831,9 +833,9 @@ func workflowsSecretRules() map[string]secretRule {
 func sqlAdminSecretRoutes() []jsonSecretRoute {
 	return []jsonSecretRoute{
 		{"sqladmin.googleapis.com", "google.cloud.sql.v1.SqlInstancesService.ExecuteSql",
-			route(http.MethodPost, "/v1/projects/*/instances/*:executeSql"), nil},
+			route(http.MethodPost, "/v1/projects/*/instances/*/executeSql"), nil},
 		{"sqladmin.googleapis.com", "google.cloud.sql.v1beta4.SqlInstancesService.ExecuteSql",
-			route(http.MethodPost, "/sql/v1beta4/projects/*/instances/*:executeSql"), nil},
+			route(http.MethodPost, "/sql/v1beta4/projects/*/instances/*/executeSql"), nil},
 	}
 }
 
