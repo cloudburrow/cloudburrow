@@ -4051,15 +4051,17 @@ jobs:
           if [ -s "$PART_DIR/b" ]; then
           mapfile -t CB < "$RUNNER_TEMP/cb-args"
           ./bin/cloudburrow up --detach --detach-timeout 10m "${CB[@]}"
-          # The console, the control address, the admin token and the kind
-          # cluster the prediction fixture is loaded into (#869), from
+          # The console, the control address, the admin token, the kind
+          # cluster the prediction fixture is loaded into (#869), and the ADC
+          # fixture, whose instance-minted token every test that reads a
+          # Secret Manager payload sends (#3385, #3388), from
           # scripts/compat-env.sh as in the step above; --strict fails,
           # naming it, on any that is missing. The emulators shard's also
           # the Datastore, Firestore and Bigtable emulators, which its tests
           # write and read back through with the official clients (#895,
           # #1198); the
           # other shards run neither.
-          BROWSER_VARS=CONSOLE,CONTROL,ADMIN_TOKEN,CLUSTER
+          BROWSER_VARS=CONSOLE,CONTROL,ADMIN_TOKEN,CLUSTER,CREDENTIALS
           # And Cloud KMS, whose key the Create a Firestore database page
           # chooses (#1881).
           # And the BigQuery Data Transfer Service, whose scheduled query the
