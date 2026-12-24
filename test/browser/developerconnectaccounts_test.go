@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"regexp"
 	"strings"
@@ -107,7 +108,21 @@ func TestDeveloperConnectAccountConnectorsThroughThePage(t *testing.T) {
 		}
 		return u
 	}
-	noFollow := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	// The user's browser, signed in to the consent screen (#3399).
+	jar, _ := cookiejar.New(nil)
+	noFollow := &http.Client{Jar: jar, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if resp, page := func() (*http.Response, string) {
+		u := local(oauthSignInLink(t))
+		resp, err := noFollow.Get(u.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		return resp, string(b)
+	}(); resp.StatusCode != http.StatusOK || !strings.Contains(page, `id="oauth-signed-in"`) {
+		t.Fatalf("the sign-in link = %d:\n%s", resp.StatusCode, page)
+	}
 	get := func(raw string) (*http.Response, string) {
 		t.Helper()
 		resp, err := noFollow.Get(local(raw).String())
@@ -129,7 +144,14 @@ func TestDeveloperConnectAccountConnectorsThroughThePage(t *testing.T) {
 		t.Fatalf("the consent page = %d:\n%s", resp.StatusCode, page)
 	}
 	u := local(auth.String())
-	resp, err = noFollow.PostForm(u.Scheme+"://"+u.Host+u.Path, url.Values{"nonce": {m[1]}, "decision": {"allow"}})
+	// Allow, submitted as the browser submits the page's form.
+	req, _ := http.NewRequest(http.MethodPost, u.Scheme+"://"+u.Host+u.Path, strings.NewReader(url.Values{"nonce": {m[1]}, "decision": {"allow"}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", u.Scheme+"://"+u.Host)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("Sec-Fetch-Mode", "navigate")
+	req.Header.Set("Sec-Fetch-Dest", "document")
+	resp, err = noFollow.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

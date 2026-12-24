@@ -1008,6 +1008,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			return projectRegistry.Backing()
 		},
 	}, adminToken)
+	// The OAuth authorization endpoint (#2030), and the admin route that
+	// signs a browser in to its consent screen (#3399).
+	oauthEndpoints := &authplatform.Endpoints{Instance: cfg.Name}
+	mountOAuthSignIn(control, adminAPI, oauthEndpoints, metaSrv.Addr)
 	// Every API call on the ports CloudBurrow serves itself is recorded, so
 	// /admin/events answers "did my call arrive" rather than returning [].
 	// Traffic to Storage, Pub/Sub and the opt-in emulators goes through a raw
@@ -1569,7 +1573,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// Google Auth Platform's app and OAuth clients (#2030), whose
 	// authorization code flow the metadata server's token endpoint serves.
 	authPlatformRef = authplatform.NewStore(projects.Backing(), resource.ProjectNumber)
-	metaSrv.WithOAuth(&authplatform.Endpoints{Store: authPlatformRef, User: creds.Email, LocalRedirect: computeSvc.iapLocalRedirect})
+	oauthEndpoints.Store, oauthEndpoints.User, oauthEndpoints.LocalRedirect = authPlatformRef, creds.Email, computeSvc.iapLocalRedirect
+	metaSrv.WithOAuth(oauthEndpoints)
 	// IAP's browser sign-in (#2160) is that authorization endpoint's.
 	computeSvc.useIAPSignIn(authPlatformRef, metaSrv.Addr)
 	// Developer Connect's account connectors (#2105) connect a user's

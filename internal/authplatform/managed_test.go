@@ -1,31 +1,18 @@
 package authplatform
 
 import (
-	"net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
 )
 
-// consent signs in through e's consent page and is where the browser is
-// sent back to.
+// consent signs in through e's consent page, as a signed-in browser that
+// clicks Allow, and is where the browser is sent back to.
 func consent(t *testing.T, e *Endpoints, q url.Values) string {
 	t.Helper()
-	w := httptest.NewRecorder()
-	e.ServeHTTP(w, httptest.NewRequest(http.MethodGet, AuthorizePath+"?"+q.Encode(), nil))
-	body := w.Body.String()
-	i := strings.Index(body, `name="nonce" value="`)
-	if w.Code != 200 || i < 0 {
-		t.Fatalf("consent page = %d %s", w.Code, body)
-	}
-	i += len(`name="nonce" value="`)
-	nonce := body[i : i+strings.Index(body[i:], `"`)]
-	w = httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodPost, AuthorizePath, strings.NewReader(url.Values{"nonce": {nonce}, "decision": {"allow"}}.Encode()))
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	e.ServeHTTP(w, r)
-	return w.Header().Get("Location")
+	sid := signIn(t, e)
+	nonce := consentNonce(t, e, q, sid)
+	return submit(e, nonce, "allow", sid, browserHeaders).Header().Get("Location")
 }
 
 // TestManagedClientAndRedeem (#2160): a Google-managed client signs in

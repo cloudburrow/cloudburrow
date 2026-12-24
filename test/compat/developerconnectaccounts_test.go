@@ -150,11 +150,14 @@ func TestDeveloperConnectAccountConnectors(t *testing.T) {
 		return u
 	}
 	noFollow := &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	// The user's browser, signed in to the consent screen (#3399).
+	browser := signInBrowser(t, h, nil, meta)
+	browser.Timeout = 30 * time.Second
 	nonceRE := regexp.MustCompile(`name="nonce" value="([^"]+)"`)
 	allow := func(authURI string) *url.URL {
 		t.Helper()
 		u := local(authURI, meta)
-		resp, err := noFollow.Get(u.String())
+		resp, err := browser.Get(u.String())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -164,7 +167,7 @@ func TestDeveloperConnectAccountConnectors(t *testing.T) {
 		if resp.StatusCode != http.StatusOK || m == nil || !strings.Contains(string(page), "Developer Connect wants to access your account") {
 			t.Fatalf("the consent page: %d\n%s", resp.StatusCode, page)
 		}
-		resp, err = noFollow.PostForm(u.Scheme+"://"+u.Host+u.Path, url.Values{"nonce": {string(m[1])}, "decision": {"allow"}})
+		resp, err = browserPostForm(browser, u.Scheme+"://"+u.Host+u.Path, url.Values{"nonce": {string(m[1])}, "decision": {"allow"}})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -364,6 +364,20 @@ handed to the node on stdin, never on a command line, and the configuration file
 `0600`. This guards against reading etcd's files or a copied node, not against anyone who can use
 the cluster's API, which serves Secrets decrypted, as Kubernetes does.
 
+*Amended by #3399 (decided 2026-12-23):* **OAuth consent needs the user's signed-in browser.**
+Google Auth Platform's authorization endpoint, on the metadata server, showed its consent screen
+to any caller, and the screen's per-request token was in the page, so any local process (or pod,
+or other account on the machine) could fetch the page, post Allow and exchange the code for a
+token, with no user involved. Google shows the consent screen only to the browser signed in to
+the user's account. The endpoint now requires a sign-in session: an HttpOnly cookie set only by a
+one-time link that `cloudburrow signin` mints through the admin API, so only the holder of the
+admin token can sign a browser in. The consent screen is shown only to a signed-in browser; Allow
+is accepted only from the session that was shown it, as that page's own form submission (`Origin`
+naming the page, fetch metadata when sent), and anything else is 403 `access_denied`. This is the
+second exception to "no authentication", and like the admin token it puts the boundary at the
+state directory: a process running as the developer that reads it can sign in, as it can read
+the ADC key and `~/.config/gcloud`.
+
 **Never load application default credentials.** The compatibility harness (issue #10)
 additionally refuses non-local endpoints, so a misconfigured test cannot reach real GCP.
 

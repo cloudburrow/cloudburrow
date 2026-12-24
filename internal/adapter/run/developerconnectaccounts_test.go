@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
@@ -29,6 +30,9 @@ type dcAccountsFixture struct {
 	d         *DeveloperConnectServer
 	run, auth *httptest.Server
 	minted    atomic.Int64
+	// browser is the user's browser, signed in to the consent screen
+	// (#3399).
+	browser *http.Client
 }
 
 func newDCAccountsFixture(t *testing.T) *dcAccountsFixture {
@@ -43,8 +47,16 @@ func newDCAccountsFixture(t *testing.T) *dcAccountsFixture {
 	f.run = httptest.NewServer(f.d.OAuthHandlerOr(SourceManagerHandlerOr(m, nil, func(g grpc.ServiceRegistrar) { m.Register(g) }, nil)))
 	t.Cleanup(f.run.Close)
 	st := authplatform.NewStore(store.NewMemory(), func(string) int64 { return 1 })
-	f.auth = httptest.NewServer(&authplatform.Endpoints{Store: st, User: "owner@example.com"})
+	e := &authplatform.Endpoints{Store: st, User: "owner@example.com"}
+	f.auth = httptest.NewServer(e)
 	t.Cleanup(f.auth.Close)
+	jar, _ := cookiejar.New(nil)
+	f.browser = &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	if resp, err := f.browser.Get(f.auth.URL + e.SignInPath()); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("sign in: %v %v", resp, err)
+	} else {
+		resp.Body.Close()
+	}
 	SetDeveloperConnectOAuth(DeveloperConnectOAuth{Store: st, AuthBase: func() string { return f.auth.URL },
 		Mint: func(email string) string { return fmt.Sprintf("tok%d-%s", f.minted.Add(1), email) }, TTL: time.Hour})
 	t.Cleanup(func() { SetDeveloperConnectOAuth(DeveloperConnectOAuth{}) })
@@ -67,11 +79,11 @@ func googleConnector(scopes ...string) *dcpb.AccountConnector {
 
 var noRedirects = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
-// consent opens an authorization URL and allows it, returning where the
-// consent page sends the browser.
-func consent(t *testing.T, authURI string) *url.URL {
+// consent opens an authorization URL in the user's signed-in browser and
+// clicks Allow, returning where the consent page sends the browser.
+func (f *dcAccountsFixture) consent(t *testing.T, authURI string) *url.URL {
 	t.Helper()
-	resp, err := noRedirects.Get(authURI)
+	resp, err := f.browser.Get(authURI)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +94,10 @@ func consent(t *testing.T, authURI string) *url.URL {
 		t.Fatalf("consent page: %d\n%s", resp.StatusCode, body)
 	}
 	u, _ := url.Parse(authURI)
-	resp, err = noRedirects.PostForm(u.Scheme+"://"+u.Host+u.Path, url.Values{"nonce": {string(m[1])}, "decision": {"allow"}})
+	req, _ := http.NewRequest(http.MethodPost, u.Scheme+"://"+u.Host+u.Path, strings.NewReader(url.Values{"nonce": {string(m[1])}, "decision": {"allow"}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", u.Scheme+"://"+u.Host)
+	resp, err = f.browser.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +216,7 @@ func TestAccountConnectorOAuthFlow(t *testing.T) {
 		start.GetSystemProviderId() != dcpb.SystemProvider_GOOGLE || !strings.HasPrefix(start.GetAuthUri(), f.auth.URL+authplatform.AuthorizePath) {
 		t.Fatalf("StartOAuth = %v", start)
 	}
-	back := consent(t, start.GetAuthUri())
+	back := f.consent(t, start.GetAuthUri())
 	if back.Path != DeveloperConnectOAuthRedirectPath || back.Query().Get("state") != start.GetTicket() {
 		t.Fatalf("consent sent the browser to %v", back)
 	}
@@ -260,7 +275,7 @@ func TestAccountConnectorOAuthFlow(t *testing.T) {
 		Params: &dcpb.FinishOAuthRequest_GoogleOauthParams{GoogleOauthParams: &dcpb.FinishOAuthRequest_GoogleOAuthParams{Ticket: aliceStart.GetTicket()}}}); status.Code(err) != codes.FailedPrecondition {
 		t.Fatalf("google_oauth_params before consent: %v", err)
 	}
-	cb := consent(t, aliceStart.GetAuthUri())
+	cb := f.consent(t, aliceStart.GetAuthUri())
 	resp, err := http.Get(cb.String())
 	if err != nil {
 		t.Fatal(err)
@@ -335,7 +350,7 @@ func TestAccountConnectorDeleteUser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	back := consent(t, start.GetAuthUri())
+	back := f.consent(t, start.GetAuthUri())
 	if _, err := f.d.FinishOAuth(ctx, &dcpb.FinishOAuthRequest{AccountConnector: name, Params: &dcpb.FinishOAuthRequest_OauthParams{
 		OauthParams: &dcpb.FinishOAuthRequest_OAuthParams{Code: back.Query().Get("code"), Ticket: start.GetTicket()}}}); err != nil {
 		t.Fatal(err)

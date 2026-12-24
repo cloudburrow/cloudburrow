@@ -123,6 +123,17 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   on a Workbench VM, and never the CloudBurrow instance's own account's token (`403`, even for an
   instance whose service account has that email). No change in the notebook; a running instance
   picks this up when it is next started.
+- Security: Google Auth Platform's OAuth authorization endpoint no longer grants consent to any
+  local process (#3399). Any process that reached the metadata server could fetch the consent
+  screen, post its Allow and exchange the code for a token, with no user involved. As on Google,
+  the consent screen is now shown only to a browser signed in as the instance's user, and only
+  that browser's own Allow issues a code: `cloudburrow signin` opens a one-time sign-in link
+  (minted through the admin API with the instance's admin token) that sets an HttpOnly session
+  cookie for 12 hours. A browser not signed in gets a sign-in page that continues by itself once
+  you run the command; an Allow without the session that was shown the screen, without `Origin`
+  naming the page, or with cross-site fetch metadata is 403 `access_denied`. The admin API's
+  `POST /admin/oauth/signin` mints the link for test harnesses. docs/credentials.md and ADR-0004
+  describe it.
 - Security: CloudBurrow never runs your Docker credential helpers or uses your host registry
   credentials (#3377). A host `docker pull` of a `*-docker.pkg.dev` image, on a machine where
   `gcloud auth configure-docker` had run, executed `docker-credential-gcloud`, which runs gcloud and

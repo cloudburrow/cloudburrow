@@ -34492,6 +34492,7 @@ async function renderAuthPlatform(view, tab, sub) {
         ["Token endpoint", `${data.base}/token`], ["Revocation endpoint", `${data.base}${data.revokePath}`]]
         .flatMap(([k, val]) => [el("dt", { text: k }), el("dd", { class: k.endsWith("endpoint") ? "mono" : "", text: val })])),
       el("p", { class: "form-help", text: "A local client signs in the instance's user: point your OAuth library's authorization and token URIs at these endpoints. " +
+        "As on Google, the consent screen appears only in a browser signed in as that user: run `cloudburrow signin` to sign yours in. " +
         "Brand verification and the Verification Center are Google's review, which a local app does not need." }));
   } else if (tab === "branding") {
     setChildren(panel, el("h2", { text: "Branding" }), authBrandForm("auth-branding", b, project, redraw, "branding"));
