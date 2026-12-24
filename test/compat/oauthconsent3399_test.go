@@ -133,7 +133,11 @@ func TestOAuthConsentRefusesAProcessWithoutTheUser(t *testing.T) {
 		}
 		b, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if resp.StatusCode != http.StatusForbidden || resp.Header.Get("Location") != "" || !strings.Contains(string(b), "access_denied") {
+		// Another origin is refused by every listener's cross-site guard
+		// (internal/hostguard) before the endpoint sees it; the others by
+		// the endpoint, as access_denied.
+		if resp.StatusCode != http.StatusForbidden || resp.Header.Get("Location") != "" ||
+			!strings.Contains(string(b), "access_denied") && !strings.Contains(string(b), "cross-site") {
 			t.Errorf("%s: Allow = %d %s", name, resp.StatusCode, resp.Header.Get("Location"))
 		}
 	}

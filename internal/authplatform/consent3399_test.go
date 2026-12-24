@@ -133,6 +133,11 @@ func TestConsentNeedsTheSignedInUsersBrowser(t *testing.T) {
 	sid := signIn(t, e)
 	other := signIn(t, e)
 	nonce := consentNonce(t, e, q, sid)
+	// Under no-referrer Chrome would post the form with Origin: null, which
+	// is refused: the policy must keep Origin on same-origin requests.
+	if rp := get(e, q, sid).Header().Get("Referrer-Policy"); rp != "same-origin" {
+		t.Errorf("Referrer-Policy = %q", rp)
+	}
 	refused := []struct {
 		name    string
 		sid     string
