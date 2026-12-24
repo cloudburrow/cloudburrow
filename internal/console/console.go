@@ -29,6 +29,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/cloudburrow/cloudburrow/internal/browsersession"
 	"github.com/cloudburrow/cloudburrow/internal/byoc"
 	"github.com/cloudburrow/cloudburrow/internal/emulatorbuild"
 	"github.com/cloudburrow/cloudburrow/internal/hfmodels"
@@ -2442,6 +2443,10 @@ type Server struct {
 	// mover runs Compute capacity's Move (cloudmove.go); nil offers none.
 	mover ComputeMover
 
+	// signin is the instance's browser sign-in (#3392, signin.go): when
+	// set, the console is served only to a signed-in browser.
+	signin *browsersession.Store
+
 	mu   sync.Mutex
 	ln   net.Listener
 	srv  *http.Server
@@ -2615,8 +2620,11 @@ func (s *Server) Handler() http.Handler {
 
 	// The Host check runs first: sameOriginOnly compares Origin with Host,
 	// which proves nothing when both name a rebound attacker domain (#676).
-	// A Workbench instance's proxy host is its JupyterLab (#2198).
-	return hostguard.Wrap(s.withJupyter(sameOriginOnly(noStore(withScope(mux)))))
+	// A Workbench instance's proxy host is its JupyterLab (#2198), which
+	// has its own session, granted only through this console's API. Every
+	// other request needs the browser's sign-in (#3392), checked after the
+	// cross-site refusal so a sign-in link cannot be used by another site.
+	return hostguard.Wrap(s.withJupyter(sameOriginOnly(s.signedIn(noStore(withScope(mux))))))
 }
 
 func isAsset(path string) bool {

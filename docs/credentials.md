@@ -549,6 +549,41 @@ tests sign in through the admin API (`POST /admin/oauth/signin` with the
 admin token answers `url`, `path` and `expiresIn`) and submit Allow as the
 browser does; the browser tests click it.
 
+## The console needs a signed-in browser (#3392)
+
+Google's console is served only to a browser signed in to your Google account. The local console
+is served only to a browser signed in to the instance, with the same browser session as the OAuth
+consent screen above: a console sign-in also serves the consent screen when both are opened on the
+same host name (`cloudburrow signin`'s cookie is scoped to the consent screen's paths alone):
+
+- **Opening it.** `cloudburrow console` (`--name` for another instance; `--no-browser` prints the
+  link instead of opening it) mints a one-time sign-in link through the admin API with the
+  instance's admin token and opens it. `up` also prints one under the console's address. The link
+  works once, within 5 minutes; it sets an HttpOnly cookie (`CLOUDBURROW_SID_<instance>`, path
+  `/`, `SameSite=Lax`) that lasts 12 hours or until `up` ends, and the browser is sent on to the
+  same page without the code in its address.
+- **Without the session**, a page of the console is a **Sign in** page naming the command, with
+  nothing to submit; it continues by itself once you run the command. Every `/api/` call is
+  `401` with `X-CloudBurrow-Signin: required` (the page reloads onto the sign-in page when it gets
+  one, for example after `up` restarted). Only the page's static scripts, styles and icons are
+  served without it. The admin route `POST /admin/console/signin` (admin token required) mints
+  the link for test harnesses.
+
+So a local process that only reaches the console's port (`curl`, a script, another account on the
+machine, a pod through `cloudburrow-host`) no longer gets credential material from it: the reveal
+of a secret's payload (`POST /api/reveal/{service}`), a service account key's create, an API key's
+string, the Memorystore page's Redis AUTH string, an HMAC key's create (its secret), a Firestore
+user's password (create and reset), the Connect page, the terminal, or any other page's data. The
+cross-site checks are unchanged and still apply to a signed-in browser.
+
+**What this does not stop.** As with every other credential in the state directory (ADR-0004), a
+process running as you that reads the admin token can mint a link, and one that reads `up`'s
+output (a terminal, the `--detach` log) within 5 minutes can use the link printed there. Browsers
+scope cookies by host name, not port: another web server on `127.0.0.1` that this browser visits
+receives the cookie, as it would any other cookie for that host. Cloud Run services and
+JupyterLab are served on host names of their own (`*.run.localhost`, `*.notebooks.localhost`) and
+do not receive it.
+
 ## Host Docker credentials are never used
 
 CloudBurrow never uses your Docker registry credentials (#3377). Every

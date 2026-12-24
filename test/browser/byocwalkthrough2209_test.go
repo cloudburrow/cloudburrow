@@ -145,6 +145,9 @@ func (w *walk) token() string {
 // move restarts the instance, with a new one).
 func (w *walk) signIn() {
 	p := w.p
+	// The console's browser session (#3392), anew: a move restarts the
+	// instance's up, whose sessions end with it.
+	p.signInConsole(true)
 	p.navigate("/settings/compute")
 	p.waitFor(`document.getElementById("compute-token") !== null || document.getElementById("compute-aws-card") !== null`)
 	var asked bool

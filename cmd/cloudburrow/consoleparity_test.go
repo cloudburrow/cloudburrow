@@ -3817,6 +3817,10 @@ var parityRows = []parityRow{
 		Commands: []string{"signin"}, Routes: []string{"POST /admin/oauth/signin"},
 		Excluded: "the sign-in proves the browser is the developer's to the consent screen (#3399), so it must come from the admin token, " +
 			"never from a page any local process can drive; the console's Google Auth Platform overview names the command"},
+	{Resource: "Signing a browser in to the console",
+		Commands: []string{"console"}, Routes: []string{"POST /admin/console/signin"},
+		Excluded: "the console itself is served only to a browser signed in to the instance (#3392), so signing in cannot be a page of it; " +
+			"it must come from the admin token, as `up`'s own sign-in link and this command do, and its sign-in page names the command"},
 	{Resource: "Scripting and standalone tools",
 		Commands: []string{"wait", "storage-server", "gcloud-teardown", "help"},
 		Excluded: "a script's exit status (wait), a server run without a console by design (storage-server), removing host gcloud configuration the console never writes (gcloud-teardown), and usage text (help)"},
@@ -3998,6 +4002,8 @@ func adminRoutes(t *testing.T) map[string]bool {
 	files = append(files, "onprem.go")
 	// The OAuth consent screen's browser sign-in (#3399), behind the token.
 	files = append(files, "oauthsignin.go")
+	// The console's browser sign-in (#3392), behind the token.
+	files = append(files, "consolesignin.go")
 	re := regexp.MustCompile(`HandleFunc\("([A-Z]+ /admin/[^"]*)"`)
 	out := map[string]bool{}
 	for _, f := range files {

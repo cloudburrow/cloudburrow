@@ -7,6 +7,7 @@ import (
 	"fmt"
 	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
 	"github.com/cloudburrow/cloudburrow/internal/authplatform"
+	"github.com/cloudburrow/cloudburrow/internal/browsersession"
 	"github.com/cloudburrow/cloudburrow/internal/console"
 	"github.com/cloudburrow/cloudburrow/internal/egress"
 	"github.com/cloudburrow/cloudburrow/internal/emulatorbuild"
@@ -54,6 +55,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/admin"
@@ -1014,8 +1016,14 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}, adminToken)
 	// The OAuth authorization endpoint (#2030), and the admin route that
 	// signs a browser in to its consent screen (#3399).
-	oauthEndpoints := &authplatform.Endpoints{Instance: cfg.Name}
+	// One browser session serves the consent screen and the console
+	// (#3392), as one Google sign-in serves both.
+	browserSessions := browsersession.New(cfg.Name)
+	oauthEndpoints := &authplatform.Endpoints{Instance: cfg.Name, Sessions: browserSessions}
 	mountOAuthSignIn(control, adminAPI, oauthEndpoints, metaSrv.Addr)
+	// The console's sign-in link (#3392), once the console is built.
+	var signInConsole atomic.Pointer[console.Server]
+	mountConsoleSignIn(control, adminAPI, signInConsole.Load)
 	// Every API call on the ports CloudBurrow serves itself is recorded, so
 	// /admin/events answers "did my call arrive" rather than returning [].
 	// Traffic to Storage, Pub/Sub and the opt-in emulators goes through a raw
@@ -2137,6 +2145,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		dataTransfer:     dataTransfer,
 	})
 	if consoleSrv != nil {
+		// Served only to a browser signed in to the instance (#3392).
+		consoleSrv.SetSignIn(browserSessions)
+		signInConsole.Store(consoleSrv)
 		// The Request Log reads the same recorder /admin/events does.
 		consoleSrv.SetRequests(newConsoleRequests(recorder, requestMetrics))
 		// The fault screen (#800) calls the admin API in process, with the
@@ -2821,6 +2832,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	printCredentials(stdout, metaSrv, adcPath)
 	printLocalAI(stdout, localAISrv, cfg)
 	printConsole(stdout, consoleSrv)
+	printConsoleSignIn(stdout, consoleSrv, cfg.Name)
 
 	// Last, so it is the final line of the block no matter which optional
 	// sections printed above it.

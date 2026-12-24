@@ -26,9 +26,9 @@ Flags of storage-server:
     	deliver notifications to this Pub/Sub emulator; without it,
     	notificationConfigs cannot be created (501)
   -credentials directory
-    	be this server's own credential issuer (#3386): keep a key there and
-    	write an ADC fixture, credentials.json, whose token_uri is this server;
-    	every method needs a token it issues (#3413)
+    	make this server its own credential issuer: it keeps a key there and
+    	writes an ADC fixture, credentials.json, whose tokens every method
+    	needs (#3413; default: every caller is refused)
   -credentials-project id
     	with -credentials: the project of the issuer's own account (default
     	cloudburrow-local)

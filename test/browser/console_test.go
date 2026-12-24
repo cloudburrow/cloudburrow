@@ -400,6 +400,22 @@ func openAt(t *testing.T, consoleAddr string) *tab {
 
 func openAtWithin(t *testing.T, consoleAddr string, limit time.Duration) *tab {
 	t.Helper()
+	p := openSignedOutAt(t, consoleAddr, limit)
+	// The instance's console is served only to a signed-in browser (#3392).
+	p.signInConsole(false)
+	return p
+}
+
+// openSignedOut is open with a Chrome not signed in to the instance: no
+// console session (#3392) and no OAuth consent session (#3399).
+func openSignedOut(t *testing.T) *tab {
+	t.Helper()
+	refuseCloudCredentials(t)
+	return openSignedOutAt(t, endpoint(t, envConsole), tabLimit)
+}
+
+func openSignedOutAt(t *testing.T, consoleAddr string, limit time.Duration) *tab {
+	t.Helper()
 	refuseCloudCredentials(t)
 	p := &tab{t: t, origin: "http://" + consoleAddr}
 

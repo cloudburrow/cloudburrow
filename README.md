@@ -68,7 +68,8 @@ This exports local endpoint overrides, the project, a local metadata server and 
 ADC file. These are development credentials, not Google Cloud credentials; see
 [credentials and endpoint configuration](docs/credentials.md).
 
-**4. Open the console at <http://127.0.0.1:9090>**, or start with the
+**4. Open the console with `cloudburrow console`**, which opens it in your browser signed in
+(`up` also prints a one-time sign-in link under the console's address), or start with the
 [Python](docs/examples/python.md) and [Node.js](docs/examples/node.md) client examples.
 
 `stop`, `reset` and `delete` are distinct operations. Read their
@@ -325,7 +326,10 @@ Details and evidence: [docs/prediction.md](docs/prediction.md#apple-gpu-metal) a
 ## The console
 
 `cloudburrow up` serves a local web console, by default at <http://127.0.0.1:9090>, laid out
-after the Google Cloud console and labelled **LOCAL** on every screen.
+after the Google Cloud console and labelled **LOCAL** on every screen. Like Google's, it is served
+only to a browser signed in, here to the instance: `cloudburrow console` opens it signed in, and a
+browser that is not signed in gets a sign-in page naming that command
+([credentials.md](docs/credentials.md#the-console-needs-a-signed-in-browser-3392)).
 
 It is a **view**, not a second system: everything it shows is read through the same APIs an
 SDK client uses. It covers the services above: list and detail pages down to individual
