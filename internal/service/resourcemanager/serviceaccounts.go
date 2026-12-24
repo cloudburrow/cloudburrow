@@ -104,7 +104,7 @@ func (a *serviceAccount) ownerID() bool { return a.AccountID == resource.OwnerSe
 // ownerIDTaken is create's (and undelete's) answer for the owner account's
 // ID (#3402). The ID is taken in every project by the instance's own
 // account, so the answer is the one Google gives for a taken ID.
-// UNVERIFIED (2026-12-23): Google's pages document no reserved account IDs
+// UNVERIFIED (docs re-read 2026-12-23): Google's pages document no reserved account IDs
 // and no error codes for create
 // (https://docs.cloud.google.com/iam/docs/reference/rest/v1/projects.serviceAccounts/create,
 // https://docs.cloud.google.com/iam/docs/service-accounts-create, read
