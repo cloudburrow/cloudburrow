@@ -2472,6 +2472,7 @@ but not yet exercised from the console. Which opt-in services have a screen at a
 | Stopping and destroying | `stop`, `delete` | **Excluded:** ends the process that serves the console (stop) or destroys the cluster it runs on (delete); neither page could report its own outcome |  |
 | Workstation checks, offline cache and Docker cleanup | `doctor`, `prefetch`, `gc` | **Excluded:** run before an instance exists, to check prerequisites or fill the offline cache `up --offline` reads, or with none, to remove the host Docker images past instances left (gc, #2152); a running instance's health is the dashboard's Components card |  |
 | Trust and lifecycle hooks | `trust` | **Excluded:** trusting ./cloudburrow.json and its hooks lets `up` run host scripts; that decision stays at the terminal of whoever owns the checkout, so no page can grant it |  |
+| Signing a browser in to the OAuth consent screen | `signin`, `POST /admin/oauth/signin` | **Excluded:** the sign-in proves the browser is the developer's to the consent screen (#3399), so it must come from the admin token, never from a page any local process can drive; the console's Google Auth Platform overview names the command |  |
 | Scripting and standalone tools | `wait`, `storage-server`, `gcloud-teardown`, `help` | **Excluded:** a script's exit status (wait), a server run without a console by design (storage-server), removing host gcloud configuration the console never writes (gcloud-teardown), and usage text (help) |  |
 
 <!-- parity-table:end -->

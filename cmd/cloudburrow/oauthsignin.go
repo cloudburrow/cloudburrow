@@ -29,7 +29,7 @@ const oauthSignInPath = "/admin/oauth/signin"
 // mountOAuthSignIn serves POST /admin/oauth/signin on the control port.
 func mountOAuthSignIn(control *lifecycle.ControlServer, api *admin.API, e *authplatform.Endpoints, metaAddr func() string) {
 	control.Mount(func(mux *http.ServeMux) {
-		mux.HandleFunc("POST "+oauthSignInPath, oauthSignInHandler(api, e, metaAddr))
+		mux.HandleFunc("POST /admin/oauth/signin", oauthSignInHandler(api, e, metaAddr))
 	})
 }
 
