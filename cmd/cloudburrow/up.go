@@ -1008,6 +1008,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			return projectRegistry.Backing()
 		},
 	}, adminToken)
+	// The OAuth authorization endpoint (#2030), and the admin route that
+	// signs a browser in to its consent screen (#3399).
+	oauthEndpoints := &authplatform.Endpoints{Instance: cfg.Name}
+	mountOAuthSignIn(control, adminAPI, oauthEndpoints, metaSrv.Addr)
 	// Every API call on the ports CloudBurrow serves itself is recorded, so
 	// /admin/events answers "did my call arrive" rather than returning [].
 	// Traffic to Storage, Pub/Sub and the opt-in emulators goes through a raw
@@ -1434,6 +1438,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// resolve accounts and keys in the registry.
 		projects.SetServiceAccountTokenURI(tokenURI(cfg))
 		creds.SetServiceAccounts(serviceAccountDirectory{reg: projects})
+		// Accounts with the owner's ID (#3402) that an earlier release
+		// let a user create: named, never minted the owner's rights.
+		warnOwnerIDAccounts(stderr, creds, projects)
 		// Workload Identity Federation (#1941): the STS exchanges
 		// against the registry's pools and providers.
 		creds.SetFederation(projects)
@@ -1566,7 +1573,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// Google Auth Platform's app and OAuth clients (#2030), whose
 	// authorization code flow the metadata server's token endpoint serves.
 	authPlatformRef = authplatform.NewStore(projects.Backing(), resource.ProjectNumber)
-	metaSrv.WithOAuth(&authplatform.Endpoints{Store: authPlatformRef, User: creds.Email, LocalRedirect: computeSvc.iapLocalRedirect})
+	oauthEndpoints.Store, oauthEndpoints.User, oauthEndpoints.LocalRedirect = authPlatformRef, creds.Email, computeSvc.iapLocalRedirect
+	metaSrv.WithOAuth(oauthEndpoints)
 	// IAP's browser sign-in (#2160) is that authorization endpoint's.
 	computeSvc.useIAPSignIn(authPlatformRef, metaSrv.Addr)
 	// Developer Connect's account connectors (#2105) connect a user's
@@ -1579,7 +1587,15 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			}
 			return ""
 		},
-		Mint: func(email string) string { return creds.MintAccessTokenFor(email, metadata.TokenTTL) }, TTL: metadata.TokenTTL})
+		// A grant names the authorization server's own user, the
+		// instance's identity (authplatform's Approve), so its token is
+		// minted as the owner's (#3402).
+		Mint: func(email string) string {
+			if strings.EqualFold(email, creds.Email) {
+				return creds.MintOwnerAccessToken(metadata.TokenTTL)
+			}
+			return creds.MintAccessTokenFor(email, metadata.TokenTTL)
+		}, TTL: metadata.TokenTTL})
 	// IAM enforcement (#1879) of Resource Manager, IAM, deny and
 	// organization policies, on this port.
 	useIAMEnforcement11(iamEnforcer, rmSrv, func() *resourcemanager.Registry { return projects })
@@ -1958,7 +1974,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// them, so it cannot answer from a store of its own.
 	// BigQuery Studio's notebook runtimes (#2094), deleted when up stops.
 	notebooks := &nbruntime.Manager{Instance: cfg.Name,
-		Logf: func(format string, args ...any) { fmt.Fprintf(stdout, "cloudburrow: "+format+"\n", args...) },
+		// A Workbench instance's metadata server never mints the
+		// instance's own token (#3398).
+		Owner: creds.Email,
+		Logf:  func(format string, args ...any) { fmt.Fprintf(stdout, "cloudburrow: "+format+"\n", args...) },
 		BigQuery: func() string {
 			if f := forwarderFor(forwarders, "bigquery"); f != nil {
 				return f.HostAddr()
@@ -2065,7 +2084,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	consoleSrv := buildConsole(consoleDeps{
 		cfg: cfg, iam: iamEnforcer, notebooks: notebooks, assetOut: assetOut, coord: coord, cluster: clusterComp, localAI: localAISrv, localModels: localModels,
-		token:    func() string { return creds.MintAccessTokenFor(creds.Email, metadata.TokenTTL) },
+		// The console is the instance's own service: its token is the
+		// owner's (#3402), as credential checks need (#3386).
+		token:    func() string { return creds.MintOwnerAccessToken(metadata.TokenTTL) },
 		hfModels: hfModels, garden: garden,
 		projects: projects,
 		tasks:    tasksSvc, secrets: secretsSvc, forwarders: forwarders,
@@ -2194,10 +2215,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			email = a.Email
 		}
 		return creds.MintAccessTokenFor(email, metadata.TokenTTL), nil
-	}, cmekKeys(kmsSvc, iamEnforcer).Usable, func() string { return creds.MintAccessTokenFor(creds.Email, metadata.TokenTTL) })
+	}, cmekKeys(kmsSvc, iamEnforcer).Usable, func() string { return creds.MintOwnerAccessToken(metadata.TokenTTL) })
 	if dataflowSvc != nil {
 		// A Flex Template's image is read as the instance's account (#2215).
-		dataflowSvc.registryToken = func() string { return creds.MintAccessTokenFor(creds.Email, metadata.TokenTTL) }
+		dataflowSvc.registryToken = func() string { return creds.MintOwnerAccessToken(metadata.TokenTTL) }
 	}
 	if sparkRunner != nil {
 		coord.Register(sparkRunner)

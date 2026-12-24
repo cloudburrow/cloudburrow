@@ -22,6 +22,7 @@ func fakeJupyterDocker(t *testing.T, jupyter string) (bin, calls string) {
 	calls = filepath.Join(dir, "calls")
 	script := `#!/bin/sh
 echo "$*" >> '` + calls + `'
+if [ -n "$CB_RELAY_TOKEN" ]; then echo "$CB_RELAY_TOKEN" >> '` + calls + `.relay-token'; fi
 case "$1" in
 image) exit 0 ;;
 info) echo "Docker Desktop" ;;
@@ -83,7 +84,7 @@ func TestJupyterInstance(t *testing.T) {
 	log := string(b)
 	for _, want := range []string{
 		"network create --internal --label io.cloudburrow.instance=w1 cb-nb-net-",
-		"-p 127.0.0.1::8888 --entrypoint python3 " + Tag() + " -I /opt/cloudburrow/relay.py 8080=host.docker.internal:9050 8082=host.docker.internal:",
+		"-e CB_RELAY_TOKEN -p 127.0.0.1::8888 --entrypoint python3 " + Tag() + " -I /opt/cloudburrow/relay.py 8080=host.docker.internal:9050 8082=proxy:host.docker.internal:",
 		" 8083=host.docker.internal:9023",
 		"network connect --alias host.docker.internal cb-nb-net-",
 		"volume create --label io.cloudburrow.instance=w1 --label cloudburrow.workbench-disk=1 cb-workbench-1",
@@ -100,6 +101,11 @@ func TestJupyterInstance(t *testing.T) {
 	}
 	if strings.Contains(log, tok) {
 		t.Error("the server's token is on a docker command line")
+	}
+	// The relay's token (#3398) is in the relay's environment alone.
+	rt, _ := os.ReadFile(calls + ".relay-token")
+	if relayToken := strings.TrimSpace(string(rt)); len(relayToken) != 64 || strings.Contains(log, relayToken) {
+		t.Errorf("the relay's token %q: want 64 hex digits, given by name only", relayToken)
 	}
 	// Busy kernels keep it; once idle past the timeout, it shuts down.
 	time.Sleep(500 * time.Millisecond)

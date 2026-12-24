@@ -219,6 +219,10 @@ print("standard", md("identity?audience=https://standard.example.test"))
 print("full", md("identity?audience=https://full.example.test&format=full"))
 print("noaudience", md("identity"))
 print("email", md("email"))
+import json
+tok = json.loads(md("token"))["access_token"]
+ui = urllib.request.Request("http://" + host + "/oauth2/v3/userinfo", headers={"Authorization": "Bearer " + tok})
+print("tokenaccount", json.loads(urllib.request.urlopen(ui).read().decode())["email"])
 `)
 	if status != "ok" {
 		t.Fatalf("the cell = %s: %s", status, out)
@@ -247,6 +251,12 @@ print("email", md("email"))
 	}
 	if field("gcloudproject") != project {
 		t.Errorf("gcloud's project in the instance = %q, want %s", field("gcloudproject"), project)
+	}
+	// The notebook's token is its instance's service account's, the
+	// Compute Engine default one here, never the CloudBurrow instance's own
+	// (#3398).
+	if acct := field("tokenaccount"); acct != email || !strings.HasSuffix(email, "-compute@developer.gserviceaccount.com") {
+		t.Errorf("the notebook's token is %q's, its email %q: want the instance's Compute Engine default service account", acct, email)
 	}
 	if !strings.Contains(out, "noaudience HTTP 400") {
 		t.Errorf("identity without an audience: %q, want HTTP 400", out)

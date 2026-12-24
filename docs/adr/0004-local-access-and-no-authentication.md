@@ -341,6 +341,14 @@ from 127.0.0.1, indistinguishable from a local process's):
   old label is answered only for a pod the relay names whose spec carries it. An upgrade needs no
   redeploy, and makes no new revision.
 
+- **A Vertex AI Workbench instance's metadata server** (internal/nbruntime, #3398) is one per
+  running instance, on the host's loopback, reached by its notebook through the instance's relay
+  container. It follows the same design: the relay begins each connection with a PROXY protocol v2
+  header (the notebook's address on the instance's `--internal` network, and a token made at the
+  instance's start and given to the relay container alone), and every other connection is closed
+  unanswered. It names and mints the instance's service account (or the Compute Engine default
+  one), as on a Workbench VM, and never the instance owner's account.
+
 What this does not protect against: a process running as the same macOS user can read the state
 directory, the metadata key and the ADC key with it, as it can read `~/.config/gcloud`; a pod given
 the node's network or privileges (`hostNetwork`, `privileged`) can read its node's relay token; a
@@ -355,6 +363,20 @@ earlier release), so each stored value carries the `k8s:enc:secretbox:v1:` prefi
 handed to the node on stdin, never on a command line, and the configuration file on the node is
 `0600`. This guards against reading etcd's files or a copied node, not against anyone who can use
 the cluster's API, which serves Secrets decrypted, as Kubernetes does.
+
+*Amended by #3399 (decided 2026-12-23):* **OAuth consent needs the user's signed-in browser.**
+Google Auth Platform's authorization endpoint, on the metadata server, showed its consent screen
+to any caller, and the screen's per-request token was in the page, so any local process (or pod,
+or other account on the machine) could fetch the page, post Allow and exchange the code for a
+token, with no user involved. Google shows the consent screen only to the browser signed in to
+the user's account. The endpoint now requires a sign-in session: an HttpOnly cookie set only by a
+one-time link that `cloudburrow signin` mints through the admin API, so only the holder of the
+admin token can sign a browser in. The consent screen is shown only to a signed-in browser; Allow
+is accepted only from the session that was shown it, as that page's own form submission (`Origin`
+naming the page, fetch metadata when sent), and anything else is 403 `access_denied`. This is the
+second exception to "no authentication", and like the admin token it puts the boundary at the
+state directory: a process running as the developer that reads it can sign in, as it can read
+the ADC key and `~/.config/gcloud`.
 
 **Never load application default credentials.** The compatibility harness (issue #10)
 additionally refuses non-local endpoints, so a misconfigured test cannot reach real GCP.

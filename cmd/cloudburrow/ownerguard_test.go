@@ -86,8 +86,11 @@ func TestOwnerAccountIsFoundInConfigurations(t *testing.T) {
 // call naming another account, are served. JSON alike.
 func TestOwnerActAsGuard(t *testing.T) {
 	creds := ownerCreds(t)
-	ownerTok := creds.MintAccessTokenFor(creds.Email, metadata.TokenTTL)
+	ownerTok := creds.MintOwnerAccessToken(metadata.TokenTTL)
 	otherTok := creds.MintAccessTokenFor("worker@owner-proj.iam.gserviceaccount.com", metadata.TokenTTL)
+	// A token minted for the owner's email other than by the owner mint
+	// is not the owner's (#3402).
+	ownerEmailTok := creds.MintAccessTokenFor(creds.Email, metadata.TokenTTL)
 	in := ownerActAsGuard(creds)
 	naming := func(account string) *cloudtaskspb.CreateTaskRequest {
 		return &cloudtaskspb.CreateTaskRequest{Task: &cloudtaskspb.Task{MessageType: &cloudtaskspb.Task_HttpRequest{HttpRequest: &cloudtaskspb.HttpRequest{
@@ -102,7 +105,7 @@ func TestOwnerActAsGuard(t *testing.T) {
 			func(context.Context, any) (any, error) { return "served", nil })
 		return err
 	}
-	for _, auth := range []string{"", "Bearer ya29.foreign", "Bearer " + otherTok} {
+	for _, auth := range []string{"", "Bearer ya29.foreign", "Bearer " + otherTok, "Bearer " + ownerEmailTok} {
 		err := call(naming(creds.Email), auth)
 		if status.Code(err) != codes.PermissionDenied || !strings.Contains(status.Convert(err).Message(), "iam.serviceAccounts.actAs") {
 			t.Errorf("naming the owner with %q = %v; want PERMISSION_DENIED (actAs)", auth, err)
@@ -142,7 +145,7 @@ func TestOwnerActAsGuard(t *testing.T) {
 	}
 
 	allow := mayActAs(creds)
-	if allow("", creds.Email) || !allow(ownerTok, creds.Email) || !allow("", "worker@owner-proj.iam.gserviceaccount.com") {
+	if allow("", creds.Email) || allow(ownerEmailTok, creds.Email) || !allow(ownerTok, creds.Email) || !allow("", "worker@owner-proj.iam.gserviceaccount.com") {
 		t.Error("mayActAs: want the owner's account only for its token, any other account for anyone")
 	}
 }
