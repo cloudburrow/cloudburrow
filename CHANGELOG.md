@@ -58,6 +58,10 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   clients after `eval "$(cloudburrow env)"`, gcloud through `gcloud-setup`, `cloudburrow terraform`
   and the console keep working; a client built with no credentials must send the metadata server's
   token for these calls. See [credentials.md](docs/credentials.md#credential-material-needs-a-credential-3386).
+- `cloudburrow storage-server --credentials DIR` (#3386): run alone, the builtin Storage server is its
+  own credential issuer, writing an ADC fixture (`DIR/credentials.json`) whose `token_uri` is its own;
+  `hmacKeys.create` accepts the tokens it issues. Without it, alone, `hmacKeys.create` is 401 for every
+  caller.
 - Security: naming the instance's own account (`cloudburrow-local@…`, `-`) as the account a Cloud
   Tasks task, Cloud Scheduler job, Workflows workflow, Eventarc trigger, Cloud Function, Cloud Run
   service or Pub/Sub push subscription mints tokens for is now `PERMISSION_DENIED`
