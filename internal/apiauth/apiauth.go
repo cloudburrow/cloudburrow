@@ -197,6 +197,11 @@ type Options struct {
 	// Method names a JSON request's method for ErrorInfo; nil or "" leaves
 	// it out. A gRPC call's method is its path.
 	Method func(*http.Request) string
+	// Name, when set, names a JSON request's API and method for ErrorInfo
+	// where it knows them (a port serving several APIs, such as Cloud
+	// Run's, which serves Cloud Build and Cloud Functions too); "" leaves
+	// Service and Method's.
+	Name func(*http.Request) (service, method string)
 	// Envelope is the JSON error body.
 	Envelope Envelope
 }
@@ -234,8 +239,15 @@ func Wrap(next http.Handler, o Options) http.Handler {
 			if service == "" {
 				service = ServiceOf(r.URL.Path)
 			}
-		} else if o.Method != nil {
-			method = o.Method(r)
+		} else {
+			if o.Method != nil {
+				method = o.Method(r)
+			}
+			if o.Name != nil {
+				if sv, m := o.Name(r); m != "" {
+					service, method = sv, m
+				}
+			}
 		}
 		err := Check(r.Context(), service, method, Authorization(r))
 		if err == nil {

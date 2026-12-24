@@ -37,8 +37,11 @@ type workflowsService struct {
 	interpose []grpc.UnaryServerInterceptor
 	// wrapJSON wraps the JSON API (IAM enforcement, #1879); nil is none.
 	wrapJSON func(http.Handler) http.Handler
-	requests func(rest.Request)
-	tokens   workflows.TokenMinter
+	// jsonNames name a refused JSON call's guarded method (#3413,
+	// secretGuarded), given to the server when it is built.
+	jsonNames []func(*http.Request) (service, method string)
+	requests  func(rest.Request)
+	tokens    workflows.TokenMinter
 	// kms is the instance's Cloud KMS, for workflows' customer-managed
 	// keys; nil without it.
 	kms *kmsService
@@ -142,6 +145,9 @@ func (s *workflowsService) Start(ctx context.Context) error {
 	}
 	s.api = api
 	s.server = grpctransport.New(net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.Workflows)))
+	for _, fn := range s.jsonNames {
+		s.server.NameJSON(fn)
+	}
 	s.server.Observe(s.calls)
 	if s.tracing != nil {
 		s.server.ServerOptions(s.tracing.ServerOptions()...)

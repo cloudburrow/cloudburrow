@@ -63,6 +63,9 @@ type Server struct {
 	// (#3413). Every other call needs one (internal/apiauth).
 	authService string
 	openJSON    func(*http.Request) bool
+	// jsonNames name a JSON request's API and method in a refusal
+	// (NameJSON).
+	jsonNames []func(*http.Request) (service, method string)
 	openMethod  func(fullMethod string) bool
 	srv         *grpc.Server
 	ln          net.Listener
@@ -178,6 +181,15 @@ func (s *Server) Gate(d apienable.Decider, service string) {
 // requests and gRPC methods Google serves without a credential; every
 // other call needs one the instance issued (#3413). Like Observe it must
 // be called before Register. Without it every call needs a credential.
+// NameJSON adds fn to what names a refused JSON request's API and method
+// in its ErrorInfo, as Google's names them; the first that names one wins.
+// Set it before Serve.
+func (s *Server) NameJSON(fn func(*http.Request) (service, method string)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.jsonNames = append(s.jsonNames, fn)
+}
+
 func (s *Server) Authenticate(service string, openJSON func(*http.Request) bool, openMethod func(fullMethod string) bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -234,7 +246,7 @@ func (s *Server) Start(ctx context.Context) error {
 		return errors.New("no services registered")
 	}
 	srv, jsonAPI, ln := s.srv, s.http, s.held
-	authService, openJSON := s.authService, s.openJSON
+	authService, openJSON, jsonNames := s.authService, s.openJSON, s.jsonNames
 	if authService == "" {
 		authService = s.gateService
 	}
@@ -269,6 +281,13 @@ func (s *Server) Start(ctx context.Context) error {
 		// gRPC is checked by its interceptors.
 		checked := apiauth.Wrap(sysparams.Wrap(both, sysparams.Options{}), apiauth.Options{Service: authService, Open: func(r *http.Request) bool {
 			return r.ProtoMajor == 2 && apiauth.IsGRPC(r) || openJSON != nil && openJSON(r)
+		}, Name: func(r *http.Request) (string, string) {
+			for _, fn := range jsonNames {
+				if sv, m := fn(r); m != "" {
+					return sv, m
+				}
+			}
+			return "", ""
 		}})
 		httpSrv = &http.Server{Handler: h2c.NewHandler(hostguard.Wrap(checked), &http2.Server{}), ReadHeaderTimeout: 10 * time.Second}
 	}

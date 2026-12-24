@@ -168,6 +168,10 @@ type Manager struct {
 	// token a Workbench instance's metadata server never mints, whatever
 	// account the instance names (#3398).
 	Owner string
+	// InstanceToken is a fresh access token of the instance's own (Owner),
+	// nil for none: what a Colab runtime that runs as no identity of its
+	// own presents (#3413), from its metadata server.
+	InstanceToken func() string
 
 	mu       sync.Mutex
 	sessions map[string]*session
@@ -250,7 +254,7 @@ type Options struct {
 	Env map[string]string
 	// Token, when set, is the bearer token the kernel's Google clients
 	// send (CB_ACCESS_TOKEN): the identity a run executes as (#2173),
-	// instead of the anonymous credentials the instance takes as its own.
+	// instead of the instance's own (Manager.InstanceToken).
 	Token string
 	// Jupyter, when set, runs the image's JupyterLab for a Vertex AI
 	// Workbench instance (jupyter.go) instead of a Colab runtime's.

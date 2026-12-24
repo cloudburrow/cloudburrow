@@ -70,3 +70,46 @@ func TestEveryCallNeedsACredential(t *testing.T) {
 		}
 	}
 }
+
+// A JSON call refused for want of a credential names the API and method
+// NameJSON gives it, as Google's ErrorInfo does (a port serving several
+// APIs names the one called); one it names none of keeps the server's.
+func TestRefusedJSONNamesItsMethod(t *testing.T) {
+	ctx := context.Background()
+	apiauthtest.Token()
+	s := New("127.0.0.1:0")
+	s.ServeHTTP(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "json") }))
+	s.Authenticate("run.googleapis.com", nil, nil)
+	s.NameJSON(func(r *http.Request) (string, string) {
+		if r.URL.Path == "/v1/projects/p/triggers/t:run" {
+			return "cloudbuild.googleapis.com", "google.devtools.cloudbuild.v1.CloudBuild.RunBuildTrigger"
+		}
+		return "", ""
+	})
+	if err := s.Register(func(g *grpc.Server) { healthpb.RegisterHealthServer(g, health.NewServer()) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer s.Stop(ctx)
+	for path, want := range map[string][]string{
+		"/v1/projects/p/triggers/t:run": {`"service":"cloudbuild.googleapis.com"`, `"method":"google.devtools.cloudbuild.v1.CloudBuild.RunBuildTrigger"`},
+		"/v2/projects/p/services":       {`"service":"run.googleapis.com"`},
+	} {
+		resp, err := http.Post("http://"+s.Addr()+path, "application/json", strings.NewReader("{}"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Errorf("%s = %d %s; want 401", path, resp.StatusCode, b)
+		}
+		for _, w := range want {
+			if !strings.Contains(string(b), w) {
+				t.Errorf("%s = %s; want %s", path, b, w)
+			}
+		}
+	}
+}

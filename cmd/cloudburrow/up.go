@@ -1993,7 +1993,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// A Workbench instance's metadata server never mints the
 		// instance's own token (#3398).
 		Owner: creds.Email,
-		Logf:  func(format string, args ...any) { fmt.Fprintf(stdout, "cloudburrow: "+format+"\n", args...) },
+		// A Colab runtime with no identity of its own presents the
+		// instance's (#3413).
+		InstanceToken: ownerToken,
+		Logf:          func(format string, args ...any) { fmt.Fprintf(stdout, "cloudburrow: "+format+"\n", args...) },
 		BigQuery: func() string {
 			if f := forwarderFor(forwarders, "bigquery"); f != nil {
 				return f.HostAddr()

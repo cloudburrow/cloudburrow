@@ -723,7 +723,9 @@ func TestDataformSecureSourceManagerRemote(t *testing.T) {
 	t.Cleanup(func() {
 		_ = sm.DeleteSecret(context.Background(), &secretmanagerpb.DeleteSecretRequest{Name: secret.GetName()})
 	})
-	version, err := sm.AddSecretVersion(ctx, &secretmanagerpb.AddSecretVersionRequest{Parent: secret.GetName(), Payload: &secretmanagerpb.SecretPayload{Data: []byte("local-token")}})
+	// The remote's credential: an access token the instance issued, as
+	// Secure Source Manager's Git over HTTPS takes one (#3413).
+	version, err := sm.AddSecretVersion(ctx, &secretmanagerpb.AddSecretVersionRequest{Parent: secret.GetName(), Payload: &secretmanagerpb.SecretPayload{Data: []byte(instanceToken(t, h))}})
 	if err != nil {
 		t.Fatal(err)
 	}

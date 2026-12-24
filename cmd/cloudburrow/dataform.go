@@ -66,6 +66,9 @@ type dataformService struct {
 	interpose []grpc.UnaryServerInterceptor
 	requests  func(rest.Request)
 	wrapJSON  func(http.Handler) http.Handler
+	// jsonNames name a refused JSON call's guarded method (#3413,
+	// secretGuarded), given to the server when it is built.
+	jsonNames []func(*http.Request) (service, method string)
 	bigquery  func() *netfwd.Forwarder
 	secrets   *secretsService
 	gitBase   func() string
@@ -174,6 +177,9 @@ func (s *dataformService) Start(ctx context.Context) error {
 	}
 	s.api = api
 	s.server = grpctransport.New(net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.Dataform)))
+	for _, fn := range s.jsonNames {
+		s.server.NameJSON(fn)
+	}
 	s.server.Observe(s.calls)
 	if s.tracing != nil {
 		s.server.ServerOptions(s.tracing.ServerOptions()...)

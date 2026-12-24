@@ -606,6 +606,16 @@ func authorizationValues(r *http.Request) []string {
 
 // matchJSON finds a JSON request's guarded method: by its proto binding,
 // else a route of json.
+// jsonName is the guarded JSON method r calls, as ErrorInfo names its API
+// and method, or "".
+func (g *secretGuard) jsonName(r *http.Request) (service, method string) {
+	service, method, _, _, _, _, ok := g.matchJSON(r)
+	if !ok {
+		return "", ""
+	}
+	return service, method
+}
+
 func (g *secretGuard) matchJSON(r *http.Request) (service, method string, rule secretRule, fields map[string]string, bodyField, stored string, ok bool) {
 	for _, jr := range g.json {
 		if jr.match(r) {
@@ -854,30 +864,34 @@ type secretGuarded struct {
 // (credentialGuarded, ownerActAsGuarded), so a caller is authenticated
 // before anything else answers.
 func (g secretGuarded) use(check secrets.BearerCheck) {
-	install := func(sg *secretGuard, interpose *[]grpc.UnaryServerInterceptor, wrap *func(http.Handler) http.Handler) {
+	install := func(sg *secretGuard, interpose *[]grpc.UnaryServerInterceptor, wrap *func(http.Handler) http.Handler, names *[]func(*http.Request) (string, string)) {
 		if interpose != nil {
 			*interpose = prepend(sg.interceptor(), *interpose)
 		}
 		*wrap = outermost(*wrap, sg.handler)
+		// The port's own credential check (#3413) answers a tokenless
+		// JSON call before this guard sees it: it names the guarded
+		// method's API and method in the refusal, as Google does.
+		*names = append(*names, sg.jsonName)
 	}
 	if s := g.run; s != nil {
 		sg := newSecretGuard(check, runSecretRules(), googleAPIOf)
 		sg.json = runV1Routes()
-		install(sg, &s.interpose, &s.wrapJSON)
+		install(sg, &s.interpose, &s.wrapJSON, &s.jsonNames)
 	}
 	if s := g.dataform; s != nil {
-		install(newSecretGuard(check, dataformSecretRules(), googleAPIOf), &s.interpose, &s.wrapJSON)
+		install(newSecretGuard(check, dataformSecretRules(), googleAPIOf), &s.interpose, &s.wrapJSON, &s.jsonNames)
 	}
 	if s := g.datastream; s != nil {
 		sg := newSecretGuard(check, datastreamSecretRules(), googleAPIOf)
 		sg.follow, sg.followPrefix = datastreamProfile, "/v1/"
-		install(sg, &s.interpose, &s.wrapJSON)
+		install(sg, &s.interpose, &s.wrapJSON, &s.jsonNames)
 	}
 	if s := g.managedKafka; s != nil {
-		install(newSecretGuard(check, managedKafkaSecretRules(), googleAPIOf), &s.interpose, &s.wrapJSON)
+		install(newSecretGuard(check, managedKafkaSecretRules(), googleAPIOf), &s.interpose, &s.wrapJSON, &s.jsonNames)
 	}
 	if s := g.workflows; s != nil {
-		install(newSecretGuard(check, workflowsSecretRules(), googleAPIOf), &s.interpose, &s.wrapJSON)
+		install(newSecretGuard(check, workflowsSecretRules(), googleAPIOf), &s.interpose, &s.wrapJSON, &s.jsonNames)
 	}
 	if s := g.sqlAdmin; s != nil {
 		sg := &secretGuard{check: check, rules: map[string]secretRule{}, services: googleAPIOf,

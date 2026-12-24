@@ -50,6 +50,9 @@ type runService struct {
 	interpose []grpc.UnaryServerInterceptor
 	// wrapJSON wraps the JSON API (IAM enforcement, #1879); nil is none.
 	wrapJSON func(http.Handler) http.Handler
+	// jsonNames name a refused JSON call's guarded method (#3413,
+	// secretGuarded), given to the server when it is built.
+	jsonNames []func(*http.Request) (service, method string)
 	// apiGate refuses calls in a project where the API is disabled
 	// (#1914); nil refuses none.
 	apiGate apienable.Decider
@@ -309,6 +312,9 @@ func (r *runService) Start(ctx context.Context) error {
 
 	addr := net.JoinHostPort(r.cfg.BindAddress, strconv.Itoa(r.cfg.Endpoints.Run))
 	r.server = grpctransport.New(addr)
+	for _, fn := range r.jsonNames {
+		r.server.NameJSON(fn)
+	}
 	r.server.Gate(r.apiGate, "run.googleapis.com")
 	// Every call needs a credential the instance issued (#3413), but for
 	// the paths Google serves without one or that answer their own
