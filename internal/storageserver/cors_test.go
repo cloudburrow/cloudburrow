@@ -40,6 +40,9 @@ func TestStorageServerCORSAllowOrigin(t *testing.T) {
 	for i := 0; ; i++ {
 		resp, err := http.Get(base + "/storage/v1/b?project=p")
 		if err == nil {
+			// Read to its end, so the connection goes back to the pool now and no
+			// second one is dialled that the shutdown waits 5s on.
+			_, _ = io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
 			break
 		}
@@ -58,6 +61,9 @@ func TestStorageServerCORSAllowOrigin(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// Read to its end, so the connection goes back to the pool now and no
+		// second one is dialled that the shutdown waits 5s on.
+		_, _ = io.Copy(io.Discard, resp.Body)
 		resp.Body.Close()
 		allow := resp.Header.Get("Access-Control-Allow-Origin")
 		if resp.StatusCode != want || (want == 200) != (allow == origin) {

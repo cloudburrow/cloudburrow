@@ -156,6 +156,14 @@ type podTransport struct {
 	hosts map[string]bool
 }
 
+// CloseIdleConnections closes base's, as http.Client.CloseIdleConnections
+// asks of its transport.
+func (t podTransport) CloseIdleConnections() {
+	if c, ok := t.base.(interface{ CloseIdleConnections() }); ok {
+		c.CloseIdleConnections()
+	}
+}
+
 func (t podTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if r.Header.Get("Authorization") == "" && t.hosts[strings.ToLower(r.URL.Host)] {
 		if tok := PodToken(r.Context()); tok != "" {

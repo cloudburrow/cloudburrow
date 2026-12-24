@@ -1015,10 +1015,19 @@ spec:
 		for _, p := range b.EgressPorts {
 			fmt.Fprintf(&sb, "    - ports:\n        - protocol: TCP\n          port: %d\n", p)
 		}
+		// The metadata server, which the node's relay serves its pods at
+		// 169.254.169.254:80 (cluster.ServeMetadataOnNode): the pod's
+		// token, which its calls of the instance's services present
+		// (#3413), is fetched there.
+		fmt.Fprintf(&sb, "    - to:\n        - ipBlock:\n            cidr: %s/32\n      ports:\n        - protocol: TCP\n          port: 80\n", metadataIP)
 	}
 
 	return sb.String()
 }
+
+// metadataIP is where a pod reaches the metadata server: its node's
+// relay, as internal/cluster's MetadataIP names it.
+const metadataIP = "169.254.169.254"
 
 // writeEnv renders a container's env, in sorted order so the same
 // backend produces the same manifest on every run.

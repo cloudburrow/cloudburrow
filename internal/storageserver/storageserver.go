@@ -105,7 +105,9 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		instanceHosts = append(instanceHosts, base)
 	}
 	if *resourceManager != "" || *iamCheck != "" || len(certSources) > 0 {
-		http.DefaultTransport = apiauth.PodTransport(http.DefaultTransport, instanceHosts...)
+		prev := http.DefaultTransport
+		http.DefaultTransport = apiauth.PodTransport(prev, instanceHosts...)
+		defer func() { http.DefaultTransport = prev }()
 	}
 	if *kmsAddr != "" {
 		keys, conn, err := storage.DialKMS(*kmsAddr, apiauth.PodDial())

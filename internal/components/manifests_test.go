@@ -416,6 +416,11 @@ func TestStorageServerReachesResourceManager(t *testing.T) {
 		if m := b.Manifest("cloudburrow", "i"); !strings.Contains(m, "    - ports:\n        - protocol: TCP\n          port: 9031\n") {
 			t.Errorf("the egress policy does not allow port 9031:\n%s", m)
 		}
+		// Its calls present the pod's token (#3413), which the node's
+		// metadata relay gives it.
+		if m := b.Manifest("cloudburrow", "i"); !strings.Contains(m, "    - to:\n        - ipBlock:\n            cidr: 169.254.169.254/32\n      ports:\n        - protocol: TCP\n          port: 80\n") {
+			t.Errorf("the egress policy does not allow the metadata server:\n%s", m)
+		}
 		return
 	}
 	t.Fatal("no storage backend")
