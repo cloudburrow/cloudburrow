@@ -44,6 +44,24 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   TCP tunnel gcloud's `start-tcp-tunnel` uses. `cloudburrow env`, `gcloud-setup` and `terraform`
   (`workstations_custom_endpoint`) point at it. The console's pages are #3375.
 
+### Changed
+
+- **Breaking:** every service API call now needs a credential the instance issued (#3413), as on
+  Google; there is no switch to turn it off. A call without one, or with a token the instance did
+  not issue (including Firestore's emulator token `Bearer owner`), is Google's 401
+  `UNAUTHENTICATED` over gRPC and JSON, on every port: the services `up` serves, the Cloud
+  Storage, Pub/Sub, Bigtable, BigQuery, Spanner, Firestore and Datastore fronts, the Docker
+  registry and package formats, IAM Credentials and the internal runners. **Tokenless `curl` and
+  scripts now get 401**: use `cloudburrow env` (whose credentials file the client libraries read)
+  or `gcloud auth print-access-token` after `cloudburrow gcloud-setup`, which now configures gcloud
+  with the instance's credential instead of disabling credentials. An application using an SDK's
+  emulator mode (`PUBSUB_EMULATOR_HOST` and the like, which send no credential) must attach the
+  instance's token itself: [docs/credentials.md](docs/credentials.md) shows how per language. What
+  Google serves without a credential still is: public (`allUsers`) objects, website buckets and
+  repositories, signed URLs, unauthenticated Cloud Run and Functions invoke, Firebase client SDK
+  calls under Security Rules, and health, readiness, token and certificate endpoints. The console,
+  controllers and fronts present the instance's own credentials. ADR-0004 is amended.
+
 ### Fixed
 
 - Security: a create, update or run that has the instance read a Secret Manager secret for the

@@ -33,10 +33,17 @@ const podTokenPath = "/computeMetadata/v1/instance/service-accounts/default/toke
 // podTokenEarly is how long before its expiry a token is fetched again.
 const podTokenEarly = 5 * time.Minute
 
+// podTokenRetry is how long a failed fetch is remembered, so a front with
+// no metadata server (one run outside a cluster) does not wait on every
+// call.
+const podTokenRetry = 30 * time.Second
+
 var podTokens struct {
 	sync.Mutex
 	tok    string
 	expiry time.Time
+	// failed is when the last fetch failed.
+	failed time.Time
 	// fetch is the fetch (tests replace it).
 	fetch func(context.Context) (string, time.Time, error)
 }
@@ -51,14 +58,19 @@ func metadataHost() string {
 }
 
 func fetchPodToken(ctx context.Context) (string, time.Time, error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	// Only a pod (or a process told where its metadata server is) has
+	// one; anywhere else, such as a test of a front, there is no token.
+	if os.Getenv("GCE_METADATA_HOST") == "" && os.Getenv("KUBERNETES_SERVICE_HOST") == "" {
+		return "", time.Time{}, fmt.Errorf("not in a pod")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+metadataHost()+podTokenPath, nil)
 	if err != nil {
 		return "", time.Time{}, err
 	}
 	req.Header.Set("Metadata-Flavor", "Google")
-	resp, err := (&http.Client{Transport: &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 5 * time.Second}).DialContext}}).Do(req)
+	resp, err := (&http.Client{Transport: &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 2 * time.Second}).DialContext}}).Do(req)
 	if err != nil {
 		return "", time.Time{}, err
 	}
@@ -85,15 +97,19 @@ func PodToken(ctx context.Context) string {
 	if podTokens.tok != "" && time.Until(podTokens.expiry) > podTokenEarly {
 		return podTokens.tok
 	}
+	if !podTokens.failed.IsZero() && time.Since(podTokens.failed) < podTokenRetry {
+		return podTokens.tok
+	}
 	fetch := podTokens.fetch
 	if fetch == nil {
 		fetch = fetchPodToken
 	}
 	tok, exp, err := fetch(ctx)
 	if err != nil {
+		podTokens.failed = time.Now()
 		return podTokens.tok
 	}
-	podTokens.tok, podTokens.expiry = tok, exp
+	podTokens.tok, podTokens.expiry, podTokens.failed = tok, exp, time.Time{}
 	return tok
 }
 

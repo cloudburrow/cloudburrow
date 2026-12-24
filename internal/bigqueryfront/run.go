@@ -114,7 +114,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	}
 	// The front's calls of the instance's other services present the
 	// pod's credential (#3413), as BigQuery's service agent's on Google.
-	useInstanceHosts(*storage, *storagePublic, *resourceManager, *vertexai, *timesfm)
+	useInstanceHosts(*storage, *storagePublic, *resourceManager, *vertexai, *timesfm, *onnx, *tfconvertAddr, *sparkAddr)
 	handler := Wrap(results, WithStorage(*storage), WithStoragePublic(*storagePublic), func(o *options) {
 		o.restarts, o.ids, o.records, o.stateDir, o.logf = watch, ids, records, *stateDir, logger.Printf
 		o.policies, o.hubs, o.resourceManager = policies, hubs, *resourceManager

@@ -12,8 +12,6 @@ import (
 
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"google.golang.org/protobuf/proto"
-
-	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // tokenHost stands in for the host's push token endpoint: it answers a
@@ -74,7 +72,7 @@ func (fx *fixture) push(t *testing.T, sub string) *http.Response {
 	req, _ := http.NewRequest(http.MethodPost, s.GetPushConfig().GetPushEndpoint(), strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "emulator")
-	resp, err := apiauthtest.Client().Do(req)
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +193,7 @@ func (fx *fixture) pushUnwrapped(t *testing.T, sub string, attrs map[string]stri
 	req.Header.Set("X-Goog-Pubsub-Publish-Time", "2026-11-30T12:00:00.123Z")
 	req.Header.Set("X-Goog-Ordering-Key", "ok-1")
 	req.Header.Set("User-Agent", "emulator")
-	resp, err := apiauthtest.Client().Do(req)
+	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

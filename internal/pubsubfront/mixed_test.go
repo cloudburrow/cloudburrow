@@ -272,8 +272,6 @@ func (r *rawH2) trailers(id uint32, kv ...string) []byte {
 func (r *rawH2) writeBlock(id uint32, end bool, kv ...string) []byte {
 	r.t.Helper()
 	r.hb.Reset()
-	// Every call carries a credential the instance issued (#3413).
-	kv = append(kv, "authorization", apiauthtest.Bearer())
 	for i := 0; i < len(kv); i += 2 {
 		_ = r.enc.WriteField(hpack.HeaderField{Name: kv[i], Value: kv[i+1]})
 	}
