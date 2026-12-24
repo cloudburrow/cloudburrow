@@ -286,7 +286,7 @@ type containerRender struct {
 	// serviceAccount is the template's account ("": the default), which
 	// with project names a Cloud Storage volume's mount (#3413).
 	serviceAccount string
-	secrets SecretResolver
+	secrets        SecretResolver
 	// batch is a batch/v1 Job's pod: Kubernetes requires each container
 	// to be named there, and a failing container's log tail is kept as its
 	// termination message, which is what an execution reports.

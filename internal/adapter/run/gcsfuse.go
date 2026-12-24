@@ -22,9 +22,10 @@ import (
 // Cloud Run mounts a `volumes[].gcs` bucket into the container with
 // Cloud Storage FUSE, read-write unless readOnly, passing mountOptions to
 // gcsfuse. Here the bucket is the instance's Cloud Storage, never Google's:
-// a gcsfuse pod per distinct mount (project, bucket, read-only, options) runs
-// Google's own gcsfuse, pointed at the instance's storage server with
-// --custom-endpoint and --anonymous-access, and mounts the bucket on the
+// a gcsfuse pod per distinct mount (project, service account, bucket,
+// read-only, options) runs Google's own gcsfuse, pointed at the instance's
+// storage server with --custom-endpoint, as the workload's service account
+// (#3413, below), and mounts the bucket on the
 // kind node under GCSFuseHostRoot, with Bidirectional propagation so the
 // mount is the node's. A revision, a job's task or a worker pool's pod then
 // mounts that host directory with HostToContainer propagation, so it sees
@@ -37,9 +38,37 @@ import (
 // The mount pod is applied, and the bucket seen mounted, before the
 // workload that mounts it: otherwise the workload could write into the bare
 // host directory, under the mount that then hides it. The pod, and a
-// service's claim, are shared by every workload of the project that mounts
-// the same bucket with the same options (#2677), and removed once the last of them is deleted
-// (volumegc.go); the data is the bucket's.
+// service's claim, are shared by every workload of the project that runs as
+// the same service account and mounts the same bucket with the same options
+// (#2677, #3413), and removed once the last of them is deleted (volumegc.go);
+// the data is the bucket's.
+//
+// The mounter's identity (#3413). Every service API wants a credential the
+// instance issued, Cloud Storage's too, so gcsfuse no longer runs with
+// --anonymous-access: it takes a token from the metadata server, as on
+// Cloud Run, where Cloud Storage FUSE reads the bucket as the service's
+// account (GKE's CSI driver, as the pod's, through Workload Identity). The
+// pod reaches the metadata server at 169.254.169.254 (its project's host,
+// metadata.ProjectHost, mapped there, or the address itself), through its
+// node's relay, which tells the server which pod asks (#3388), and it names
+// its account's alias of the metadata server (metadataaccount.go) in
+// GCSFuseAccountHostEnv, which the server's pod resolver reads as a
+// revision's GCE_METADATA_HOST: the token is the workload's account's, and
+// the project its metrics are in still the workload's. Since a pod has one
+// identity, the account is part of the mount's key: two accounts never
+// share a mounter, so neither ever reads the bucket with the other's token.
+// STORAGE_EMULATOR_HOST is not set on such a pod: Google's storage client
+// reads it as "no authentication", and --custom-endpoint names the server.
+//
+// Migration. A mounter made before #3413 is named without the account
+// (gcsLegacyMountName) and runs anonymously. The revisions, Deployments and
+// running executions made then name its node directory, or its claim, and
+// keep it: volumegc.go counts them, so it stays while one does and is
+// removed once none does, and RefreshGCSFuse re-makes it as it was
+// (anonymous) when its spec is replaced. Since Cloud Storage now refuses a
+// tokenless call, those workloads' mounts of a bucket that is not public
+// get 401 until they are deployed again, which mounts the bucket under
+// their account's mounter.
 
 // GCSFuseImage is the Cloud Storage FUSE CSI driver's sidecar mounter
 // v1.24.9-gke.2, Google's image, pinned by the index digest (linux/amd64 and
@@ -237,25 +266,38 @@ func gcsFuseArgs(g *runpb.GCSVolumeSource) ([]string, error) {
 }
 
 // gcsMountName names the gcsfuse pod of one mount, and its node directory,
-// for workloads of project. Every workload of the project that mounts the
-// same bucket with the same options shares them; another project's never
-// does (#2677). On Google Cloud each instance runs its own gcsfuse, and what
+// for workloads of project that run as serviceAccount (the template's; ""
+// is the project's Compute Engine default account, workloadAccount). Every
+// workload of the project and account that mounts the same bucket with the
+// same options shares them; another project's or another account's never
+// does (#2677, #3413: the pod reads the bucket as its account). On Google Cloud each instance runs its own gcsfuse, and what
 // it emits (its spans, with trace-sampling-ratio above 0, its log) is the
 // service's, in the service's project; gcsfuse cannot tell which mount user
 // an operation is for, so a pod shared across projects would file every one
 // under whichever project made it. A mount's name of a version before #2677
-// (no project) stays as it is for the workloads that name it, until they are
-// written again or deleted (volumegc.go).
-func gcsMountName(project string, g *runpb.GCSVolumeSource) string {
+// (no project), or before #3413 (no account, gcsLegacyMountName), stays as
+// it is for the workloads that name it, until they are written again or
+// deleted (volumegc.go).
+func gcsMountName(project, serviceAccount string, g *runpb.GCSVolumeSource) string {
+	account := strings.ToLower(workloadAccount(project, serviceAccount))
+	h := sha256.Sum256([]byte("account\x00" + account + "\x00" + project + "\x00" + g.GetBucket() + "\x00" +
+		fmt.Sprint(g.GetReadOnly()) + "\x00" + strings.Join(g.GetMountOptions(), "\x00")))
+	return "run-gcsfuse-" + hex.EncodeToString(h[:6])
+}
+
+// gcsLegacyMountName is a mount's name from #2677 until #3413: shared by
+// every account of the project. Its pod runs anonymously; nothing new is
+// mounted under it, and it stays only while a workload made then names it.
+func gcsLegacyMountName(project string, g *runpb.GCSVolumeSource) string {
 	h := sha256.Sum256([]byte(project + "\x00" + g.GetBucket() + "\x00" + fmt.Sprint(g.GetReadOnly()) + "\x00" +
 		strings.Join(g.GetMountOptions(), "\x00")))
 	return "run-gcsfuse-" + hex.EncodeToString(h[:6])
 }
 
 // gcsHostPath is the node directory a volume's bucket is mounted on for
-// workloads of project.
-func gcsHostPath(project string, g *runpb.GCSVolumeSource) string {
-	return GCSFuseHostRoot + "/" + gcsMountName(project, g)
+// workloads of project that run as serviceAccount.
+func gcsHostPath(project, serviceAccount string, g *runpb.GCSVolumeSource) string {
+	return GCSFuseHostRoot + "/" + gcsMountName(project, serviceAccount, g)
 }
 
 // The mounter pod's spec version (#2620): a pod without it, or with an
@@ -263,13 +305,26 @@ func gcsHostPath(project string, g *runpb.GCSVolumeSource) string {
 // gcsfuse never reaches Google's Cloud Trace: its exporter is the relay's,
 // or stdout's. Version 3 (#2798) is the first whose metrics exporter reaches
 // the instance's Cloud Monitoring in the workload's project. annTraceRelay is the relay's address the pod was given ("",
-// stdout's exporter), annGCSProject the project its spans are in.
+// stdout's exporter), annGCSProject the project its spans are in,
+// annGCSAccount the service account it reads the bucket as ("": a mounter
+// of before #3413, anonymous). #3413 keeps version 3: a mounter of an
+// account is a new pod, under a new name, and one of before keeps its
+// layout (gcsFuseState.mount reads both).
 const (
 	labelGCSFuseSpec = "cloudburrow.dev/gcsfuse-spec"
 	gcsFuseSpec      = "3"
 	annGCSProject    = "cloudburrow.dev/gcs-project"
+	annGCSAccount    = "cloudburrow.dev/gcs-service-account"
 	annTraceRelay    = "cloudburrow.dev/trace-relay"
 )
+
+// GCSFuseAccountHostEnv names, in a mounter's gcsfuse container, its
+// account's alias of the metadata server (#3413): the metadata server's
+// pod resolver (cmd/cloudburrow's metadataPods) reads it as it reads a
+// revision's GCE_METADATA_HOST, and answers the pod as that account. The
+// pod's GCE_METADATA_HOST is its project's host, whose project its
+// exporters need.
+const GCSFuseAccountHostEnv = "CLOUDBURROW_METADATA_ACCOUNT_HOST"
 
 // gcsStorageEndpoint is the storage server's in-cluster URL, from the
 // STORAGE_EMULATOR_HOST every workload is given, or "" when Cloud Storage
@@ -294,20 +349,27 @@ func gcsStorageEndpoint(injected []injectedEnv) string {
 // it before gcsfuse mounts onto it.
 //
 // The pod reaches Cloud Trace through relay (see TraceRelayConfig), its
-// spans in project; a nil relay makes its exporter stdout's.
-func gcsFusePod(namespace, instance, endpoint, project string, g *runpb.GCSVolumeSource, relay *TraceRelayConfig) (string, error) {
+// spans in project; a nil relay makes its exporter stdout's. It reads the
+// bucket as serviceAccount (the template's, "" for the default).
+func gcsFusePod(namespace, instance, endpoint, project, serviceAccount string, g *runpb.GCSVolumeSource, relay *TraceRelayConfig) (string, error) {
 	opts, err := gcsFuseArgs(g)
 	if err != nil {
 		return "", err
 	}
-	return gcsFuseManifest(namespace, instance, endpoint, project, gcsMountName(project, g), g.GetBucket(), opts, relay), nil
+	return gcsFuseManifest(namespace, instance, endpoint, project, workloadAccount(project, serviceAccount),
+		gcsMountName(project, serviceAccount, g), g.GetBucket(), opts, relay), nil
 }
 
 // gcsFuseManifest renders the pod of the mount name, of bucket, with opts,
-// gcsfuse's flags from the volume's options (gcsFuseArgs).
-func gcsFuseManifest(namespace, instance, endpoint, project, name, bucket string, opts []string, relay *TraceRelayConfig) string {
-	args := []string{"--foreground", "--anonymous-access", "--custom-endpoint=" + endpoint + "/storage/v1/",
+// gcsfuse's flags from the volume's options (gcsFuseArgs), reading the
+// bucket as account (an email). account "" renders a mounter of before
+// #3413, anonymous, as RefreshGCSFuse re-makes one: nothing else does.
+func gcsFuseManifest(namespace, instance, endpoint, project, account, name, bucket string, opts []string, relay *TraceRelayConfig) string {
+	args := []string{"--foreground", "--custom-endpoint=" + endpoint + "/storage/v1/",
 		"--implicit-dirs", "-o", "allow_other"}
+	if account == "" {
+		args = append([]string{"--foreground", "--anonymous-access"}, args[1:]...)
+	}
 	if relay != nil && project != "" && !hasFlag(opts, "trace-project-id") {
 		args = append(args, "--trace-project-id="+project)
 	}
@@ -358,6 +420,7 @@ metadata:
     cloudburrow.dev/gcs-bucket: %[4]q
     %[16]s: %[17]q
     %[18]s: %[19]q
+    %[20]s: %[21]q
 spec:
   restartPolicy: Always
   terminationGracePeriodSeconds: 10
@@ -367,9 +430,7 @@ spec:
       command: ["/gcsfuse"]
       args: [%[6]s]
       env:
-        - name: STORAGE_EMULATOR_HOST
-          value: %[7]q
-%[11]s      securityContext:
+%[7]s%[11]s      securityContext:
         privileged: true
       volumeMounts:
         - name: root
@@ -387,10 +448,21 @@ spec:
         path: %[9]s
         type: DirectoryOrCreate
 %[13]s---
-`, name, namespace, instance, bucket, GCSFuseImage, quote(args), endpoint, GCSFuseHostRoot, GCSFuseHostRoot+"/"+name,
-		traceAliases(relay, project), traceEnv(relay, project), traceMount(relay), traceVolume(relay),
-		labelGCSFuseSpec, gcsFuseSpec, annGCSProject, project, annTraceRelay, relayIP)
+`, name, namespace, instance, bucket, GCSFuseImage, quote(args), storageEnv(account, endpoint), GCSFuseHostRoot, GCSFuseHostRoot+"/"+name,
+		traceAliases(relay, project), podEnv(relay, namespace, project, account), traceMount(relay), traceVolume(relay),
+		labelGCSFuseSpec, gcsFuseSpec, annGCSProject, project, annTraceRelay, relayIP, annGCSAccount, account)
 	return b.String()
+}
+
+// storageEnv is the gcsfuse container's STORAGE_EMULATOR_HOST: only an
+// anonymous mounter's (account ""). Google's storage client reads the
+// variable as "no authentication", and an account's mounter must send its
+// token; --custom-endpoint names the server either way.
+func storageEnv(account, endpoint string) string {
+	if account != "" {
+		return ""
+	}
+	return fmt.Sprintf("        - name: STORAGE_EMULATOR_HOST\n          value: %q\n", endpoint)
 }
 
 // isExportOption reports whether o, a gcsfuse flag from a mount option,
@@ -415,7 +487,12 @@ func hasFlag(args []string, name string) bool {
 	return false
 }
 
-// The pod spec's lines for the relay, each "" without one.
+// The pod spec's lines for the relay, and for the metadata server. The
+// host aliases are the relay's, and the project's metadata host's beside
+// it, "" without a relay. An account's mounter (#3413) always names the
+// metadata server, for its token: its project's host with the relay (whose
+// exporters need the project), or else 169.254.169.254 itself, which its
+// node's relay serves; an anonymous one (account "") only with the relay.
 func traceAliases(r *TraceRelayConfig, project string) string {
 	if r == nil {
 		return ""
@@ -427,15 +504,30 @@ func traceAliases(r *TraceRelayConfig, project string) string {
 	return out
 }
 
-func traceEnv(r *TraceRelayConfig, project string) string {
-	if r == nil {
-		return ""
+func podEnv(r *TraceRelayConfig, namespace, project, account string) string {
+	out := ""
+	host := ""
+	if r != nil {
+		out += fmt.Sprintf("        - name: SSL_CERT_FILE\n          value: %q\n", gcsTraceCADir+"/ca.pem")
+		host = metadata.ProjectHost(project)
 	}
-	out := fmt.Sprintf("        - name: SSL_CERT_FILE\n          value: %q\n", gcsTraceCADir+"/ca.pem")
-	if h := metadata.ProjectHost(project); h != "" {
-		out += fmt.Sprintf("        - name: GCE_METADATA_HOST\n          value: %q\n", h)
+	if host == "" && account != "" {
+		host = cluster.MetadataIP
+	}
+	if host != "" {
+		out += fmt.Sprintf("        - name: GCE_METADATA_HOST\n          value: %q\n", host)
+	}
+	if account != "" {
+		out += fmt.Sprintf("        - name: %s\n          value: %q\n", GCSFuseAccountHostEnv, gcsAccountHost(namespace, account))
 	}
 	return out
+}
+
+// gcsAccountHost is account's alias of the metadata server, as a
+// revision's GCE_METADATA_HOST names it (withWorkloadMetadata), without the
+// port: only its first label is read.
+func gcsAccountHost(namespace, account string) string {
+	return metadataAliasLabel(account) + "." + namespace + ".svc.cluster.local"
 }
 
 func traceMount(r *TraceRelayConfig) string {
@@ -452,15 +544,17 @@ func traceVolume(r *TraceRelayConfig) string {
 	return fmt.Sprintf("    - name: trace-ca\n      configMap:\n        name: %s\n", gcsTraceCAConfigMap)
 }
 
-// ensureGCSFuse applies the gcsfuse pod of each Cloud Storage volume and
-// waits until its bucket is mounted, before the workload that mounts it is
-// applied.
-func (s *Server) ensureGCSFuse(ctx context.Context, project string, volumes []*runpb.Volume) error {
+// ensureGCSFuse applies the gcsfuse pod of each Cloud Storage volume of a
+// workload of project running as serviceAccount, and waits until its bucket
+// is mounted, before the workload that mounts it is applied. The account's
+// alias of the metadata server goes first, so the mounter's first token is
+// its account's (#3413).
+func (s *Server) ensureGCSFuse(ctx context.Context, project, serviceAccount string, volumes []*runpb.Volume) error {
 	var mounts []*runpb.GCSVolumeSource
 	seen := map[string]bool{}
 	for _, v := range volumes {
-		if g := v.GetGcs(); g != nil && !seen[gcsMountName(project, g)] {
-			seen[gcsMountName(project, g)] = true
+		if g := v.GetGcs(); g != nil && !seen[gcsMountName(project, serviceAccount, g)] {
+			seen[gcsMountName(project, serviceAccount, g)] = true
 			mounts = append(mounts, g)
 		}
 	}
@@ -471,23 +565,27 @@ func (s *Server) ensureGCSFuse(ctx context.Context, project string, volumes []*r
 	if endpoint == "" {
 		return apierror.FailedPrecondition("a Cloud Storage volume mounts a bucket, but Cloud Storage is not enabled on this instance")
 	}
+	if err := s.ensureWorkloadMetadata(ctx, project, serviceAccount); err != nil {
+		return err
+	}
 	relay := s.gcsTraceRelay(ctx, gcsTraceRelayWait)
 	var restart []string
 	for _, g := range mounts {
-		manifest, err := gcsFusePod(s.kn.namespace(), s.instance, endpoint, project, g, relay)
+		manifest, err := gcsFusePod(s.kn.namespace(), s.instance, endpoint, project, serviceAccount, g, relay)
 		if err != nil {
 			return apierror.InvalidArgument("%v", err)
 		}
-		replaced, err := s.ensureGCSFusePod(ctx, gcsMountName(project, g), manifest, relay)
+		name := gcsMountName(project, serviceAccount, g)
+		replaced, err := s.ensureGCSFusePod(ctx, name, manifest, relay)
 		if err != nil {
 			return err
 		}
 		if replaced {
-			restart = append(restart, gcsMountName(project, g))
+			restart = append(restart, name)
 		}
 	}
 	for _, g := range mounts {
-		if err := s.awaitGCSMount(ctx, gcsMountName(project, g), g.GetBucket()); err != nil {
+		if err := s.awaitGCSMount(ctx, gcsMountName(project, serviceAccount, g), g.GetBucket()); err != nil {
 			return err
 		}
 	}
@@ -528,15 +626,15 @@ func (s *Server) awaitGCSMount(ctx context.Context, name, bucket string) error {
 // (kubernetes.podspec-persistent-volume-write). Like an NFS volume's, they
 // are pre-bound, with a nominal size, and removed once no service uses them
 // (volumegc.go).
-func gcsClaims(namespace, instance, project string, volumes []*runpb.Volume) string {
+func gcsClaims(namespace, instance, project, serviceAccount string, volumes []*runpb.Volume) string {
 	var b strings.Builder
 	seen := map[string]bool{}
 	for _, v := range volumes {
 		g := v.GetGcs()
-		if g == nil || seen[gcsMountName(project, g)] {
+		if g == nil || seen[gcsMountName(project, serviceAccount, g)] {
 			continue
 		}
-		name := gcsMountName(project, g)
+		name := gcsMountName(project, serviceAccount, g)
 		seen[name] = true
 		mode := "ReadWriteMany"
 		if g.GetReadOnly() {
@@ -578,7 +676,7 @@ spec:
     requests:
       storage: 1Gi
 ---
-`, name, instance, mode, namespace, gcsHostPath(project, g))
+`, name, instance, mode, namespace, gcsHostPath(project, serviceAccount, g))
 	}
 	return b.String()
 }
