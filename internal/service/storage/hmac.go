@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base32"
 	"encoding/base64"
@@ -174,7 +175,7 @@ func (s *Server) credentialFor(r *http.Request, permission string, t target) err
 	switch {
 	case bearer == "" && r.Header.Get("Authorization") == "":
 		return iamDenied("", permission, t)
-	case bearer == "" || !s.credentials.Accepts(r.Context(), bearer):
+	case bearer == "" || s.credentials == nil || !s.credentials.Accepts(r.Context(), bearer):
 		return unauthenticated()
 	}
 	return nil
@@ -317,4 +318,11 @@ func (s *Server) serviceAccountGet(w http.ResponseWriter, r *http.Request) {
 		"kind":          "storage#serviceAccount",
 		"email_address": "service-" + strconv.FormatInt(resource.ProjectNumber(project), 10) + "@gs-project-accounts.iam.gserviceaccount.com",
 	})
+}
+
+// CredentialChecker says whether a bearer credential is one the instance
+// issued (#3386). *iamcheck.Credentials asks the host; a standalone server
+// checks its own (storageserver's --credentials).
+type CredentialChecker interface {
+	Accepts(ctx context.Context, bearer string) bool
 }

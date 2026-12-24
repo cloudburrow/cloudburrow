@@ -404,6 +404,13 @@ encrypted; an HMAC key's secret is kept by the Storage server in the cluster; a 
 password is kept only as its SCRAM verifier; a workstation's tokens are kept in memory only. As with
 the ADC key, **a process running as the same macOS user can read them**.
 
+**The standalone Storage server.** `cloudburrow storage-server` run alone has no host to ask, so
+`hmacKeys.create` refuses every caller unless it is started with `--credentials DIR`: it then keeps
+its own key in DIR, writes the ADC fixture `DIR/credentials.json` whose `token_uri` is its own
+`/_cloudburrow/token`, and accepts the tokens it issues for that fixture (and self-signed JWTs of its
+key), checked in process. CI's builtin Cloud Storage job runs it that way
+(`TestStandaloneServerIssuesItsOwnCredentials`, `TestStandaloneServerWithoutCredentialsRefusesEveryone`).
+
 ### Naming the instance's own account needs its credential
 
 Cloud Tasks (`oidcToken`/`oauthToken`), Cloud Scheduler (the same), Workflows (`serviceAccount`),

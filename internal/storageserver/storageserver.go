@@ -66,6 +66,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	resourceManager := fs.String("resourcemanager", "", "http://host:port of Resource Manager, whose projects and folders Storage Intelligence inheritance walks (what `up` passes, #1532; default: what inherits inherits the local organization's configuration)")
 	iamCheck := fs.String("iam-check", "", "http://host:port of the host's IAM evaluator, which checks every request's caller when set (what `up --iam-enforcement=on` passes, #1879; default: nothing is checked)")
 	kmsAddr := fs.String("kms", "", "host:port of the instance's Cloud KMS (gRPC), which objects with customer-managed keys are encrypted through (what `up` passes, #1938; default: kmsKeyName and default Cloud KMS keys are refused)")
+	credsDir := fs.String("credentials", "", "standalone only: directory of this server's own issuer (#3386); it keeps a key and writes an ADC fixture (credentials.json) whose token_uri is this server, and the methods that need a credential, such as hmacKeys.create, accept the tokens it issues (default: with no --resourcemanager either, they refuse every caller)")
+	credsProject := fs.String("credentials-project", "cloudburrow-local", "with --credentials: the project of the issuer's own account")
 	if err := fs.Parse(args); err != nil {
 		return ErrUsage
 	}
@@ -86,17 +88,15 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if *iamCheck != "" {
 		opts.IAMCheck = &iamcheck.Client{Base: *iamCheck}
 	}
-	// --- #3413: the process's credential verifier, set in this one place.
-	// Every request's credential is the host's to accept (apiauth.Remote,
-	// asked on its Resource Manager port). Without --resourcemanager no
-	// verifier is set and every credential is refused: the check fails
-	// closed. (#3386's in-process verifier, from --credentials, replaces
-	// this when it lands.)
+	// The process's credential verifier (#3413): under `up` every
+	// request's credential is the host's to accept (apiauth.Remote, asked
+	// on its Resource Manager port); standalone with --credentials, the
+	// server's own issuer's (#3386, below). With neither no verifier is
+	// set and every credential is refused: the check fails closed.
 	if *resourceManager != "" {
 		apiauth.Use(apiauth.Remote(*resourceManager))
 		defer apiauth.Use(nil)
 	}
-	// --- end #3413 verifier.
 	// The server's calls of the instance's other services present the
 	// pod's credential (#3413), as Cloud Storage's service agent's on
 	// Google; a URL a user chose (a channel's address) never gets it.
@@ -114,6 +114,21 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		defer conn.Close()
 		opts.KMS = keys
+	}
+	var issuer http.Handler
+	if *credsDir != "" {
+		if *resourceManager != "" {
+			return errors.New("--credentials is for a standalone server; with --resourcemanager the host issues credentials")
+		}
+		creds, h, fixture, err := standaloneCredentials(*credsDir, *credsProject, *listen)
+		if err != nil {
+			return err
+		}
+		local := localCredentials{creds: creds}
+		opts.Credentials, issuer = local, h
+		apiauth.Use(local.Accepts)
+		defer apiauth.Use(nil)
+		fmt.Fprintf(stdout, "Cloud Storage (builtin): credentials issued here; ADC fixture %s\n", fixture)
 	}
 	if *resourceManager != "" {
 		// An HMAC key's secret needs a credential the host issued
@@ -211,7 +226,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	var protocols http.Protocols
 	protocols.SetHTTP1(true)
 	protocols.SetUnencryptedHTTP2(true)
-	hs := &http.Server{Handler: Handler(srv, names), ReadHeaderTimeout: 30 * time.Second, Protocols: &protocols}
+	hs := &http.Server{Handler: handlerWith(srv, names, issuer), ReadHeaderTimeout: 30 * time.Second, Protocols: &protocols}
 	fmt.Fprintf(stdout, "Cloud Storage (builtin, in development) listening on http://%s\n", ln.Addr())
 	errc := make(chan error, 1)
 	go func() { errc <- hs.Serve(ln) }()
@@ -243,7 +258,14 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 // (frontready.Path, #3413), before the API-enablement gate (#1914) and
 // the system parameters (#1954).
 func Handler(srv *storage.Server, hosts []string) http.Handler {
-	return hostguard.WrapHost(frontready.Wrap(apienable.Gate(nil, "storage.googleapis.com", systemParams(srv), srv.APIEnableOptions())), AllowedHosts(hosts)...)
+	return handlerWith(srv, hosts, nil)
+}
+
+// handlerWith is Handler with issuer, a standalone server's own token
+// endpoint (--credentials, #3386), served ahead of the credential check:
+// a client asks it for the token it then presents.
+func handlerWith(srv *storage.Server, hosts []string, issuer http.Handler) http.Handler {
+	return hostguard.WrapHost(withCredentials(issuer, frontready.Wrap(apienable.Gate(nil, "storage.googleapis.com", systemParams(srv), srv.APIEnableOptions()))), AllowedHosts(hosts)...)
 }
 
 // AllowedHosts are the names the server answers to beyond those every
