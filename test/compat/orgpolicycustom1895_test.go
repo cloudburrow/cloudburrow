@@ -302,7 +302,7 @@ func TestOrgPolicyCustomConstraintsServiceAccountKeyName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateServiceAccount: %v", err)
 	}
-	key, err := adm.CreateServiceAccountKey(ctx, &adminpb.CreateServiceAccountKeyRequest{Name: sa.GetName()})
+	key, err := adm.CreateServiceAccountKey(authed(t, h, ctx), &adminpb.CreateServiceAccountKeyRequest{Name: sa.GetName()})
 	if err != nil {
 		t.Fatalf("a key named in full: %v", err)
 	}

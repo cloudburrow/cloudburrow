@@ -70,7 +70,7 @@ func TestDataflowProvidedPubSubToRedisSSLUntrustedCA(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateInstance operation: %v", err)
 	}
-	auth, err := mc.GetInstanceAuthString(mctx, &redispb.GetInstanceAuthStringRequest{Name: inst.GetName()})
+	auth, err := mc.GetInstanceAuthString(authed(t, h, mctx), &redispb.GetInstanceAuthStringRequest{Name: inst.GetName()})
 	if err != nil {
 		t.Fatalf("GetInstanceAuthString: %v", err)
 	}

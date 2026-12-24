@@ -50,8 +50,10 @@ func workflowsClients(t *testing.T, h *Harness) *workflowsAPI {
 	t.Helper()
 	ctx := h.Context()
 	addr := h.Endpoint(EnvWorkflows)
+	// A workflow calling Secret Manager, and its executions, need a
+	// credential this instance issued (#3393).
 	opts := []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), instanceCreds(t, h)}
 	wf, err := workflows.NewClient(ctx, opts...)
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +62,8 @@ func workflowsClients(t *testing.T, h *Harness) *workflowsAPI {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rest, err := workflowexecutions.NewService(ctx, option.WithEndpoint("http://"+addr+"/"), option.WithoutAuthentication())
+	rest, err := workflowexecutions.NewService(ctx, option.WithEndpoint("http://"+addr+"/"), option.WithoutAuthentication(),
+		option.WithHTTPClient(instanceHTTPClient(t, h)))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,7 +17,11 @@ import (
 // buildSecretAccessor reads a secret version from the Secret Manager store.
 type buildSecretAccessor struct{ svc *secretsService }
 
-func (a buildSecretAccessor) AccessSecretVersion(_ context.Context, name string) ([]byte, error) {
+func (a buildSecretAccessor) AccessSecretVersion(ctx context.Context, name string) ([]byte, error) {
+	// Not for a caller without a credential this instance issued (#3393).
+	if err := refuseUncredentialedRead(ctx); err != nil {
+		return nil, err
+	}
 	st := a.svc.Store()
 	if st == nil {
 		return nil, errors.New("Secret Manager has not started yet")

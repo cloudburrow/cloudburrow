@@ -117,7 +117,7 @@ func TestFirestoreMongoDBIAMUserCreds(t *testing.T) {
 			_, _ = op.Wait(context.Background())
 		}
 	})
-	uc, err := admin.CreateUserCreds(ctx, &adminpb.CreateUserCredsRequest{Parent: pdb.Name, UserCredsId: "app-user", UserCreds: &adminpb.UserCreds{}})
+	uc, err := admin.CreateUserCreds(authed(t, h, ctx), &adminpb.CreateUserCredsRequest{Parent: pdb.Name, UserCredsId: "app-user", UserCreds: &adminpb.UserCreds{}})
 	if err != nil {
 		t.Fatalf("CreateUserCreds: %v", err)
 	}

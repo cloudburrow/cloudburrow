@@ -75,7 +75,7 @@ func TestMemorystoreInTransitEncryption(t *testing.T) {
 		if err != nil || got.GetServerCaCerts()[0].GetCert() != ca.GetCert() {
 			t.Errorf("GetInstance: %v, %v", got, err)
 		}
-		auth, err := c.GetInstanceAuthString(ctx, &redispb.GetInstanceAuthStringRequest{Name: name})
+		auth, err := c.GetInstanceAuthString(authed(t, h, ctx), &redispb.GetInstanceAuthStringRequest{Name: name})
 		if err != nil {
 			t.Fatal(err)
 		}

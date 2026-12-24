@@ -33,12 +33,15 @@ func dataformBetaClients(t *testing.T, h *Harness) map[string]*dataformb1.Client
 	t.Helper()
 	addr := h.Endpoint(EnvDataform)
 	ctx := h.Context()
+	// A repository whose git remote's token, SSH key or .npmrc variables
+	// are secrets needs a credential this instance issued (#3393).
 	g, err := dataformb1.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), instanceCreds(t, h))
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := dataformb1.NewRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	r, err := dataformb1.NewRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication(),
+		option.WithHTTPClient(instanceHTTPClient(t, h)))
 	if err != nil {
 		t.Fatal(err)
 	}

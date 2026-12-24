@@ -6,11 +6,13 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
 	"cloud.google.com/go/storage"
 	"github.com/chromedp/chromedp"
+	"google.golang.org/api/option"
 )
 
 // TestStorageHMACKeySecretShownOnce (#792), in the storage shard. The Cloud
@@ -190,7 +192,15 @@ func TestStorageHMACKeySecretShownOnce(t *testing.T) {
 
 	// A key of the account's again, made with the official client, for the
 	// audit of its page.
-	if _, err := gcs.CreateHMACKey(ctx, project, sa); err != nil {
+	// hmacKeys.create answers a secret: it needs the instance's token (#3386).
+	authed, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(),
+		option.WithHTTPClient(&http.Client{Transport: &instanceTransport{}}),
+		option.WithEndpoint(strings.TrimSuffix(os.Getenv("STORAGE_EMULATOR_HOST"), "/")+"/storage/v1/"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = authed.Close() })
+	if _, err := authed.CreateHMACKey(ctx, project, sa); err != nil {
 		t.Fatalf("CreateHMACKey: %v", err)
 	}
 	auditScreens(t, []a11yPage{

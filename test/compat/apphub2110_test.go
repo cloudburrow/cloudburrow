@@ -172,7 +172,8 @@ func TestAppHubDiscoversGKEAndWorkerPools(t *testing.T) {
 
 	// A GKE cluster with a Deployment, a StatefulSet and a Service.
 	cm, err := container.NewClusterManagerClient(ctx, option.WithEndpoint(gkeAddr), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+		instanceCreds(t, h)) // the cluster's client key needs a credential (#3386)
 	if err != nil {
 		t.Fatal(err)
 	}

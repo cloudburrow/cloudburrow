@@ -203,6 +203,9 @@ type Front struct {
 	// iamCheck is the host's evaluator, nil unless `up
 	// --iam-enforcement=on` (enforce.go, #1879).
 	iamCheck *iamcheck.Client
+	// ownerCheck is the host's check of the accounts a call attaches
+	// (owneractas.go, #3386).
+	ownerCheck *iamcheck.Credentials
 	// rest is the emulator's address for its REST API, which it serves on
 	// the same port as gRPC.
 	rest   string
@@ -755,6 +758,9 @@ func (f *Front) handle(_ any, ss grpc.ServerStream) (err error) {
 	}
 	// IAM enforcement checks the call before anything serves it
 	// (enforce.go, #1879).
+	if ss, err = f.ownerActAs(ss, method); err != nil {
+		return err
+	}
 	if ss, err = f.enforce(ss, method); err != nil {
 		return err
 	}

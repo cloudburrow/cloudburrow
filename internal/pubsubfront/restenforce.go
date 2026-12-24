@@ -48,6 +48,9 @@ func withBearer(r *http.Request) *http.Request {
 
 // restAuthorize checks a REST request; nil when it may go on.
 func (f *Front) restAuthorize(r *http.Request) error {
+	if err := f.restOwnerActAs(r); err != nil {
+		return err
+	}
 	if !f.iamCheck.Enabled() {
 		return nil
 	}

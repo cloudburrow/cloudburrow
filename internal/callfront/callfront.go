@@ -560,6 +560,13 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			// gate reads a server call's own bearer token before
 			// PassAs or ClientAuth rewrites it.
 			h = firestoreadmin.ByCaller(rules, gate.Wrap(rules))
+			// A user's password needs a credential the host issued
+			// (#3386), checked before the gate rewrites the caller's.
+			var creds *iamcheck.Credentials
+			if *resourceManager != "" {
+				creds = &iamcheck.Credentials{Base: *resourceManager}
+			}
+			h = UserCredsAuth(creds, h)
 		} else {
 			h = gate.Wrap(h)
 		}

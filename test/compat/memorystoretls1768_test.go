@@ -73,7 +73,7 @@ func TestMemorystoreInTransitEncryptionBefore60(t *testing.T) {
 		if err != nil || got.GetServerCaCerts()[0].GetCert() != ca.GetCert() || got.GetTransitEncryptionMode() != redispb.Instance_SERVER_AUTHENTICATION {
 			t.Errorf("%s: GetInstance: %v, %v", tc.version, got, err)
 		}
-		auth, err := c.GetInstanceAuthString(ctx, &redispb.GetInstanceAuthStringRequest{Name: name})
+		auth, err := c.GetInstanceAuthString(authed(t, h, ctx), &redispb.GetInstanceAuthStringRequest{Name: name})
 		if err != nil || auth.GetAuthString() == "" {
 			t.Fatalf("%s: GetInstanceAuthString: %v, %v", tc.version, auth, err)
 		}

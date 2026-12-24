@@ -123,7 +123,12 @@ func (s *datastreamService) Start(ctx context.Context) error {
 	}
 	if s.secrets != nil {
 		sec := s.secrets
-		opts.Secret = func(_ context.Context, version string) (string, error) {
+		opts.Secret = func(ctx context.Context, version string) (string, error) {
+			// Not for a caller without a credential this instance issued
+			// (#3393).
+			if err := refuseUncredentialedRead(ctx); err != nil {
+				return "", err
+			}
 			st := sec.Store()
 			if st == nil {
 				return "", errors.New("Secret Manager has not started")

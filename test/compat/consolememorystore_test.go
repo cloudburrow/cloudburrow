@@ -153,7 +153,7 @@ func TestConsoleMemorystoreCreateEditDelete(t *testing.T) {
 			}
 		}
 	}
-	auth, err := c.GetInstanceAuthString(ctx, &redispb.GetInstanceAuthStringRequest{Name: name})
+	auth, err := c.GetInstanceAuthString(authed(t, h, ctx), &redispb.GetInstanceAuthStringRequest{Name: name})
 	if err != nil || props["AUTH string"] != auth.GetAuthString() || page.Edit == nil {
 		t.Fatalf("instance page = %s (AUTH string %v)", out, err)
 	}

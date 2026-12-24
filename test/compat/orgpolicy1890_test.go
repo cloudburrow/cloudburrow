@@ -284,7 +284,7 @@ func TestOrgPolicyEnforcementIAM(t *testing.T) {
 		t.Fatalf("CreateServiceAccount: %v", err)
 	}
 	setOrgPolicy(t, h, c, "projects/"+project, "iam.disableServiceAccountKeyCreation", opEnforce())
-	_, err = adm.CreateServiceAccountKey(ctx, &adminpb.CreateServiceAccountKeyRequest{Name: sa.GetName()})
+	_, err = adm.CreateServiceAccountKey(authed(t, h, ctx), &adminpb.CreateServiceAccountKeyRequest{Name: sa.GetName()})
 	if st, _ := status.FromError(err); st.Code() != codes.FailedPrecondition || st.Message() != "Key creation is not allowed on this service account." {
 		t.Errorf("CreateServiceAccountKey under the constraint = %v, want FAILED_PRECONDITION", err)
 	}

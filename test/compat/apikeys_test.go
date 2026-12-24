@@ -20,8 +20,8 @@ const EnvAPIKeys = "CLOUDBURROW_TEST_APIKEYS"
 
 func apiKeysClient(t *testing.T, h *Harness) *ak.Service {
 	t.Helper()
-	hc := &http.Client{}
-	t.Cleanup(hc.CloseIdleConnections)
+	// A key's string needs a credential this instance issued (#3386).
+	hc := instanceHTTPClient(t, h)
 	c, err := ak.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvAPIKeys)+"/"),
 		option.WithoutAuthentication(), option.WithHTTPClient(hc))
 	if err != nil {

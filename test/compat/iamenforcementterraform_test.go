@@ -66,7 +66,7 @@ resource "google_secret_manager_secret" "s" {
 
 	// A service account of the test's own, through its key file.
 	sa := newServiceAccount(t, h, project, "tf")
-	key, err := iamAdmin(t, h).CreateServiceAccountKey(h.Context(), &adminpb.CreateServiceAccountKeyRequest{Name: sa.GetName()})
+	key, err := iamAdmin(t, h).CreateServiceAccountKey(authed(t, h, h.Context()), &adminpb.CreateServiceAccountKeyRequest{Name: sa.GetName()})
 	if err != nil {
 		t.Fatalf("CreateServiceAccountKey: %v", err)
 	}

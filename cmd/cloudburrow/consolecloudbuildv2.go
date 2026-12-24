@@ -48,8 +48,8 @@ func (p buildRepositoriesProvider) withRepoManager(ctx context.Context, fn func(
 	if addr == "" {
 		return errors.New("the Cloud Run adapter is not running")
 	}
-	c, err := cloudbuildv2.NewRepositoryManagerClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+	c, err := cloudbuildv2.NewRepositoryManagerClient(ctx, append([]option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}, consoleBearer()...)...)
 	if err != nil {
 		return fmt.Errorf("connect to Cloud Build: %w", err)
 	}

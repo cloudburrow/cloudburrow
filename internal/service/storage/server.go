@@ -82,6 +82,9 @@ type Server struct {
 	// iamCheck is the host's evaluator, nil unless `up
 	// --iam-enforcement=on` (iamenforce.go, #1879).
 	iamCheck *iamcheck.Client
+	// credentials asks the host whether it accepts a bearer credential,
+	// which an HMAC key's secret needs (#3386); nil accepts none.
+	credentials *iamcheck.Credentials
 	// kms is the instance's Cloud KMS, for customer-managed keys (cmek.go,
 	// #1938), or nil.
 	kms KeyService
@@ -131,6 +134,10 @@ type Options struct {
 	// IAMCheck, when set, checks every request with the host's evaluator
 	// (#1879).
 	IAMCheck *iamcheck.Client
+	// Credentials asks the host whether it issued a bearer credential:
+	// hmacKeys.create, which answers a secret, needs one, whatever IAM
+	// enforcement (#3386). Nil refuses every caller.
+	Credentials *iamcheck.Credentials
 	// KMS is the instance's Cloud KMS, which objects with customer-managed
 	// keys are encrypted through (#1938); nil refuses those keys.
 	KMS KeyService
@@ -153,7 +160,7 @@ func NewServer(o Options) (*Server, error) {
 		s.certSources[strings.ToLower(d)] = base
 	}
 	s.relayChannels, s.hierarchy = o.RelayChannels, o.Hierarchy
-	s.iamCheck, s.kms = o.IAMCheck, o.KMS
+	s.iamCheck, s.kms, s.credentials = o.IAMCheck, o.KMS, o.Credentials
 	s.allowOrigins = map[string]bool{}
 	for _, v := range o.CORSAllowOrigins {
 		origin, err := hostguard.ParseOrigin(v)

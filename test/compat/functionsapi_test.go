@@ -33,7 +33,9 @@ import (
 
 func functionsClient(t *testing.T, h *Harness) *functions.FunctionClient {
 	t.Helper()
-	c, err := functions.NewFunctionClient(h.Context(), runClientOptions(h)...)
+	// A function naming a secret needs a credential this instance issued
+	// (#3393), as a workload's client library presents.
+	c, err := functions.NewFunctionClient(h.Context(), append(runClientOptions(h), instanceCreds(t, h))...)
 	if err != nil {
 		t.Fatalf("functions.NewFunctionClient: %v", err)
 	}

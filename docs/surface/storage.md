@@ -103,7 +103,7 @@ Each answers `501 Not Implemented` (REST) or `UNIMPLEMENTED` (gRPC), with a mess
 | `storage.objects.rewrite` | sdk | TestObjectCopyAndRewrite, TestStorageCMEK, TestStorageCSEKParity, TestStorageObjectContexts |
 | `storage.objects.update` | call | TestStorageObjectsUpdateReplaces |
 | `storage.objects.viewFullContext` | call | TestStorageViewFullContext |
-| `storage.projects.hmacKeys.create` | sdk | TestGcloudStorageHMAC, TestStorageHMACKeyLifecycle, TestStorageHMACKeyLimit, TestStorageSignedURLV4HMAC, TestTerraformStorageResources |
+| `storage.projects.hmacKeys.create` | sdk | TestGcloudStorageHMAC, TestHMACSecretNeedsCredential, TestStorageHMACKeyLifecycle, TestStorageHMACKeyLimit, TestStorageSignedURLV4HMAC, TestTerraformStorageResources |
 | `storage.projects.hmacKeys.delete` | sdk | TestGcloudStorageHMAC, TestStorageHMACKeyLifecycle, TestTerraformStorageResources |
 | `storage.projects.hmacKeys.get` | sdk | TestStorageHMACKeyLifecycle, TestTerraformStorageResources |
 | `storage.projects.hmacKeys.list` | sdk | TestGcloudStorageHMAC, TestStorageHMACKeyLifecycle |

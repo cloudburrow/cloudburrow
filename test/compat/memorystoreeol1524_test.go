@@ -83,7 +83,7 @@ func TestMemorystoreEndOfLifeVersions(t *testing.T) {
 		if inst.GetRedisVersion() != in.GetRedisVersion() || inst.GetState() != redispb.Instance_READY {
 			t.Errorf("created: %s %s, want %s READY", inst.GetRedisVersion(), inst.GetState(), in.GetRedisVersion())
 		}
-		auth, err := c.GetInstanceAuthString(ctx, &redispb.GetInstanceAuthStringRequest{Name: name})
+		auth, err := c.GetInstanceAuthString(authed(t, h, ctx), &redispb.GetInstanceAuthStringRequest{Name: name})
 		if err != nil {
 			t.Fatal(err)
 		}

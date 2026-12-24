@@ -596,7 +596,7 @@ func TestWorkstationsRuntime(t *testing.T) {
 	if running.GetState() != wspb.Workstation_STATE_RUNNING || running.GetStartTime() == nil {
 		t.Fatalf("after start, %v", running)
 	}
-	tok, err := c.GenerateAccessToken(ctx, &wspb.GenerateAccessTokenRequest{Workstation: ws.GetName(),
+	tok, err := c.GenerateAccessToken(authed(t, h, ctx), &wspb.GenerateAccessTokenRequest{Workstation: ws.GetName(),
 		Expiration: &wspb.GenerateAccessTokenRequest_Ttl{Ttl: durationpb.New(time.Hour)}})
 	if err != nil || tok.GetAccessToken() == "" || tok.GetExpireTime().AsTime().Before(time.Now().Add(50*time.Minute)) {
 		t.Fatalf("GenerateAccessToken = %v, %v", tok, err)

@@ -182,8 +182,10 @@ func TestCloudSQLDataAPIAndFinalBackup(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := func(stmt string, limit int64, mode string) (*sqladmin.SqlInstancesExecuteSqlResponse, error) {
-		return svc.Instances.ExecuteSql(project, name, &sqladmin.ExecuteSqlPayload{User: "dataapi", Database: "postgres",
-			PasswordSecretVersion: ver.Name, SqlStatement: stmt, RowLimit: limit, PartialResultMode: mode}).Do()
+		// passwordSecretVersion needs a credential this instance issued
+		// (#3393).
+		return withBearer(t, h, svc.Instances.ExecuteSql(project, name, &sqladmin.ExecuteSqlPayload{User: "dataapi", Database: "postgres",
+			PasswordSecretVersion: ver.Name, SqlStatement: stmt, RowLimit: limit, PartialResultMode: mode})).Do()
 	}
 	res, err := run("CREATE TEMP TABLE dapi (id INT, name TEXT); INSERT INTO dapi VALUES (1, 'a'), (2, NULL); SELECT id, name FROM dapi ORDER BY id", 0, "")
 	if err != nil {
@@ -218,8 +220,8 @@ func TestCloudSQLDataAPIAndFinalBackup(t *testing.T) {
 		// this instance minted is 401.
 		wantCode(t, "executeSql with autoIamAuthn and no access token", err, 401, "access token")
 	}
-	if _, err := svc.Instances.ExecuteSql(project, "postgres", &sqladmin.ExecuteSqlPayload{User: "cloudburrow", Database: "cloudburrow",
-		PasswordSecretVersion: ver.Name, SqlStatement: "SELECT 1"}).Do(); err == nil {
+	if _, err := withBearer(t, h, svc.Instances.ExecuteSql(project, "postgres", &sqladmin.ExecuteSqlPayload{User: "cloudburrow", Database: "cloudburrow",
+		PasswordSecretVersion: ver.Name, SqlStatement: "SELECT 1"})).Do(); err == nil {
 		t.Error("executeSql ran on an instance whose Data API is not allowed")
 	} else {
 		wantCode(t, "executeSql on the up server", err, 412, "dataApiAccess")

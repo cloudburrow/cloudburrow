@@ -34,7 +34,7 @@ func populate(t *testing.T, base string) (hmacID string) {
 
 func snapServer(t *testing.T) (*Server, string) {
 	t.Helper()
-	s, err := NewServer(Options{Publisher: &recorder{}})
+	s, err := NewServer(Options{Publisher: &recorder{}, Credentials: testCredentials(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestSnapshotRoundTripKeepsVersionsAndHolds(t *testing.T) {
 // cannot sign.
 func TestSnapshotExcludesHMACSecrets(t *testing.T) {
 	src, sbase := snapServer(t)
-	code, body := raw(t, "POST", sbase+"/storage/v1/projects/p/hmacKeys?serviceAccountEmail=a@p.iam.gserviceaccount.com", "")
+	code, body := createHMAC(t, sbase, "p", "a@p.iam.gserviceaccount.com")
 	if code != 200 {
 		t.Fatal(body)
 	}
