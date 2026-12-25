@@ -66,19 +66,19 @@ type Snapshot struct {
 }
 
 // SnapshotDate is when the pinned generations were published.
-const SnapshotDate = "2026-12-20"
+const SnapshotDate = "2026-12-25"
 
 // Snapshots are the ecosystems Artifact Analysis scans that the pin
 // covers: the OS packages of Alpine, Debian and Ubuntu images, and Go,
 // Java (Maven), Node.js (npm) and Python (PyPI) packages.
 var Snapshots = []Snapshot{
-	{"Alpine", "1797698037103372", "60afc91e7745dfa4466106d30b01d3f8d880d3a6d97e65ba5f5ea427e596d6b1", 10478428},
-	{"Debian", "1797764611528195", "8bd91e716bb90e21f9d5862df51abaef63065b09a5770772a4ee23ae2dd76ffe", 93522365},
-	{"Go", "1797751130308672", "764198809c86dd333718d075fb8ff4d2e7dd1044e3c24ef5fe08d13fe5aa881e", 13400956},
-	{"Maven", "1797637710853092", "3dddd13ecb810c70933860dd74ce927a34143ec26b1d2276de12a9cf5b9cccae", 10787085},
-	{"PyPI", "1797752038629389", "ff72288e329d9f6b9a75a7a65811553aa479732ac6b42a5373df49e3870fddaa", 38882939},
-	{"npm", "1797752042068198", "98b44120064cb3f74a04ae1487934ae15b13233161595ccb9660b32c8b48f32f", 224698905},
-	{"Ubuntu", "1797750231108370", "8468dc70bd69c53f84db467af462fc2142f315c0403200bf875c7a0ca20b1525", 971641401},
+	{"Alpine", "1798104815333868", "67df6f5e878e5cd3dc48a16185ea40dfac52b4f708baa8ead19d2da2d46abd00", 10492847},
+	{"Debian", "1798200221555947", "074aaaa37cb53f1f3ab398e5c12e9b0ee6c56eaac400fc1a60f52770de6b5d0f", 95116662},
+	{"Go", "1798075118558872", "48abd02dfeb67ab4fc07ca73a955c65ef686ecebcb4f0c0534d5efc2c171c8ab", 13419224},
+	{"Maven", "1798065226272555", "0080c510e80a17d663dc990a553f9de436f150209f856df776015c986c93bbb0", 10908562},
+	{"PyPI", "1798191250031405", "516c89e48194c89981b90a897a5fdcb7bb149b76a82fbcf928311adac45d1cdf", 39095195},
+	{"npm", "1798194839960112", "bf5366d9e02f9bf264742e31d5ce8d72a4c201c46782ee4f07598b30c0078e3c", 225880772},
+	{"Ubuntu", "1798169665788179", "829017411fae86e9036623ae465b1a1d269d6713fac52ec3ee94fd952dae5da1", 1003161942},
 }
 
 // SnapshotURL is the OSV data dump's archive of one ecosystem at the pinned
