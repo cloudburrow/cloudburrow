@@ -123,8 +123,8 @@ func relayClients(t *testing.T, s *Server, relay string) (*http.Client, *x509.Ce
 // the official oauth2/google library reads; the library's JWT-bearer
 // grant at oauth2.googleapis.com/token gets an access token, and its
 // self-signed JWT is taken too. The official Vertex AI client, over gRPC
-// and REST, reaches the local endpoint through it (without the relay's
-// token), and each call is the server's model_call_count, an error its
+// and REST, reaches the local endpoint through it (as the server's
+// service agent, #3413, never with the relay's token), and each call is the server's model_call_count, an error its
 // model_error_count; a call without a token is UNAUTHENTICATED and not
 // counted, and the relay answers no other name.
 func TestOmniRelayServesTheOfficialClients2290(t *testing.T) {
@@ -192,7 +192,8 @@ func TestOmniRelayServesTheOfficialClients2290(t *testing.T) {
 	if st := s.MLTelemetry(server); len(st.Calls) != 0 {
 		t.Errorf("a call not sent was counted: %+v", st.Calls)
 	}
-	s.SetMLBackends(MLBackends{LocalAI: func() string { return local }})
+	s.SetMLBackends(MLBackends{LocalAI: func() string { return local },
+		AgentToken: func(server string) string { return "agent-of-" + server }})
 
 	in, _ := structpb.NewValue(map[string]any{"content": "burrow"})
 	resp, err := pc.Predict(ctx, &aiplatformpb.PredictRequest{Endpoint: embed, Instances: []*structpb.Value{in}})
@@ -286,10 +287,11 @@ func TestOmniRelayServesTheOfficialClients2290(t *testing.T) {
 		t.Error("the relay answered storage.googleapis.com")
 	}
 
-	// Nothing the relay sent the local endpoint carried its token.
+	// Everything the relay sent the local endpoint carried the agent's
+	// token, and never the relay's.
 	f.mu.Lock()
 	for i, a := range f.auths {
-		if a != "" {
+		if a != "Bearer agent-of-"+server {
 			t.Errorf("the local endpoint was sent %q with %s", a, f.paths[i])
 		}
 	}

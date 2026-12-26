@@ -35,7 +35,9 @@ case "$mode" in
   proxy)
     conn=$1 port=$2
     shift 2
-    cloud-sql-proxy --sqladmin-api-endpoint "$CLOUDSDK_API_ENDPOINT_OVERRIDES_SQL" --token cloudburrow \
+    # Its credentials are the instance's file, which cloudburrow env exports
+    # as GOOGLE_APPLICATION_CREDENTIALS and the container mounts (#3413).
+    cloud-sql-proxy --sqladmin-api-endpoint "$CLOUDSDK_API_ENDPOINT_OVERRIDES_SQL" \
       --auto-iam-authn=false --address 127.0.0.1 --port "$port" "$conn" >/tmp/proxy.log 2>&1 &
     i=0
     until grep -q "ready for new connections" /tmp/proxy.log; do

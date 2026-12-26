@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"io"
 	"net"
@@ -156,7 +157,8 @@ func newTimesFMService(cfg config.Config, addr string, out io.Writer) *timesFMSe
 		// through cloudburrow-host, as the front reaches the broker.
 		_, port, _ := net.SplitHostPort(addr)
 		s.g.Fixture = true
-		s.g.FakeHubURL = fmt.Sprintf("http://%s.%s.svc.cluster.local:%s/v1/gated-models/fakehub", ClusterHostService, cfg.Cluster.Namespace, port)
+		s.g.FakeHubKey = rand.Text()
+		s.g.FakeHubURL = fmt.Sprintf("http://%s.%s.svc.cluster.local:%s/v1/gated-models/fakehub/%s", ClusterHostService, cfg.Cluster.Namespace, port, s.g.FakeHubKey)
 		logf("BigQuery: %s=1: the gated models' test fixture (a fake hub and a stub model; no licence is accepted, "+
 			"no Google checkpoint is downloaded)", modelgarden.FixtureEnv)
 	}
@@ -176,9 +178,16 @@ func (s *timesFMService) Start(context.Context) error {
 	s.ln = ln
 	// Loopback-only, but a rebound or cross-site page reaches loopback
 	// too (#676); the front names cloudburrow-host, which Wrap accepts.
-	s.srv = &http.Server{Handler: hostguard.Wrap(runnerAuth(s, nil)), ReadHeaderTimeout: 10 * time.Second}
+	s.srv = &http.Server{Handler: hostguard.Wrap(runnerAuth(s, s.fakeHubRequest)), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = s.srv.Serve(ln) }()
 	return nil
+}
+
+// fakeHubRequest is a fixture pod's download from the fake hub, which
+// carries the hub's key in its path, not an instance credential; none
+// outside the compat tests' fixture.
+func (s *timesFMService) fakeHubRequest(r *http.Request) bool {
+	return s.g != nil && s.g.FakeHubRequest(r)
 }
 
 func (s *timesFMService) Stop(ctx context.Context) error {

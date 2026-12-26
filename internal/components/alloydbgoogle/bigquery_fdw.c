@@ -490,6 +490,8 @@ static void
 fetch(BqScanState *s, Relation rel)
 {
 	const char *gateway = GetConfigOption("cloudburrow.ml_gateway", true, false);
+	/* the server, as whose cluster's service account BigQuery is called */
+	const char *server = GetConfigOption("cloudburrow.ml_server", true, false);
 	StringInfoData body,
 				url;
 	CURL	   *h;
@@ -504,7 +506,9 @@ fetch(BqScanState *s, Relation rel)
 		ereport(ERROR, (errcode(ERRCODE_FDW_UNABLE_TO_ESTABLISH_CONNECTION),
 						errmsg("BigQuery is not reachable from this instance")));
 	initStringInfo(&body);
-	appendStringInfoString(&body, "{\"project\": ");
+	appendStringInfoString(&body, "{\"server\": ");
+	escape_json(&body, server ? server : "");
+	appendStringInfoString(&body, ", \"project\": ");
 	escape_json(&body, s->project);
 	appendStringInfoString(&body, ", \"query\": ");
 	escape_json(&body, s->sql);

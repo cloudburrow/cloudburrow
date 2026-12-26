@@ -145,7 +145,7 @@ func TestMonitoringPromQLAndMQL(t *testing.T) {
 		t.Errorf("a bad query = %d %v", code, m)
 	}
 
-	pc, err := promapi.NewClient(promapi.Config{Address: base})
+	pc, err := promapi.NewClient(promapi.Config{Address: base, RoundTripper: instanceRoundTripper{}})
 	if err != nil {
 		t.Fatal(err)
 	}
