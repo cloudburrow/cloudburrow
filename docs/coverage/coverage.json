@@ -1019,14 +1019,14 @@
         "status": "Verified",
         "tests": [
           "test/compat/artifactregistry_formats_test.go:158 TestArtifactRegistryPythonRepository",
-          "test/compat/artifactregistry_formats_test.go:678 TestGcloudArtifactsPackageFormats",
-          "test/compat/artifactregistry_formats_test.go:733 TestTerraformArtifactRegistryRepositoryFormats",
+          "test/compat/artifactregistry_formats_test.go:676 TestGcloudArtifactsPackageFormats",
+          "test/compat/artifactregistry_formats_test.go:731 TestTerraformArtifactRegistryRepositoryFormats",
           "test/compat/artifactregistry_remote_test.go:123 TestArtifactRegistryRemotePackageRepositories",
           "test/compat/artifactregistry_remote_test.go:212 TestGcloudArtifactsRemoteRepository",
           "test/compat/artifactregistry_remote_test.go:243 TestTerraformArtifactRegistryRemoteRepository",
           "test/compat/artifactregistry_remote_test.go:45 TestArtifactRegistryRemoteDockerRepository",
           "test/compat/artifactregistrycmek_test.go:30 TestArtifactRegistryCMEK",
-          "test/compat/artifactregistrygo_test.go:147 TestArtifactRegistryKfpRepository",
+          "test/compat/artifactregistrygo_test.go:150 TestArtifactRegistryKfpRepository",
           "test/compat/artifactregistrygo_test.go:59 TestArtifactRegistryGoRepository",
           "test/compat/artifactregistryvirtualdocker_test.go:24 TestArtifactRegistryVirtualDockerRepository",
           "test/compat/bigquerysparkprocs3_2104_test.go:225 TestBigQuerySparkProcedureContainerImage",
@@ -1065,7 +1065,7 @@
         "method": "google.devtools.artifactregistry.v1.ArtifactRegistry/DeleteFile",
         "status": "Verified",
         "tests": [
-          "test/compat/artifactregistry_formats_test.go:467 TestArtifactRegistryGenericRepository",
+          "test/compat/artifactregistry_formats_test.go:465 TestArtifactRegistryGenericRepository",
           "test/compat/artifactregistryconfig_test.go:78 TestArtifactRegistryConfigAndMetadata"
         ]
       },
@@ -1073,7 +1073,7 @@
         "method": "google.devtools.artifactregistry.v1.ArtifactRegistry/DeletePackage",
         "status": "Verified",
         "tests": [
-          "test/compat/artifactregistry_formats_test.go:384 TestArtifactRegistryMavenRepository",
+          "test/compat/artifactregistry_formats_test.go:382 TestArtifactRegistryMavenRepository",
           "test/compat/artifactregistry_registry_test.go:102 TestArtifactRegistryDockerRegistry"
         ]
       },
@@ -1081,7 +1081,7 @@
         "method": "google.devtools.artifactregistry.v1.ArtifactRegistry/DeleteRepository",
         "status": "Verified",
         "tests": [
-          "test/compat/artifactregistry_formats_test.go:733 TestTerraformArtifactRegistryRepositoryFormats",
+          "test/compat/artifactregistry_formats_test.go:731 TestTerraformArtifactRegistryRepositoryFormats",
           "test/compat/artifactregistry_registry_test.go:102 TestArtifactRegistryDockerRegistry",
           "test/compat/artifactregistry_remote_test.go:243 TestTerraformArtifactRegistryRemoteRepository",
           "test/compat/terraform_batch11_run_test.go:37 TestTerraformArtifactRegistryProjectConfigAndRepositories",
@@ -1100,7 +1100,7 @@
         "method": "google.devtools.artifactregistry.v1.ArtifactRegistry/DeleteTag",
         "status": "Verified",
         "tests": [
-          "test/compat/artifactregistry_formats_test.go:467 TestArtifactRegistryGenericRepository",
+          "test/compat/artifactregistry_formats_test.go:465 TestArtifactRegistryGenericRepository",
           "test/compat/artifactregistry_registry_test.go:102 TestArtifactRegistryDockerRegistry"
         ]
       },
@@ -1158,7 +1158,7 @@
         "method": "google.devtools.artifactregistry.v1.ArtifactRegistry/GetMavenArtifact",
         "status": "Verified",
         "tests": [
-          "test/compat/artifactregistry_formats_test.go:384 TestArtifactRegistryMavenRepository"
+          "test/compat/artifactregistry_formats_test.go:382 TestArtifactRegistryMavenRepository"
         ]
       },
       {
@@ -1195,7 +1195,7 @@
         "method": "google.devtools.artifactregistry.v1.ArtifactRegistry/GetRepository",
         "status": "Verified",
         "tests": [
-          "test/compat/artifactregistry_formats_test.go:733 TestTerraformArtifactRegistryRepositoryFormats",
+          "test/compat/artifactregistry_formats_test.go:731 TestTerraformArtifactRegistryRepositoryFormats",
           "test/compat/artifactregistry_remote_test.go:212 TestGcloudArtifactsRemoteRepository",
           "test/compat/artifactregistry_remote_test.go:243 TestTerraformArtifactRegistryRemoteRepository",
           "test/compat/artifactregistry_remote_test.go:45 TestArtifactRegistryRemoteDockerRepository",
@@ -1243,14 +1243,14 @@
         "method": "google.devtools.artifactregistry.v1.ArtifactRegistry/ImportAptArtifacts",
         "status": "Verified",
         "tests": [
-          "test/compat/artifactregistry_formats_test.go:581 TestArtifactRegistryAptAndYumImports"
+          "test/compat/artifactregistry_formats_test.go:579 TestArtifactRegistryAptAndYumImports"
         ]
       },
       {
         "method": "google.devtools.artifactregistry.v1.ArtifactRegistry/ImportYumArtifacts",
         "status": "Verified",
         "tests": [
-          "test/compat/artifactregistry_formats_test.go:581 TestArtifactRegistryAptAndYumImports",
+          "test/compat/artifactregistry_formats_test.go:579 TestArtifactRegistryAptAndYumImports",
           "test/compat/artifactregistry_yum_test.go:133 TestArtifactRegistryYumRepodata"
         ]
       },
@@ -1277,7 +1277,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/artifactregistry_formats_test.go:158 TestArtifactRegistryPythonRepository",
-          "test/compat/artifactregistry_formats_test.go:678 TestGcloudArtifactsPackageFormats",
+          "test/compat/artifactregistry_formats_test.go:676 TestGcloudArtifactsPackageFormats",
           "test/compat/artifactregistry_registry_test.go:102 TestArtifactRegistryDockerRegistry",
           "test/compat/artifactregistry_remote_test.go:123 TestArtifactRegistryRemotePackageRepositories",
           "test/compat/listfilters1943_test.go:141 TestListFiltersArtifactRegistry"
@@ -1287,7 +1287,7 @@
         "method": "google.devtools.artifactregistry.v1.ArtifactRegistry/ListMavenArtifacts",
         "status": "Verified",
         "tests": [
-          "test/compat/artifactregistry_formats_test.go:384 TestArtifactRegistryMavenRepository",
+          "test/compat/artifactregistry_formats_test.go:382 TestArtifactRegistryMavenRepository",
           "test/compat/terraform_batch12_run_test.go:34 TestTerraformArtifactRegistryFormatDataSources"
         ]
       },
@@ -1305,7 +1305,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/artifactregistry_formats_test.go:158 TestArtifactRegistryPythonRepository",
-          "test/compat/artifactregistry_formats_test.go:678 TestGcloudArtifactsPackageFormats",
+          "test/compat/artifactregistry_formats_test.go:676 TestGcloudArtifactsPackageFormats",
           "test/compat/artifactregistry_registry_test.go:102 TestArtifactRegistryDockerRegistry",
           "test/compat/artifactregistrygo_test.go:59 TestArtifactRegistryGoRepository",
           "test/compat/listfilters1943_test.go:141 TestListFiltersArtifactRegistry",
@@ -1342,7 +1342,7 @@
         "tests": [
           "test/compat/artifactregistry_formats_test.go:158 TestArtifactRegistryPythonRepository",
           "test/compat/artifactregistry_registry_test.go:102 TestArtifactRegistryDockerRegistry",
-          "test/compat/artifactregistrygo_test.go:147 TestArtifactRegistryKfpRepository",
+          "test/compat/artifactregistrygo_test.go:150 TestArtifactRegistryKfpRepository",
           "test/compat/terraform_batch11_run_test.go:263 TestTerraformArtifactRegistryPackageDataSources"
         ]
       },
@@ -1351,11 +1351,11 @@
         "status": "Verified",
         "tests": [
           "test/compat/artifactregistry_formats_test.go:158 TestArtifactRegistryPythonRepository",
-          "test/compat/artifactregistry_formats_test.go:678 TestGcloudArtifactsPackageFormats",
+          "test/compat/artifactregistry_formats_test.go:676 TestGcloudArtifactsPackageFormats",
           "test/compat/artifactregistry_registry_test.go:102 TestArtifactRegistryDockerRegistry",
           "test/compat/artifactregistrycleanup_test.go:46 TestArtifactRegistryCleanupPolicies",
           "test/compat/artifactregistrycmek_test.go:30 TestArtifactRegistryCMEK",
-          "test/compat/artifactregistrygo_test.go:147 TestArtifactRegistryKfpRepository",
+          "test/compat/artifactregistrygo_test.go:150 TestArtifactRegistryKfpRepository",
           "test/compat/artifactregistrygo_test.go:59 TestArtifactRegistryGoRepository",
           "test/compat/listfilters1943_test.go:141 TestListFiltersArtifactRegistry",
           "test/compat/terraform_batch11_run_test.go:263 TestTerraformArtifactRegistryPackageDataSources"
@@ -1423,7 +1423,7 @@
         "method": "google.devtools.artifactregistry.v1.ArtifactRegistry/UpdateTag",
         "status": "Verified",
         "tests": [
-          "test/compat/artifactregistry_formats_test.go:467 TestArtifactRegistryGenericRepository",
+          "test/compat/artifactregistry_formats_test.go:465 TestArtifactRegistryGenericRepository",
           "test/compat/artifactregistry_registry_test.go:102 TestArtifactRegistryDockerRegistry"
         ]
       },
@@ -1498,7 +1498,7 @@
           "test/compat/cloudbuildpullrequests_test.go:36 TestCloudBuildPullRequestTriggers",
           "test/compat/cloudbuildserviceaccount_test.go:92 TestCloudBuildServiceAccount",
           "test/compat/cloudbuildssm_test.go:183 TestCloudBuildSourceManagerTriggerFilters",
-          "test/compat/cloudbuildssm_test.go:455 TestTerraformCloudBuildSourceManagerTrigger",
+          "test/compat/cloudbuildssm_test.go:453 TestTerraformCloudBuildSourceManagerTrigger",
           "test/compat/cloudbuildtriggers_test.go:75 TestCloudBuildTriggersAndWorkerPools",
           "test/compat/runconnectrepo_test.go:37 TestCloudRunContinuousDeployFromRepository",
           "test/compat/secretrefs3393_test.go:231 TestCloudBuildSecretRefsNeedCredential3393",
@@ -1521,7 +1521,7 @@
           "test/compat/cloudbuildapproval_test.go:308 TestTerraformCloudBuildTriggerApproval",
           "test/compat/cloudbuildpubsub_test.go:108 TestTerraformCloudBuildPubsubTrigger",
           "test/compat/cloudbuildpubsub_test.go:31 TestCloudBuildPubsubTrigger",
-          "test/compat/cloudbuildssm_test.go:455 TestTerraformCloudBuildSourceManagerTrigger",
+          "test/compat/cloudbuildssm_test.go:453 TestTerraformCloudBuildSourceManagerTrigger",
           "test/compat/cloudbuildtriggers_test.go:75 TestCloudBuildTriggersAndWorkerPools",
           "test/compat/terraform_cicd_test.go:96 TestTerraformCloudBuildTriggerAndWorkerPool"
         ]
@@ -1558,7 +1558,7 @@
           "test/compat/cloudbuildapproval_test.go:126 TestCloudBuildApproveBuild",
           "test/compat/cloudbuildapproval_test.go:308 TestTerraformCloudBuildTriggerApproval",
           "test/compat/cloudbuildpubsub_test.go:108 TestTerraformCloudBuildPubsubTrigger",
-          "test/compat/cloudbuildssm_test.go:455 TestTerraformCloudBuildSourceManagerTrigger",
+          "test/compat/cloudbuildssm_test.go:453 TestTerraformCloudBuildSourceManagerTrigger",
           "test/compat/cloudbuildtriggers_test.go:75 TestCloudBuildTriggersAndWorkerPools",
           "test/compat/terraform_cicd_test.go:96 TestTerraformCloudBuildTriggerAndWorkerPool"
         ]
@@ -1638,7 +1638,7 @@
         "tests": [
           "test/compat/cloudbuildapproval_test.go:308 TestTerraformCloudBuildTriggerApproval",
           "test/compat/cloudbuildpubsub_test.go:31 TestCloudBuildPubsubTrigger",
-          "test/compat/cloudbuildssm_test.go:455 TestTerraformCloudBuildSourceManagerTrigger",
+          "test/compat/cloudbuildssm_test.go:453 TestTerraformCloudBuildSourceManagerTrigger",
           "test/compat/cloudbuildtriggers_test.go:75 TestCloudBuildTriggersAndWorkerPools",
           "test/compat/runconnectrepo_test.go:37 TestCloudRunContinuousDeployFromRepository",
           "test/compat/secretrefs3393_test.go:231 TestCloudBuildSecretRefsNeedCredential3393",
@@ -1789,21 +1789,21 @@
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/CloseIssue",
         "status": "Verified",
         "tests": [
-          "test/compat/securesourcemanagercontent_test.go:151 TestSecureSourceManagerIssues"
+          "test/compat/securesourcemanagercontent_test.go:153 TestSecureSourceManagerIssues"
         ]
       },
       {
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/ClosePullRequest",
         "status": "Verified",
         "tests": [
-          "test/compat/securesourcemanagercontent_test.go:249 TestSecureSourceManagerPullRequestsAndBranchRules"
+          "test/compat/securesourcemanagercontent_test.go:251 TestSecureSourceManagerPullRequestsAndBranchRules"
         ]
       },
       {
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/CreateBranchRule",
         "status": "Verified",
         "tests": [
-          "test/compat/securesourcemanagercontent_test.go:249 TestSecureSourceManagerPullRequestsAndBranchRules",
+          "test/compat/securesourcemanagercontent_test.go:251 TestSecureSourceManagerPullRequestsAndBranchRules",
           "test/compat/terraform_served1578_test.go:746 TestTerraformSecureSourceManagerBranchRuleAndHook"
         ]
       },
@@ -1829,14 +1829,14 @@
         "status": "Verified",
         "tests": [
           "test/compat/iamenforcementround12_source_1879_test.go:55 TestIAMEnforcementSecureSourceManager",
-          "test/compat/securesourcemanagercontent_test.go:151 TestSecureSourceManagerIssues"
+          "test/compat/securesourcemanagercontent_test.go:153 TestSecureSourceManagerIssues"
         ]
       },
       {
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/CreateIssueComment",
         "status": "Verified",
         "tests": [
-          "test/compat/securesourcemanagercontent_test.go:151 TestSecureSourceManagerIssues"
+          "test/compat/securesourcemanagercontent_test.go:153 TestSecureSourceManagerIssues"
         ]
       },
       {
@@ -1844,7 +1844,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudbuildpullrequests_test.go:36 TestCloudBuildPullRequestTriggers",
-          "test/compat/securesourcemanagercontent_test.go:249 TestSecureSourceManagerPullRequestsAndBranchRules"
+          "test/compat/securesourcemanagercontent_test.go:251 TestSecureSourceManagerPullRequestsAndBranchRules"
         ]
       },
       {
@@ -1869,7 +1869,7 @@
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/DeleteBranchRule",
         "status": "Verified",
         "tests": [
-          "test/compat/securesourcemanagercontent_test.go:249 TestSecureSourceManagerPullRequestsAndBranchRules",
+          "test/compat/securesourcemanagercontent_test.go:251 TestSecureSourceManagerPullRequestsAndBranchRules",
           "test/compat/terraform_served1578_test.go:746 TestTerraformSecureSourceManagerBranchRuleAndHook"
         ]
       },
@@ -1893,14 +1893,14 @@
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/DeleteIssue",
         "status": "Verified",
         "tests": [
-          "test/compat/securesourcemanagercontent_test.go:151 TestSecureSourceManagerIssues"
+          "test/compat/securesourcemanagercontent_test.go:153 TestSecureSourceManagerIssues"
         ]
       },
       {
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/DeleteIssueComment",
         "status": "Verified",
         "tests": [
-          "test/compat/securesourcemanagercontent_test.go:151 TestSecureSourceManagerIssues"
+          "test/compat/securesourcemanagercontent_test.go:153 TestSecureSourceManagerIssues"
         ]
       },
       {
@@ -1922,28 +1922,28 @@
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/FetchBlob",
         "status": "Verified",
         "tests": [
-          "test/compat/securesourcemanagercontent_test.go:73 TestSecureSourceManagerFetch"
+          "test/compat/securesourcemanagercontent_test.go:75 TestSecureSourceManagerFetch"
         ]
       },
       {
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/FetchRefs",
         "status": "Verified",
         "tests": [
-          "test/compat/securesourcemanagercontent_test.go:73 TestSecureSourceManagerFetch"
+          "test/compat/securesourcemanagercontent_test.go:75 TestSecureSourceManagerFetch"
         ]
       },
       {
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/FetchTree",
         "status": "Verified",
         "tests": [
-          "test/compat/securesourcemanagercontent_test.go:73 TestSecureSourceManagerFetch"
+          "test/compat/securesourcemanagercontent_test.go:75 TestSecureSourceManagerFetch"
         ]
       },
       {
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/GetBranchRule",
         "status": "Verified",
         "tests": [
-          "test/compat/securesourcemanagercontent_test.go:249 TestSecureSourceManagerPullRequestsAndBranchRules",
+          "test/compat/securesourcemanagercontent_test.go:251 TestSecureSourceManagerPullRequestsAndBranchRules",
           "test/compat/terraform_served1578_test.go:746 TestTerraformSecureSourceManagerBranchRuleAndHook"
         ]
       },
@@ -1977,21 +1977,21 @@
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/GetIssue",
         "status": "Verified",
         "tests": [
-          "test/compat/securesourcemanagercontent_test.go:151 TestSecureSourceManagerIssues"
+          "test/compat/securesourcemanagercontent_test.go:153 TestSecureSourceManagerIssues"
         ]
       },
       {
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/GetIssueComment",
         "status": "Verified",
         "tests": [
-          "test/compat/securesourcemanagercontent_test.go:151 TestSecureSourceManagerIssues"
+          "test/compat/securesourcemanagercontent_test.go:153 TestSecureSourceManagerIssues"
         ]
       },
       {
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/GetPullRequest",
         "status": "Verified",
         "tests": [
-          "test/compat/securesourcemanagercontent_test.go:249 TestSecureSourceManagerPullRequestsAndBranchRules"
+          "test/compat/securesourcemanagercontent_test.go:251 TestSecureSourceManagerPullRequestsAndBranchRules"
         ]
       },
       {
@@ -2005,6 +2005,7 @@
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/GetRepository",
         "status": "Verified",
         "tests": [
+          "test/compat/gitcredentialhelper3435_test.go:27 TestGcloudGitCredentialHelperSecureSourceManager",
           "test/compat/iamenforcementround12_source_1879_test.go:55 TestIAMEnforcementSecureSourceManager",
           "test/compat/securesourcemanager_test.go:36 TestSecureSourceManagerPushTrigger"
         ]
@@ -2013,7 +2014,7 @@
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/ListBranchRules",
         "status": "Verified",
         "tests": [
-          "test/compat/securesourcemanagercontent_test.go:249 TestSecureSourceManagerPullRequestsAndBranchRules"
+          "test/compat/securesourcemanagercontent_test.go:251 TestSecureSourceManagerPullRequestsAndBranchRules"
         ]
       },
       {
@@ -2034,7 +2035,7 @@
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/ListIssueComments",
         "status": "Verified",
         "tests": [
-          "test/compat/securesourcemanagercontent_test.go:151 TestSecureSourceManagerIssues"
+          "test/compat/securesourcemanagercontent_test.go:153 TestSecureSourceManagerIssues"
         ]
       },
       {
@@ -2042,7 +2043,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/iamenforcementround12_source_1879_test.go:55 TestIAMEnforcementSecureSourceManager",
-          "test/compat/securesourcemanagercontent_test.go:151 TestSecureSourceManagerIssues"
+          "test/compat/securesourcemanagercontent_test.go:153 TestSecureSourceManagerIssues"
         ]
       },
       {
@@ -2056,14 +2057,14 @@
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/ListPullRequestFileDiffs",
         "status": "Verified",
         "tests": [
-          "test/compat/securesourcemanagercontent_test.go:249 TestSecureSourceManagerPullRequestsAndBranchRules"
+          "test/compat/securesourcemanagercontent_test.go:251 TestSecureSourceManagerPullRequestsAndBranchRules"
         ]
       },
       {
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/ListPullRequests",
         "status": "Verified",
         "tests": [
-          "test/compat/securesourcemanagercontent_test.go:249 TestSecureSourceManagerPullRequestsAndBranchRules"
+          "test/compat/securesourcemanagercontent_test.go:251 TestSecureSourceManagerPullRequestsAndBranchRules"
         ]
       },
       {
@@ -2077,21 +2078,21 @@
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/MergePullRequest",
         "status": "Verified",
         "tests": [
-          "test/compat/securesourcemanagercontent_test.go:249 TestSecureSourceManagerPullRequestsAndBranchRules"
+          "test/compat/securesourcemanagercontent_test.go:251 TestSecureSourceManagerPullRequestsAndBranchRules"
         ]
       },
       {
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/OpenIssue",
         "status": "Verified",
         "tests": [
-          "test/compat/securesourcemanagercontent_test.go:151 TestSecureSourceManagerIssues"
+          "test/compat/securesourcemanagercontent_test.go:153 TestSecureSourceManagerIssues"
         ]
       },
       {
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/OpenPullRequest",
         "status": "Verified",
         "tests": [
-          "test/compat/securesourcemanagercontent_test.go:249 TestSecureSourceManagerPullRequestsAndBranchRules"
+          "test/compat/securesourcemanagercontent_test.go:251 TestSecureSourceManagerPullRequestsAndBranchRules"
         ]
       },
       {
@@ -2130,7 +2131,7 @@
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/UpdateBranchRule",
         "status": "Verified",
         "tests": [
-          "test/compat/securesourcemanagercontent_test.go:249 TestSecureSourceManagerPullRequestsAndBranchRules",
+          "test/compat/securesourcemanagercontent_test.go:251 TestSecureSourceManagerPullRequestsAndBranchRules",
           "test/compat/terraform_served1578_test.go:746 TestTerraformSecureSourceManagerBranchRuleAndHook"
         ]
       },
@@ -2146,21 +2147,21 @@
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/UpdateIssue",
         "status": "Verified",
         "tests": [
-          "test/compat/securesourcemanagercontent_test.go:151 TestSecureSourceManagerIssues"
+          "test/compat/securesourcemanagercontent_test.go:153 TestSecureSourceManagerIssues"
         ]
       },
       {
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/UpdateIssueComment",
         "status": "Verified",
         "tests": [
-          "test/compat/securesourcemanagercontent_test.go:151 TestSecureSourceManagerIssues"
+          "test/compat/securesourcemanagercontent_test.go:153 TestSecureSourceManagerIssues"
         ]
       },
       {
         "method": "google.cloud.securesourcemanager.v1.SecureSourceManager/UpdatePullRequest",
         "status": "Verified",
         "tests": [
-          "test/compat/securesourcemanagercontent_test.go:249 TestSecureSourceManagerPullRequestsAndBranchRules"
+          "test/compat/securesourcemanagercontent_test.go:251 TestSecureSourceManagerPullRequestsAndBranchRules"
         ]
       },
       {
