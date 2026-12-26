@@ -105,6 +105,11 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- A Compute Engine VM that was running before an upgrade is running again after it (#3430). The
+  first `up` that encrypts an earlier release's Secrets (#3385) restarts the cluster's API server,
+  and an instance looked up during that restart was taken for gone and left `TERMINATED` until
+  started by hand. `up` now takes instances back, and starts Managed Service for Apache Kafka's
+  brokers again, once the API server is done restarting, and a failed lookup is tried again.
 - Security: a create, update or run that has the instance read a Secret Manager secret for the
   caller now needs authentication (#3393), with the same check as Secret Manager's payloads (#3385).
   **These tokenless calls are now 401 `UNAUTHENTICATED`** (`CREDENTIALS_MISSING`), over gRPC and

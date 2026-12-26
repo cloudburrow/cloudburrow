@@ -552,8 +552,11 @@ func (b *computeVMs) UnsealDisk(ctx context.Context, d compute.DiskSpec) error {
 
 // waitCluster reports whether the instance's cluster answers within
 // limit (#2572: up starts Compute Engine while a stopped node starts
-// again).
+// again), once up is done restarting its API server (settled, #3430).
 func (b *computeVMs) waitCluster(ctx context.Context, limit time.Duration) bool {
+	if !waitSettled(ctx, b.settled) {
+		return false
+	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	for {
@@ -654,4 +657,21 @@ func (b *computeVMs) helperPod(ctx context.Context, claim string) (string, func(
 		return "", nil, fmt.Errorf("bind %s: %w", claim, err)
 	}
 	return name, done, nil
+}
+
+// waitSettled waits until settled (cluster.Component.Settled) is closed;
+// false when ctx ends first. Services that start before the cluster and
+// then use it in the background wait for it: the API server of a node that
+// starts again answers, and goes away again when `up` restarts it with its
+// Secret encryption (#3430). A nil settled is no wait.
+func waitSettled(ctx context.Context, settled <-chan struct{}) bool {
+	if settled == nil {
+		return ctx.Err() == nil
+	}
+	select {
+	case <-settled:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
