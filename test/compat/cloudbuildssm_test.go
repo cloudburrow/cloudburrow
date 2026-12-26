@@ -4,7 +4,6 @@ package compat
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"os"
 	"os/exec"
@@ -27,14 +26,14 @@ import (
 // ssmLink is a Secure Source Manager repository linked through Developer
 // Connect, with a work tree to commit and push from.
 type ssmLink struct {
-	t       *testing.T
-	ctx     context.Context
-	dc      *developerconnect.Client
-	repo    *ssmpb.Repository
-	conn    *dcpb.Connection
-	link    *dcpb.GitRepositoryLink
-	work    string
-	headers []string // git -c options sent with every command
+	t    *testing.T
+	ctx  context.Context
+	dc   *developerconnect.Client
+	repo *ssmpb.Repository
+	conn *dcpb.Connection
+	link *dcpb.GitRepositoryLink
+	work string
+	env  []string // git's, signed in to the instance (gitEnv)
 }
 
 // newSSMLink makes an instance, a repository on it, a connection to the
@@ -106,15 +105,16 @@ func newSSMLink(ctx context.Context, t *testing.T, h *Harness, parent, prefix st
 			_ = op.Wait(context.Background())
 		}
 	})
-	return &ssmLink{t: t, ctx: ctx, dc: dc, repo: repo, conn: conn, link: link, work: t.TempDir()}
+	return &ssmLink{t: t, ctx: ctx, dc: dc, repo: repo, conn: conn, link: link, work: t.TempDir(), env: gitEnv(t, "")}
 }
 
-// gitIn runs git in dir with the link's options, returning its output and
-// error.
-func (l *ssmLink) gitIn(dir string, opts []string, args ...string) (string, error) {
-	full := append([]string{"-C", dir, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "credential.helper="}, opts...)
-	cmd := exec.CommandContext(l.ctx, "git", append(full, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+// gitIn runs git in dir with env (gitEnv, gitEnvAs), nil for the
+// instance's own sign-in, returning its output and error.
+func (l *ssmLink) gitIn(dir string, env []string, args ...string) (string, error) {
+	cmd := exec.CommandContext(l.ctx, "git", append([]string{"-C", dir}, args...)...)
+	if cmd.Env = env; env == nil {
+		cmd.Env = l.env
+	}
 	out, err := cmd.CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }
@@ -122,7 +122,7 @@ func (l *ssmLink) gitIn(dir string, opts []string, args ...string) (string, erro
 // git runs git in the work tree, failing the test on an error.
 func (l *ssmLink) git(args ...string) string {
 	l.t.Helper()
-	out, err := l.gitIn(l.work, l.headers, args...)
+	out, err := l.gitIn(l.work, nil, args...)
 	if err != nil {
 		l.t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
@@ -339,9 +339,7 @@ func TestDeveloperConnectReadTokens(t *testing.T) {
 	if exp := read.GetExpirationTime().AsTime(); !exp.After(time.Now()) || exp.After(time.Now().Add(61*time.Minute)) {
 		t.Errorf("the read token expires at %v; want within the next hour", exp)
 	}
-	auth := func(user, tok string) []string {
-		return []string{"-c", "http.extraHeader=Authorization: Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+tok))}
-	}
+	auth := func(user, tok string) []string { return gitEnvAs(t, user, tok) }
 	readAuth := auth(read.GetGitUsername(), read.GetToken())
 
 	clone := t.TempDir()
@@ -360,7 +358,7 @@ func TestDeveloperConnectReadTokens(t *testing.T) {
 	if out, err := l.gitIn(clone, nil, "add", "more.txt"); err != nil {
 		t.Fatalf("git add: %v\n%s", err, out)
 	}
-	if out, err := l.gitIn(clone, []string{"-c", "user.name=t", "-c", "user.email=t@example.com"}, "commit", "--quiet", "-m", "more"); err != nil {
+	if out, err := l.gitIn(clone, nil, "commit", "--quiet", "-m", "more"); err != nil {
 		t.Fatalf("git commit: %v\n%s", err, out)
 	}
 	if out, err := l.gitIn(clone, readAuth, "push", "origin", "main"); err == nil || !strings.Contains(out, "403") {

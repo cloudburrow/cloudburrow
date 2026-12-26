@@ -432,7 +432,9 @@ its GoogleSQL (the needed columns, and the filters BigQuery evaluates: a column 
 constant, `LIKE`, `IS [NOT] NULL`, `AND`, `OR`, `NOT`) through the server's gateway, which runs it
 with BigQuery's `jobs.query` as the project's AlloyDB service agent (#3413; Google's page says the
 cluster's `serviceAccountEmail` and gives no form for it): with `--iam-enforcement on` grant that
-agent BigQuery's roles, as on Google. `EXPLAIN VERBOSE` shows it as
+agent BigQuery's roles, as on Google. The server is named in the gateway URL `up` starts it with; a
+scan that names no server of the instance is refused, never run as another account. The first `up`
+of this release therefore restarts each AlloyDB server an earlier one started, once. `EXPLAIN VERBOSE` shows it as
 `BigQuery Query`. Values follow Google's type mapping (`TIMESTAMP` as `timestamptz`, `BYTES` as
 `bytea`, `ARRAY` as an array, or a `vector` with `bigquery_fdw.enable_vector_downcasting` on). The
 foreign tables are read-only. An instance that does not serve BigQuery answers that it is not

@@ -36,6 +36,7 @@
 | `curl` and other raw HTTP | `-H "Authorization: Bearer $(gcloud auth print-access-token)"` under `gcloud-setup`'s configuration |
 | An SDK in emulator mode (`PUBSUB_EMULATOR_HOST` and the others) | sends no credential: attach the fixture's token yourself ([Python](#python-clients-for-cloud-tasks-and-secret-manager), [Node.js](#nodejs-clients), [Go](#go-clients)) |
 | Terraform | `cloudburrow terraform`, or `eval "$(cloudburrow env --format terraform)"` |
+| git, docker, npm, pip, the `go` command, Maven, apt, dnf | an access token, each its own way: [git and package tools](#git-docker-and-the-package-tools-3435) |
 | A pod, a Cloud Run workload, a VM | the token its metadata server gives it, its own account's |
 
 ## `cloudburrow env`
@@ -674,6 +675,77 @@ not use the Docker Engine API directly, and its in-process image reads (from
 the instance's own Artifact Registry) send no host credentials. A
 test/repo test fails on any new direct `exec.Command("docker", ...)` or
 `exec.Command("kind", ...)`.
+
+## git, docker and the package tools (#3435)
+
+Secure Source Manager's git server and Artifact Registry want a credential, as Google's do. Google's
+own helpers for pip (`keyrings.google-artifactregistry-auth`), npm (`google-artifactregistry-auth`),
+Go (`artifactregistry-go-tools`) and docker (`gcloud auth configure-docker`) answer for `pkg.dev`
+hosts, so here each tool is given an access token, the other way Google documents. The steps below
+are for an instance with the Run port on 9004, with gcloud configured by `cloudburrow gcloud-setup`
+(or under `eval "$(cloudburrow env)"`). A token lasts an hour, as Google's does; git asks for a new
+one each time, the others need the step again. A service account key works too, as on Google
+(`_json_key`, or `_json_key_base64` with the key in base64). None of these puts the token in a URL
+or on a command line. The console's Setup instructions of a repository print them for it.
+
+The Run port speaks **https as well as http**, on one port, because gcloud's git helper and the `go`
+command send a credential to an `https` URL alone. Its certificates name `127.0.0.1`, `localhost`
+and `*.localhost`, signed by a certificate authority of the instance's own in
+`<state-dir>/<instance>/local-tls`: `ca.pem`, and `roots.pem`, the same beside the public roots. The
+authority is name-constrained to loopback, so a tool that trusts it trusts it for this machine
+alone; its key is `0600`; and CloudBurrow adds it to no trust store.
+
+**git**, with [gcloud's credential helper](https://docs.cloud.google.com/secure-source-manager/docs/use-git),
+which `gcloud-setup` has answer for the instance (`core/credentialed_hosted_repo_domains`) and prints
+the commands for:
+
+```sh
+git config --global credential.https://127.0.0.1:9004.helper gcloud.sh
+git config --global http.https://127.0.0.1:9004/.sslCAInfo ~/.cloudburrow/cloudburrow/local-tls/ca.pem
+git config --global url.https://127.0.0.1:9004/.insteadOf http://127.0.0.1:9004/
+```
+
+The last makes the `http` URLs the API and the console give work as they are. The helper runs under
+gcloud's active configuration, so run git with `gcloud-setup`'s active
+(`CLOUDSDK_ACTIVE_CONFIG_NAME`), or under `env`. A Developer Connect link's token
+(`FetchReadToken`) is a user name and password git takes from any helper.
+
+**docker**, whose login keeps the token in your docker configuration or its credential store:
+
+```sh
+gcloud auth print-access-token | docker login -u oauth2accesstoken --password-stdin us-central1-docker.pkg.localhost:9004
+```
+
+**npm**, a token for the repository in `~/.npmrc`:
+
+```sh
+(umask 077; printf '%s:_authToken=%s\n' //127.0.0.1:9004/us-central1-npm.pkg.dev/PROJECT/REPOSITORY/ "$(gcloud auth print-access-token)" >> ~/.npmrc)
+npm install --registry http://127.0.0.1:9004/us-central1-npm.pkg.dev/PROJECT/REPOSITORY/ PACKAGE
+```
+
+**pip**, a [netrc](https://pip.pypa.io/en/stable/topics/authentication/) file, whose host has no port:
+
+```sh
+(umask 077; printf 'machine 127.0.0.1 login oauth2accesstoken password %s\n' "$(gcloud auth print-access-token)" > ~/.cloudburrow-netrc)
+NETRC=~/.cloudburrow-netrc pip install --index-url http://127.0.0.1:9004/us-central1-python.pkg.dev/PROJECT/REPOSITORY/simple/ PACKAGE
+```
+
+**The go command**, a netrc file whose host has its port, https, and the authority:
+
+```sh
+(umask 077; printf 'machine 127.0.0.1:9004 login oauth2accesstoken password %s\n' "$(gcloud auth print-access-token)" > ~/.cloudburrow-netrc)
+export NETRC=~/.cloudburrow-netrc SSL_CERT_FILE=~/.cloudburrow/cloudburrow/local-tls/roots.pem
+export GOPROXY=https://127.0.0.1:9004/us-central1-go.pkg.dev/PROJECT/REPOSITORY,https://proxy.golang.org,direct
+export GONOSUMDB=MODULE_PATH_PREFIX
+```
+
+Go reads `SSL_CERT_FILE` on Linux in every release, and on macOS and Windows since Go 1.27
+(`GODEBUG=x509sslcertoverrideplatform` is its switch). With an earlier Go there, the go command cannot be
+told of the authority short of the system's trust store.
+
+Verified: git by `TestGcloudGitCredentialHelperSecureSourceManager` (gcloud's own helper), npm and pip
+by `TestArtifactRegistryNpmRepository` and `TestArtifactRegistryPythonRepository`, the go command by
+`TestArtifactRegistryGoRepository`, docker's login by `TestIAMEnforcementArtifactRegistryOCIClients`.
 
 ## Verified with real tooling
 

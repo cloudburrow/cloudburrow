@@ -72,6 +72,8 @@ type Server struct {
 	// held is a listener already bound to addr (UseListener), which Start
 	// serves instead of binding addr again.
 	held net.Listener
+	// wrap, when set, makes the listener Start serves of the bound one.
+	wrap func(net.Listener) net.Listener
 	done chan struct{}
 }
 
@@ -87,6 +89,15 @@ func (s *Server) UseListener(ln net.Listener) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.held = ln
+}
+
+// WrapListener has Start serve what wrap makes of its bound listener: a
+// port that takes TLS beside plain HTTP (#3435). It must be called before
+// Start.
+func (s *Server) WrapListener(wrap func(net.Listener) net.Listener) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.wrap = wrap
 }
 
 // Register exposes the underlying server so services can register themselves.
@@ -251,6 +262,7 @@ func (s *Server) Start(ctx context.Context) error {
 		authService = s.gateService
 	}
 	s.held = nil
+	wrap := s.wrap
 	if jsonAPI != nil && s.gate != nil {
 		jsonAPI = apienable.Gate(s.gate, s.gateService, jsonAPI)
 	}
@@ -296,13 +308,17 @@ func (s *Server) Start(ctx context.Context) error {
 	s.ln, s.done, s.httpSrv = ln, done, httpSrv
 	s.mu.Unlock()
 
+	served := ln
+	if wrap != nil {
+		served = wrap(ln)
+	}
 	go func() {
 		defer close(done)
 		if httpSrv != nil {
-			_ = httpSrv.Serve(ln)
+			_ = httpSrv.Serve(served)
 			return
 		}
-		_ = srv.Serve(ln)
+		_ = srv.Serve(served)
 	}()
 	return nil
 }

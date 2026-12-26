@@ -10,7 +10,10 @@ package main
 // resolves them and lets the agent's processes send to those two
 // addresses and nothing else, and the agent does not start without them.
 // Both are published to the cluster whenever Compute Engine is served
-// (up.go).
+// (up.go). Cloud Logging is its own port, in the clear, where Fluent Bit
+// presents the VM's service account's token; Cloud Monitoring is the
+// instance's Google API relay (internal/googlerelay), as the Collector's
+// exporter presents one only over TLS (#3435).
 
 const (
 	// opsAgentLoggingEnv and opsAgentMonitoringEnv name the variables.
@@ -18,7 +21,8 @@ const (
 	opsAgentMonitoringEnv = "CLOUDBURROW_MONITORING_HOST"
 )
 
-// telemetryHosts are the in-cluster Logging and Monitoring addresses, ""
+// telemetryHosts are the in-cluster addresses of Logging and of the relay
+// that serves Monitoring, ""
 // for one not served.
 func (s *computeService) telemetryHosts() (logging, monitoring string) {
 	if s == nil || s.opsAgentHosts == nil {

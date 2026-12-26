@@ -58,7 +58,7 @@ func TestCloudRunArtifactRegistryEditPageTagsAndDigestTabsThroughThePage(t *test
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := crane.Push(img, ref+":"+tag, crane.Insecure, crane.WithTransport(tr)); err != nil {
+		if err := crane.Push(img, ref+":"+tag, crane.Insecure, crane.WithTransport(tr), crane.WithAuth(instanceRegistryAuth{})); err != nil {
 			t.Fatal(err)
 		}
 		d, _ := img.Digest()
@@ -128,7 +128,7 @@ func TestCloudRunArtifactRegistryEditPageTagsAndDigestTabsThroughThePage(t *test
 		f.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`, nil)
 	p.run(chromedp.Click(chromedp.CSS(`.modal.is-open button[type="submit"]`)))
 	p.waitFor(`document.querySelector(".modal.is-open") === null`)
-	if got, err := crane.Digest(ref+":prod", crane.Insecure, crane.WithTransport(tr)); err != nil || got != tagged {
+	if got, err := crane.Digest(ref+":prod", crane.Insecure, crane.WithTransport(tr), crane.WithAuth(instanceRegistryAuth{})); err != nil || got != tagged {
 		t.Errorf("prod after Edit tags pulls %q, %v; want %s", got, err, tagged)
 	}
 	p.navigate(imagePage)
@@ -139,7 +139,7 @@ func TestCloudRunArtifactRegistryEditPageTagsAndDigestTabsThroughThePage(t *test
 	p.clickText(".modal.is-open .modal-actions button", "Delete")
 	p.waitFor(`document.querySelector(".modal.is-open") === null`)
 	p.waitFor(vrow(other) + ` === undefined`)
-	if _, err := crane.Digest(ref+"@"+other, crane.Insecure, crane.WithTransport(tr)); err == nil {
+	if _, err := crane.Digest(ref+"@"+other, crane.Insecure, crane.WithTransport(tr), crane.WithAuth(instanceRegistryAuth{})); err == nil {
 		t.Error("the checked version still pulls after Delete")
 	}
 

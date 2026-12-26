@@ -271,7 +271,7 @@ func TestNoGoogleEgress(t *testing.T) {
 	defer cancel()
 	ctx, cancelSteps := context.WithDeadline(ctx, deadline)
 	defer cancelSteps()
-	seedSpannerAndBigtable(t, ctx, vars, project)
+	seedSpannerAndBigtable(t, ctx, vars, project, credentialOf(t, flags...))
 
 	// The console, through the clients it builds for each screen, signed
 	// in as the developer's browser is (#3392): `console --no-browser`
@@ -423,14 +423,15 @@ func egressReport(path string) string {
 // seedSpannerAndBigtable makes what the console's data clients need to be
 // built: a Spanner database with a table, and a Bigtable table with a row.
 // These clients run in the test, not the guarded binary.
-func seedSpannerAndBigtable(t *testing.T, ctx context.Context, vars map[string]string, project string) {
+func seedSpannerAndBigtable(t *testing.T, ctx context.Context, vars map[string]string, project string, cred instanceCredential) {
 	t.Helper()
 	opts := func(addr string) []option.ClientOption {
 		if addr == "" {
 			t.Fatal("cloudburrow env exported no endpoint for a service the test seeds")
 		}
 		return []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
-			option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
+			option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+			option.WithGRPCDialOption(grpc.WithPerRPCCredentials(insecureCredential{cred}))}
 	}
 	sp := opts(vars["SPANNER_EMULATOR_HOST"])
 	ia, err := instance.NewInstanceAdminClient(ctx, sp...)

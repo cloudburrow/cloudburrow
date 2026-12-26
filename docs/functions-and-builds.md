@@ -219,10 +219,10 @@ Make one with `gcloud beta builds triggers create developer-connect --git-reposi
 `ignored_files` and `filter`.
 
 Developer Connect's `FetchReadToken` and `FetchReadWriteToken` on a link give a token the
-instance's git server accepts for an hour, for that repository only: send it as the password of
-HTTP basic credentials (`git -c http.extraHeader="Authorization: Basic $(printf
-oauth2:$TOKEN | base64)" clone …`). A read token is refused 403 on a push; a read-write token
-pushes.
+instance's git server accepts for an hour, for that repository only: git gives it as the password,
+with the `gitUsername` beside it, from any credential helper, over the Run port's `http` or `https`
+([credentials](credentials.md#git-docker-and-the-package-tools-3435)). A read token is refused 403
+on a push; a read-write token pushes.
 
 A worker pool (`gcloud builds worker-pools create`, `google_cloudbuild_worker_pool`, the console's
 Worker pools page) is stored with its long-running operations. A build that names it in
@@ -250,8 +250,12 @@ prints the address. For example, with the `demo` instance's repository `images` 
     docker push us-central1-docker.pkg.localhost:9004/demo/images/app:v1
     crane ls us-central1-docker.pkg.localhost:9004/demo/images/app
 
-No credential is asked for, so `gcloud auth configure-docker` is not needed. CloudBurrow never
-writes docker's configuration (`~/.docker/config.json`): if you have run `gcloud auth
+The registry wants a credential (#3413), an access token as Google documents
+([credentials](credentials.md#git-docker-and-the-package-tools-3435)):
+
+    gcloud auth print-access-token | docker login -u oauth2accesstoken --password-stdin us-central1-docker.pkg.localhost:9004
+
+CloudBurrow never writes docker's configuration (`~/.docker/config.json`): if you have run `gcloud auth
 configure-docker us-central1-docker.pkg.dev`, that names the real host and is not consulted
 for the `.localhost` one. To push with the `-docker.pkg.dev` name itself you would have to map
 it to this machine yourself (an `/etc/hosts` entry, and docker's `insecure-registries`); nothing

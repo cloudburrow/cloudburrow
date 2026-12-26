@@ -575,6 +575,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// A VM's metadata server mints its service account's tokens (#2177).
 		computeSvc.tokens = creds
 		computeSvc.logw = stderr
+		computeSvc.clusterSettled = clusterComp.Settled()
 		computeSvc.gke = gkeSvc
 		computeSvc.kms = kmsSvc
 		// Secure Web Proxy's TLS inspection issues its leaves from a CA
@@ -669,6 +670,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	managedKafkaSvc := newManagedKafkaService(cfg)
 	if managedKafkaSvc != nil {
 		managedKafkaSvc.creds = creds
+		managedKafkaSvc.clusterSettled = clusterComp.Settled()
 		accountResolvers = append(accountResolvers, managedKafkaSvc.metadataAccount)
 		// Customer-managed keys on the instance's Cloud KMS, and mTLS
 		// trust stores from its Certificate Authority Service (#2358
@@ -752,6 +754,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		traceSvc.logging = loggingSvc
 	}
 	traceSvc.register(coord)
+	requestTraces := newRunTracing(cfg, stdout, traceSvc)
+	requestTraces.takeSpans(metaSrv)
 	// Cloud Monitoring (#1939), in process: log-based metrics' values come
 	// from this instance's Cloud Logging, request metrics from its counters.
 	// The local mail sink (#2214): an SMTP server on the loopback interface
@@ -2573,7 +2577,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			// Each request to a revision a span in Cloud Trace, and a
 			// traceparent for the container (#2118), while Cloud Trace is
 			// served.
-			coord.Register(&runTracing{cfg: cfg, host: hostComp, out: stdout, trace: traceSvc})
+			coord.Register(requestTraces)
 		}
 	}
 	// Every revision and job task is given the in-cluster addresses (#576):
@@ -2603,7 +2607,14 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		computeSvc.relayCA = googleAPIs.TrustsCA
 		computeSvc.nodeRelayAt = func() string { return hostComp.HostAddr("compute-relay") }
 		computeSvc.opsAgentHosts = func() (string, string) {
-			return hostComp.InCluster("logging"), hostComp.InCluster("monitoring")
+			// Cloud Monitoring through the Google API relay, over TLS: the
+			// agent's metric exporter sends no credential over a plaintext
+			// connection (#3435).
+			monitoring := hostComp.InCluster("monitoring")
+			if monitoring != "" {
+				monitoring = hostComp.InCluster(googleAPIsRelayService)
+			}
+			return hostComp.InCluster("logging"), monitoring
 		}
 		computeSvc.guestReach = hostComp.Reach
 		computeSvc.storage = func() string {
