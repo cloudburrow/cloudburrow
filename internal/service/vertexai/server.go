@@ -49,6 +49,9 @@ type Server struct {
 	endpoints EndpointResolver
 	ingress   func() string
 	client    *http.Client
+	// invokerToken is an ID token of an account for an audience, which the
+	// relay presents to a model's container (SetInvokerToken).
+	invokerToken func(account, audience string) string
 
 	// objects reads file_data's gs:// objects (#1651); nil without Cloud
 	// Storage.

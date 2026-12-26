@@ -328,7 +328,7 @@ func (s *Server) batchPredict(ctx context.Context, job *aiplatformpb.BatchPredic
 			body["parameters"] = params
 		}
 		b, _ := json.Marshal(body)
-		a, err := s.forward(ctx, path.Base(job.GetName()), url+run.PredictRoute, b, "application/json")
+		a, err := s.forward(ctx, project, path.Base(job.GetName()), url+run.PredictRoute, b, "application/json")
 		var resp struct {
 			Predictions []any `json:"predictions"`
 		}

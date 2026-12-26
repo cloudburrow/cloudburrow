@@ -181,6 +181,7 @@ func withPredictionEndpoints(cfg config.Config, srv *vertexai.Server, run interf
 		runAddr:        runAddrOf(run),
 		defaultProject: cfg.DefaultProject(),
 	}}}, ingress, nil)
+	srv.SetInvokerToken(invokerIDToken(cfg))
 	return srv
 }
 

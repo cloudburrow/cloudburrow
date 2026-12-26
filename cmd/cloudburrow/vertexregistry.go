@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"cloud.google.com/go/iam/apiv1/iampb"
 	runpb "cloud.google.com/go/run/apiv2/runpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -100,6 +101,14 @@ func (v vertexRunner) Run(ctx context.Context, project string, spec vertexai.Con
 	}
 	if svc.GetUri() == "" {
 		return "", apierror.FailedPrecondition("the model's container is running but has no URL")
+	}
+	// The relay calls it as the project's Agent Platform service agent, which
+	// Cloud Run's invoke check judges by this policy when IAM is enforced
+	// (#3445, runinvoke.go): the agent alone, so nobody else calls the
+	// container past the endpoint.
+	if _, err := c.SetIamPolicy(ctx, &iampb.SetIamPolicyRequest{Resource: svc.GetName(), Policy: &iampb.Policy{
+		Bindings: []*iampb.Binding{{Role: runInvokerRole, Members: []string{"serviceAccount:" + vertexai.ServiceAgent(project)}}}}}); err != nil {
+		return "", apierror.FailedPrecondition("letting the Agent Platform call the model's container: %v", status.Convert(err).Message())
 	}
 	return svc.GetUri(), nil
 }

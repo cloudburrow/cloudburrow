@@ -16,6 +16,7 @@ import (
 	"google.golang.org/grpc/codes"
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
+	"github.com/cloudburrow/cloudburrow/internal/cmek"
 	"github.com/cloudburrow/cloudburrow/internal/prediction"
 )
 
@@ -46,6 +47,38 @@ func (s *Server) SetEndpoints(r EndpointResolver, ingress func() string, client 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.endpoints, s.ingress, s.client = r, ingress, client
+}
+
+// SetInvokerToken installs what mints the ID tokens the relay presents to
+// the containers deployed models run in, "" for none. A container is a Cloud
+// Run service here, whose invoke check (#1879) refuses a request with no
+// identity: the relay's is the project's Agent Platform service agent
+// (ServiceAgent), which deploying a model grants Cloud Run Invoker on its
+// container (#3445). Whether the caller may predict was decided before, by
+// aiplatform.endpoints.predict; the container never sees the caller's
+// credential, nor the instance's own.
+func (s *Server) SetInvokerToken(f func(account, audience string) string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.invokerToken = f
+}
+
+// ServiceAgent is project's Agent Platform service agent.
+func ServiceAgent(project string) string { return cmek.ServiceAgent(project, aiplatformAgentDomain) }
+
+// invokerAuth is the Authorization of the relay's request to a container at
+// host for project's agent, "" for none.
+func (s *Server) invokerAuth(project, host string) string {
+	s.mu.RLock()
+	f := s.invokerToken
+	s.mu.RUnlock()
+	if f == nil {
+		return ""
+	}
+	if tok := f(ServiceAgent(project), "https://"+host); tok != "" {
+		return "Bearer " + tok
+	}
+	return ""
 }
 
 // ServesEndpoints reports whether custom prediction endpoints are served.
@@ -94,7 +127,7 @@ func (s *Server) relay(ctx context.Context, project, location, endpoint string, 
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, s.registryInferenceTimeout(project, location, endpoint))
 		defer cancel()
-		a, err := s.forward(ctx, endpoint, target, body, contentType)
+		a, err := s.forward(ctx, project, endpoint, target, body, contentType)
 		if a != nil {
 			a.deployedModel, a.model = dm, model
 		}
@@ -115,7 +148,7 @@ func (s *Server) relay(ctx context.Context, project, location, endpoint string, 
 	// A Cloud Run endpoint has no client_connection_config: Google's default.
 	ctx, cancel := context.WithTimeout(ctx, defaultInferenceTimeout)
 	defer cancel()
-	return s.forward(ctx, endpoint, target, body, contentType)
+	return s.forward(ctx, project, endpoint, target, body, contentType)
 }
 
 // registryInferenceTimeout is how long a prediction relayed to a Model
@@ -129,8 +162,8 @@ func (s *Server) registryInferenceTimeout(project, location, endpoint string) ti
 }
 
 // forward posts body to a workload's URL in the cluster, through the
-// cluster ingress.
-func (s *Server) forward(ctx context.Context, endpoint, target string, body []byte, contentType string) (*endpointAnswer, error) {
+// cluster ingress, as project's Agent Platform service agent.
+func (s *Server) forward(ctx context.Context, project, endpoint, target string, body []byte, contentType string) (*endpointAnswer, error) {
 	s.mu.RLock()
 	ingress, client := s.ingress, s.client
 	s.mu.RUnlock()
@@ -162,6 +195,9 @@ func (s *Server) forward(ctx context.Context, endpoint, target string, body []by
 		contentType = "application/json"
 	}
 	req.Header.Set("Content-Type", contentType)
+	if auth := s.invokerAuth(project, u.Hostname()); auth != "" {
+		req.Header.Set("Authorization", auth)
+	}
 	if client == nil {
 		client = http.DefaultClient
 	}
