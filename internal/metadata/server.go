@@ -504,7 +504,7 @@ func (s *Server) serviceAccounts(w http.ResponseWriter, r *http.Request) {
 		// One of the instance's own service pods acting as a service
 		// agent (#3413): the token Google's service would present for
 		// it, so the called API's IAM judges the agent.
-		if field == "token" && s.agentTokens != nil && IsServiceAgentEmail(account) && s.servicePod(r) {
+		if field == "token" && mint && s.agentTokens != nil && IsServiceAgentEmail(account) && s.servicePod(r) {
 			if tok := s.agentTokens(account); tok != "" {
 				writeTokenJSON(w, tok)
 				return

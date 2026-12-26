@@ -66,9 +66,29 @@ func currentSelf() *Self {
 	return self.s
 }
 
+type agentKey struct{}
+
+// AsAgent is ctx for a call the instance makes as the service agent email
+// (Cloud Storage's agent using a CMEK key, #3413): the Instance forms
+// present the agent's token (AgentToken) for it, so the called API's IAM
+// judges the agent, as on Google. Where there is no agent token they
+// present the instance's.
+func AsAgent(ctx context.Context, email string) context.Context {
+	if email == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, agentKey{}, email)
+}
+
 // InstanceToken is the instance's own credential in this process: the one
-// UseSelf set, else the pod's (PodToken); "" when there is none.
+// UseSelf set, else the pod's (PodToken); "" when there is none. A call
+// made AsAgent presents the agent's token instead, when there is one.
 func InstanceToken(ctx context.Context) string {
+	if email, _ := ctx.Value(agentKey{}).(string); email != "" {
+		if t := AgentToken(ctx, email); t != "" {
+			return t
+		}
+	}
 	if s := currentSelf(); s != nil && s.Instance != nil {
 		return s.Instance(ctx)
 	}
