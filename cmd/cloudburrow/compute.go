@@ -214,6 +214,9 @@ type computeService struct {
 	// logw is up.log, for what the VM backend's tunnels and failed boots
 	// did (#2250); nil discards it.
 	logw io.Writer
+	// clusterSettled is closed once up's cluster component has started
+	// (cluster.Component.Settled); set by up.
+	clusterSettled <-chan struct{}
 }
 
 // v1Handler is the Compute port's handler as the console calls it: the
@@ -291,6 +294,7 @@ func (s *computeService) Start(ctx context.Context) error {
 	s.cancel = cancel
 	s.vms = newComputeVMs(s.cfg, bg)
 	s.vms.logw = s.logw
+	s.vms.settled = s.clusterSettled
 	s.vms.guestBase = func() string {
 		if s.guestBase == nil {
 			return ""
@@ -399,7 +403,10 @@ func (s *computeService) Start(ctx context.Context) error {
 	// their keys are not at hand. Once Cloud KMS is in use, to unwrap the
 	// customer-managed keys, and once the cluster answers: Cloud KMS keeps
 	// its keys there, and the guests run there (a node that was stopped
-	// is still starting).
+	// is still starting), and once up will not restart its API server any
+	// more: a guest asked for while it was away was taken for gone, and
+	// its restart, which needs the API server too, failed and left the
+	// instance TERMINATED (#3430).
 	go func() {
 		if !s.vms.waitCluster(s.vms.bg, 10*time.Minute) {
 			s.vms.logf("the cluster did not answer: the running instances are not taken back, and have no SSH tunnel")

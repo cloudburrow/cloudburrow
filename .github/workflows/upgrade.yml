@@ -617,8 +617,9 @@ jobs:
           df -h /
           docker system df || true
 
+      # cancelled() too: the job's own limit cancels it (#3430).
       - name: Collect diagnostics
-        if: failure()
+        if: failure() || cancelled()
         env:
           CLOUDBURROW_UPGRADE_LOGS: ${{ runner.temp }}/upgrade-logs
         run: |
@@ -637,7 +638,7 @@ jobs:
           find diagnostics -type f -size +1M ! -name '*bundle.tar.gz' ! -name upgrade.log -delete || true
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: failure() || cancelled()
         with:
           name: upgrade-diagnostics-${{ matrix.older }}-${{ matrix.part }}
           path: diagnostics

@@ -574,6 +574,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// A VM's metadata server mints its service account's tokens (#2177).
 		computeSvc.tokens = creds
 		computeSvc.logw = stderr
+		computeSvc.clusterSettled = clusterComp.Settled()
 		computeSvc.gke = gkeSvc
 		computeSvc.kms = kmsSvc
 		// Secure Web Proxy's TLS inspection issues its leaves from a CA
@@ -668,6 +669,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	managedKafkaSvc := newManagedKafkaService(cfg)
 	if managedKafkaSvc != nil {
 		managedKafkaSvc.creds = creds
+		managedKafkaSvc.clusterSettled = clusterComp.Settled()
 		accountResolvers = append(accountResolvers, managedKafkaSvc.metadataAccount)
 		// Customer-managed keys on the instance's Cloud KMS, and mTLS
 		// trust stores from its Certificate Authority Service (#2358

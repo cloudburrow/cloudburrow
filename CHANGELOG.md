@@ -105,6 +105,11 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- A Compute Engine VM that was running before an upgrade is running again after it (#3430). The
+  first `up` that encrypts an earlier release's Secrets (#3385) restarts the cluster's API server,
+  and an instance looked up during that restart was taken for gone and left `TERMINATED` until
+  started by hand. `up` now takes instances back, and starts Managed Service for Apache Kafka's
+  brokers again, once the API server is done restarting, and a failed lookup is tried again.
 - The nightly Upgrade test covers state written by v1.0.4 (#3428): it upgrades from v1.0.4, v1.0.3
   and v1.0.2. From v1.0.1, which answered a Cloud Run service's `latestReadyRevision` with the
   revision's ID alone, it no longer mistakes the full name for a new revision.

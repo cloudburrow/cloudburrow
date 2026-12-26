@@ -1845,7 +1845,9 @@ CLI's dependencies outside this module are compiled cold in three `build-warm` j
 (`scripts/race-warm.sh`'s groups, `go build -trimpath` as `make build` compiles them), as
 `ci.yml`'s `build-warm-macos` does for `build-macos`; the build job sets up the Go patch release
 they recorded, merges their build caches and compiles only this module's packages and links. Every
-job's timeout is 12 minutes, and go test's `-timeout 10m` fires first. That is twenty-one runners
+job's timeout is 12 minutes, and go test's `-timeout 10m` fires first. The test ends its own waits
+2.5 minutes before that, so a stuck one fails with what it last saw (a VM's status and the system
+operations on it) and leaves the bundle, taken while the instance still runs (#3430). That is twenty-one runners
 per run at most (emulator, the embedded binaries, the three build-warm jobs, build, the AlloyDB
 image jobs, three releases times three parts), so it runs neither on pull
 requests nor on every push to main, and it is not a required check: it gates releases instead. A failed upgrade job uploads
