@@ -913,7 +913,10 @@ load`. What that release kept is read back as it was written, with these excepti
   upgrade. Pub/Sub's topics and subscriptions are in a `state save` archive and come back from it;
   Spanner's, BigQuery's and Bigtable's data is not in one either. In `v0.1.0`, Firestore was not
   kept. Cloud Run services are Knative objects in the cluster, which `up` keeps; the upgrade test
-  deploys one and wants the same revision serving afterwards (#3388). AlloyDB clusters with their rows, Kubernetes Engine clusters with their workloads
+  deploys one and wants the same revision serving afterwards (#3388), and one with a Cloud Storage
+  volume that must still read and write its bucket (#3443). Eventarc and Cloud Build triggers are
+  not kept across a `stop` by any release; the subscription a trigger left in an archive serves the
+  trigger of the same name again once the archive is loaded. AlloyDB clusters with their rows, Kubernetes Engine clusters with their workloads
   and Compute Engine VMs with their boot disks are seeded and read back (#2624).
 - **Cloud Storage on the volume, from before the builtin server (#519)** is migrated by `up`
   (#1606, below): `v0.1.0` kept its buckets in the layout of the server it ran then, which the

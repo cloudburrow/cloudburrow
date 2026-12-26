@@ -283,6 +283,7 @@ func (r *runService) Start(ctx context.Context) error {
 	if r.nodeUnmount != nil {
 		adapter = adapter.WithNodeUnmount(r.nodeUnmount)
 	}
+	adapter = adapter.WithIAMEnforced(r.cfg.IAMEnforced())
 	r.adapter.Store(adapter)
 	// Artifact Registry's Docker registry (#1383): content-addressed in
 	// the instance's state directory, so pushed images and the

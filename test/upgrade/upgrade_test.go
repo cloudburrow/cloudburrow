@@ -341,6 +341,15 @@ func TestUpgradeFromOlderRelease(t *testing.T) {
 		}
 		runRevision = rev
 	}
+	// A service with a Cloud Storage volume and an Eventarc trigger, which
+	// must work after the upgrade with no step of the user's (#3443).
+	var volumeRevision, triggerSub string
+	if pt == "alloydb" {
+		var err error
+		if volumeRevision, triggerSub, err = newRunIdentityInstance(old, stateDir, name).seedVolumeTrigger(ctx, t); err != nil {
+			t.Errorf("seed a Cloud Storage volume and a trigger with %s: %v", tag, err)
+		}
+	}
 	archive := filepath.Join(tmp, "older.tar.gz")
 	cli(t, oldBin, append([]string{"state", "save", archive}, olderFlags...)...)
 	cli(t, oldBin, "stop", "--name", name, "--state-dir", stateDir)
@@ -364,6 +373,16 @@ func TestUpgradeFromOlderRelease(t *testing.T) {
 			t.Errorf("the older release's Cloud Run revision: %v", err)
 		}
 	}
+	if volumeRevision != "" {
+		in := newRunIdentityInstance(cur, stateDir, name)
+		if err := in.verifyVolume(ctx, t, volumeRevision); err != nil {
+			t.Errorf("the older release's Cloud Storage volume: %v", err)
+		}
+		// Lost by the older release's stop, as by any (volumetrigger_test.go).
+		if _, err := in.createTrigger(ctx, t); err != nil {
+			t.Errorf("make the trigger again: %v", err)
+		}
+	}
 	// The older release's Secrets, Secret Manager's payloads among them,
 	// were stored unencrypted; this one rewrote them encrypted (#3385).
 	secretsEncrypted(ctx, t, stateDir, name)
@@ -372,6 +391,14 @@ func TestUpgradeFromOlderRelease(t *testing.T) {
 	// The older archive, loaded into this release.
 	cli(t, newBin, append([]string{"state", "load", archive}, moved...)...)
 	report(t, "state load", verify(ctx, t, cur, expected(seeded, rel.inArchive)))
+	if volumeRevision != "" {
+		if err := newRunIdentityInstance(cur, stateDir, name).verifyTrigger(ctx, t, triggerSub); err != nil {
+			t.Errorf("the older release's trigger subscription: %v", err)
+		}
+	}
+	if t.Failed() {
+		bundle()
+	}
 
 	// And a directory a newer release wrote is refused, before anything
 	// is touched (#2624).

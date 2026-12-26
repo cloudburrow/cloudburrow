@@ -1800,7 +1800,8 @@ Cloud KMS, Resource Manager and Logging; `infra`, the default services with a Ku
 cluster running a Deployment and its ConfigMap, and a Compute Engine VM that wrote a file to its
 boot disk on its first boot, which must still be there when it boots under the new release;
 `alloydb`, the default services with a PostgreSQL 18 AlloyDB cluster's primary and a table's
-row), saved with `state save` and stopped, then brought up from the same
+row, and a Cloud Run service with a Cloud Storage volume and an Eventarc trigger to it, which must
+work after the upgrade with the same revision and no step of the user's, #3443), saved with `state save` and stopped, then brought up from the same
 state directory with the new CLI and read back: every service the older release keeps across a
 `stop`, resource by resource and row by row. The test then checks that the directory is in this
 release's state format (`state-format.json`: migrated from format 0 to 1 from a release before the

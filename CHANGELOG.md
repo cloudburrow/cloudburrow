@@ -65,7 +65,7 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   runtime and a BigQuery Studio notebook have their end user's credentials (none when the template
   disables them, or when anyone but the owner or that user started the runtime), an execution its
   service account's or execution user's, and a Dataform notebook action its service account's or
-  the Dataform service agent's (which needs BigQuery roles, as on Google). The console's terminal
+  the Dataform service agent's (which needs BigQuery roles with `--iam-enforcement on`, as on Google). The console's terminal
   acts as you, as Cloud Shell does: each shell gets its own short-lived credential for the
   console's user, refreshed while it is open and revoked when it ends, so `gcloud auth list` names
   `developer@cloudburrow.local` (before, gcloud in the terminal had credentials disabled). Nothing
@@ -92,16 +92,21 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
     tokenless calls before. Pub/Sub's own check of the writing account's roles
     (`--iam-enforcement=on`) is unchanged.
   - Cloud Run Cloud Storage FUSE volumes now read the bucket as the workload's service account,
-    one mount per account, instead of anonymously. Redeploy each service, worker pool and
-    instance that mounts a bucket. Until then its old mount gets 401 on a bucket that is not
-    public. Jobs pick up the new mount on their next execution, and old mounts are removed once
-    nothing uses them. The account needs access to the bucket.
-  - Eventarc and Cloud Build trigger push subscriptions made before this release carry no OIDC
-    token, so their deliveries are refused. Update or recreate those triggers.
+    one mount per account, instead of anonymously. Nothing needs to be deployed again (#3443):
+    shortly after `up` returns, the mounts an earlier release made are made again with the account
+    of the workloads that use them, and those workloads' instances are restarted. Where workloads
+    of several accounts share an old mount, it gets one of the accounts, which reads the same with
+    IAM enforcement off. With `--iam-enforcement on` it gets none, as each account's access is its
+    own, and reads only a public bucket: a warning in `up.log` names the workloads to deploy again.
+    With enforcement on, the account needs access to the bucket.
+  - Eventarc and Cloud Build triggers' push subscriptions now carry an OIDC token, without which
+    their deliveries are refused. `state load` adds it to a trigger's subscription in an archive an
+    earlier release saved (#3443); your own subscriptions are loaded as they were saved. As
+    before, triggers are not kept across a `stop`, so there is none to update.
   - Workflows calling Firestore and the Firestore with MongoDB compatibility endpoint now
     present their service account's or the front's own credential.
   - Cluster image pulls now need the node pull key that `up` writes into each node's
-    registry configuration. A cluster made by an older version needs `cloudburrow up` again.
+    registry configuration, those of clusters an earlier release made included.
 
 ### Fixed
 
@@ -121,7 +126,9 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   alone, work. The console's Setup instructions, `gcloud-setup` and the docs no longer say that none
   is asked for. A Cloud Run request's spans reach Cloud Trace again; an Application Load Balancer
   finds its Cloud Run service, function or backend bucket again; and the Ops Agent's metrics reach
-  Cloud Monitoring from a VM with a service account again, over TLS.
+  Cloud Monitoring from a VM with a service account again, over TLS. A VM an earlier release made
+  needs no restart: `up` renews the agent's script in a running one, and a stopped one gets it when it
+  starts (#3443).
 - CloudBurrow's own calls of its own service ports present the right credential again after
   #3413 (#3436). Before this fix, Firebase Rules rulesets and tests, Firestore and Datastore
   exports, imports and database deletes, and Firestore with MongoDB compatibility `$text` could

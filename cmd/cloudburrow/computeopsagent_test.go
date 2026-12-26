@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 )
 
 // The pod tells the guest's Ops Agent where Cloud Logging and Cloud
@@ -105,5 +107,58 @@ func TestOpsAgentLocalizesTheCollector3435(t *testing.T) {
 		if out, err := run(bad); err == nil {
 			t.Errorf("%s was accepted:\n%s", name, out)
 		}
+	}
+}
+
+// A VM an earlier release started, taken back running, gets this release's
+// Ops Agent script and addresses, and its fence is started again, once; a
+// guest without the agent is left as it is. A boot disk that release
+// seeded gets the script when the VM starts again.
+func TestAnOlderVMsOpsAgentIsRenewed3413(t *testing.T) {
+	if _, err := exec.LookPath("sha256sum"); err != nil {
+		t.Skip("no sha256sum on this machine; the guests have it")
+	}
+	dir := t.TempDir()
+	guest, calls := filepath.Join(dir, "ops-agent"), filepath.Join(dir, "calls")
+	if err := os.WriteFile(filepath.Join(dir, "systemctl"), []byte("#!/bin/sh\necho \"$@\" >> "+calls+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := strings.ReplaceAll(adoptOpsAgentScript("l:1", "relay:443"), compute.OpsAgentScriptPath, guest)
+	run := func(podEnv string) string {
+		_ = os.Remove(calls)
+		cmd := exec.Command("sh", "-c", script)
+		cmd.Env = []string{"PATH=" + dir + ":" + os.Getenv("PATH"), opsAgentMonitoringEnv + "=" + podEnv}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		b, _ := os.ReadFile(calls)
+		return string(b)
+	}
+	if got := run("mon:2"); got != "" {
+		t.Errorf("a guest without the agent: systemctl %q", got)
+	}
+	if err := os.WriteFile(guest, []byte("#!/bin/sh\n# an earlier release's\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const want = "set-environment CLOUDBURROW_LOGGING_HOST=l:1 CLOUDBURROW_MONITORING_HOST=relay:443\n" +
+		"--no-block try-restart cloudburrow-ops-agent-fence.service\n"
+	if got := run("mon:2"); got != want {
+		t.Errorf("systemctl %q; want %q", got, want)
+	}
+	b, err := os.ReadFile(guest)
+	if err != nil || string(b) != readGuestFile(t, "usr/lib/cloudburrow/ops-agent") {
+		t.Errorf("the guest's script is not this release's (%v)", err)
+	}
+	if fi, err := os.Stat(guest); err != nil || fi.Mode().Perm() != 0o755 {
+		t.Errorf("the guest's script: %v, %v; want it executable", fi, err)
+	}
+	if got := run("relay:443"); got != "" {
+		t.Errorf("a VM of this release: systemctl %q; want nothing done", got)
+	}
+
+	b2 := &computeVMs{}
+	if m := b2.podManifest(compute.VMSpec{Key: "vm-1", Name: "vm", BootDisk: compute.DiskSpec{Key: "disk-0"}}, "img"); !strings.Contains(m,
+		"touch /disk/.cloudburrow-seeded; fi; if [ -f "+compute.OpsAgentScriptPath+" ]") {
+		t.Errorf("the seed does not renew the script on a disk seeded before: %s", m)
 	}
 }

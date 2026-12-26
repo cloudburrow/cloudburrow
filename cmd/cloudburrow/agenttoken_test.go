@@ -40,11 +40,14 @@ func TestAgentTokens(t *testing.T) {
 		if a.token(agent) != tok {
 			t.Errorf("enforced %v: a second call minted another token", enforced)
 		}
+		if m := a.mint(agent); m == "" || m == tok {
+			t.Errorf("enforced %v: mint gave the kept token, whose life is partly spent", enforced)
+		}
 		if a.token("other@p.iam.gserviceaccount.com") == tok {
 			t.Errorf("enforced %v: two accounts share a token", enforced)
 		}
 	}
-	if (*agentTokens)(nil).token(agent) != "" || (&agentTokens{creds: creds}).token("") != "" || alloyDBAgent("") != "" {
+	if (*agentTokens)(nil).token(agent) != "" || (*agentTokens)(nil).mint(agent) != "" || (&agentTokens{creds: creds}).token("") != "" || alloyDBAgent("") != "" {
 		t.Error("a token without credentials or an account")
 	}
 }

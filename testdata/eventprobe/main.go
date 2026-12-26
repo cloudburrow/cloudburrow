@@ -11,6 +11,10 @@
 // {"addrs": [...], "error": "..."}: Cloud DNS's private zones seen from a
 // Kubernetes Engine pod (#2350); GET /lookup?addr=IP looks the address's
 // names up the same way (PTR, round 3).
+// PROBE_DIR, when set, is a directory, a mounted volume: POST /store/NAME
+// writes the request's body to its file NAME, and GET /store/NAME answers
+// it. An event delivered to /store/NAME is so kept in the volume, for the
+// upgrade test (#3443).
 package main
 
 import (
@@ -23,6 +27,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -90,6 +95,26 @@ func main() {
 		w.Header().Set("Content-Type", "text/plain")
 		_, _ = w.Write(b)
 	})
+	if dir := os.Getenv("PROBE_DIR"); dir != "" {
+		http.HandleFunc("/store/{name}", func(w http.ResponseWriter, r *http.Request) {
+			file := filepath.Join(dir, filepath.Base(r.PathValue("name")))
+			var b []byte
+			var err error
+			if r.Method == http.MethodPost {
+				if b, err = io.ReadAll(r.Body); err == nil {
+					err = os.WriteFile(file, b, 0o644)
+				}
+			} else {
+				b, err = os.ReadFile(file)
+			}
+			if err != nil {
+				log.Print(err)
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			_, _ = w.Write(b)
+		})
+	}
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(w, "POST a CloudEvent", http.StatusMethodNotAllowed)
