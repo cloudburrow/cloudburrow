@@ -231,7 +231,8 @@ action runs as its invocation's service account, else the project's Dataform ser
 (`service-NUMBER@gcp-sa-dataform.iam.gserviceaccount.com`), as Google's does ("the custom service
 account, or the Dataform service agent if no custom service account is set",
 [access control](https://docs.cloud.google.com/dataform/docs/access-control), read 2026-12-24).
-That identity needs BigQuery roles on the project, as there.
+A service account you name needs BigQuery roles on the project, as there; the service agent
+needs them with IAM enforcement on (#3443).
 
 **The metadata key.** `metadata-key` in the state directory (32 random bytes, hex, `0600`, made at
 the first `up`) keys the node tokens and the account host labels below. It sits beside the ADC

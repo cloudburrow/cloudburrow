@@ -360,7 +360,7 @@ var rootDirs = []string{"etc", "home", "opt", "root", "srv", "usr", "var"}
 
 func (b *computeVMs) podManifest(vm compute.VMSpec, ref string) string {
 	seed := "if [ ! -e /disk/.cloudburrow-seeded ]; then for d in " + strings.Join(rootDirs, " ") +
-		"; do mkdir -p /disk/$d && cp -a /$d/. /disk/$d/; done; touch /disk/.cloudburrow-seeded; fi"
+		"; do mkdir -p /disk/$d && cp -a /$d/. /disk/$d/; done; touch /disk/.cloudburrow-seeded; fi" + renewOpsAgent
 	var mounts []any
 	for _, d := range rootDirs {
 		mounts = append(mounts, map[string]any{"name": "boot", "mountPath": "/" + d, "subPath": d})
@@ -555,6 +555,7 @@ func (b *computeVMs) Adopt(ctx context.Context, vm compute.VMSpec, suspended boo
 		return false, err
 	}
 	b.setTunnel(vm.Key, fw)
+	b.adoptOpsAgent(vm)
 	return true, nil
 }
 
@@ -775,6 +776,7 @@ func (b *computeVMs) Resume(ctx context.Context, vm compute.VMSpec) error {
 	if err := b.freeze(ctx, vm, false); err != nil {
 		return err
 	}
+	b.adoptOpsAgent(vm)
 	b.mu.Lock()
 	f := b.tunnel[vm.Key]
 	b.mu.Unlock()

@@ -24,7 +24,13 @@ type fuseKube struct {
 	mu        sync.Mutex
 	pods      map[string]map[string]any
 	workloads map[string]map[string]any
-	calls     []string
+	// objects are the deployed workloads, by resource, and services the
+	// metadata server's alias Services, by name.
+	objects  map[string][]map[string]any
+	services map[string]map[string]any
+	calls    []string
+	// failList is a resource whose list fails.
+	failList string
 	// down is how many lists of the mounters fail as a kind node's API
 	// server does while it starts again.
 	down int
@@ -35,6 +41,23 @@ func (f *fuseKube) Run(_ context.Context, stdin string, args ...string) (string,
 	defer f.mu.Unlock()
 	args = args[4:] // --kubeconfig k -n ns
 	switch {
+	case args[0] == "get" && args[1] == "service":
+		o, ok := f.services[args[2]]
+		if !ok {
+			return "", errors.New("services \"" + args[2] + "\" not found")
+		}
+		b, err := json.Marshal(o)
+		return string(b), err
+	case args[0] == "get" && args[1] != resPod:
+		if args[1] == f.failList {
+			return "", errors.New("the server is currently unable to handle the request")
+		}
+		items := []any{}
+		for _, o := range f.objects[args[1]] {
+			items = append(items, o)
+		}
+		b, err := json.Marshal(map[string]any{"items": items})
+		return string(b), err
 	case args[0] == "get" && args[1] == resPod && (args[2] == "-l" || args[2] == "-o"):
 		if args[2] == "-l" && f.down > 0 {
 			f.down--

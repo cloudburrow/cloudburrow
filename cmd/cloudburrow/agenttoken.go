@@ -61,12 +61,7 @@ func (a *agentTokens) token(email string) string {
 	if t.tok != "" && time.Since(t.at) < metadata.TokenTTL/2 {
 		return t.tok
 	}
-	t = agentToken{at: time.Now()}
-	if a.enforced {
-		t.tok = a.creds.MintAccessTokenFor(email, metadata.TokenTTL)
-	} else {
-		t.tok = a.creds.MintServiceAccessTokenFor(email, metadata.TokenTTL)
-	}
+	t = agentToken{tok: a.mint(email), at: time.Now()}
 	a.mu.Lock()
 	if a.toks == nil {
 		a.toks = map[agentKey]agentToken{}
@@ -74,6 +69,18 @@ func (a *agentTokens) token(email string) string {
 	a.toks[k] = t
 	a.mu.Unlock()
 	return t.tok
+}
+
+// mint is a new access token for the service account email, for a run that
+// may last its whole life, "" without credentials.
+func (a *agentTokens) mint(email string) string {
+	if a == nil || a.creds == nil || email == "" {
+		return ""
+	}
+	if a.enforced {
+		return a.creds.MintAccessTokenFor(email, metadata.TokenTTL)
+	}
+	return a.creds.MintServiceAccessTokenFor(email, metadata.TokenTTL)
 }
 
 // alloyDBAgent is project's AlloyDB service agent, which AlloyDB calls the

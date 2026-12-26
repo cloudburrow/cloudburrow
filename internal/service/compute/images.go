@@ -20,6 +20,18 @@ import (
 //go:embed guest
 var guestFS embed.FS
 
+// OpsAgentScript is the guest's Ops Agent script, which fences the agent
+// and points it at the instance, as this release's images carry it at
+// OpsAgentScriptPath. A boot disk keeps the one it was made with, so the
+// backend renews it.
+func OpsAgentScript() []byte {
+	b, _ := guestFS.ReadFile("guest/root" + OpsAgentScriptPath)
+	return b
+}
+
+// OpsAgentScriptPath is the script's path in a guest.
+const OpsAgentScriptPath = "/usr/lib/cloudburrow/ops-agent"
+
 // PublicImage is one public image CloudBurrow serves, backed by a container
 // image of the same distribution built locally from the official image's
 // pinned digest, plus systemd, sshd and the guest scripts.

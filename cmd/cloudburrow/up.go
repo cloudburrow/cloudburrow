@@ -2106,12 +2106,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// (#2173).
 		dataformSvc.identity = runIdentity(iamEnforcer, iameval.DataformActAs, creds, func() *resourcemanager.Registry { return projectRegistry })
 		dataformSvc.notebooks = notebooks
-		dataformSvc.agentToken = func(project string) string {
-			if creds == nil {
-				return ""
-			}
-			return creds.MintAccessTokenFor(dataformAgent(project), metadata.TokenTTL)
-		}
+		// With enforcement off BigQuery serves the agent as the instance,
+		// so a notebook action that worked before #3413 needs no role.
+		dataformSvc.agentToken = func(project string) string { return serviceAgents.mint(dataformAgent(project)) }
 		dataformSvc.runtimeTemplates = colabTemplates(localAISrv)
 	}
 	consoleSrv := buildConsole(consoleDeps{
