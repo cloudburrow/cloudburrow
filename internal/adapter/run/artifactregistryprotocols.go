@@ -81,11 +81,20 @@ func hostOnly(h string) string {
 	return h
 }
 
+// requestScheme is the scheme r came by: the Run port speaks TLS beside
+// plain HTTP (#3435), and a link back keeps the client's.
+func requestScheme(r *http.Request) string {
+	if r.TLS != nil {
+		return "https"
+	}
+	return "http"
+}
+
 // resolvePkgRequest finds the format repository a protocol request names.
 func resolvePkgRequest(r *http.Request) (*pkgRequest, string, bool) {
 	p := r.URL.EscapedPath()
 	host := strings.ToLower(hostOnly(r.Host))
-	prefix := "http://" + r.Host
+	prefix := requestScheme(r) + "://" + r.Host
 	var m []string
 	if m = pkgHostRE.FindStringSubmatch(host); m == nil {
 		seg, rest, _ := strings.Cut(strings.TrimPrefix(p, "/"), "/")
@@ -802,7 +811,7 @@ func mediaUpload(w http.ResponseWriter, r *http.Request, what string, finish fun
 		u := *r.URL
 		q.Set("upload_id", id)
 		u.RawQuery = q.Encode()
-		w.Header().Set("Location", "http://"+r.Host+u.RequestURI())
+		w.Header().Set("Location", requestScheme(r)+"://"+r.Host+u.RequestURI())
 		w.WriteHeader(http.StatusOK)
 		return
 	}

@@ -32,9 +32,13 @@ const (
 
 // Remote is a verifier that asks the host at base
 // (http://cloudburrow-host...:port of its Resource Manager). Anything that
-// keeps the host from answering is a refusal.
+// keeps the host from answering refuses the call, and is not remembered: a
+// front starts before the host's Resource Manager serves, and its callers
+// in `up` present the owner's token from then on, so a remembered refusal
+// had the owner's own calls (a start seed, a gs:// read) answered 401 for
+// seconds after the instance was ready (#3413).
 func Remote(base string) Verifier {
-	c := &remote{ask: (&iamcheck.Credentials{Base: base}).Accepts, m: map[[32]byte]verdict{}, now: time.Now}
+	c := &remote{ask: (&iamcheck.Credentials{Base: base}).Ask, m: map[[32]byte]verdict{}, now: time.Now}
 	return c.accepts
 }
 
@@ -44,7 +48,7 @@ type verdict struct {
 }
 
 type remote struct {
-	ask func(ctx context.Context, bearer string) bool
+	ask func(ctx context.Context, bearer string) (bool, error)
 	now func() time.Time
 
 	mu sync.Mutex
@@ -60,9 +64,10 @@ func (c *remote) accepts(ctx context.Context, bearer string) bool {
 		return v.ok
 	}
 	c.mu.Unlock()
-	ok := c.ask(ctx, bearer)
-	if ctx.Err() != nil && !ok {
-		// The caller went away; nothing was learnt.
+	ok, err := c.ask(ctx, bearer)
+	if err != nil {
+		// The host did not answer, or the caller went away; nothing was
+		// learnt.
 		return false
 	}
 	ttl := remoteRefused

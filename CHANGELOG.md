@@ -105,6 +105,82 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- A Compute Engine VM that was running before an upgrade is running again after it (#3430). The
+  first `up` that encrypts an earlier release's Secrets (#3385) restarts the cluster's API server,
+  and an instance looked up during that restart was taken for gone and left `TERMINATED` until
+  started by hand. `up` now takes instances back, and starts Managed Service for Apache Kafka's
+  brokers again, once the API server is done restarting, and a failed lookup is tried again.
+- The nightly Upgrade test covers state written by v1.0.4 (#3428): it upgrades from v1.0.4, v1.0.3
+  and v1.0.2. From v1.0.1, which answered a Cloud Run service's `latestReadyRevision` with the
+  revision's ID alone, it no longer mistakes the full name for a new revision.
+- Cloud Run, builds, Artifact Registry, Secure Source Manager and Compute Engine after #3413's
+  credential on every API (#3435). **git, docker, npm, pip and the go command now need one of the
+  instance's**, as on Google: [how each gets it](docs/credentials.md#git-docker-and-the-package-tools-3435).
+  The Run port speaks https beside http, so gcloud's git credential helper (which `gcloud-setup` and
+  `env` have answer for the instance) and the go command, which send a credential to an https URL
+  alone, work. The console's Setup instructions, `gcloud-setup` and the docs no longer say that none
+  is asked for. A Cloud Run request's spans reach Cloud Trace again; an Application Load Balancer
+  finds its Cloud Run service, function or backend bucket again; and the Ops Agent's metrics reach
+  Cloud Monitoring from a VM with a service account again, over TLS.
+- CloudBurrow's own calls of its own service ports present the right credential again after
+  #3413 (#3436). Before this fix, Firebase Rules rulesets and tests, Firestore and Datastore
+  exports, imports and database deletes, and Firestore with MongoDB compatibility `$text` could
+  answer 401. Under IAM enforcement, Storage CMEK writes, Pub/Sub's Cloud Storage subscriptions,
+  Analytics Hub subscriptions and BigQuery remote models were refused even with the grant.
+  - A front's own call is judged as the instance's, as it was before #3413.
+  - A call Google makes as a service agent presents that agent's token, so Cloud KMS judges the
+    Cloud Storage service agent's grant on a CMEK key.
+  - Internal clients get their credential one way (`internal/apiauth`), and an architecture test
+    fails a new client of an instance port built without one.
+
+- Plain `bq` no longer goes to `bigquery.googleapis.com` (#3441). Since #3413, gcloud holds the
+  instance's credential, and bq used it without reading the BigQuery override, so `bq ls` called
+  Google with the instance's token. `cloudburrow env` and `gcloud-setup` now export `BIGQUERYRC`,
+  a flags file in the instance directory with `--api` and `--project_id` for this instance. Plain
+  `bq ls`, `bq mk` and `bq query` work with no flags and reach nothing else. When BigQuery is not
+  served, bq is refused on this machine. While it is set, `BIGQUERYRC` replaces `~/.bigqueryrc`.
+  `gcloud-setup` also exports `GCE_METADATA_ROOT`, `GCE_METADATA_HOST` and `GCE_METADATA_IP`, as
+  `env` does. Without them, bq's launcher looks up `metadata.google.internal`. Apply its output
+  with `eval`: activating the configuration alone leaves bq calling Google.
+
+- Storage clients, hooks and API keys after #3413's credential on every API:
+  - Ready and stop hooks get the variables `cloudburrow env` exports, gcloud's credential and
+    `BIGQUERYRC` among them, so gcloud and the client libraries work in a hook unchanged. A hook
+    that uses curl gets a token as the [hooks docs](docs/configuration.md) show.
+  - Every front checks an API key before the credential, as Google does. A key restricted to
+    another API is now `API_KEY_SERVICE_BLOCKED` on Pub/Sub, BigQuery and Bigtable too, whether
+    or not the call carries a credential. Before, those fronts answered `UNAUTHENTICATED` first.
+  - Cloud Identity's `deviceUsers.lookup` refuses a service account's credentials again (403),
+    the instance's own among them, as it "must be called with end-user credentials".
+  - The docs, the console's snippets and the Node example set `useAuthWithCustomEndpoint: true`
+    for `@google-cloud/storage`, without which a resumable upload to the instance sends no
+    credential. The docs say which other languages' Cloud Storage clients drop it, and when: Go's
+    ignores `option.WithCredentials` while `STORAGE_EMULATOR_HOST` is set. They also say how to give
+    `gsutil` the instance's credential.
+
+- With IAM enforcement off, BigQuery serves the project's Compute Engine default service account
+  as the instance again (#3436). A Cloud Run service or pod using ordinary credentials, with no
+  account of its own, no longer gets 403 without a BigQuery grant. A service account or user you
+  name is still checked (#1767), and with enforcement on every account is checked.
+
+- CloudBurrow's own calls in the AI, SQL and pipeline paths present a credential again, after every
+  API began to need one (#3432, part of #3413):
+  - A credential check whose instance does not answer yet is refused for that call only. The refusal
+    was kept for 5 seconds, so just after `up` valid tokens were a 401, among them the instance's
+    own (`up --seed`, RAG Engine imports and Speech batch recognition reading Cloud Storage).
+  - Cloud SQL's `mysql.ml_embedding`, `mysql.ml_predict_row` and PostgreSQL's
+    `google_ml_integration` call the Agent Platform as the instance's service account, which
+    `instances.get` now returns as `serviceAccountEmailAddress`. AlloyDB AI, the AlloyDB Omni model
+    relay and `bigquery_fdw` call as the project's AlloyDB service agent. With `--iam-enforcement on`
+    these accounts need the roles Google's setup pages grant them. For `bigquery_fdw` the first `up`
+    of this release restarts each AlloyDB server an earlier one started, once; no image is rebuilt.
+  - Agent Platform Pipelines read a `template_uri` in Cloud Storage, and Google Cloud Pipeline
+    Components call the APIs, as the job's service account; with `--iam-enforcement on` a job that
+    names none runs as the Compute Engine default service account, as on Google.
+  - Database Migration Service's generated SSH script points `gcloud` at the instance's credential
+    file, so its `gcloud compute` commands are not refused.
+  - The docs give the credential the Cloud SQL Auth Proxy, the Google Gen AI SDK, the AlloyDB Go connector's
+    `WithHTTPClient`, `client_golang` and proxyless gRPC clients must present.
 - Security: a create, update or run that has the instance read a Secret Manager secret for the
   caller now needs authentication (#3393), with the same check as Secret Manager's payloads (#3385).
   **These tokenless calls are now 401 `UNAUTHENTICATED`** (`CREDENTIALS_MISSING`), over gRPC and

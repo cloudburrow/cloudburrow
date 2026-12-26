@@ -430,12 +430,15 @@ WRAPPER bigquery_fdw OPTIONS (runtime_project ...)`, a user mapping, and foreign
 (project, dataset, table [, runtime_project])` whose columns are named as BigQuery's. A scan sends
 its GoogleSQL (the needed columns, and the filters BigQuery evaluates: a column compared with a
 constant, `LIKE`, `IS [NOT] NULL`, `AND`, `OR`, `NOT`) through the server's gateway, which runs it
-with BigQuery's `jobs.query` as the instance's default credentials; `EXPLAIN VERBOSE` shows it as
+with BigQuery's `jobs.query` as the project's AlloyDB service agent (#3413; Google's page says the
+cluster's `serviceAccountEmail` and gives no form for it): with `--iam-enforcement on` grant that
+agent BigQuery's roles, as on Google. The server is named in the gateway URL `up` starts it with; a
+scan that names no server of the instance is refused, never run as another account. The first `up`
+of this release therefore restarts each AlloyDB server an earlier one started, once. `EXPLAIN VERBOSE` shows it as
 `BigQuery Query`. Values follow Google's type mapping (`TIMESTAMP` as `timestamptz`, `BYTES` as
 `bytea`, `ARRAY` as an array, or a `vector` with `bigquery_fdw.enable_vector_downcasting` on). The
 foreign tables are read-only. An instance that does not serve BigQuery answers that it is not
-reachable. Not built: aggregate, `LIMIT` and join pushdown, and the cluster service account's IAM
-permissions on the BigQuery side.
+reachable. Not built: aggregate, `LIMIT` and join pushdown.
 
 **google_plan_management** (Preview on Google) needs the `google_plan_management.enabled` flag,
 which restarts the instance, as on Google; `google_plan_management.enable_track_plans` and
@@ -900,7 +903,10 @@ CloudBurrow process, never to Google:
 - A Vertex AI model's URL (`*aiplatform.googleapis.com`, the pre-registered models' and
   `google_ml.create_model`'s `google` provider) is sent to the instance's local Agent Platform
   endpoint (`up --local-ai-model` / `--local-ai-embeddings`, or Cloud Run, which starts it for
-  deployed endpoints), under the same path. Only the models that endpoint serves answer
+  deployed endpoints), under the same path, as the project's AlloyDB service agent,
+  `service-PROJECT_NUMBER@gcp-sa-alloydb.iam.gserviceaccount.com` (#3413): with `--iam-enforcement
+  on` it needs `roles/aiplatform.user`, as
+  [Google's setup](https://docs.cloud.google.com/alloydb/docs/ai/configure-vertex-ai) grants it. Only the models that endpoint serves answer
   (EmbeddingGemma for embeddings, the local generation model for `ai.*`), the same answers the
   official aiplatform client gets there (`TestAlloyDBAgentPlatformModels2287`, #2287); a model it
   does not serve is its `NOT_FOUND`, and with no local endpoint the call is refused. Any other Google host, such as the
@@ -1062,7 +1068,8 @@ any other name refused at the handshake):
   `token_uri`, at most an hour, signed by the key) with an hour's access token, and Google's errors
   (`invalid_grant`, `unsupported_grant_type`, `invalid_scope`) otherwise; it takes the key's
   self-signed JWT in place of a token, as Google's APIs do;
-- serves a Vertex AI call that carries one from the instance's local Agent Platform endpoint, as the
+- serves a Vertex AI call that carries one from the instance's local Agent Platform endpoint, called as
+  the project's AlloyDB service agent and never with the relay's own token (#3413), as the
   gateway serves the PostgreSQL engine's Vertex AI URLs: REST and gRPC (`PredictionService`) alike,
   the same answer the official client gets there, a model the endpoint does not serve its
   `NOT_FOUND`, generation under `v1beta1` for REST; with no local endpoint, `UNAVAILABLE` and
@@ -1278,7 +1285,9 @@ and reading rows, and counts every attempt to leave:
 
 - The Go connector (`cloud.google.com/go/alloydbconn`): `WithAdminAPIEndpoint("http://" +
   CLOUDBURROW_ALLOYDB_ENDPOINT)`, a token source, `WithOptOutOfBuiltInTelemetry()`, and
-  `WithHTTPClient(&http.Client{})`. The opt-out alone still leaves `NewDialer` opening a Cloud
+  `WithHTTPClient(&http.Client{Transport: &oauth2.Transport{Source: ts, Base: &http.Transport{}}})`
+  with the same token source: the connector calls the Admin API with the client it is given as it
+  is, without its own token source, so a plain client is a 401 (#3413). The opt-out alone still leaves `NewDialer` opening a Cloud
   Monitoring gRPC client, which connects to `monitoring.googleapis.com`; an HTTP client makes that
   client fail to start, so nothing leaves the machine.
 - The Python connector (`google-cloud-alloydb-connector`, 1.15.0):

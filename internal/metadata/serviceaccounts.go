@@ -125,6 +125,20 @@ func (c *Credentials) TokenOwner(tok string, now time.Time) bool {
 	return false
 }
 
+// TokenService reports whether a live access token this instance minted is
+// one of its own service pods' (IssuedToken.Service, #3413): a front's own
+// call, which every service served as the instance's before #3413, when
+// such calls carried no credential.
+func (c *Credentials) TokenService(tok string, now time.Time) bool {
+	h := TokenHash(strings.TrimSpace(tok))
+	for _, t := range c.LiveTokens(now) {
+		if t.Hash == h {
+			return t.Service
+		}
+	}
+	return false
+}
+
 // member is an email's IAM principal.
 func member(email string) string {
 	if l := strings.ToLower(email); strings.HasPrefix(l, "principal://") || strings.HasPrefix(l, "principalset://") {

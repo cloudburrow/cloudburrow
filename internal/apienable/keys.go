@@ -180,7 +180,7 @@ func checkKey(w http.ResponseWriter, r *http.Request, service string) bool {
 		return false
 	}
 	key := KeyOf(r)
-	if key == "" {
+	if key == "" || keyCheckedFor(r.Context(), service) {
 		return false
 	}
 	ref := k.CheckKey(r.Context(), keyCallOf(r, service, key))
@@ -195,8 +195,39 @@ func checkKey(w http.ResponseWriter, r *http.Request, service string) bool {
 	return true
 }
 
+// CheckKeyFirst refuses r, writing the refusal, when it carries a key its
+// restrictions do not allow to call service. apiauth calls it before it
+// judges the credential, as Google's front end checks a key before the
+// caller (#3413): a key restricted to another API is
+// API_KEY_SERVICE_BLOCKED, credential or not. A call it passes is r with
+// the key marked checked, so the Gate inside does not ask the host again.
+// An empty service, and CloudBurrow's own paths, are left to the Gate.
+func CheckKeyFirst(w http.ResponseWriter, r *http.Request, service string) (*http.Request, bool) {
+	if service == "" || strings.HasPrefix(r.URL.Path, "/cloudburrow/") || strings.HasPrefix(r.URL.Path, "/_cloudburrow/") || KeyOf(r) == "" {
+		return r, false
+	}
+	if checkKey(w, r, service) {
+		return r, true
+	}
+	return r.WithContext(KeyChecked(r.Context(), service)), false
+}
+
+type keyCheckedKey struct{}
+
+// KeyChecked is ctx with its call's key checked against service, for the
+// checks after it to skip.
+func KeyChecked(ctx context.Context, service string) context.Context {
+	return context.WithValue(ctx, keyCheckedKey{}, service)
+}
+
+func keyCheckedFor(ctx context.Context, service string) bool {
+	s, _ := ctx.Value(keyCheckedKey{}).(string)
+	return s != "" && s == service
+}
+
 // KeyUnaryCheck is the key check of a gRPC call by its metadata, for the
-// servers that serve gRPC outside a Gate.
+// servers that serve gRPC outside a Gate, and for apiauth's interceptors,
+// which check the key before the credential (CheckKeyFirst).
 func KeyUnaryCheck(ctx context.Context, service, fullMethod string) error {
 	k := keys()
 	if k == nil {
@@ -210,7 +241,7 @@ func KeyUnaryCheck(ctx context.Context, service, fullMethod string) error {
 		return ""
 	}
 	key := get("x-goog-api-key")
-	if key == "" {
+	if key == "" || keyCheckedFor(ctx, service) {
 		return nil
 	}
 	ref := k.CheckKey(ctx, KeyCall{Key: key, Service: service,

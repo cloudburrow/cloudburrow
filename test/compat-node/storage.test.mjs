@@ -10,9 +10,11 @@
 // client would otherwise still read it.
 //
 // 9.0.0 authenticates every JSON API request, custom endpoint or not: its
-// StorageTransport sends them all through GoogleAuth.request() and ignores
-// useAuthWithCustomEndpoint, which 8.x honoured (googleapis/google-cloud-node
-// #9873). With the ADC fixture that means a token fetch from
+// StorageTransport sends them all through GoogleAuth.request()
+// (googleapis/google-cloud-node#9873). Resumable uploads do not:
+// resumable-upload.js sends them with plain gaxios, no credential, to an
+// endpoint outside googleapis.com unless useAuthWithCustomEndpoint is true,
+// so the client sets it, as a user must. With the ADC fixture that means a token fetch from
 // oauth2.googleapis.com, which the guard refuses. Every call needs a
 // credential the instance issued (#3413), so the client gets an
 // OAuth2Client holding the instance's credential (guard.mjs's
@@ -40,6 +42,7 @@ function client(options = {}) {
     projectId: process.env.GOOGLE_CLOUD_PROJECT,
     apiEndpoint: endpoint,
     authClient,
+    useAuthWithCustomEndpoint: true,
     ...options,
   });
 }

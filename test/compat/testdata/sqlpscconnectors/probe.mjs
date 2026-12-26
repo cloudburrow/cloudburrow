@@ -10,7 +10,8 @@
 // and prints each row as ROW=VALUE, then OK, or FAIL with the error.
 //
 // It talks only to the Admin API at --admin (CloudBurrow's, in the cluster)
-// with a static token, and to the endpoint the name resolves to.
+// with the access token in --token-file, and to the endpoint the name resolves to.
+import {readFileSync} from 'node:fs';
 import {parseArgs} from 'node:util';
 import {Connector, IpAddressTypes} from '@google-cloud/cloud-sql-connector';
 import {OAuth2Client} from 'google-auth-library';
@@ -20,6 +21,7 @@ import mysql from 'mysql2/promise';
 const {values: a} = parseArgs({
   options: {
     admin: {type: 'string'},
+    'token-file': {type: 'string'},
     instance: {type: 'string'},
     engine: {type: 'string'},
     user: {type: 'string'},
@@ -31,7 +33,7 @@ const {values: a} = parseArgs({
 });
 
 const auth = new OAuth2Client();
-auth.setCredentials({access_token: 'cloudburrow', expiry_date: Date.now() + 3600e3});
+auth.setCredentials({access_token: readFileSync(a['token-file'], 'utf8').trim(), expiry_date: Date.now() + 3600e3});
 const connector = new Connector({auth, sqlAdminAPIEndpoint: a.admin});
 try {
   const which = a.dns ? {domainName: a.instance} : {instanceConnectionName: a.instance};

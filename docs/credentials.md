@@ -7,7 +7,18 @@
 > ([ADR-0004](adr/0004-local-access-and-no-authentication.md), amended). What follows is how
 > `gcloud`, Terraform, the Google SDKs and `curl` get such a credential, offline, from the local
 > instance. `--iam-enforcement` is the authorization layer on top: with it off, every
-> authenticated caller is the project owner.
+> authenticated caller is the project owner, with these exceptions, which check the account a
+> token names whatever enforcement says:
+>
+> - BigQuery checks a service account or user the caller named (a Cloud Run service's own
+>   `serviceAccount`, an impersonated account, a directory user) against its roles on the project
+>   and its datasets (#1767). The project's Compute Engine default service account
+>   (`NUMBER-compute@developer.gserviceaccount.com`) is served as the owner, as everywhere else.
+>   That account is what a pod, a Cloud Run revision, a VM or a build with no account of its own
+>   runs as (#3436). With enforcement on, the default account needs a BigQuery role too.
+> - IAM authentication to Memorystore and Firestore with MongoDB compatibility checks the
+>   connecting account's role, as on Google, because a client opts into it with that account's
+>   token.
 >
 > Served without a credential, because Google serves these anonymously too: objects, website
 > buckets and Artifact Registry repositories granted to `allUsers` (reads only); signed URLs and
@@ -25,6 +36,7 @@
 | `curl` and other raw HTTP | `-H "Authorization: Bearer $(gcloud auth print-access-token)"` under `gcloud-setup`'s configuration |
 | An SDK in emulator mode (`PUBSUB_EMULATOR_HOST` and the others) | sends no credential: attach the fixture's token yourself ([Python](#python-clients-for-cloud-tasks-and-secret-manager), [Node.js](#nodejs-clients), [Go](#go-clients)) |
 | Terraform | `cloudburrow terraform`, or `eval "$(cloudburrow env --format terraform)"` |
+| git, docker, npm, pip, the `go` command, Maven, apt, dnf | an access token, each its own way: [git and package tools](#git-docker-and-the-package-tools-3435) |
 | A pod, a Cloud Run workload, a VM | the token its metadata server gives it, its own account's |
 
 ## `cloudburrow env`
@@ -664,6 +676,77 @@ the instance's own Artifact Registry) send no host credentials. A
 test/repo test fails on any new direct `exec.Command("docker", ...)` or
 `exec.Command("kind", ...)`.
 
+## git, docker and the package tools (#3435)
+
+Secure Source Manager's git server and Artifact Registry want a credential, as Google's do. Google's
+own helpers for pip (`keyrings.google-artifactregistry-auth`), npm (`google-artifactregistry-auth`),
+Go (`artifactregistry-go-tools`) and docker (`gcloud auth configure-docker`) answer for `pkg.dev`
+hosts, so here each tool is given an access token, the other way Google documents. The steps below
+are for an instance with the Run port on 9004, with gcloud configured by `cloudburrow gcloud-setup`
+(or under `eval "$(cloudburrow env)"`). A token lasts an hour, as Google's does; git asks for a new
+one each time, the others need the step again. A service account key works too, as on Google
+(`_json_key`, or `_json_key_base64` with the key in base64). None of these puts the token in a URL
+or on a command line. The console's Setup instructions of a repository print them for it.
+
+The Run port speaks **https as well as http**, on one port, because gcloud's git helper and the `go`
+command send a credential to an `https` URL alone. Its certificates name `127.0.0.1`, `localhost`
+and `*.localhost`, signed by a certificate authority of the instance's own in
+`<state-dir>/<instance>/local-tls`: `ca.pem`, and `roots.pem`, the same beside the public roots. The
+authority is name-constrained to loopback, so a tool that trusts it trusts it for this machine
+alone; its key is `0600`; and CloudBurrow adds it to no trust store.
+
+**git**, with [gcloud's credential helper](https://docs.cloud.google.com/secure-source-manager/docs/use-git),
+which `gcloud-setup` has answer for the instance (`core/credentialed_hosted_repo_domains`) and prints
+the commands for:
+
+```sh
+git config --global credential.https://127.0.0.1:9004.helper gcloud.sh
+git config --global http.https://127.0.0.1:9004/.sslCAInfo ~/.cloudburrow/cloudburrow/local-tls/ca.pem
+git config --global url.https://127.0.0.1:9004/.insteadOf http://127.0.0.1:9004/
+```
+
+The last makes the `http` URLs the API and the console give work as they are. The helper runs under
+gcloud's active configuration, so run git with `gcloud-setup`'s active
+(`CLOUDSDK_ACTIVE_CONFIG_NAME`), or under `env`. A Developer Connect link's token
+(`FetchReadToken`) is a user name and password git takes from any helper.
+
+**docker**, whose login keeps the token in your docker configuration or its credential store:
+
+```sh
+gcloud auth print-access-token | docker login -u oauth2accesstoken --password-stdin us-central1-docker.pkg.localhost:9004
+```
+
+**npm**, a token for the repository in `~/.npmrc`:
+
+```sh
+(umask 077; printf '%s:_authToken=%s\n' //127.0.0.1:9004/us-central1-npm.pkg.dev/PROJECT/REPOSITORY/ "$(gcloud auth print-access-token)" >> ~/.npmrc)
+npm install --registry http://127.0.0.1:9004/us-central1-npm.pkg.dev/PROJECT/REPOSITORY/ PACKAGE
+```
+
+**pip**, a [netrc](https://pip.pypa.io/en/stable/topics/authentication/) file, whose host has no port:
+
+```sh
+(umask 077; printf 'machine 127.0.0.1 login oauth2accesstoken password %s\n' "$(gcloud auth print-access-token)" > ~/.cloudburrow-netrc)
+NETRC=~/.cloudburrow-netrc pip install --index-url http://127.0.0.1:9004/us-central1-python.pkg.dev/PROJECT/REPOSITORY/simple/ PACKAGE
+```
+
+**The go command**, a netrc file whose host has its port, https, and the authority:
+
+```sh
+(umask 077; printf 'machine 127.0.0.1:9004 login oauth2accesstoken password %s\n' "$(gcloud auth print-access-token)" > ~/.cloudburrow-netrc)
+export NETRC=~/.cloudburrow-netrc SSL_CERT_FILE=~/.cloudburrow/cloudburrow/local-tls/roots.pem
+export GOPROXY=https://127.0.0.1:9004/us-central1-go.pkg.dev/PROJECT/REPOSITORY,https://proxy.golang.org,direct
+export GONOSUMDB=MODULE_PATH_PREFIX
+```
+
+Go reads `SSL_CERT_FILE` on Linux in every release, and on macOS and Windows since Go 1.27
+(`GODEBUG=x509sslcertoverrideplatform` is its switch). With an earlier Go there, the go command cannot be
+told of the authority short of the system's trust store.
+
+Verified: git by `TestGcloudGitCredentialHelperSecureSourceManager` (gcloud's own helper), npm and pip
+by `TestArtifactRegistryNpmRepository` and `TestArtifactRegistryPythonRepository`, the go command by
+`TestArtifactRegistryGoRepository`, docker's login by `TestIAMEnforcementArtifactRegistryOCIClients`.
+
 ## Verified with real tooling
 
 **`gcloud storage`** — the bucket list came from CloudBurrow:
@@ -984,6 +1067,35 @@ credentials. ... service: pubsub.googleapis.com
 That request left the machine. `gcloud` needs `CLOUDSDK_API_ENDPOINT_OVERRIDES_*`, which is
 why `cloudburrow env` exports both sets rather than choosing one.
 
+### `gsutil` takes the credential from its boto file
+
+`gsutil` speaks HTTPS only, so it needs a TLS front before the storage port (its boto file's
+`gs_json_host`, `gs_json_port` and `ca_certificates_file`). It sends a credential only from its
+boto file, and without one its JSON API calls are anonymous, which every API refuses since #3413.
+Give it the instance's credential as you would give it any OAuth2 refresh token: the
+`refresh_token`, `client_id`, `client_secret` and `token_uri` of the file
+`CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE` names (`gcloud-credentials.json`, written by
+`cloudburrow env`), in a boto file of its own:
+
+```ini
+[Credentials]
+gs_oauth2_refresh_token = <refresh_token>
+gs_json_host = localhost
+gs_json_port = <the TLS front's port>
+[OAuth2]
+client_id = <client_id>
+client_secret = <client_secret>
+provider_token_uri = <token_uri>
+[Boto]
+ca_certificates_file = <the front's CA>
+```
+
+`gsutil` then refreshes the token at the instance's token endpoint, never at Google's. Run it
+with `CLOUDSDK_CORE_PASS_CREDENTIALS_TO_GSUTIL=false` so the gcloud wrapper does not add a boto
+file of its own, and with the `GCE_METADATA_*` variables `cloudburrow env` exports, so its
+metadata checks stay on this machine. For the XML API, an HMAC key in `gs_access_key_id` and
+`gs_secret_access_key` does instead. `TestGsutilJSONAndHMACXML` runs both.
+
 ## Python clients for Cloud Tasks and Secret Manager
 
 No Python client reads an emulator variable for Cloud Tasks or Secret Manager. Setting
@@ -1050,10 +1162,23 @@ options you pass are added after the client's own. Firestore's and Bigtable's di
 their own (Firestore's sends `Bearer owner`, the emulator's admin token, which is no credential
 here), so give them a connection that carries the token instead, with `option.WithGRPCConn` on a
 `grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()),
-grpc.WithPerRPCCredentials(adcToken{creds.TokenSource}))`. A REST client (Cloud Storage with
-`STORAGE_EMULATOR_HOST`) takes `option.WithCredentials(creds)` or an `http.Client` from
-`oauth2.NewClient(ctx, creds.TokenSource)`. The compat suite's clients do the same
-(`test/compat/instanceauth3413_test.go`).
+grpc.WithPerRPCCredentials(adcToken{creds.TokenSource}))`. Cloud Storage's client
+(`cloud.google.com/go/storage` 1.71.0) **ignores `option.WithCredentials` while
+`STORAGE_EMULATOR_HOST` is set**: `NewClient` then adds `option.WithoutAuthentication()` ahead of
+your options and skips the check that would report the conflict (`storage.go`, `http_client.go`),
+so every request, uploads included, goes without a credential and is refused with 401. Give it
+an `http.Client` that carries the token, `option.WithHTTPClient(oauth2.NewClient(ctx,
+creds.TokenSource))`, which it uses as is. Multipart and resumable uploads and downloads all go
+through that client. The compat suite's clients do the same (`test/compat/instanceauth3413_test.go`).
+
+The other languages' Cloud Storage clients (read in their sources, #3441):
+
+| Client | With `STORAGE_EMULATOR_HOST` | With a custom endpoint and your credentials |
+|---|---|---|
+| Python `google-cloud-storage` 3.14.1 | sends no credential (`AnonymousCredentials`) unless you pass `credentials=`, as [examples/python.md](examples/python.md) does | sends it on every call, uploads and downloads included |
+| Java `google-cloud-storage` 2.43.1 | does not read the variable: set the host | sends it on every call, uploads and downloads included, except the outer request of a batch, whose parts carry it |
+| Node `@google-cloud/storage` 9.0.0 | cannot use it as exported (below) | needs `useAuthWithCustomEndpoint: true`, or resumable uploads send none |
+| Go `cloud.google.com/go/storage` 1.71.0 | ignores `option.WithCredentials`: pass `option.WithHTTPClient` | sends it on every call, uploads and downloads included |
 
 ## Cloud Run v2 from code
 
@@ -1100,7 +1225,7 @@ const authorization = typeof headers.get === 'function' ? headers.get('authoriza
 |---|---|---|
 | Pub/Sub | `PUBSUB_EMULATOR_HOST`, read by the client | the `grpc.callInvocationTransformer` option below: the client's own channel is plaintext and carries none |
 | Firestore | `FIRESTORE_EMULATOR_HOST`, read by the client | `customHeaders: { Authorization: authorization }`, which takes precedence over the emulator's `Bearer owner`, which is no credential |
-| Cloud Storage | `apiEndpoint` set to the value of `STORAGE_EMULATOR_HOST`, **with the variable unset** | `authClient`: an `OAuth2Client` holding the JWT (`@google-cloud/storage` 9 authenticates a custom endpoint too) |
+| Cloud Storage | `apiEndpoint` set to the value of `STORAGE_EMULATOR_HOST`, **with the variable unset** | `authClient`: an `OAuth2Client` holding the JWT, and `useAuthWithCustomEndpoint: true`, without which a resumable upload to a custom endpoint sends no credential |
 | Cloud Tasks | `apiEndpoint` and `port` from `CLOUDBURROW_TASKS_ENDPOINT`, and `sslCreds: grpc.credentials.createInsecure()` | the `grpc.callInvocationTransformer` option below |
 | Secret Manager | the same, from `CLOUDBURROW_SECRETMANAGER_ENDPOINT` | the same ([examples/node.md](examples/node.md)) |
 
@@ -1109,11 +1234,15 @@ uses the variable verbatim as the JSON API's base URL, so `POST /b` reaches the 
 501; it would need `/storage/v1` appended. It also uses the same value as the upload URL, which
 must not have that path, so no single value works for both. Pass it as `apiEndpoint`, as the
 client's own source advises, and take it out of the environment, where the client would still
-read it. Since `@google-cloud/storage` 9 the client authenticates every request, custom endpoint
-or not, and ignores `useAuthWithCustomEndpoint`
+read it. Since `@google-cloud/storage` 9 the client authenticates every JSON API request, custom
+endpoint or not
 ([googleapis/google-cloud-node#9873](https://github.com/googleapis/google-cloud-node/issues/9873)):
 with application default credentials as they are it would fetch a token from
-`oauth2.googleapis.com`. Give it an `OAuth2Client` holding the JWT, which it sends as is:
+`oauth2.googleapis.com`. Give it an `OAuth2Client` holding the JWT, which it sends as is. Also set
+`useAuthWithCustomEndpoint: true`. Resumable uploads (the default for `save()` and
+`createWriteStream()`) go through a separate path, and for an endpoint outside `googleapis.com`
+that path sends no credential unless the option is `true` (`resumable-upload.js`, 9.0.0). They
+would then be refused with 401:
 
 ```js
 import { Storage } from '@google-cloud/storage';
@@ -1127,7 +1256,7 @@ authClient.setCredentials({ access_token: authorization.slice('Bearer '.length) 
 
 const apiEndpoint = process.env.STORAGE_EMULATOR_HOST;
 delete process.env.STORAGE_EMULATOR_HOST;
-const storage = new Storage({ apiEndpoint, projectId: process.env.GOOGLE_CLOUD_PROJECT, authClient });
+const storage = new Storage({ apiEndpoint, projectId: process.env.GOOGLE_CLOUD_PROJECT, authClient, useAuthWithCustomEndpoint: true });
 ```
 
 Setting `apiEndpoint` alone is not enough for Cloud Tasks and Secret Manager: the client still

@@ -6,6 +6,8 @@ import (
 	"net"
 	"net/netip"
 	"strings"
+	"sync"
+	"time"
 
 	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
@@ -34,13 +36,54 @@ type metadataPods struct {
 	// label is the account an account host's first label stands for
 	// (metadata.Server.LabelAccount).
 	label func(label string) (string, bool)
+
+	// lists are recent pod lists by address: resolve and service read
+	// the same one, so a token request asks the cluster once (#3413).
+	mu    sync.Mutex
+	lists map[string]cachedPodList
+}
+
+type cachedPodList struct {
+	out string
+	at  time.Time
+}
+
+// podListTTL is how long a pod list is reused; well under the metadata
+// server's own cache (podCacheTTL), which decides how soon a reused
+// address is seen.
+const podListTTL = 2 * time.Second
+
+// podsWithIP is cluster.PodsWithIP, the answer reused for podListTTL.
+func (p *metadataPods) podsWithIP(ctx context.Context, ip string) (string, error) {
+	p.mu.Lock()
+	if l, ok := p.lists[ip]; ok && time.Since(l.at) < podListTTL {
+		p.mu.Unlock()
+		return l.out, nil
+	}
+	p.mu.Unlock()
+	out, err := cluster.PodsWithIP(ctx, p.docker, p.cfg.KubeconfigPath(), ip)
+	if err != nil {
+		return "", err
+	}
+	p.mu.Lock()
+	if p.lists == nil {
+		p.lists = map[string]cachedPodList{}
+	}
+	for k, l := range p.lists {
+		if time.Since(l.at) >= podListTTL {
+			delete(p.lists, k)
+		}
+	}
+	p.lists[ip] = cachedPodList{out: out, at: time.Now()}
+	p.mu.Unlock()
+	return out, nil
 }
 
 func (p *metadataPods) resolve(ctx context.Context, clusterName string, ip netip.Addr) (string, bool) {
 	if clusterName != p.cfg.ClusterName() || !ip.IsValid() {
 		return "", false
 	}
-	out, err := cluster.PodsWithIP(ctx, p.docker, p.cfg.KubeconfigPath(), ip.String())
+	out, err := p.podsWithIP(ctx, ip.String())
 	if err != nil {
 		return "", false
 	}
@@ -53,7 +96,7 @@ func (p *metadataPods) service(ctx context.Context, clusterName string, ip netip
 	if clusterName != p.cfg.ClusterName() || !ip.IsValid() {
 		return false
 	}
-	out, err := cluster.PodsWithIP(ctx, p.docker, p.cfg.KubeconfigPath(), ip.String())
+	out, err := p.podsWithIP(ctx, ip.String())
 	if err != nil {
 		return false
 	}

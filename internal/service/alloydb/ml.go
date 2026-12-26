@@ -122,6 +122,23 @@ type MLBackends struct {
 	LocalAI  func() string
 	Secret   func(ctx context.Context, version string) ([]byte, error)
 	BigQuery func() string
+	// AgentToken is an access token of the service account Google would
+	// call the Agent Platform and BigQuery as for server: the AlloyDB
+	// service agent, a Cloud SQL instance's service account (#3413). It is
+	// sent to those two endpoints of this instance alone, never to a model
+	// endpoint a user registered. nil or "" sends none.
+	AgentToken func(server string) string
+}
+
+// agentAuth is the Authorization header of server's service agent, "" for
+// none.
+func (b MLBackends) agentAuth(server string) string {
+	if b.AgentToken != nil {
+		if tok := b.AgentToken(server); tok != "" {
+			return "Bearer " + tok
+		}
+	}
+	return ""
 }
 
 type mlGateway struct {
@@ -162,7 +179,8 @@ func (s *Server) gateway() *mlGateway {
 }
 
 // MLHandler serves the model gateway: POST {prefix}/call and
-// {prefix}/models, prefix being the path the servers were given
+// {prefix}/models among others, and the same under
+// {prefix}/servers/{server}, the path a server is given
 // (components.WithAlloyDBML).
 func (s *Server) MLHandler(prefix string) http.Handler {
 	g := s.gateway()
@@ -191,9 +209,28 @@ func (s *Server) MLHandler(prefix string) http.Handler {
 		_, _ = w.Write([]byte("{}"))
 	})
 	s.proxyRoutes(mux, prefix, g)
-	mux.HandleFunc("POST "+prefix+"/bigquery", g.bigQueryFDW)
+	mux.HandleFunc("POST "+prefix+"/bigquery", func(w http.ResponseWriter, r *http.Request) { g.bigQueryFDW(s, w, r) })
 	mux.HandleFunc("POST "+prefix+"/external_search", g.externalSearch)
-	return mux
+	// The same under {prefix}/servers/{server}, the URL a server is given
+	// since #3432. One started by an earlier release has {prefix} alone
+	// until `up` starts it again.
+	outer := http.NewServeMux()
+	outer.Handle("/", mux)
+	outer.HandleFunc("POST "+prefix+"/servers/{server}/{path...}", func(w http.ResponseWriter, r *http.Request) {
+		r2 := r.Clone(context.WithValue(r.Context(), mlServerKey{}, r.PathValue("server")))
+		r2.URL.Path, r2.URL.RawPath = prefix+"/"+r.PathValue("path"), ""
+		mux.ServeHTTP(w, r2)
+	})
+	return outer
+}
+
+type mlServerKey struct{}
+
+// mlServerOf is the server the gateway's request names in its path, "" for
+// none.
+func mlServerOf(ctx context.Context) string {
+	s, _ := ctx.Value(mlServerKey{}).(string)
+	return s
 }
 
 // NewModelGateway is a model gateway of its own, for servers other than
@@ -411,8 +448,13 @@ func (g *mlGateway) request(ctx context.Context, c *MLCall) (*http.Request, erro
 		if strings.HasSuffix(target.Path, ":generateContent") || strings.HasSuffix(target.Path, ":streamGenerateContent") {
 			target.Path = strings.Replace(target.Path, "/v1/", "/v1beta1/", 1)
 		}
-		// The service agent's token: the local endpoint takes any.
+		// The call is the service agent's, unless the model authenticates
+		// with a secret of its own (below); whatever Authorization the
+		// extension sent is not a credential of this instance.
 		headers.Del("Authorization")
+		if a := b.agentAuth(c.Server); a != "" && c.AuthType != "secret_manager" {
+			headers.Set("Authorization", a)
+		}
 	case strings.HasSuffix(host, ".googleapis.com") || strings.HasSuffix(host, ".google.com"):
 		return nil, fmt.Errorf("%s is not served locally, and CloudBurrow never calls Google: model %q cannot be called", host, c.ModelID)
 	default:
@@ -494,6 +536,23 @@ func (s *Server) pruneMLModelsLocked() {
 			delete(s.mlProxies, srv)
 		}
 	}
+}
+
+// ServerProject is the project of the instance server belongs to, "" for
+// no server of this instance's.
+func (s *Server) ServerProject(server string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, in := range s.instances {
+		for _, srv := range serversOf(in) {
+			if srv == server {
+				if p := strings.Split(in.GetName(), "/"); len(p) > 1 && p[0] == "projects" {
+					return p[1]
+				}
+			}
+		}
+	}
+	return ""
 }
 
 func (s *Server) knownServerLocked(server string) bool {

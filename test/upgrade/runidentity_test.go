@@ -115,8 +115,8 @@ func (in runIdentityInstance) loadRunIdentityImage(ctx context.Context, t *testi
 }
 
 // seedRunIdentity deploys the probe as runIdentityAccount and returns its
-// ready revision's name, once the revision has answered /identity as that
-// account.
+// ready revision's full name, once the revision has answered /identity as
+// that account.
 func (in runIdentityInstance) seedRunIdentity(ctx context.Context, t *testing.T) (string, error) {
 	t.Helper()
 	in.loadRunIdentityImage(ctx, t)
@@ -140,7 +140,18 @@ func (in runIdentityInstance) seedRunIdentity(ctx context.Context, t *testing.T)
 	if e := identityField(body, "email"); e != runIdentityAccount(in.project) {
 		return "", fmt.Errorf("before the upgrade, the revision was told %q, want %q: %s", e, runIdentityAccount(in.project), body)
 	}
-	return svc.GetLatestReadyRevision(), nil
+	return fullRevision(parent+"/services/"+runIdentityService, svc.GetLatestReadyRevision()), nil
+}
+
+// fullRevision is a revision's full resource name. A release before v1.0.2
+// answered latestReadyRevision with the revision's ID alone; this one, as
+// Google does, answers with the full name, which the check after the upgrade
+// still wants exactly.
+func fullRevision(service, revision string) string {
+	if revision == "" || strings.Contains(revision, "/") {
+		return revision
+	}
+	return service + "/revisions/" + revision
 }
 
 // verifyRunIdentity checks the seeded service after the upgrade: the same

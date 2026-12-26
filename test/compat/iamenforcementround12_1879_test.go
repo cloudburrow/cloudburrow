@@ -302,12 +302,8 @@ func TestIAMEnforcementSourceManagerGit(t *testing.T) {
 	url := repo.GetUris().GetGitHttps()
 	work := t.TempDir()
 	git := func(token string, args ...string) error {
-		base := []string{"-C", work, "-c", "user.name=t", "-c", "user.email=t@example.com"}
-		if token != "" {
-			base = append(base, "-c", "http.extraHeader=Authorization: Bearer "+token)
-		}
-		cmd := exec.Command("git", append(base, args...)...)
-		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+		cmd := exec.Command("git", append([]string{"-C", work}, args...)...)
+		cmd.Env = gitEnv(t, token) // "" is the instance's own account
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			return &gitError{out: strings.TrimSpace(string(out))}

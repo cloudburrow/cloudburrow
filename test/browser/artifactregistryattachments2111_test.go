@@ -59,7 +59,7 @@ func TestCloudRunArtifactRegistryVersionAttachmentsTab(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := crane.Push(img, ref+":v1", crane.Insecure, crane.WithTransport(tr)); err != nil {
+	if err := crane.Push(img, ref+":v1", crane.Insecure, crane.WithTransport(tr), crane.WithAuth(instanceRegistryAuth{})); err != nil {
 		t.Fatal(err)
 	}
 	d, _ := img.Digest()
@@ -76,7 +76,7 @@ func TestCloudRunArtifactRegistryVersionAttachmentsTab(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := remote.Write(dst, sbom, remote.WithTransport(tr)); err != nil {
+	if err := remote.Write(dst, sbom, remote.WithTransport(tr), remote.WithAuth(instanceRegistryAuth{})); err != nil {
 		t.Fatalf("push the SBOM: %v", err)
 	}
 

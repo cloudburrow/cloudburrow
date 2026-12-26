@@ -8,11 +8,11 @@ name: Upgrade test
 # to this release's state format, loads the archive into it and reads that
 # back, and wants a directory marked as a newer release's refused. It
 # upgrades from the newest published release and each release
-# test/upgrade's CIReleases names (the latest three, v1.0.3, v1.0.2 and
-# v1.0.1 today; a release refuses until CIReleases names the two published
+# test/upgrade's CIReleases names (the latest three, v1.0.4, v1.0.3 and
+# v1.0.2 today; a release refuses until CIReleases names the two published
 # releases before it, #3368), only ever ones this repository has published
 # (.github/scripts/upgrade-releases.sh: a CIReleases entry newer than the
-# newest published release, v1.0.3 today, is skipped until it is
+# newest published release, v1.0.4 today, is skipped until it is
 # published), and runs each of the test's CIParts (core: the data services;
 # infra: the default services with a GKE cluster's workload and a Compute
 # Engine VM's disk; alloydb: the default services with an AlloyDB cluster,
@@ -617,8 +617,9 @@ jobs:
           df -h /
           docker system df || true
 
+      # cancelled() too: the job's own limit cancels it (#3430).
       - name: Collect diagnostics
-        if: failure()
+        if: failure() || cancelled()
         env:
           CLOUDBURROW_UPGRADE_LOGS: ${{ runner.temp }}/upgrade-logs
         run: |
@@ -637,7 +638,7 @@ jobs:
           find diagnostics -type f -size +1M ! -name '*bundle.tar.gz' ! -name upgrade.log -delete || true
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure()
+        if: failure() || cancelled()
         with:
           name: upgrade-diagnostics-${{ matrix.older }}-${{ matrix.part }}
           path: diagnostics
