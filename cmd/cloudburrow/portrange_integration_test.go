@@ -128,7 +128,8 @@ func TestEveryListenerIsInThePortRange(t *testing.T) {
 	if computeAddr == "" {
 		t.Fatalf("no compute endpoint in up.json: %v", info.Endpoints)
 	}
-	cc := portRangeClient{t: t}
+	cred := credentialOf(t, flags...)
+	cc := portRangeClient{t: t, api: cred.client()}
 	cbase := "http://" + computeAddr + "/compute/v1/projects/" + config.ProjectForName(name)
 	cc.do(http.MethodPost, cbase+"/global/firewalls", `{"name":"ports-fw","network":"global/networks/default","sourceRanges":["0.0.0.0/0"],"allowed":[{"IPProtocol":"tcp","ports":["80"]},{"IPProtocol":"udp","ports":["53"]}]}`, http.StatusOK)
 	cc.do(http.MethodPost, cbase+"/regions/us-central1/targetPools", `{"name":"ports-pool"}`, http.StatusOK)
@@ -155,7 +156,7 @@ func TestEveryListenerIsInThePortRange(t *testing.T) {
 	}
 
 	// A create and delete leaves the ports handed out as it found them.
-	ctl := portRangeClient{t: t, addr: info.Control, token: readToken(filepath.Join(stateDir, name, "admin-token"))}
+	ctl := portRangeClient{t: t, api: cred.client(), addr: info.Control, token: readToken(filepath.Join(stateDir, name, "admin-token"))}
 	before := ctl.usage()
 	t.Logf("before: %d of %d ports of %s handed out, %d free", len(before.InUse), before.Size, before.Range, before.Free)
 	gkeAddr := info.Endpoints["gke"]
@@ -285,9 +286,11 @@ func readToken(path string) string {
 	return strings.TrimSpace(string(b))
 }
 
-// portRangeClient calls the instance's control and Kubernetes Engine APIs.
+// portRangeClient calls the instance's control API with its admin token,
+// and its service APIs through api, with the instance's credential (#3413).
 type portRangeClient struct {
 	t     *testing.T
+	api   *http.Client
 	addr  string
 	token string
 }
@@ -301,10 +304,12 @@ func (c portRangeClient) do(method, url, body string, want int) []byte {
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if c.token != "" && strings.Contains(url, "/admin/") {
+	client := c.api
+	if strings.Contains(url, "/admin/") {
 		req.Header.Set("Authorization", "Bearer "+c.token)
+		client = http.DefaultClient
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		c.t.Fatalf("%s %s: %v", method, url, err)
 	}
@@ -332,7 +337,7 @@ func (c portRangeClient) waitCluster(url, status string) {
 	deadline := time.Now().Add(6 * time.Minute)
 	for {
 		req, _ := http.NewRequest(http.MethodGet, url, nil)
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := c.api.Do(req)
 		if err == nil {
 			var cl struct {
 				Status        string `json:"status"`
