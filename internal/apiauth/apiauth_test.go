@@ -270,6 +270,35 @@ func TestRemoteCaches(t *testing.T) {
 	}
 }
 
+// TestRemoteKeepsNoRefusalOfASilentHost (#3413): a host that does not
+// answer refuses the call, but once it answers the same token is judged at
+// once, not refused for as long as a refusal is kept. The fronts' first
+// callers (up's own pollers) come before the host serves.
+func TestRemoteKeepsNoRefusalOfASilentHost(t *testing.T) {
+	var up atomic.Bool
+	check := iamcheck.CredentialHandler(func(tok string) bool { return tok == "minted" })
+	host := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !up.Load() {
+			http.Error(w, "starting", http.StatusServiceUnavailable)
+			return
+		}
+		check.ServeHTTP(w, r)
+	}))
+	defer host.Close()
+	v := apiauth.Remote(host.URL)
+	ctx := context.Background()
+	if v(ctx, "minted") {
+		t.Fatal("a host that did not answer accepted")
+	}
+	up.Store(true)
+	if !v(ctx, "minted") {
+		t.Error("the owner's token was refused after the host began to answer")
+	}
+	if v(ctx, "forged") {
+		t.Error("accepted a token the host refuses")
+	}
+}
+
 func TestNoVerifierRefuses(t *testing.T) {
 	apiauth.Use(nil)
 	defer apiauth.Use(func(_ context.Context, tok string) bool { return tok == good })

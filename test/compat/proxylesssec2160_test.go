@@ -10,8 +10,12 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,6 +24,7 @@ import (
 	monitoringpb "cloud.google.com/go/monitoring/apiv3/v2/monitoringpb"
 	networksecurity "cloud.google.com/go/networksecurity/apiv1"
 	"cloud.google.com/go/networksecurity/apiv1/networksecuritypb"
+	"golang.org/x/oauth2/google"
 	"google.golang.org/api/iterator"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -28,7 +33,7 @@ import (
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/peer"
-	"google.golang.org/grpc/xds"
+	_ "google.golang.org/grpc/xds" // the xds: resolver
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -89,12 +94,37 @@ func TestDryRunCustomMetricInCloudMonitoring(t *testing.T) {
 // credentials then calls a server that requires a client certificate
 // from the workload CA, over mutual TLS with the workload's identity.
 func TestProxylessGRPCClientTLSOverXDSOverTLS(t *testing.T) {
+	if target := os.Getenv(xdsClientTarget); target != "" {
+		proxylessXDSClient(t, target)
+		return
+	}
 	h := New(t)
 	l := newLB2160(t, h, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "ok") }))
 	ctx, opts := l.ctx, computeOpts(t, h)
 
-	// The bootstrap, as GRPC_XDS_BOOTSTRAP would hold it.
-	resp, err := instanceHTTP.Get("http://" + l.compute + "/cloudburrow/xds/bootstrap?project=" + l.project + "&network=default")
+	// The xDS API takes a credential the instance issued (#3413): a
+	// self-signed JWT of its account, in the file the bootstrap names.
+	key, err := os.ReadFile(credentialsFixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := google.JWTAccessTokenSourceWithScope(key, "https://www.googleapis.com/auth/cloud-platform")
+	if err != nil {
+		t.Fatal(err)
+	}
+	jwt, err := src.Token()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	jwtFile := filepath.Join(dir, "token.jwt")
+	if err := os.WriteFile(jwtFile, []byte(jwt.AccessToken), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// The bootstrap, as GRPC_XDS_BOOTSTRAP holds it.
+	resp, err := instanceHTTP.Get("http://" + l.compute + "/cloudburrow/xds/bootstrap?project=" + l.project +
+		"&network=default&jwt-token-file=" + url.QueryEscape(jwtFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,27 +257,60 @@ func TestProxylessGRPCClientTLSOverXDSOverTLS(t *testing.T) {
 		return gfrs.Delete(c, &computepb.DeleteGlobalForwardingRuleRequest{Project: l.project, ForwardingRule: l.n("gsrule")})
 	})
 
-	rb, err := xds.NewXDSResolverWithConfigForTesting(raw)
-	if err != nil {
+	// The client runs in a process of its own: gRPC reads the bootstrap
+	// and the switch for its call credentials when it starts.
+	bootFile := filepath.Join(dir, "bootstrap.json")
+	if err := os.WriteFile(bootFile, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	cctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, os.Args[0], "-test.run=^TestProxylessGRPCClientTLSOverXDSOverTLS$", "-test.v", "-test.count=1")
+	// Without the harness's variables: it needs only the bootstrap, and
+	// would otherwise set up the tools container a second time.
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "CLOUDBURROW_TEST_") {
+			cmd.Env = append(cmd.Env, kv)
+		}
+	}
+	cmd.Env = append(cmd.Env, "GRPC_XDS_BOOTSTRAP="+bootFile, "GRPC_EXPERIMENTAL_XDS_BOOTSTRAP_CALL_CREDS=true",
+		xdsClientTarget+"=xds:///"+l.n("secure")+".example:"+strconv.Itoa(port))
+	if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), "CALLED over mutual TLS") {
+		t.Fatalf("the xDS client: %v\n%s", err, out)
+	}
+	if peerID != spiffe {
+		t.Fatalf("the server saw client identity %q, want %q", peerID, spiffe)
+	}
+}
+
+// xdsClientTarget names the target of
+// TestProxylessGRPCClientTLSOverXDSOverTLS's client process.
+const xdsClientTarget = "CLOUDBURROW_XDS_CLIENT_TARGET"
+
+// proxylessXDSClient is that process: a gRPC client as an application is
+// one, its xDS configuration in GRPC_XDS_BOOTSTRAP, calling target until
+// the backend's address and TLS policy have reached it.
+func proxylessXDSClient(t *testing.T, target string) {
 	creds, err := xdscreds.NewClientCredentials(xdscreds.ClientOptions{FallbackCreds: insecure.NewCredentials()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	cc, err := grpc.NewClient("xds:///"+l.n("secure")+".example:"+strconv.Itoa(port), grpc.WithTransportCredentials(creds), grpc.WithResolvers(rb))
+	cc, err := grpc.NewClient(target, grpc.WithTransportCredentials(creds))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer cc.Close()
 	var last error
+	defer func() {
+		if t.Failed() {
+			t.Logf("the last call: %v", last)
+		}
+	}()
 	waitFor(t, "a mutual TLS call through xDS over TLS", 2*time.Minute, func() bool {
-		c, cancel := context.WithTimeout(ctx, 3*time.Second)
+		c, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		_, last = healthpb.NewHealthClient(cc).Check(c, &healthpb.HealthCheckRequest{})
 		return last == nil
 	})
-	if peerID != spiffe {
-		t.Fatalf("the server saw client identity %q, want %q (last error %v)", peerID, spiffe, last)
-	}
+	t.Log("CALLED over mutual TLS")
 }

@@ -231,6 +231,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// Every service port needs a credential this instance issued, and its
 	// own callers present the owner's (#3413), before anything serves.
 	useAPIAuth(creds)
+	serviceAgents = &agentTokens{creds: creds, enforced: cfg.IAMEnforced()}
 	metaSrv := metadata.NewServer(creds, cfg.DefaultProject(), cfg.BindAddress, cfg.Endpoints.Metadata)
 	if l := takeHeldPort(heldAddr(cfg, cfg.Endpoints.Metadata)); l != nil { // pinEarlyPorts's
 		metaSrv.UseListener(l)

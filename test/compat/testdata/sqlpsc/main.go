@@ -32,6 +32,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strings"
 	"time"
 
 	"cloud.google.com/go/cloudsqlconn"
@@ -51,6 +52,7 @@ func main() {
 	db := flag.String("db", "", "the database")
 	query := flag.String("query", "", "a query of one text column")
 	resolve := flag.String("resolve", "", "a name to resolve first, printed as RESOLVED=NAME=ADDRS")
+	tokenFile := flag.String("token-file", "", "a file holding the access token the Admin API calls present")
 	direct := flag.String("direct", "", "HOST:PORT to connect to with the driver alone, no connector")
 	dns := flag.Bool("dns", false, "-instance is a domain name, resolved by the connector's DNS-name mode")
 	flag.Parse()
@@ -62,7 +64,7 @@ func main() {
 	if *direct != "" {
 		err = runDirect(*direct, *engine, *user, *password, *db, *query)
 	} else {
-		err = run(*admin, *instance, *engine, *user, *password, *db, *query, *dns)
+		err = run(*admin, *tokenFile, *instance, *engine, *user, *password, *db, *query, *dns)
 	}
 	if err != nil {
 		fmt.Println("FAIL", err)
@@ -71,10 +73,15 @@ func main() {
 	fmt.Println("OK")
 }
 
-func run(admin, instance, engine, user, password, db, query string, dns bool) error {
+func run(admin, tokenFile, instance, engine, user, password, db, query string, dns bool) error {
+	// The Admin API takes only a token the instance issued (#3413).
+	tok, err := os.ReadFile(tokenFile)
+	if err != nil {
+		return err
+	}
 	opts := []cloudsqlconn.Option{
 		cloudsqlconn.WithAdminAPIEndpoint(admin),
-		cloudsqlconn.WithTokenSource(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "cloudburrow", Expiry: time.Now().Add(time.Hour)})),
+		cloudsqlconn.WithTokenSource(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: strings.TrimSpace(string(tok)), Expiry: time.Now().Add(time.Hour)})),
 		cloudsqlconn.WithDefaultDialOptions(cloudsqlconn.WithPSC()),
 		// No built-in metrics export to monitoring.googleapis.com.
 		cloudsqlconn.WithBuiltInMetrics(false),

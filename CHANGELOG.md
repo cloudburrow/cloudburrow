@@ -105,6 +105,22 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- CloudBurrow's own calls in the AI, SQL and pipeline paths present a credential again, after every
+  API began to need one (#3432, part of #3413):
+  - A credential check whose instance does not answer yet is refused for that call only. The refusal
+    was kept for 5 seconds, so just after `up` valid tokens were a 401, among them the instance's
+    own (`up --seed`, RAG Engine imports and Speech batch recognition reading Cloud Storage).
+  - Cloud SQL's `mysql.ml_embedding`, `mysql.ml_predict_row` and PostgreSQL's
+    `google_ml_integration` call the Agent Platform as the instance's service account, which
+    `instances.get` now returns as `serviceAccountEmailAddress`. AlloyDB AI, the AlloyDB Omni model
+    relay and `bigquery_fdw` call as the project's AlloyDB service agent. With `--iam-enforcement on`
+    these accounts need the roles Google's setup pages grant them.
+  - Agent Platform Pipelines read a `template_uri` in Cloud Storage, and Google Cloud Pipeline
+    Components call the APIs, as the job's service account; with `--iam-enforcement on` a job that
+    names none runs as the Compute Engine default service account, as on Google.
+  - The docs give the credential the Google Gen AI SDK, the AlloyDB Go connector's
+    `WithHTTPClient`, `client_golang` and proxyless gRPC clients must present.
+
 - Security: a create, update or run that has the instance read a Secret Manager secret for the
   caller now needs authentication (#3393), with the same check as Secret Manager's payloads (#3385).
   **These tokenless calls are now 401 `UNAUTHENTICATED`** (`CREDENTIALS_MISSING`), over gRPC and

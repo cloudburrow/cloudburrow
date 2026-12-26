@@ -6,6 +6,7 @@
 // container.
 const {KeyManagementServiceClient} = require('@google-cloud/kms');
 const grpc = require('@grpc/grpc-js');
+const {GoogleAuth} = require('google-auth-library');
 
 const addr = process.env.EGRESS_KMS || '';
 const parent = process.env.EGRESS_PARENT || '';
@@ -28,8 +29,18 @@ async function run(transport, opts) {
 }
 
 (async () => {
-  // gRPC over plaintext: gax still reads the fixture (the universe check).
-  await run('grpc', {apiEndpoint: host, port, sslCreds: grpc.credentials.createInsecure()});
+  // gRPC over plaintext: gax still reads the fixture (the universe check),
+  // and the credential is the fixture's self-signed JWT, set on each call
+  // as docs/credentials.md says, since gRPC puts none on such a channel.
+  const adc = await new GoogleAuth().getClient();
+  const headers = await adc.getRequestHeaders('https://cloudkms.googleapis.com/');
+  const authorization = typeof headers.get === 'function' ? headers.get('authorization') : headers.Authorization;
+  const authorize = p => {
+    p.metadata.set('authorization', authorization);
+    return p;
+  };
+  await run('grpc', {apiEndpoint: host, port, sslCreds: grpc.credentials.createInsecure(),
+    'grpc.callInvocationTransformer': authorize});
   // REST sends the fixture's token.
   await run('rest', {apiEndpoint: host, port, protocol: 'http', fallback: true});
   await new Promise(r => setTimeout(r, 3000));
