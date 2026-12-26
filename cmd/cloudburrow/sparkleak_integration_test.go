@@ -111,7 +111,8 @@ func TestCancelledBatchLeavesNoContainers(t *testing.T) {
 	defer cancel()
 	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(cfg.Endpoints.Dataproc))
 	bc, err := dataproc.NewBatchControllerClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+		option.WithGRPCDialOption(grpc.WithPerRPCCredentials(insecureCredential{credentialOf(t, args...)})))
 	if err != nil {
 		t.Fatal(err)
 	}
