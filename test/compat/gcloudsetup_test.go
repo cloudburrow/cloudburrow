@@ -50,10 +50,17 @@ func TestGcloudSetupConfiguration(t *testing.T) {
 		return strings.TrimSpace(string(b))
 	}
 	export := cb("gcloud-setup")
-	name, ok := strings.CutPrefix(export, "export CLOUDSDK_ACTIVE_CONFIG_NAME=")
+	first, rest, _ := strings.Cut(export, "\n")
+	name, ok := strings.CutPrefix(first, "export CLOUDSDK_ACTIVE_CONFIG_NAME=")
 	if !ok {
 		t.Fatalf("gcloud-setup printed %q", export)
 	}
+	// bq's flags file (#3441).
+	bqrc, ok := strings.CutPrefix(rest, "export BIGQUERYRC=")
+	if !ok {
+		t.Fatalf("gcloud-setup exported no BIGQUERYRC: %q", export)
+	}
+	bqrc = strings.Trim(bqrc, "'")
 	// The overrides must be the harness's endpoints, or gcloud would reach
 	// another instance (#927).
 	restrictGcloudConfig(t, gdir, name)
@@ -96,8 +103,21 @@ func TestGcloudSetupConfiguration(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(gdir, "active_config")); string(b) != "default" {
 		t.Errorf("active_config changed: %q", b)
 	}
+	// Plain bq, after setup: the configuration's credential, and the flags
+	// file naming this instance, so it reaches nothing else (#3441).
+	if h.Endpoint(EnvBigQuery) != "" {
+		escapes := toolEscapes(t)
+		cmd := exec.Command(bqBinary(t), "ls")
+		cmd.Env = append(gcloudTargetEnv(os.Environ()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+name, "BIGQUERYRC="+bqrc)
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("plain bq ls after gcloud-setup: %v\n%s", err, b)
+		}
+		if got := escapes(); len(got) != 0 {
+			t.Errorf("plain bq after gcloud-setup left the machine: %v", got)
+		}
+	}
 	for i := 0; i < 2; i++ {
-		if got := cb("gcloud-teardown"); got != "unset CLOUDSDK_ACTIVE_CONFIG_NAME" {
+		if got, _, _ := strings.Cut(cb("gcloud-teardown"), "\n"); got != "unset CLOUDSDK_ACTIVE_CONFIG_NAME" {
 			t.Errorf("teardown %d printed %q", i+1, got)
 		}
 	}

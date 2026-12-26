@@ -116,6 +116,18 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   - Internal clients get their credential one way (`internal/apiauth`), and an architecture test
     fails a new client of an instance port built without one.
 
+- Plain `bq` no longer goes to `bigquery.googleapis.com` (#3441). Since #3413, gcloud holds the
+  instance's credential, and bq used it without reading the BigQuery override, so `bq ls` called
+  Google with the instance's token. `cloudburrow env` and `gcloud-setup` now export `BIGQUERYRC`,
+  a flags file in the instance directory with `--api` and `--project_id` for this instance. Plain
+  `bq ls`, `bq mk` and `bq query` work with no flags and reach nothing else. When BigQuery is not
+  served, bq is refused on this machine. While it is set, `BIGQUERYRC` replaces `~/.bigqueryrc`.
+
+- With IAM enforcement off, BigQuery serves the project's Compute Engine default service account
+  as the instance again (#3436). A Cloud Run service or pod using ordinary credentials, with no
+  account of its own, no longer gets 403 without a BigQuery grant. A service account or user you
+  name is still checked (#1767), and with enforcement on every account is checked.
+
 - CloudBurrow's own calls in the AI, SQL and pipeline paths present a credential again, after every
   API began to need one (#3432, part of #3413):
   - A credential check whose instance does not answer yet is refused for that call only. The refusal

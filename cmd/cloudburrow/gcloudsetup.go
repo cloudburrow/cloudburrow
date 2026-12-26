@@ -556,7 +556,15 @@ func runGcloudSetup(args []string, stdout, stderr io.Writer) error {
 	if hint := dockerRegistryHint(cfg); hint != "" {
 		fmt.Fprintln(stderr, hint)
 	}
+	// bq reads no gcloud property without an account, and with the
+	// configuration's credential would go to bigquery.googleapis.com
+	// (#3441): its flags file names this instance (bigqueryrc.go).
+	rc, err := writeBigqueryRC(cfg, cfg.DefaultProject())
+	if err != nil {
+		return err
+	}
 	fmt.Fprintf(stdout, "export CLOUDSDK_ACTIVE_CONFIG_NAME=%s\n", gcloudConfigName(cfg))
+	fmt.Fprintf(stdout, "export BIGQUERYRC=%s\n", shellQuote(rc))
 	return nil
 }
 
@@ -605,5 +613,9 @@ func runGcloudTeardown(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stderr, "cloudburrow: removed gcloud configuration %s\n", gcloudConfigName(cfg))
 	}
 	fmt.Fprintln(stdout, "unset CLOUDSDK_ACTIVE_CONFIG_NAME")
+	// Only the flags file setup named: a BIGQUERYRC of the user's own is
+	// kept.
+	rc := shellQuote(filepath.Join(cfg.InstanceDir(), bigqueryRCName))
+	fmt.Fprintf(stdout, "if [ \"${BIGQUERYRC:-}\" = %s ]; then unset BIGQUERYRC; fi\n", rc)
 	return nil
 }

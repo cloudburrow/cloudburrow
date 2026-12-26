@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -19,23 +18,24 @@ import (
 // with nothing inherited from the caller's CLOUDSDK_*, GOOGLE_* or GCE_*
 // variables, in the tools container with no proxy variable (#2174).
 //
-// bq sends no credential CloudBurrow needs, but it must be given one to
-// start: its gcloud wrapper refuses every command with "You do not currently
-// have an active account selected" unless --oauth_access_token=<value> is on
-// the command line, and then passes no --project_id of its own. The token is
-// the instance's: every API needs a credential the instance issued (#3413),
-// and bq sends the one it is given.
+// Every API needs a credential the instance issued (#3413). bq's gcloud
+// wrapper refuses a command with "You do not currently have an active
+// account selected" unless gcloud has a credential or --oauth_access_token
+// is on the command line. `cloudburrow env` exports gcloud's
+// (CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE), which the wrapper hands bq.
 //
-// Measured with bq 2.1.38 (Google Cloud CLI 586.0.0), and pinned below:
+// Measured with bq 2.1.42 (Google Cloud CLI 593.0.0), in the tools container:
 //
 //   - The exported CLOUDSDK_API_ENDPOINT_OVERRIDES_BIGQUERY is read only with
 //     --nouse_google_auth. bq takes gcloud's properties from `gcloud config
-//     config-helper`, which fails with no account, and bq then carries on
-//     with none, at bigquery.googleapis.com. --nouse_google_auth makes it read
-//     them from `gcloud config list` instead, which needs no account, and the
-//     override and CLOUDSDK_CORE_PROJECT both apply.
-//   - --api http://<endpoint> with --project_id works whatever the auth flag:
-//     a flag set on the command line wins over gcloud's properties.
+//     config-helper`, which fails with no account even with the credential
+//     file, and bq then carries on at bigquery.googleapis.com, with the
+//     credential's token. --nouse_google_auth makes it read them from `gcloud
+//     config list` instead, which needs no account.
+//   - --api http://<endpoint> with --project_id works whatever the auth flag,
+//     from the command line or from the flags file BIGQUERYRC names. `env`
+//     and gcloud-setup export such a file (#3441), so plain bq reaches this
+//     instance and nothing else (TestBqPlainThroughTheExportedEnvironment).
 
 // bqToken is the token flag bq's wrapper requires before it runs a command:
 // the instance's token (#3413). Only bq's arguments are ever logged, never
@@ -72,11 +72,16 @@ func newBqSession(t *testing.T, vars map[string]string, flags ...string) *bqSess
 		env = append(env, k+"="+v)
 	}
 	dir := t.TempDir()
-	rc := filepath.Join(dir, "bigqueryrc")
-	if err := os.WriteFile(rc, nil, 0o600); err != nil {
-		t.Fatal(err)
+	// An empty flags file, unless the variables name one (`cloudburrow
+	// env`'s, #3441).
+	if _, ok := vars["BIGQUERYRC"]; !ok {
+		rc := filepath.Join(dir, "bigqueryrc")
+		if err := os.WriteFile(rc, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		env = append(env, "BIGQUERYRC="+rc)
 	}
-	env = append(env, "CLOUDSDK_CONFIG="+filepath.Join(dir, "gcloud"), "BIGQUERYRC="+rc,
+	env = append(env, "CLOUDSDK_CONFIG="+filepath.Join(dir, "gcloud"),
 		"CLOUDSDK_CORE_DISABLE_PROMPTS=1", "CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true",
 		"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true", "CLOUDSDK_CORE_CHECK_GCE_METADATA=false")
 	return &bqSession{t: t, bin: bin, env: withoutProxy(env), flags: flags}
@@ -211,47 +216,34 @@ func TestBqThroughTheAPIFlag(t *testing.T) {
 	exerciseBq(t, h, b, strings.ReplaceAll(h.Project(), "-", "_")+"_bqapi")
 }
 
-// TestBqIgnoresTheOverrideWithoutNouseGoogleAuth (#696) pins why the flags
-// are needed. With the exported variables alone, bq's wrapper refuses before
-// any request. With the token but not --nouse_google_auth, bq
-// reads no gcloud property, and its only request is to bigquery.googleapis.com,
-// which the tools container's internal network blocks and logs (#2174):
-// the test expects exactly that escape and asserts it was made.
-func TestBqIgnoresTheOverrideWithoutNouseGoogleAuth(t *testing.T) {
+// TestBqPlainThroughTheExportedEnvironment (#3441): with the variables
+// `cloudburrow env` exports and no flag at all, plain bq makes a dataset and
+// a table, inserts rows, runs a query and removes both against this
+// instance, and nothing leaves the machine. bq's gcloud wrapper hands it the
+// exported gcloud credential (CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE) but
+// reads no gcloud property without an account, the BigQuery override among
+// them, so before BIGQUERYRC it went to bigquery.googleapis.com with the
+// instance's token. The flags file BIGQUERYRC names gives it --api and
+// --project_id of this instance.
+func TestBqPlainThroughTheExportedEnvironment(t *testing.T) {
 	h := New(t)
 	vars := bqEnv(t, h)
-
-	t.Run("no token", func(t *testing.T) {
-		b := newBqSession(t, vars)
-		escapes := toolEscapes(t)
-		out, errOut, err := b.run(nil, "ls")
-		if err == nil {
-			t.Fatalf("bq ls ran with no credential; it is documented to refuse:\n%s", out)
-		}
-		if !strings.Contains(out+errOut, "You do not currently have an active account selected") {
-			t.Errorf("bq failed otherwise than for want of an account:\n%s\n%s", out, errOut)
-		}
-		if got := escapes(); len(got) != 0 {
-			t.Errorf("bq sent requests off the machine: %v", got)
-		}
-	})
-
-	t.Run("token without --nouse_google_auth", func(t *testing.T) {
-		b := newBqSession(t, vars, bqToken(t))
-		all := toolEscapes(t)
-		google := expectEscapes(t, []string{"bigquery.googleapis.com"}, 443)
-		out, errOut, err := b.run(nil, "ls")
-		t.Logf("bq ls:\nstdout:\n%s\nstderr:\n%s", out, errOut)
-		got := google()
-		if !slices.ContainsFunc(got, func(l string) bool { return strings.HasPrefix(l, "EGRESS dns bigquery.googleapis.com") }) ||
-			!slices.Contains(got, "EGRESS tcp 198.18.0.1:443") {
-			t.Fatalf("bq did not look up and dial bigquery.googleapis.com:443 (err %v; escapes %v); if it now honours the override here, update docs/compatibility.md", err, all())
-		}
-		if other := all(); len(other) != len(got) {
-			t.Errorf("bq tried to reach more than bigquery.googleapis.com:443: %v", other)
-		}
-		if err == nil {
-			t.Errorf("bq ls succeeded though its request was refused")
-		}
-	})
+	rc := vars["BIGQUERYRC"]
+	if rc == "" {
+		t.Fatalf("cloudburrow env exported no BIGQUERYRC")
+	}
+	b, err := os.ReadFile(rc)
+	endpoint := strings.TrimSuffix(h.Endpoint(EnvBigQuery), "/")
+	if err != nil || !strings.Contains(string(b), "--api="+endpoint+"\n") {
+		t.Fatalf("BIGQUERYRC %s = %q, %v; want --api=%s", rc, b, err, endpoint)
+	}
+	s := newBqSession(t, vars)
+	escapes := toolEscapes(t)
+	if out, errOut, err := s.run(nil, "ls"); err != nil {
+		t.Fatalf("plain bq ls: %v\nstdout:\n%s\nstderr:\n%s", err, out, errOut)
+	}
+	exerciseBq(t, h, s, strings.ReplaceAll(h.Project(), "-", "_")+"_bqplain")
+	if got := escapes(); len(got) != 0 {
+		t.Errorf("plain bq sent requests off the machine: %v", got)
+	}
 }

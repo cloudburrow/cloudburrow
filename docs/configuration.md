@@ -457,14 +457,25 @@ exports `CLOUDBURROW_RESOURCEMANAGER_ENDPOINT`, to pass to `option.WithEndpoint`
 
 **BigQuery has no emulator variable in any official client library**, so `env` exports
 CloudBurrow's own: `CLOUDBURROW_BIGQUERY_ENDPOINT` for REST and
-`CLOUDBURROW_BIGQUERY_STORAGE_ENDPOINT` for the gRPC Storage Read API. It also exports
-`CLOUDSDK_API_ENDPOINT_OVERRIDES_BIGQUERY`, which the client libraries ignore and `bq` reads
-only when run as `bq --nouse_google_auth --oauth_access_token="$(gcloud auth print-access-token)" …`
-after `cloudburrow gcloud-setup`. The token must be one the instance minted (#3413): a placeholder
-such as `unused` is 401 `UNAUTHENTICATED`. Without `--nouse_google_auth`, bq ignores the override
-and calls `bigquery.googleapis.com`. `bq --api "$CLOUDBURROW_BIGQUERY_ENDPOINT" --project_id
-"$GOOGLE_CLOUD_PROJECT" --oauth_access_token="$(gcloud auth print-access-token)" …` works too
+`CLOUDBURROW_BIGQUERY_STORAGE_ENDPOINT` for the gRPC Storage Read API.
+
+For `bq`, `env` and `gcloud-setup` export `BIGQUERYRC`, the path of a flags file in the instance
+directory, `bigqueryrc`, holding `--api` (this instance's BigQuery) and `--project_id` (#3441).
+Plain `bq ls`, `bq mk`, `bq query` and the rest then reach this instance with no flags. bq
+authenticates with the gcloud credential `env` exports (`CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE`)
+or `gcloud-setup` writes, refreshed at this instance's token endpoint, so the file holds no token.
+When BigQuery is not served, `--api` names the instance's local refusal, so bq fails on this
+machine and never calls Google. The flags file is needed because bq's gcloud wrapper reads no
+gcloud property, `CLOUDSDK_API_ENDPOINT_OVERRIDES_BIGQUERY` among them, while gcloud has no
+account selected. Without the file, bq would send the gcloud credential's token to
+`bigquery.googleapis.com`. A flag on bq's command line still wins over the file. `BIGQUERYRC`
+replaces `~/.bigqueryrc` while it is set, and `gcloud-teardown` unsets it if it names this file.
+`env --format docker-compose` leaves it out, as it leaves out the other host paths.
+
+`env` also exports `CLOUDSDK_API_ENDPOINT_OVERRIDES_BIGQUERY`, which the client libraries ignore
+and bq reads only with `--nouse_google_auth --oauth_access_token=…`
 ([compatibility.md](compatibility.md#bigquery-is-a-community-emulator)).
+
 Application code passes the endpoint explicitly, **with the instance's project**, since the
 emulator serves no other:
 

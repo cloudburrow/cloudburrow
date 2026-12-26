@@ -1346,7 +1346,7 @@ emulators	c	TestBigtableFrontRestartKeepsItsState	3
 emulators	c	TestBqCopyFromADatasetWithoutLocation	45
 emulators	c	TestBqCopySnapshotCloneAndRestore	57
 emulators	c	TestBqIcebergNestedTypesAndRefusedTypes	11
-emulators	c	TestBqIgnoresTheOverrideWithoutNouseGoogleAuth	15
+emulators	c	TestBqPlainThroughTheExportedEnvironment	20
 emulators	c	TestBqRunsAScriptWithControlFlow	45
 emulators	c	TestBqSchemalessTable2368	45
 emulators	c	TestBqTableFunctionTableParameter	56

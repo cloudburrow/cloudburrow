@@ -125,7 +125,7 @@ func TestAPodDialingTheBigQueryServiceGetsTheFrontWithoutCloudRun(t *testing.T) 
 	// enforcement on it holds none until one is granted, as in Google's
 	// secure-by-default organizations
 	// (iam.automaticIamGrantsForDefaultServiceAccounts).
-	if os.Getenv(envIAMEnforcement) == "on" {
+	if v := os.Getenv(envIAMEnforcement); v != "" && v == "on" {
 		grantProject(t, h, remoteProjectsClient(t, h), project, "roles/bigquery.admin",
 			"serviceAccount:"+strconv.FormatInt(resource.ProjectNumber(project), 10)+"-compute@developer.gserviceaccount.com")
 	}
@@ -203,6 +203,15 @@ func bigqueryFromRevision(t *testing.T, id, datasetPrefix string, extra url.Valu
 		defer cancel()
 		_ = bq.Dataset(dataset).DeleteWithContents(cctx)
 	})
+
+	// The revision has no account of its own, so it runs as the project's
+	// Compute Engine default service account. With IAM enforcement off
+	// BigQuery serves that account as the instance (#3436); with it on the
+	// account holds no role until one is granted.
+	if v := os.Getenv(envIAMEnforcement); v != "" && v == "on" {
+		grantProject(t, h, remoteProjectsClient(t, h), project, "roles/bigquery.admin",
+			"serviceAccount:"+strconv.FormatInt(resource.ProjectNumber(project), 10)+"-compute@developer.gserviceaccount.com")
+	}
 
 	name := runParent(h) + "/services/" + id
 	op, err := rc.CreateService(ctx, &runpb.CreateServiceRequest{
