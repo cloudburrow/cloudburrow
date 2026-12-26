@@ -105,6 +105,17 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- CloudBurrow's own calls of its own service ports present the right credential again after
+  #3413 (#3436). Before this fix, Firebase Rules rulesets and tests, Firestore and Datastore
+  exports, imports and database deletes, and Firestore with MongoDB compatibility `$text` could
+  answer 401. Under IAM enforcement, Storage CMEK writes, Pub/Sub's Cloud Storage subscriptions,
+  Analytics Hub subscriptions and BigQuery remote models were refused even with the grant.
+  - A front's own call is judged as the instance's, as it was before #3413.
+  - A call Google makes as a service agent presents that agent's token, so Cloud KMS judges the
+    Cloud Storage service agent's grant on a CMEK key.
+  - Internal clients get their credential one way (`internal/apiauth`), and an architecture test
+    fails a new client of an instance port built without one.
+
 - CloudBurrow's own calls in the AI, SQL and pipeline paths present a credential again, after every
   API began to need one (#3432, part of #3413):
   - A credential check whose instance does not answer yet is refused for that call only. The refusal
