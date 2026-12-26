@@ -618,10 +618,13 @@ client libraries in the shell call every API with its credential.
 - **What the shell is given.** When the drawer opens a shell, the instance makes a refresh token
   for that shell alone and writes an `authorized_user` file with it into the terminal pod, through
   `kubectl exec`'s stdin (never an argument), at `/var/run/cloudburrow/credential-<session>/`
-  (directory 0700, file 0600). Only that shell's environment names it:
-  `GOOGLE_APPLICATION_CREDENTIALS`, `CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE`,
-  `CLOUDSDK_CORE_ACCOUNT`, and `CLOUDSDK_AUTH_TOKEN_HOST` (the instance's token endpoint through
-  `cloudburrow-host`).
+  (directory 0700, file 0600), and gcloud's account is made from it in a gcloud configuration of
+  the shell's own in the same directory (`gcloud auth activate-refresh-token`, the token on its
+  stdin). Only that shell's environment names them: `GOOGLE_APPLICATION_CREDENTIALS`,
+  `CLOUDSDK_CONFIG`, `CLOUDSDK_CORE_ACCOUNT`, and `CLOUDSDK_AUTH_TOKEN_HOST` (the instance's token
+  endpoint through `cloudburrow-host`); the shell's gcloud does not ask the metadata server for an
+  account. Since the gcloud configuration is the shell's, a `gcloud config set` lasts as long as
+  the shell.
 - **How long it lasts.** The token endpoint exchanges the refresh token for the owner's access
   tokens of 10 minutes, which gcloud and the libraries refresh as they expire; the refresh token
   itself lasts at most 12 hours. When the terminal session ends (you exit the shell, or it is left

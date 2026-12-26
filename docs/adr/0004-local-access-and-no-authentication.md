@@ -446,8 +446,9 @@ user ("grants your environment temporary credentials", "This authorization lasts
 your Cloud Shell session": https://docs.cloud.google.com/shell/docs/auth). The terminal is opened
 only from the signed-in console session, the owner's, so each shell gets a credential of its own
 when it opens: an `authorized_user` whose refresh token the instance makes for that shell alone,
-written over `kubectl exec`'s stdin to a 0600 file in a 0700 directory in the pod, and named by
-that shell's `GOOGLE_APPLICATION_CREDENTIALS` and `CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE`. The
+written over `kubectl exec`'s stdin to a 0600 file in a 0700 directory in the pod, with a gcloud
+configuration of the shell's own beside it, named only by that shell's
+`GOOGLE_APPLICATION_CREDENTIALS` and `CLOUDSDK_CONFIG`. The
 instance's token endpoint, reached through `cloudburrow-host`, exchanges it for the owner's access
 tokens of 10 minutes, refreshed by gcloud and the client libraries as a long session goes on; the
 refresh token lasts at most 12 hours. When the shell closes, the instance drops the refresh token,

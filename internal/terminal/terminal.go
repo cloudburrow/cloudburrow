@@ -76,11 +76,11 @@ type Config struct {
 	Env func() map[string]string
 	// Credential, when set, is a new session's credential (#3413): the
 	// console user's, as Cloud Shell's shell acts as the signed-in user.
-	// File is written into the pod for that shell alone, mode 0600 in a
-	// 0700 directory, through kubectl exec's stdin, never in an argument,
-	// the pod's environment, its spec or a Secret; Env is added to the
-	// shell's environment (FileVar names the variables set to the file's
-	// path); End runs when the session closes, and the file is removed.
+	// It is written into the pod for that shell alone, in a 0700 directory
+	// of its own, through kubectl exec's stdin, never in an argument, the
+	// pod's environment, its spec or a Secret, and only that shell's
+	// environment names it. End runs when the session closes, and the
+	// directory is removed.
 	Credential func() (SessionCredential, error)
 	// Image overrides Image, for tests.
 	Image string
@@ -722,12 +722,19 @@ var projectRE = regexp.MustCompile(`^([a-z][a-z0-9-]{0,62})?$`)
 
 // SessionCredential is a session's credential (Config.Credential).
 type SessionCredential struct {
-	// File is the credential file's content.
+	// File is the credential file's content, written 0600 as
+	// credential.json in the session's directory.
 	File []byte
-	// FileVars are the variables set to the file's path.
-	FileVars []string
+	// Paths are variables of the shell's environment set to a path in the
+	// session's directory: "" is credential.json, else a subdirectory made
+	// 0700.
+	Paths map[string]string
 	// Env is more of the shell's environment, holding no secret.
 	Env map[string]string
+	// Setup, when set, runs in the pod with the shell's environment once
+	// the file is written, Stdin on its standard input (never an argument).
+	Setup []string
+	Stdin []byte
 	// End ends the credential when the session closes.
 	End func()
 }
@@ -740,6 +747,15 @@ type Session struct {
 	// end ends the session's credential; nil for none.
 	end     func()
 	endOnce sync.Once
+}
+
+// prefixed is each of names after prefix.
+func prefixed(prefix string, names []string) []string {
+	out := make([]string, len(names))
+	for i, n := range names {
+		out[i] = prefix + n
+	}
+	return out
 }
 
 // credentialDir is a session's credential directory in the pod.
@@ -792,28 +808,46 @@ func (m *Manager) Open(project string, cols, rows uint16) (*Session, error) {
 		}
 		end = cred.End
 		dir := credentialDir(id)
-		path := dir + "/credential.json"
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		_, err = m.cfg.Kube.Do(ctx, string(cred.File), "exec", "-i", PodName, "-c", container, "--",
-			"sh", "-c", `umask 077 && mkdir -p "$1" && chmod 700 "$1" && cat > "$1/credential.json"`, "sh", dir)
-		cancel()
-		if err != nil {
-			if end != nil {
-				end()
+		vars := map[string]string{}
+		for k, v := range cred.Env {
+			vars[k] = v
+		}
+		subdirs := []string{}
+		for k, sub := range cred.Paths {
+			if sub == "" {
+				vars[k] = dir + "/credential.json"
+				continue
 			}
-			return nil, fmt.Errorf("give the terminal session its credential: %w", err)
+			if strings.ContainsAny(sub, "/.") {
+				return nil, fmt.Errorf("the terminal session's credential: %q is not a directory name", sub)
+			}
+			vars[k] = dir + "/" + sub
+			subdirs = append(subdirs, sub)
 		}
-		for _, v := range cred.FileVars {
-			env = append(env, v+"="+path)
-		}
-		keys := make([]string, 0, len(cred.Env))
-		for k := range cred.Env {
+		sort.Strings(subdirs)
+		keys := make([]string, 0, len(vars))
+		for k := range vars {
 			keys = append(keys, k)
 		}
 		sort.Strings(keys)
+		credEnv := make([]string, 0, len(keys))
 		for _, k := range keys {
-			env = append(env, k+"="+cred.Env[k])
+			credEnv = append(credEnv, k+"="+vars[k])
 		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		_, err = m.cfg.Kube.Do(ctx, string(cred.File), append([]string{"exec", "-i", PodName, "-c", container, "--",
+			"sh", "-c", `umask 077 && mkdir -p "$1" && chmod 700 "$1" && cat > "$1/credential.json" && shift && for d; do mkdir -p "$d"; done`,
+			"sh", dir}, prefixed(dir+"/", subdirs)...)...)
+		if err == nil && len(cred.Setup) > 0 {
+			args := append([]string{"exec", "-i", PodName, "-c", container, "--", "env"}, credEnv...)
+			_, err = m.cfg.Kube.Do(ctx, string(cred.Stdin), append(args, cred.Setup...)...)
+		}
+		cancel()
+		if err != nil {
+			(&Session{id: id, kube: m.cfg.Kube, end: end}).endCredential()
+			return nil, fmt.Errorf("give the terminal session its credential: %w", err)
+		}
+		env = append(env, credEnv...)
 	}
 	args := append([]string{"exec", "-i", "-t", PodName, "-c", container, "--"}, env...)
 	args = append(args, "bash", "--rcfile", rcPath, "-i")

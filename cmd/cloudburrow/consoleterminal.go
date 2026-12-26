@@ -45,9 +45,10 @@ func podGcloudEnv(inCluster map[string]string) []envVar {
 		// User-Agent never asks the metadata server whether it runs on GCE.
 		{"CLOUDSDK_METRICS_ENVIRONMENT", "cloudburrow", "gcloud's environment named, so it never probes the metadata server to find out"},
 	}
-	// gcloud signs in through the pod's metadata server, as on Compute
-	// Engine (#3413): every API here refuses a call without a credential
-	// the instance issued, and the pod is given none of its own. A GKE
+	// A process in the pod outside a terminal shell signs in through the
+	// pod's metadata server, as on Compute Engine, as the pod's account
+	// (#3413); each shell is the console's user instead, with a credential
+	// of its own (terminalCredential), and asks no metadata server. A GKE
 	// pod's metadata.google.internal resolves to 169.254.169.254 in the
 	// cluster's DNS, and that address on each node is the relay to the
 	// instance's metadata server, which answers the pod as its own account
@@ -159,19 +160,28 @@ func terminalCredential(creds *metadata.Credentials, addrs func() map[string]str
 		}
 		return terminal.SessionCredential{
 			File: file,
-			// gcloud's credential (auth/credential_file_override) and
-			// the client libraries' and bq's ADC.
-			FileVars: []string{"CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE", "GOOGLE_APPLICATION_CREDENTIALS"},
+			Paths: map[string]string{
+				// The client libraries' ADC.
+				"GOOGLE_APPLICATION_CREDENTIALS": "",
+				// gcloud's own configuration for the session, where
+				// Setup stores the account, as `gcloud auth list` shows it.
+				"CLOUDSDK_CONFIG": "gcloud",
+			},
 			Env: map[string]string{
 				"CLOUDSDK_AUTH_DISABLE_CREDENTIALS": "false",
-				// gcloud refreshes at auth/token_host, not the file's
-				// token_uri (gcloudsetup.go).
+				// gcloud refreshes at auth/token_host (gcloudsetup.go).
 				"CLOUDSDK_AUTH_TOKEN_HOST":      tokenURI,
 				"CLOUDSDK_AUTH_MTLS_TOKEN_HOST": tokenURI,
-				// The account gcloud names, as Cloud Shell's is the user.
-				"CLOUDSDK_CORE_ACCOUNT": vertexai.LocalUser,
+				// The shell's gcloud is the user's account, not the pod's
+				// from its metadata server.
+				"CLOUDSDK_CORE_CHECK_GCE_METADATA": "false",
+				"CLOUDSDK_CORE_ACCOUNT":            vertexai.LocalUser,
 			},
-			End: func() { creds.EndSession(rt) },
+			// The refresh token on stdin: the command prompts for it,
+			// when it is not an argument.
+			Setup: []string{"gcloud", "auth", "activate-refresh-token", vertexai.LocalUser},
+			Stdin: []byte(rt + "\n"),
+			End:   func() { creds.EndSession(rt) },
 		}, nil
 	}
 }

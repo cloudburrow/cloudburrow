@@ -170,12 +170,13 @@ func TestConsoleTerminalReachesThisInstanceAndNotGoogle(t *testing.T) {
 
 	// The shell acts as the console's user, the instance's owner, as Cloud
 	// Shell acts as the signed-in user (#3413): its credential is a file of
-	// its own (0600), which gcloud names as the account, and nothing in the
+	// its own (0600, in a 0700 directory with the session's gcloud
+	// configuration), which gcloud names as the account, and nothing in the
 	// pod's environment.
 	const consoleUser = "developer@cloudburrow.local"
-	if out, code := term.run(`f="$GOOGLE_APPLICATION_CREDENTIALS"; test -n "$f" && test "$CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE" = "$f" && `+
-		`test "$(stat -c %a "$f")" = 600 && test "$(stat -c %a "$(dirname "$f")")" = 700 && `+
-		`! tr '\0' '\n' < /proc/1/environ | grep -q -e '^GOOGLE_APPLICATION_CREDENTIALS=' -e '^CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=' && `+
+	if out, code := term.run(`f="$GOOGLE_APPLICATION_CREDENTIALS"; d="$(dirname "$f")"; test -n "$f" && test "$CLOUDSDK_CONFIG" = "$d/gcloud" && `+
+		`test "$(stat -c %a "$f")" = 600 && test "$(stat -c %a "$d")" = 700 && `+
+		`! tr '\0' '\n' < /proc/1/environ | grep -q -e '^GOOGLE_APPLICATION_CREDENTIALS=' -e '^CLOUDSDK_CONFIG=' -e '^CLOUDSDK_CORE_ACCOUNT=' && `+
 		`gcloud config get core/account 2>/dev/null && gcloud config get auth/disable_credentials 2>/dev/null`, time.Minute); code != 0 ||
 		!strings.Contains(out, consoleUser) || !strings.Contains(strings.ToLower(out), "false") {
 		t.Errorf("the shell's credential is not its own file as %s, or the pod's environment names one: exit %d", consoleUser, code)
@@ -187,8 +188,8 @@ func TestConsoleTerminalReachesThisInstanceAndNotGoogle(t *testing.T) {
 	// and the pod's own account, which a process outside the session has,
 	// may not: list the project's topics.
 	if os.Getenv(envIAMEnforcement) == "on" {
-		podAccount := `env -u GOOGLE_APPLICATION_CREDENTIALS -u CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE -u CLOUDSDK_CORE_ACCOUNT ` +
-			`-u CLOUDSDK_AUTH_TOKEN_HOST -u CLOUDSDK_AUTH_MTLS_TOKEN_HOST `
+		podAccount := `env -u GOOGLE_APPLICATION_CREDENTIALS -u CLOUDSDK_CONFIG -u CLOUDSDK_CORE_ACCOUNT ` +
+			`-u CLOUDSDK_AUTH_TOKEN_HOST -u CLOUDSDK_AUTH_MTLS_TOKEN_HOST CLOUDSDK_CORE_CHECK_GCE_METADATA=true `
 		if out, code := term.run(podAccount+"gcloud pubsub topics list --format='value(name)' 2>&1", 3*time.Minute); code == 0 || strings.Contains(out, topicName) ||
 			!regexp.MustCompile(`PERMISSION_DENIED|403|[Pp]ermission`).MatchString(out) {
 			t.Errorf("the pod's own account was not refused the topics with a permission error (exit %d)", code)
