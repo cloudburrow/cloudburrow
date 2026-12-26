@@ -264,7 +264,7 @@ func TestUpgradeFromOlderRelease(t *testing.T) {
 	if v := os.Getenv("CLOUDBURROW_UPGRADE_PORT_BASE"); v != "" {
 		fmt.Sscan(v, &base)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), testBudget(t, 80*time.Minute))
 	defer cancel()
 	tmp := t.TempDir()
 	tag, rel := older(t)
@@ -279,6 +279,20 @@ func TestUpgradeFromOlderRelease(t *testing.T) {
 	}
 	pt := part(t)
 	common := append([]string{"--name", name, "--state-dir", stateDir, "--services", parts[pt].services}, ports(base)...)
+	bundled := false
+	bundle := func() {
+		dir := os.Getenv("CLOUDBURROW_UPGRADE_LOGS")
+		if dir == "" || bundled {
+			return
+		}
+		bundled = true
+		dctx, cancel := context.WithTimeout(context.Background(), diagnoseTime)
+		defer cancel()
+		if out, err := exec.CommandContext(dctx, newBin, "diagnose", "-o", filepath.Join(dir, name+"-bundle.tar.gz"),
+			"--name", name, "--state-dir", stateDir).CombinedOutput(); err != nil {
+			t.Logf("no diagnostics bundle: %v\n%s", err, redact(out))
+		}
+	}
 	t.Cleanup(func() {
 		// CLOUDBURROW_UPGRADE_LOGS keeps the instance's up.log, which names
 		// the images up built, for removing them afterwards, and on a failure
@@ -288,8 +302,7 @@ func TestUpgradeFromOlderRelease(t *testing.T) {
 				_ = os.WriteFile(filepath.Join(dir, name+"-up.log"), b, 0o600)
 			}
 			if t.Failed() {
-				_ = exec.Command(newBin, "diagnose", "-o", filepath.Join(dir, name+"-bundle.tar.gz"),
-					"--name", name, "--state-dir", stateDir).Run()
+				bundle()
 			}
 		}
 		_ = exec.Command(newBin, "stop", "--name", name, "--state-dir", stateDir).Run()
@@ -338,6 +351,13 @@ func TestUpgradeFromOlderRelease(t *testing.T) {
 	up(t, newBin, append([]string{"--mode", "persistent"}, moved...))
 	cur := connect(t, newBin, name, stateDir, moved)
 	report(t, "state directory", verify(ctx, t, cur, rel.dirExpected(seeded)))
+	if t.Failed() {
+		// While the instance still runs: the test stops it below (#3430).
+		bundle()
+	}
+	if ctx.Err() != nil {
+		t.Fatal("the time for the upgrade ran out; the rest of the test is not run")
+	}
 	if runRevision != "" {
 		if err := newRunIdentityInstance(cur, stateDir, name).verifyRunIdentity(ctx, t, runRevision); err != nil {
 			t.Errorf("the older release's Cloud Run revision: %v", err)
@@ -356,6 +376,25 @@ func TestUpgradeFromOlderRelease(t *testing.T) {
 	// is touched (#2624).
 	cli(t, newBin, "stop", "--name", name, "--state-dir", stateDir)
 	refusesNewerFormat(t, newBin, filepath.Join(stateDir, name), append([]string{"--mode", "persistent"}, moved...))
+}
+
+// diagnoseTime bounds `cloudburrow diagnose` after a failure, and
+// evidenceTime is what the test keeps of go test's -timeout for that and for
+// stopping and deleting the instance.
+const (
+	diagnoseTime = time.Minute
+	evidenceTime = 2*time.Minute + 30*time.Second
+)
+
+// testBudget is how long the test's own work may take: d, or less when go
+// test's -timeout comes sooner, less evidenceTime. That timeout ends the
+// process at once, with no cleanup, so a wait it cut short said neither what
+// it waited for nor left a bundle (#3430: 4 of 10 infra jobs).
+func testBudget(t *testing.T, d time.Duration) time.Duration {
+	if end, ok := t.Deadline(); ok {
+		d = min(d, time.Until(end)-evidenceTime)
+	}
+	return d
 }
 
 // secretsEncrypted fails the test if the instance's etcd holds a Secret
