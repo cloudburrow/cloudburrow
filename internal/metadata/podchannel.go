@@ -8,6 +8,8 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -196,6 +198,28 @@ type ServicePodResolver func(ctx context.Context, cluster string, ip netip.Addr)
 func (s *Server) WithServicePods(r ServicePodResolver) *Server {
 	s.servicePods = r
 	return s
+}
+
+// WithAgentTokens lets the instance's own service pods (WithServicePods)
+// ask for a Google service agent's token at
+// /computeMetadata/v1/instance/service-accounts/AGENT/token (#3413), minted
+// by mint: a front acting as a product's service agent presents it, as the
+// product does on Google. No other pod gets one. It is set before Start.
+func (s *Server) WithAgentTokens(mint func(email string) string) *Server {
+	s.agentTokens = mint
+	return s
+}
+
+// serviceAgentRE is a Google-managed service agent's email: a product's
+// per-project agent (service-NUMBER@gcp-sa-PRODUCT.iam.gserviceaccount.com,
+// service-NUMBER@gs-project-accounts.iam.gserviceaccount.com) or one of a
+// product's per-resource accounts under its gcp-sa- domain (a BigQuery
+// connection's bqcx-...@gcp-sa-bigquery-condel.iam.gserviceaccount.com).
+var serviceAgentRE = regexp.MustCompile(`^(service-[0-9]+@[a-z0-9-]+|[a-z0-9-]+@gcp-sa-[a-z0-9-]+)\.iam\.gserviceaccount\.com$`)
+
+// IsServiceAgentEmail reports a Google-managed service agent's email.
+func IsServiceAgentEmail(email string) bool {
+	return serviceAgentRE.MatchString(strings.ToLower(email))
 }
 
 type podEntry struct {

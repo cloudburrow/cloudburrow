@@ -36,7 +36,10 @@ const podTokenEarly = 5 * time.Minute
 // podTokenRetry is how long a failed fetch is remembered, so a front with
 // no metadata server (one run outside a cluster) does not wait on every
 // call.
-const podTokenRetry = 30 * time.Second
+const podTokenRetry = 5 * time.Second
+
+// podTokenFetchTimeout bounds one fetch.
+const podTokenFetchTimeout = 20 * time.Second
 
 var podTokens struct {
 	sync.Mutex
@@ -58,14 +61,23 @@ func metadataHost() string {
 }
 
 func fetchPodToken(ctx context.Context) (string, time.Time, error) {
+	return fetchMetadataToken(ctx, podTokenPath)
+}
+
+// fetchMetadataToken asks the pod's metadata server for the token at path.
+func fetchMetadataToken(ctx context.Context, path string) (string, time.Time, error) {
 	// Only a pod (or a process told where its metadata server is) has
 	// one; anywhere else, such as a test of a front, there is no token.
 	if os.Getenv("GCE_METADATA_HOST") == "" && os.Getenv("KUBERNETES_SERVICE_HOST") == "" {
 		return "", time.Time{}, fmt.Errorf("not in a pod")
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	// The server names a pod by asking the cluster which pod has its
+	// address (metadata.Server.WithPods), which can take seconds on a
+	// busy node; a fetch given up early left a front with no credential
+	// at all until its next try.
+	ctx, cancel := context.WithTimeout(ctx, podTokenFetchTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+metadataHost()+podTokenPath, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+metadataHost()+path, nil)
 	if err != nil {
 		return "", time.Time{}, err
 	}
@@ -113,32 +125,39 @@ func PodToken(ctx context.Context) string {
 	return tok
 }
 
-type podPerRPC struct{}
+// InstancePerRPC is InstanceToken as gRPC per-call credentials over the
+// plaintext connections between the instance's services.
+func InstancePerRPC() credentials.PerRPCCredentials { return tokenPerRPC{tok: InstanceToken} }
 
-func (podPerRPC) GetRequestMetadata(ctx context.Context, _ ...string) (map[string]string, error) {
-	if tok := PodToken(ctx); tok != "" {
-		return map[string]string{"authorization": "Bearer " + tok}, nil
-	}
-	return nil, nil
+// InstanceDial is InstancePerRPC as a dial option.
+func InstanceDial() grpc.DialOption { return grpc.WithPerRPCCredentials(InstancePerRPC()) }
+
+// InstanceTransport is base (nil: http.DefaultTransport) adding
+// InstanceToken to a request without an Authorization of its own whose host
+// is one of hosts: the instance's endpoints, each a URL (http://host:port)
+// or a host:port.
+func InstanceTransport(base http.RoundTripper, hosts ...string) http.RoundTripper {
+	return newTokenTransport(base, InstanceToken, hosts)
 }
 
-func (podPerRPC) RequireTransportSecurity() bool { return false }
+// PodPerRPC, PodDial and PodTransport are the Instance forms: in a front's
+// pod they present its pod's token, as they did before `up` and the CLI
+// had a credential source of their own (UseSelf).
+func PodPerRPC() credentials.PerRPCCredentials { return InstancePerRPC() }
 
-// PodPerRPC is PodToken as gRPC per-call credentials over the plaintext
-// connections between the instance's services.
-func PodPerRPC() credentials.PerRPCCredentials { return podPerRPC{} }
+// PodDial is InstanceDial.
+func PodDial() grpc.DialOption { return InstanceDial() }
 
-// PodDial is PodPerRPC as a dial option.
-func PodDial() grpc.DialOption { return grpc.WithPerRPCCredentials(podPerRPC{}) }
-
-// PodTransport is base (nil: http.DefaultTransport) adding PodToken to a
-// request without an Authorization of its own whose host is one of hosts:
-// the instance's endpoints, each a URL (http://host:port) or a host:port.
+// PodTransport is InstanceTransport.
 func PodTransport(base http.RoundTripper, hosts ...string) http.RoundTripper {
+	return InstanceTransport(base, hosts...)
+}
+
+func newTokenTransport(base http.RoundTripper, tok func(context.Context) string, hosts []string) http.RoundTripper {
 	if base == nil {
 		base = http.DefaultTransport
 	}
-	t := podTransport{base: base, hosts: map[string]bool{}}
+	t := tokenTransport{base: base, hosts: map[string]bool{}, tok: tok}
 	for _, h := range hosts {
 		if h == "" {
 			continue
@@ -146,30 +165,48 @@ func PodTransport(base http.RoundTripper, hosts ...string) http.RoundTripper {
 		if u, err := url.Parse(h); err == nil && u.Host != "" {
 			h = u.Host
 		}
-		t.hosts[strings.ToLower(h)] = true
+		t.hosts[hostKey(h)] = true
 	}
 	return t
 }
 
-type podTransport struct {
-	base  http.RoundTripper
-	hosts map[string]bool
+func hostKey(h string) string { return strings.ToLower(h) }
+
+// podAgentTokens are the service agents' tokens the pod's metadata server
+// gave, each kept until shortly before it expires.
+var podAgentTokens struct {
+	sync.Mutex
+	m map[string]podCached
 }
 
-// CloseIdleConnections closes base's, as http.Client.CloseIdleConnections
-// asks of its transport.
-func (t podTransport) CloseIdleConnections() {
-	if c, ok := t.base.(interface{ CloseIdleConnections() }); ok {
-		c.CloseIdleConnections()
-	}
+type podCached struct {
+	tok    string
+	expiry time.Time
+	failed time.Time
 }
 
-func (t podTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	if r.Header.Get("Authorization") == "" && t.hosts[strings.ToLower(r.URL.Host)] {
-		if tok := PodToken(r.Context()); tok != "" {
-			r = r.Clone(r.Context())
-			r.Header.Set("Authorization", "Bearer "+tok)
-		}
+// podAgentToken is the metadata server's token for the service agent
+// email, which it gives the instance's own service pods alone
+// (metadata.Server.WithAgentTokens); "" when there is none.
+func podAgentToken(ctx context.Context, email string) string {
+	podAgentTokens.Lock()
+	defer podAgentTokens.Unlock()
+	if podAgentTokens.m == nil {
+		podAgentTokens.m = map[string]podCached{}
 	}
-	return t.base.RoundTrip(r)
+	c := podAgentTokens.m[email]
+	if c.tok != "" && time.Until(c.expiry) > podTokenEarly {
+		return c.tok
+	}
+	if !c.failed.IsZero() && time.Since(c.failed) < podTokenRetry {
+		return c.tok
+	}
+	tok, exp, err := fetchMetadataToken(ctx, "/computeMetadata/v1/instance/service-accounts/"+url.PathEscape(email)+"/token")
+	if err != nil {
+		c.failed = time.Now()
+		podAgentTokens.m[email] = c
+		return c.tok
+	}
+	podAgentTokens.m[email] = podCached{tok: tok, expiry: exp}
+	return tok
 }

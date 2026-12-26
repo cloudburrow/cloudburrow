@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,8 @@ import (
 	"cloud.google.com/go/bigquery"
 	runpb "cloud.google.com/go/run/apiv2/runpb"
 	"google.golang.org/api/option"
+
+	"github.com/cloudburrow/cloudburrow/internal/resource"
 )
 
 // TestCloudRunRevisionGetsBigQueryRefusalsThroughTheFront (#874, #902): a
@@ -113,6 +116,15 @@ func TestAPodDialingTheBigQueryServiceGetsTheFrontWithoutCloudRun(t *testing.T) 
 		defer cancel()
 		_ = bq.Dataset(dataset).DeleteWithContents(cctx)
 	})
+
+	// The pod presents its token from the metadata server (#3413): a pod
+	// with no account of its own acts as the project's Compute Engine
+	// default service account, as a GKE node's pod does, which holds no
+	// role until one is granted (Google's secure-by-default organizations
+	// enforce iam.automaticIamGrantsForDefaultServiceAccounts). Before
+	// #3413 the pod sent nothing and was served as the instance's own.
+	grantProject(t, h, remoteProjectsClient(t, h), project, "roles/bigquery.admin",
+		"serviceAccount:"+strconv.FormatInt(resource.ProjectNumber(project), 10)+"-compute@developer.gserviceaccount.com")
 
 	svc := "bigquery." + ns + ".svc.cluster.local"
 	q := url.Values{"project": {project}, "dataset": {dataset},

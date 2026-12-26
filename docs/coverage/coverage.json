@@ -14040,7 +14040,7 @@
           "test/compat/firestorecompact1969_test.go:41 TestFirestoreCompactsItsVersionsBeforeTheHeapFills",
           "test/compat/firestorepersist1615_test.go:165 TestFirestoreAcrossRestart",
           "test/compat/firestorepersist1615_test.go:64 TestFirestoreSurvivesAPodRestart",
-          "test/compat/firestorepitrreads1942_test.go:51 TestFirestorePointInTimeReadsThroughEveryReadMethod",
+          "test/compat/firestorepitrreads1942_test.go:50 TestFirestorePointInTimeReadsThroughEveryReadMethod",
           "test/compat/optional_test.go:45 TestFirestoreDocumentCRUD"
         ]
       },
@@ -14055,7 +14055,7 @@
         "method": "google.firestore.v1.Firestore/BeginTransaction",
         "status": "Verified",
         "tests": [
-          "test/compat/firestorepitrreads1942_test.go:51 TestFirestorePointInTimeReadsThroughEveryReadMethod",
+          "test/compat/firestorepitrreads1942_test.go:50 TestFirestorePointInTimeReadsThroughEveryReadMethod",
           "test/compat/optional_test.go:45 TestFirestoreDocumentCRUD"
         ]
       },
@@ -14112,7 +14112,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/consoledatawrites_test.go:349 TestConsoleFirestoreSubcollections",
-          "test/compat/firestorepitrreads1942_test.go:51 TestFirestorePointInTimeReadsThroughEveryReadMethod"
+          "test/compat/firestorepitrreads1942_test.go:50 TestFirestorePointInTimeReadsThroughEveryReadMethod"
         ]
       },
       {
@@ -14121,7 +14121,7 @@
         "tests": [
           "test/compat/consoledatawrites_test.go:1016 TestConsoleFirestoreCountsMissingDocuments",
           "test/compat/consoledatawrites_test.go:603 TestConsoleFirestoreListsMissingDocumentsWithSubcollections",
-          "test/compat/firestorepitrreads1942_test.go:51 TestFirestorePointInTimeReadsThroughEveryReadMethod"
+          "test/compat/firestorepitrreads1942_test.go:50 TestFirestorePointInTimeReadsThroughEveryReadMethod"
         ]
       },
       {
@@ -14138,7 +14138,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/firestoremethods_test.go:322 TestFirestorePartitionedQueries",
-          "test/compat/firestorepitrreads1942_test.go:51 TestFirestorePointInTimeReadsThroughEveryReadMethod"
+          "test/compat/firestorepitrreads1942_test.go:50 TestFirestorePointInTimeReadsThroughEveryReadMethod"
         ]
       },
       {
@@ -14154,7 +14154,7 @@
         "tests": [
           "test/compat/consolefirestorecount_test.go:33 TestConsoleFirestoreCountOnly",
           "test/compat/firestoremethods_test.go:278 TestFirestoreCountAggregation",
-          "test/compat/firestorepitrreads1942_test.go:51 TestFirestorePointInTimeReadsThroughEveryReadMethod"
+          "test/compat/firestorepitrreads1942_test.go:50 TestFirestorePointInTimeReadsThroughEveryReadMethod"
         ]
       },
       {
@@ -18114,7 +18114,7 @@
         "method": "sql.instances.ListEntraIdCertificates",
         "status": "Unimplemented",
         "tests": [
-          "test/compat/cloudsqladminverbs_test.go:314 TestCloudSQLRefusedMethods"
+          "test/compat/cloudsqladminverbs_test.go:320 TestCloudSQLRefusedMethods"
         ],
         "note": "returns UNIMPLEMENTED (in-process check): Microsoft Entra ID authentication: it is a SQL Server feature that CloudBurrow's SQL Server instances (#1916) do not have: they run Microsoft's container image with SQL authentication only"
       },
@@ -18131,7 +18131,7 @@
         "method": "sql.instances.RotateEntraIdCertificate",
         "status": "Unimplemented",
         "tests": [
-          "test/compat/cloudsqladminverbs_test.go:314 TestCloudSQLRefusedMethods"
+          "test/compat/cloudsqladminverbs_test.go:320 TestCloudSQLRefusedMethods"
         ],
         "note": "returns UNIMPLEMENTED (in-process check): Microsoft Entra ID authentication: it is a SQL Server feature that CloudBurrow's SQL Server instances (#1916) do not have: they run Microsoft's container image with SQL authentication only"
       },
@@ -18147,7 +18147,7 @@
         "method": "sql.instances.acquireSsrsLease",
         "status": "Unimplemented",
         "tests": [
-          "test/compat/cloudsqladminverbs_test.go:314 TestCloudSQLRefusedMethods"
+          "test/compat/cloudsqladminverbs_test.go:320 TestCloudSQLRefusedMethods"
         ],
         "note": "returns UNIMPLEMENTED (in-process check): SQL Server Reporting Services leases: it is a SQL Server feature that CloudBurrow's SQL Server instances (#1916) do not have: they run Microsoft's container image with SQL authentication only"
       },
@@ -18155,7 +18155,7 @@
         "method": "sql.instances.addEntraIdCertificate",
         "status": "Unimplemented",
         "tests": [
-          "test/compat/cloudsqladminverbs_test.go:314 TestCloudSQLRefusedMethods"
+          "test/compat/cloudsqladminverbs_test.go:320 TestCloudSQLRefusedMethods"
         ],
         "note": "returns UNIMPLEMENTED (in-process check): Microsoft Entra ID authentication: it is a SQL Server feature that CloudBurrow's SQL Server instances (#1916) do not have: they run Microsoft's container image with SQL authentication only"
       },
@@ -18207,7 +18207,7 @@
           "test/compat/cloudsqlconnectorpsc2348_test.go:132 TestCloudSQLReadPoolConnectorPSCMySQL",
           "test/compat/cloudsqlconnectorpsclangs2348_test.go:142 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
           "test/compat/cloudsqlconnectorpsclangs2348_test.go:152 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:458 TestCloudSQLPSCAutoConnectionStatuses2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:466 TestCloudSQLPSCAutoConnectionStatuses2348",
           "test/compat/cloudsqlcrossproject1524_test.go:27 TestCloudSQLCrossProjectReplica1524",
           "test/compat/cloudsqlcrossproject1524_test.go:99 TestCloudSQLCrossProjectPointInTimeRestore1524",
           "test/compat/cloudsqlcustomerca_test.go:210 TestCloudSQLCustomerManagedCA",
@@ -18390,7 +18390,7 @@
           "test/compat/cloudsqlconnectorpsc2348_test.go:132 TestCloudSQLReadPoolConnectorPSCMySQL",
           "test/compat/cloudsqlconnectorpsclangs2348_test.go:142 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
           "test/compat/cloudsqlconnectorpsclangs2348_test.go:152 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:458 TestCloudSQLPSCAutoConnectionStatuses2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:466 TestCloudSQLPSCAutoConnectionStatuses2348",
           "test/compat/cloudsqlcrossproject1524_test.go:27 TestCloudSQLCrossProjectReplica1524",
           "test/compat/cloudsqlcrossproject1524_test.go:99 TestCloudSQLCrossProjectPointInTimeRestore1524",
           "test/compat/cloudsqlcustomerca_test.go:210 TestCloudSQLCustomerManagedCA",
@@ -18539,7 +18539,7 @@
           "test/compat/cloudsqlconnectorpsc2348_test.go:132 TestCloudSQLReadPoolConnectorPSCMySQL",
           "test/compat/cloudsqlconnectorpsclangs2348_test.go:142 TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348",
           "test/compat/cloudsqlconnectorpsclangs2348_test.go:152 TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348",
-          "test/compat/cloudsqlconnectorpsclangs2348_test.go:458 TestCloudSQLPSCAutoConnectionStatuses2348",
+          "test/compat/cloudsqlconnectorpsclangs2348_test.go:466 TestCloudSQLPSCAutoConnectionStatuses2348",
           "test/compat/cloudsqlcrossproject1524_test.go:27 TestCloudSQLCrossProjectReplica1524",
           "test/compat/cloudsqlcrossproject1524_test.go:99 TestCloudSQLCrossProjectPointInTimeRestore1524",
           "test/compat/cloudsqlcustomerca_test.go:210 TestCloudSQLCustomerManagedCA",
@@ -18830,7 +18830,7 @@
         "method": "sql.instances.releaseSsrsLease",
         "status": "Unimplemented",
         "tests": [
-          "test/compat/cloudsqladminverbs_test.go:314 TestCloudSQLRefusedMethods"
+          "test/compat/cloudsqladminverbs_test.go:320 TestCloudSQLRefusedMethods"
         ],
         "note": "returns UNIMPLEMENTED (in-process check): SQL Server Reporting Services leases: it is a SQL Server feature that CloudBurrow's SQL Server instances (#1916) do not have: they run Microsoft's container image with SQL authentication only"
       },
@@ -19852,7 +19852,7 @@
           "test/compat/computelb2153_test.go:68 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
           "test/compat/connectiondraining2226_test.go:329 TestTerraformComputeConnectionDraining2226",
           "test/compat/connectiondraining2226_test.go:61 TestComputeConnectionDraining2226",
-          "test/compat/proxylesssec2160_test.go:91 TestProxylessGRPCClientTLSOverXDSOverTLS"
+          "test/compat/proxylesssec2160_test.go:96 TestProxylessGRPCClientTLSOverXDSOverTLS"
         ]
       },
       {
@@ -34685,14 +34685,14 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/BatchCreateInstances",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:588 TestAlloyDBInstanceOperations"
+          "test/compat/alloydb_test.go:590 TestAlloyDBInstanceOperations"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/CreateBackup",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:210 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:212 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbcmek2313_test.go:52 TestAlloyDBCMEK"
         ]
       },
@@ -34700,7 +34700,7 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/CreateCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:124 TestAlloyDBClusterLifecycle",
+          "test/compat/alloydb_test.go:126 TestAlloyDBClusterLifecycle",
           "test/compat/alloydbai2286_test.go:62 TestAlloyDBAIRemainder2286",
           "test/compat/alloydbai2287_test.go:52 TestAlloyDBAgentPlatformModels2287",
           "test/compat/alloydbai2288_test.go:46 TestAlloyDBAIForecast2288",
@@ -34729,7 +34729,7 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:210 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:212 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
           "test/compat/alloydbai2286_test.go:62 TestAlloyDBAIRemainder2286",
           "test/compat/alloydbai2287_test.go:52 TestAlloyDBAgentPlatformModels2287",
@@ -34786,13 +34786,13 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/CreateUser",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:210 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:212 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbextensions2311_test.go:424 TestAlloyDBExtensions2311Postgres14",
           "test/compat/alloydbextensions2311_test.go:430 TestAlloyDBExtensions2311Postgres15",
           "test/compat/alloydbextensions2311_test.go:437 TestAlloyDBExtensions2311Postgres16",
           "test/compat/alloydbextensions2311_test.go:443 TestAlloyDBExtensions2311Postgres17",
           "test/compat/alloydbextensions2311_test.go:449 TestAlloyDBExtensions2311Postgres18",
-          "test/compat/alloydbpasswordauth2208_test.go:59 TestAlloyDBPasswordAuthentication",
+          "test/compat/alloydbpasswordauth2208_test.go:63 TestAlloyDBPasswordAuthentication",
           "test/compat/alloydbpoolerstats2386_test.go:54 TestAlloyDBPoolerStatsConsole2386",
           "test/compat/alloydbpostgis2310_test.go:159 TestAlloyDBExtensionsPostgres14",
           "test/compat/alloydbpostgis2310_test.go:166 TestAlloyDBExtensionsPostgres15",
@@ -34805,37 +34805,37 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/DeleteBackup",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:210 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:212 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/DeleteCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:124 TestAlloyDBClusterLifecycle"
+          "test/compat/alloydb_test.go:126 TestAlloyDBClusterLifecycle"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/DeleteInstance",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:210 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:212 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/DeleteUser",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:210 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:212 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/ExecuteSql",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:210 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:212 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbml2285_test.go:157 TestAlloyDBMLIntegration2285",
-          "test/compat/alloydbpasswordauth2208_test.go:59 TestAlloyDBPasswordAuthentication",
+          "test/compat/alloydbpasswordauth2208_test.go:63 TestAlloyDBPasswordAuthentication",
           "test/compat/alloydbtqf2354_test.go:100 TestAlloyDBQueryForwarding2354"
         ]
       },
@@ -34850,14 +34850,14 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/FailoverInstance",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:588 TestAlloyDBInstanceOperations"
+          "test/compat/alloydb_test.go:590 TestAlloyDBInstanceOperations"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/GenerateClientCertificate",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:210 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:212 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbconnectors_test.go:55 TestAlloyDBConnectorsSendRealSQL"
         ]
       },
@@ -34865,7 +34865,7 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/GetBackup",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:210 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:212 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbcmek2313_test.go:52 TestAlloyDBCMEK"
         ]
       },
@@ -34873,7 +34873,7 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/GetCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:124 TestAlloyDBClusterLifecycle",
+          "test/compat/alloydb_test.go:126 TestAlloyDBClusterLifecycle",
           "test/compat/alloydbcmek2313_test.go:52 TestAlloyDBCMEK",
           "test/compat/alloydboraclefdw2316_test.go:44 TestAlloyDBOracleFDWRefusedWithoutAcceptance",
           "test/compat/alloydbpg18default2291_test.go:90 TestAlloyDBDefaultVersion2291",
@@ -34891,7 +34891,7 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/GetConnectionInfo",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:210 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:212 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbconnectors_test.go:55 TestAlloyDBConnectorsSendRealSQL",
           "test/compat/alloydbprivate2448_test.go:58 TestAlloyDBPrivateIPReachableFromAVM",
           "test/compat/alloydbreplication_test.go:458 TestAlloyDBConnectionPoolingAndAddresses"
@@ -34901,7 +34901,7 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/GetInstance",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:210 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:212 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
           "test/compat/alloydbmetrics2278_test.go:313 TestAlloyDBReadPoolAutoscaling2278",
           "test/compat/alloydboutbound2573_test.go:50 TestAlloyDBOutboundPublicIP2573",
@@ -34917,7 +34917,7 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/GetUser",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:210 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:212 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
@@ -34931,42 +34931,42 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/InjectFault",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:588 TestAlloyDBInstanceOperations"
+          "test/compat/alloydb_test.go:590 TestAlloyDBInstanceOperations"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/ListBackups",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:210 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:212 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/ListClusters",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:124 TestAlloyDBClusterLifecycle"
+          "test/compat/alloydb_test.go:126 TestAlloyDBClusterLifecycle"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/ListDatabases",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:210 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:212 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/ListInstances",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:210 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:212 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/ListSupportedDatabaseFlags",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:124 TestAlloyDBClusterLifecycle",
+          "test/compat/alloydb_test.go:126 TestAlloyDBClusterLifecycle",
           "test/compat/alloydbpg18default2291_test.go:90 TestAlloyDBDefaultVersion2291"
         ]
       },
@@ -34974,7 +34974,7 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/ListUsers",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:210 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:212 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
@@ -34988,14 +34988,14 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/RestartInstance",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:210 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:212 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/RestoreCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:210 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:212 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbcmek2313_test.go:52 TestAlloyDBCMEK",
           "test/compat/alloydbcmekvault2313_test.go:39 TestBackupDRAlloyDBCMEKVault",
           "test/compat/backupdralloydb_test.go:78 TestBackupDRAlloyDBRoundTrip"
@@ -35012,22 +35012,22 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/UpdateBackup",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:210 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:212 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/UpdateCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:124 TestAlloyDBClusterLifecycle"
+          "test/compat/alloydb_test.go:126 TestAlloyDBClusterLifecycle"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/UpdateInstance",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:210 TestAlloyDBInstancesConnectorAndBackups",
-          "test/compat/alloydb_test.go:588 TestAlloyDBInstanceOperations",
+          "test/compat/alloydb_test.go:212 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:590 TestAlloyDBInstanceOperations",
           "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
           "test/compat/alloydbai2289_test.go:44 TestAlloyDBAIProxyRetraining2289",
           "test/compat/alloydbextensions2311_test.go:437 TestAlloyDBExtensions2311Postgres16",
@@ -35048,14 +35048,14 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/UpdateUser",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:210 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:212 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/UpgradeCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:588 TestAlloyDBInstanceOperations",
+          "test/compat/alloydb_test.go:590 TestAlloyDBInstanceOperations",
           "test/compat/alloydbpg18default2291_test.go:194 TestAlloyDBUpgradePaths2291",
           "test/compat/alloydbreplication_test.go:307 TestAlloyDBSecondaryClusters"
         ]

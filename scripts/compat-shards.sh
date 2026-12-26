@@ -184,6 +184,7 @@ COMPAT_LOCALAI_TEST_NAMES="
   GenerateContentThinkingConfigThroughTheOfficialSDK
   GenerateContentThroughTheOfficialSDK
   GenerationNeverUsesApplicationDefaultCredentials
+  GenerationWithTheExportedCredentials
   MultimodalEmbeddingPredictThroughThePredictionClient
   ModelGardenDeploysAHubModelOnTheCluster ModelGardenDeploysAGGUFModelOnLlamaCpp
   TerraformAgentPlatformModelGardenDeployment

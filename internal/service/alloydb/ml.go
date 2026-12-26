@@ -122,6 +122,23 @@ type MLBackends struct {
 	LocalAI  func() string
 	Secret   func(ctx context.Context, version string) ([]byte, error)
 	BigQuery func() string
+	// AgentToken is an access token of the service account Google would
+	// call the Agent Platform and BigQuery as for server: the AlloyDB
+	// service agent, a Cloud SQL instance's service account (#3413). It is
+	// sent to those two endpoints of this instance alone, never to a model
+	// endpoint a user registered. nil or "" sends none.
+	AgentToken func(server string) string
+}
+
+// agentAuth is the Authorization header of server's service agent, "" for
+// none.
+func (b MLBackends) agentAuth(server string) string {
+	if b.AgentToken != nil {
+		if tok := b.AgentToken(server); tok != "" {
+			return "Bearer " + tok
+		}
+	}
+	return ""
 }
 
 type mlGateway struct {
@@ -411,8 +428,13 @@ func (g *mlGateway) request(ctx context.Context, c *MLCall) (*http.Request, erro
 		if strings.HasSuffix(target.Path, ":generateContent") || strings.HasSuffix(target.Path, ":streamGenerateContent") {
 			target.Path = strings.Replace(target.Path, "/v1/", "/v1beta1/", 1)
 		}
-		// The service agent's token: the local endpoint takes any.
+		// The call is the service agent's, unless the model authenticates
+		// with a secret of its own (below); whatever Authorization the
+		// extension sent is not a credential of this instance.
 		headers.Del("Authorization")
+		if a := b.agentAuth(c.Server); a != "" && c.AuthType != "secret_manager" {
+			headers.Set("Authorization", a)
+		}
 	case strings.HasSuffix(host, ".googleapis.com") || strings.HasSuffix(host, ".google.com"):
 		return nil, fmt.Errorf("%s is not served locally, and CloudBurrow never calls Google: model %q cannot be called", host, c.ModelID)
 	default:
@@ -494,6 +516,23 @@ func (s *Server) pruneMLModelsLocked() {
 			delete(s.mlProxies, srv)
 		}
 	}
+}
+
+// ServerProject is the project of the instance server belongs to, "" for
+// no server of this instance's.
+func (s *Server) ServerProject(server string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, in := range s.instances {
+		for _, srv := range serversOf(in) {
+			if srv == server {
+				if p := strings.Split(in.GetName(), "/"); len(p) > 1 && p[0] == "projects" {
+					return p[1]
+				}
+			}
+		}
+	}
+	return ""
 }
 
 func (s *Server) knownServerLocked(server string) bool {
