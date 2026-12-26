@@ -63,7 +63,11 @@ func TestComputeVMGuestCurlsGoogleAPIsByName2689(t *testing.T) {
 		Disks: []*computepb.AttachedDisk{{Boot: proto.Bool(true), AutoDelete: proto.Bool(true),
 			InitializeParams: &computepb.AttachedDiskInitializeParams{SourceImage: proto.String("projects/debian-cloud/global/images/family/debian-12")}}},
 		NetworkInterfaces: []*computepb.NetworkInterface{{Network: proto.String("global/networks/default")}},
-		Metadata:          &computepb.Metadata{Items: []*computepb.Items{{Key: proto.String("ssh-keys"), Value: proto.String(keyLine)}}},
+		// Whose token the metadata server gives the guest, as gcloud's and
+		// the console's instances have by default.
+		ServiceAccounts: []*computepb.ServiceAccount{{Email: proto.String("default"),
+			Scopes: []string{"https://www.googleapis.com/auth/cloud-platform"}}},
+		Metadata: &computepb.Metadata{Items: []*computepb.Items{{Key: proto.String("ssh-keys"), Value: proto.String(keyLine)}}},
 	}})
 	if err != nil {
 		t.Fatalf("insert %s: %v", vm, err)
@@ -102,7 +106,17 @@ func TestComputeVMGuestCurlsGoogleAPIsByName2689(t *testing.T) {
 		}
 	}
 	url := "https://storage.googleapis.com/storage/v1/b/" + bkt + "/o/" + object + "?alt=media"
-	out, err := run("curl -sS --max-time 60 '" + url + "'")
+	// Without a credential the relay's Cloud Storage refuses the read, as
+	// Google's does (#3413).
+	out, err := run("curl -sS --max-time 60 -o /dev/null -w '%{http_code}' '" + url + "'")
+	if err != nil || strings.TrimSpace(out) != "401" {
+		t.Errorf("curl in the guest with no credential: %v %q, want 401", err, out)
+	}
+	// With the VM's own, from its metadata server
+	// (https://docs.cloud.google.com/compute/docs/access/authenticate-workloads).
+	out, err = run(`tok=$(curl -sS --max-time 60 -H 'Metadata-Flavor: Google' ` +
+		`http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token | ` +
+		`sed -n 's/.*"access_token": *"\([^"]*\)".*/\1/p'); curl -sS --max-time 60 -H "Authorization: Bearer $tok" '` + url + `'`)
 	t.Logf("guest curl: %v %s", err, out)
 	if err != nil || strings.TrimSpace(out) != content {
 		t.Errorf("curl in the guest did not read gs://%s/%s by name through the relay: %v %q", bkt, object, err, out)
