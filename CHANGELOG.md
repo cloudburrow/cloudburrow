@@ -65,7 +65,11 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   runtime and a BigQuery Studio notebook have their end user's credentials (none when the template
   disables them, or when anyone but the owner or that user started the runtime), an execution its
   service account's or execution user's, and a Dataform notebook action its service account's or
-  the Dataform service agent's (which needs BigQuery roles, as on Google). ADR-0004 is amended.
+  the Dataform service agent's (which needs BigQuery roles, as on Google). The console's terminal
+  acts as you, as Cloud Shell does: each shell gets its own short-lived credential for the
+  console's user, refreshed while it is open and revoked when it ends, so `gcloud auth list` names
+  `developer@cloudburrow.local` (before, gcloud in the terminal had credentials disabled). Nothing
+  else in the terminal pod has it (docs/credentials.md). ADR-0004 is amended.
   **For existing setups:**
   - Terraform: `cloudburrow terraform` and `cloudburrow env --format terraform` no longer send the
     literal `owner`, which every API now answers with 401. The provider signs in with the

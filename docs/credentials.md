@@ -606,6 +606,40 @@ receives the cookie, as it would any other cookie for that host. Cloud Run servi
 JupyterLab are served on host names of their own (`*.run.localhost`, `*.notebooks.localhost`) and
 do not receive it.
 
+## The console's terminal acts as you (#3413)
+
+Cloud Shell runs as the user signed in to the console: authorizing it "grants your environment
+temporary credentials", and "This authorization lasts the lifetime of your Cloud Shell session"
+(https://docs.cloud.google.com/shell/docs/auth). The local console's terminal, which only the
+signed-in console session opens, acts as the console's user, the instance's owner
+(`developer@cloudburrow.local`): `gcloud auth list` names that account, and gcloud, `bq` and the
+client libraries in the shell call every API with its credential.
+
+- **What the shell is given.** When the drawer opens a shell, the instance makes a refresh token
+  for that shell alone and writes an `authorized_user` file with it into the terminal pod, through
+  `kubectl exec`'s stdin (never an argument), at `/var/run/cloudburrow/credential-<session>/`
+  (directory 0700, file 0600), and gcloud's account is made from it in a gcloud configuration of
+  the shell's own in the same directory (`gcloud auth activate-refresh-token`, the token on its
+  stdin). Only that shell's environment names them: `GOOGLE_APPLICATION_CREDENTIALS`,
+  `CLOUDSDK_CONFIG`, `CLOUDSDK_CORE_ACCOUNT`, and `CLOUDSDK_AUTH_TOKEN_HOST` (the instance's token
+  endpoint through `cloudburrow-host`); the shell's gcloud does not ask the metadata server for an
+  account. Since the gcloud configuration is the shell's, a `gcloud config set` lasts as long as
+  the shell.
+- **How long it lasts.** The token endpoint exchanges the refresh token for the owner's access
+  tokens of 10 minutes, which gcloud and the libraries refresh as they expire; the refresh token
+  itself lasts at most 12 hours. When the terminal session ends (you exit the shell, or it is left
+  detached past its idle limit), the instance drops the refresh token, revokes every access token
+  minted with it, and removes the file. The refresh token is kept only in `up`'s memory, so it
+  also ends with `up`; access tokens already minted then expire within 10 minutes. A service may
+  accept a revoked token for up to a minute after (its verdict cache).
+- **What it is not.** It is not in the pod's environment, its spec, a ConfigMap or a Secret, and
+  the pod's metadata server never mints the owner's token (#3388). A process in the terminal pod
+  outside the shell (or a program started without the shell's environment) gets the pod's own
+  service account from the metadata server, which holds no role in your projects. Other pods
+  cannot read the file: it is in the terminal pod's own filesystem, and `kubectl` in the pod has
+  only the view role, which cannot exec. What the shell itself runs can read the file while the
+  shell is open, as anything Cloud Shell runs can use your credentials.
+
 ## Host Docker credentials are never used
 
 CloudBurrow never uses your Docker registry credentials (#3377). Every

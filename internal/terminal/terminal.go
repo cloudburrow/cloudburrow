@@ -74,6 +74,14 @@ type Config struct {
 	// instance's pod variables and its gcloud configuration. It must hold no
 	// credential.
 	Env func() map[string]string
+	// Credential, when set, is a new session's credential (#3413): the
+	// console user's, as Cloud Shell's shell acts as the signed-in user.
+	// It is written into the pod for that shell alone, in a 0700 directory
+	// of its own, through kubectl exec's stdin, never in an argument, the
+	// pod's environment, its spec or a Secret, and only that shell's
+	// environment names it. End runs when the session closes, and the
+	// directory is removed.
+	Credential func() (SessionCredential, error)
 	// Image overrides Image, for tests.
 	Image string
 	// Poll is how often Prepare reads the pod while it starts; zero means
@@ -712,11 +720,66 @@ func size(b int64) string {
 // value that could not be a project is refused all the same.
 var projectRE = regexp.MustCompile(`^([a-z][a-z0-9-]{0,62})?$`)
 
+// SessionCredential is a session's credential (Config.Credential).
+type SessionCredential struct {
+	// File is the credential file's content, written 0600 as
+	// credential.json in the session's directory.
+	File []byte
+	// Paths are variables of the shell's environment set to a path in the
+	// session's directory: "" is credential.json, else a subdirectory made
+	// 0700.
+	Paths map[string]string
+	// Env is more of the shell's environment, holding no secret.
+	Env map[string]string
+	// Setup, when set, runs in the pod with the shell's environment once
+	// the file is written, Stdin on its standard input (never an argument).
+	Setup []string
+	Stdin []byte
+	// End ends the credential when the session closes.
+	End func()
+}
+
 // Session is one interactive shell in the terminal pod.
 type Session struct {
 	k8s.TTY
 	id   string
 	kube *k8s.Runner
+	// end ends the session's credential; nil for none.
+	end     func()
+	endOnce sync.Once
+}
+
+// prefixed is each of names after prefix.
+func prefixed(prefix string, names []string) []string {
+	out := make([]string, len(names))
+	for i, n := range names {
+		out[i] = prefix + n
+	}
+	return out
+}
+
+// credentialDir is a session's credential directory in the pod.
+func credentialDir(id string) string { return stateDir + "/credential-" + id }
+
+// Close ends the shell, then its credential: the refresh token is dropped,
+// the access tokens minted with it revoked, and the file removed.
+func (s *Session) Close() error {
+	err := s.TTY.Close()
+	s.endCredential()
+	return err
+}
+
+// endCredential ends the session's credential and removes its file, once.
+func (s *Session) endCredential() {
+	s.endOnce.Do(func() {
+		if s.end == nil {
+			return
+		}
+		s.end()
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_, _ = s.kube.Do(ctx, "", "exec", PodName, "-c", container, "--", "rm", "-rf", credentialDir(s.id))
+	})
 }
 
 // Open starts an interactive bash in the pod, on a terminal of cols by rows,
@@ -734,13 +797,66 @@ func (m *Manager) Open(project string, cols, rows uint16) (*Session, error) {
 	if project != "" {
 		env = append(env, "CLOUDSDK_CORE_PROJECT="+project)
 	}
+	var end func()
+	if m.cfg.Credential != nil {
+		cred, err := m.cfg.Credential()
+		if err == nil && len(cred.File) == 0 {
+			err = errors.New("none was made")
+		}
+		if err != nil {
+			return nil, fmt.Errorf("the terminal session's credential: %w", err)
+		}
+		end = cred.End
+		dir := credentialDir(id)
+		vars := map[string]string{}
+		for k, v := range cred.Env {
+			vars[k] = v
+		}
+		subdirs := []string{}
+		for k, sub := range cred.Paths {
+			if sub == "" {
+				vars[k] = dir + "/credential.json"
+				continue
+			}
+			if strings.ContainsAny(sub, "/.") {
+				return nil, fmt.Errorf("the terminal session's credential: %q is not a directory name", sub)
+			}
+			vars[k] = dir + "/" + sub
+			subdirs = append(subdirs, sub)
+		}
+		sort.Strings(subdirs)
+		keys := make([]string, 0, len(vars))
+		for k := range vars {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		credEnv := make([]string, 0, len(keys))
+		for _, k := range keys {
+			credEnv = append(credEnv, k+"="+vars[k])
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		_, err = m.cfg.Kube.Do(ctx, string(cred.File), append([]string{"exec", "-i", PodName, "-c", container, "--",
+			"sh", "-c", `umask 077 && mkdir -p "$1" && chmod 700 "$1" && cat > "$1/credential.json" && shift && for d; do mkdir -p "$d"; done`,
+			"sh", dir}, prefixed(dir+"/", subdirs)...)...)
+		if err == nil && len(cred.Setup) > 0 {
+			args := append([]string{"exec", "-i", PodName, "-c", container, "--", "env"}, credEnv...)
+			_, err = m.cfg.Kube.Do(ctx, string(cred.Stdin), append(args, cred.Setup...)...)
+		}
+		cancel()
+		if err != nil {
+			(&Session{id: id, kube: m.cfg.Kube, end: end}).endCredential()
+			return nil, fmt.Errorf("give the terminal session its credential: %w", err)
+		}
+		env = append(env, credEnv...)
+	}
 	args := append([]string{"exec", "-i", "-t", PodName, "-c", container, "--"}, env...)
 	args = append(args, "bash", "--rcfile", rcPath, "-i")
 	tty, err := m.cfg.Kube.Terminal(cols, rows, args...)
 	if err != nil {
+		(&Session{id: id, kube: m.cfg.Kube, end: end}).endCredential()
 		return nil, fmt.Errorf("attach to the terminal pod: %w", err)
 	}
-	return &Session{TTY: tty, id: id, kube: m.cfg.Kube}, nil
+	return &Session{TTY: tty, id: id, kube: m.cfg.Kube, end: end}, nil
 }
 
 // SetProject makes the session's CLOUDSDK_CORE_PROJECT and prompt follow a

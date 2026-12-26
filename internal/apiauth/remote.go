@@ -18,9 +18,10 @@ import (
 // round trip.
 
 // Remote cache lifetimes. An accepted token is kept for a minute: a token
-// lives an hour (metadata.TokenTTL) and is never revoked earlier, so this
-// accepts nothing the host would not, except a token that expired in the
-// last minute. A refusal is kept for a few seconds, so a client retrying
+// lives an hour (metadata.TokenTTL), or ten minutes for a console terminal
+// session's, which its session's end revokes, so this accepts nothing the
+// host would not, except a token that expired or was revoked in the last
+// minute. A refusal is kept for a few seconds, so a client retrying
 // with a bad token does not hammer the host, and a token minted just after
 // a refusal is still seen soon.
 const (

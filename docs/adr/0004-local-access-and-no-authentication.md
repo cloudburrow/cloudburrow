@@ -441,6 +441,22 @@ is ever sent to a URL a user chose (a task's or a push subscription's endpoint, 
 (`*_EMULATOR_HOST`) send no credential, so an application using one must attach the instance's
 token itself (docs/credentials.md).
 
+The console's terminal acts as the console's user (#3413), as Cloud Shell acts as the signed-in
+user ("grants your environment temporary credentials", "This authorization lasts the lifetime of
+your Cloud Shell session": https://docs.cloud.google.com/shell/docs/auth). The terminal is opened
+only from the signed-in console session, the owner's, so each shell gets a credential of its own
+when it opens: an `authorized_user` whose refresh token the instance makes for that shell alone,
+written over `kubectl exec`'s stdin to a 0600 file in a 0700 directory in the pod, with a gcloud
+configuration of the shell's own beside it, named only by that shell's
+`GOOGLE_APPLICATION_CREDENTIALS` and `CLOUDSDK_CONFIG`. The
+instance's token endpoint, reached through `cloudburrow-host`, exchanges it for the owner's access
+tokens of 10 minutes, refreshed by gcloud and the client libraries as a long session goes on; the
+refresh token lasts at most 12 hours. When the shell closes, the instance drops the refresh token,
+revokes every access token minted with it, and removes the file. Nothing of it is in the pod's
+environment, its spec or a Secret, and the pod's metadata server still mints only the pod's own
+account, never the owner's (#3388): a process in the pod that is not the shell has that account,
+not the user's.
+
 ## Consequences
 
 **CloudBurrow cannot test authorization, and must say so.** Anything depending on IAM, ACLs,

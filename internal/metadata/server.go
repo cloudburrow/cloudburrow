@@ -604,6 +604,14 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		s.writeOwnerAccessToken(w)
 		return
 	}
+	// A console terminal session's credential (sessions.go, #3413).
+	if rt := r.PostForm.Get("refresh_token"); r.PostForm.Get("grant_type") == "refresh_token" && rt != "" {
+		if tok, ok := s.creds.SessionAccessToken(rt); ok {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"access_token":%q,"expires_in":%d,"token_type":"Bearer"}`, tok, int(SessionTokenTTL.Seconds()))
+			return
+		}
+	}
 	if r.PostForm.Get("assertion") == "" && r.PostForm.Get("refresh_token") == "" {
 		http.Error(w, `{"error":"invalid_request","error_description":"missing assertion"}`,
 			http.StatusBadRequest)

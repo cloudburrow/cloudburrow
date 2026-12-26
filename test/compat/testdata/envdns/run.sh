@@ -36,7 +36,8 @@ for client in "$@"; do
     self) getent hosts control.googleapis.com >/dev/null; echo "OK self" ;;
     # Under `cloudburrow env` alone: a fresh configuration, nothing else.
     gcloud-env)
-      export CLOUDSDK_CONFIG=$(mktemp -d)
+      CLOUDSDK_CONFIG=$(mktemp -d) || { echo "FAIL setup: mktemp"; exit 1; }
+      export CLOUDSDK_CONFIG
       g version "$gcloud" version
       g config-list "$gcloud" config list
       g auth-list "$gcloud" auth list
@@ -51,7 +52,8 @@ for client in "$@"; do
     # lookup of metadata.google.internal this test exists to catch.
     gcloud-before)
       unset GCE_METADATA_ROOT GCE_METADATA_IP CLOUDSDK_METRICS_ENVIRONMENT CLOUDSDK_CORE_CHECK_GCE_METADATA
-      export CLOUDSDK_CONFIG=$(mktemp -d)
+      CLOUDSDK_CONFIG=$(mktemp -d) || { echo "FAIL setup: mktemp"; exit 1; }
+      export CLOUDSDK_CONFIG
       CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true g pubsub-topics "$gcloud" pubsub topics list
       ;;
     # gcloud's credential (auth/credential_file_override) as `env` names
@@ -61,7 +63,8 @@ for client in "$@"; do
     # iamcredentials.googleapis.com (#1981, #2040).
     gcloud-fixture)
       [ -n "${CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE:-}" ] || { echo "FAIL setup: env named no gcloud credential"; exit 1; }
-      export CLOUDSDK_CONFIG=$(mktemp -d)
+      CLOUDSDK_CONFIG=$(mktemp -d) || { echo "FAIL setup: mktemp"; exit 1; }
+      export CLOUDSDK_CONFIG
       g storage-ls "$gcloud" storage ls
       ;;
     # Under gcloud-setup's configuration alone (EGRESS_GCLOUD_CONFIG, as
