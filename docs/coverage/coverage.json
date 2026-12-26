@@ -8398,7 +8398,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/gcpclabels2387_test.go:40 TestPythonGCPCBatchPredictionLabels",
-          "test/compat/iamenforcementagents3432_test.go:289 TestIAMEnforcementPipelineTemplateAccount",
+          "test/compat/iamenforcementagents3432_test.go:311 TestIAMEnforcementPipelineTemplateAccount",
           "test/compat/jobs2210_test.go:392 TestPipelineTemplates",
           "test/compat/pipelines2173_test.go:158 TestVertexAIPipelineJobs",
           "test/compat/pipelines2205_test.go:283 TestVertexAIPipelineResolverAndLimits",
@@ -8439,7 +8439,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/gcpclabels2387_test.go:40 TestPythonGCPCBatchPredictionLabels",
-          "test/compat/iamenforcementagents3432_test.go:289 TestIAMEnforcementPipelineTemplateAccount",
+          "test/compat/iamenforcementagents3432_test.go:311 TestIAMEnforcementPipelineTemplateAccount",
           "test/compat/pipelines2173_test.go:158 TestVertexAIPipelineJobs",
           "test/compat/pipelines2205_test.go:283 TestVertexAIPipelineResolverAndLimits",
           "test/compat/pipelines2205_test.go:74 TestPythonKFPControlFlow",
@@ -8541,8 +8541,8 @@
           "test/compat/alloydbai2288_test.go:46 TestAlloyDBAIForecast2288",
           "test/compat/alloydbomniml2290_test.go:59 TestAlloyDBOmniModelRelay2290",
           "test/compat/embedmultimodalpredict_test.go:52 TestMultimodalEmbeddingPredictThroughThePredictionClient",
-          "test/compat/iamenforcementagents3432_test.go:150 TestIAMEnforcementCloudSQLMLServiceAccount",
-          "test/compat/iamenforcementagents3432_test.go:211 TestIAMEnforcementAlloyDBServiceAgent",
+          "test/compat/iamenforcementagents3432_test.go:172 TestIAMEnforcementCloudSQLMLServiceAccount",
+          "test/compat/iamenforcementagents3432_test.go:233 TestIAMEnforcementAlloyDBServiceAgent",
           "test/compat/modelgardencluster2148_test.go:33 TestModelGardenDeploysAHubModelOnTheCluster",
           "test/compat/modelgardenmetal2155_test.go:200 TestModelGardenDeploysAGGUFModelOnTheAppleGPU",
           "test/compat/modelgardenmetal2155_test.go:265 TestModelGardenDeploysAnMLXModelOnTheAppleGPU",
@@ -12899,7 +12899,7 @@
         "method": "storage.buckets.getStorageLayout",
         "status": "Verified",
         "tests": [
-          "test/compat/gcloudstorage_test.go:138 TestGcloudStorageParallelCompositeUpload",
+          "test/compat/gcloudstorage_test.go:139 TestGcloudStorageParallelCompositeUpload",
           "test/compat/iamenforcementstorage1887_test.go:92 TestIAMEnforcementStorageSignersAndBatch"
         ]
       },
@@ -13006,7 +13006,7 @@
         "method": "storage.buckets.patch",
         "status": "Verified",
         "tests": [
-          "test/compat/gcloudstorage_test.go:213 TestGcloudStorageClearLabels",
+          "test/compat/gcloudstorage_test.go:214 TestGcloudStorageClearLabels",
           "test/compat/orgpolicy1890_test.go:333 TestOrgPolicyEnforcementStorage",
           "test/compat/orgpolicycustom1891_test.go:85 TestOrgPolicyCustomConstraintsStorage",
           "test/compat/remaining_test.go:33 TestBucketUpdateChangesMetadata",
@@ -13310,7 +13310,7 @@
         "method": "storage.managedFolders.list",
         "status": "Verified",
         "tests": [
-          "test/compat/gcloudstorage_test.go:213 TestGcloudStorageClearLabels",
+          "test/compat/gcloudstorage_test.go:214 TestGcloudStorageClearLabels",
           "test/compat/storageipfilter_test.go:233 TestStorageRapidCachesControl",
           "test/compat/storagemanagedfolders_test.go:65 TestStorageManagedFolderLifecycle"
         ]
@@ -13450,7 +13450,7 @@
         "method": "storage.objects.compose",
         "status": "Verified",
         "tests": [
-          "test/compat/gcloudstorage_test.go:138 TestGcloudStorageParallelCompositeUpload",
+          "test/compat/gcloudstorage_test.go:139 TestGcloudStorageParallelCompositeUpload",
           "test/compat/storage_test.go:267 TestStorageCompose",
           "test/compat/storagecmek1938_test.go:137 TestStorageCMEK",
           "test/compat/storagecontexts_test.go:37 TestStorageObjectContexts"
@@ -13581,7 +13581,7 @@
         "method": "storage.objects.patch",
         "status": "Verified",
         "tests": [
-          "test/compat/gcloudstorage_test.go:213 TestGcloudStorageClearLabels",
+          "test/compat/gcloudstorage_test.go:214 TestGcloudStorageClearLabels",
           "test/compat/remaining_test.go:163 TestObjectMetadataUpdate",
           "test/compat/storageacl_test.go:186 TestGcloudStorageACL",
           "test/compat/storagecontexts_test.go:224 TestGcloudStorageObjectContexts",
@@ -13649,7 +13649,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/credentialauth3386_test.go:195 TestHMACSecretNeedsCredential",
-          "test/compat/gcloudstorage_test.go:263 TestGcloudStorageHMAC",
+          "test/compat/gcloudstorage_test.go:264 TestGcloudStorageHMAC",
           "test/compat/storagehmac_test.go:33 TestStorageHMACKeyLifecycle",
           "test/compat/storagehmac_test.go:69 TestStorageHMACKeyLimit",
           "test/compat/storagesigned_test.go:62 TestStorageSignedURLV4HMAC",
@@ -13660,7 +13660,7 @@
         "method": "storage.projects.hmacKeys.delete",
         "status": "Verified",
         "tests": [
-          "test/compat/gcloudstorage_test.go:263 TestGcloudStorageHMAC",
+          "test/compat/gcloudstorage_test.go:264 TestGcloudStorageHMAC",
           "test/compat/storagehmac_test.go:33 TestStorageHMACKeyLifecycle",
           "test/compat/terraformstorage_test.go:122 TestTerraformStorageResources"
         ]
@@ -13677,7 +13677,7 @@
         "method": "storage.projects.hmacKeys.list",
         "status": "Verified",
         "tests": [
-          "test/compat/gcloudstorage_test.go:263 TestGcloudStorageHMAC",
+          "test/compat/gcloudstorage_test.go:264 TestGcloudStorageHMAC",
           "test/compat/storagehmac_test.go:33 TestStorageHMACKeyLifecycle"
         ]
       },
@@ -13685,7 +13685,7 @@
         "method": "storage.projects.hmacKeys.update",
         "status": "Verified",
         "tests": [
-          "test/compat/gcloudstorage_test.go:263 TestGcloudStorageHMAC",
+          "test/compat/gcloudstorage_test.go:264 TestGcloudStorageHMAC",
           "test/compat/storagehmac_test.go:33 TestStorageHMACKeyLifecycle",
           "test/compat/terraformstorage_test.go:122 TestTerraformStorageResources"
         ]
@@ -18510,7 +18510,7 @@
           "test/compat/cloudsqlversions_test.go:415 TestGcloudSQLDatabaseVersions",
           "test/compat/cloudsqlversions_test.go:452 TestTerraformSQLDatabaseVersion",
           "test/compat/datamigrationphysicalml3278_test.go:37 TestDataMigrationMySQLPhysicalML3278",
-          "test/compat/iamenforcementagents3432_test.go:150 TestIAMEnforcementCloudSQLMLServiceAccount",
+          "test/compat/iamenforcementagents3432_test.go:172 TestIAMEnforcementCloudSQLMLServiceAccount",
           "test/compat/sqladmin_test.go:433 TestGcloudSQL",
           "test/compat/sqladmin_test.go:52 TestSQLAdminInstancesDescribeTheRunningServers",
           "test/compat/sqlconnect2208_test.go:56 TestGcloudSQLConnectInContainer",
@@ -18668,7 +18668,7 @@
           "test/compat/cloudsqlversions_test.go:452 TestTerraformSQLDatabaseVersion",
           "test/compat/consolecloudsqlinstances_test.go:237 TestConsoleCloudSQLReadReplicaPostgres96",
           "test/compat/consolecloudsqlinstances_test.go:507 TestConsoleCloudSQLHighAvailabilityPostgres11",
-          "test/compat/iamenforcementagents3432_test.go:150 TestIAMEnforcementCloudSQLMLServiceAccount",
+          "test/compat/iamenforcementagents3432_test.go:172 TestIAMEnforcementCloudSQLMLServiceAccount",
           "test/compat/managedkafka2358d_test.go:226 TestManagedKafkaDebeziumCloudSQL",
           "test/compat/managedkafka2358f_test.go:222 TestManagedKafkaDebeziumPrivateIP",
           "test/compat/orgpolicycustom1895_sql_test.go:27 TestOrgPolicyCustomConstraintsCloudSQL",
@@ -32386,7 +32386,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataproc2162_test.go:285 TestDataprocClusters",
-          "test/compat/dataproc2162b_test.go:334 TestDataprocOptionalComponents",
+          "test/compat/dataproc2162b_test.go:341 TestDataprocOptionalComponents",
           "test/compat/dataproc2162c_test.go:145 TestDataprocTableFormatsIceberg30",
           "test/compat/dataproc2162c_test.go:167 TestDataprocTableFormatsHudi",
           "test/compat/dataproc2162c_test.go:337 TestDataprocZeppelin",
@@ -32435,7 +32435,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataproc2162_test.go:285 TestDataprocClusters",
-          "test/compat/dataproc2162b_test.go:334 TestDataprocOptionalComponents",
+          "test/compat/dataproc2162b_test.go:341 TestDataprocOptionalComponents",
           "test/compat/dataproc2162c_test.go:337 TestDataprocZeppelin",
           "test/compat/dataproc2162c_test.go:343 TestDataprocZeppelin30",
           "test/compat/dataproc2188_test.go:119 TestDataprocHDFSHighAvailability",
@@ -32561,21 +32561,21 @@
         "method": "google.cloud.dataproc.v1.NodeGroupController/CreateNodeGroup",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162b_test.go:447 TestDataprocDriverNodeGroups"
+          "test/compat/dataproc2162b_test.go:454 TestDataprocDriverNodeGroups"
         ]
       },
       {
         "method": "google.cloud.dataproc.v1.NodeGroupController/GetNodeGroup",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162b_test.go:447 TestDataprocDriverNodeGroups"
+          "test/compat/dataproc2162b_test.go:454 TestDataprocDriverNodeGroups"
         ]
       },
       {
         "method": "google.cloud.dataproc.v1.NodeGroupController/ResizeNodeGroup",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162b_test.go:447 TestDataprocDriverNodeGroups",
+          "test/compat/dataproc2162b_test.go:454 TestDataprocDriverNodeGroups",
           "test/compat/dataproc2296b_test.go:33 TestDataprocStoppedNodeKeepsAddress"
         ]
       },
@@ -34729,7 +34729,7 @@
           "test/compat/alloydbpostgis2310_test.go:173 TestAlloyDBExtensionsPostgres16",
           "test/compat/alloydbpostgis2310_test.go:180 TestAlloyDBExtensionsPostgres17",
           "test/compat/alloydbpostgis2310_test.go:187 TestAlloyDBExtensionsPostgres18",
-          "test/compat/iamenforcementagents3432_test.go:211 TestIAMEnforcementAlloyDBServiceAgent"
+          "test/compat/iamenforcementagents3432_test.go:233 TestIAMEnforcementAlloyDBServiceAgent"
         ]
       },
       {
@@ -34768,7 +34768,7 @@
           "test/compat/alloydbpublicip2548_test.go:38 TestAlloyDBPublicIPAuthorizedNetworks2548",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
           "test/compat/alloydbtrackclient2353_test.go:60 TestAlloyDBTrackClientAddress2353",
-          "test/compat/iamenforcementagents3432_test.go:211 TestIAMEnforcementAlloyDBServiceAgent",
+          "test/compat/iamenforcementagents3432_test.go:233 TestIAMEnforcementAlloyDBServiceAgent",
           "test/compat/terraform_alloydbobservability2353_test.go:29 TestTerraformAlloyDBObservability2353"
         ]
       },
