@@ -49,7 +49,8 @@ const CIParts = "core infra alloydb"
 // core is the data services; infra is the default services with
 // Kubernetes Engine and Compute Engine, whose clusters and VMs are kind
 // clusters and containers of their own; alloydb is the default services
-// with AlloyDB, whose servers run the images the workflow's alloydb-images
+// with AlloyDB, and a Cloud Run service with a Cloud Storage volume and an
+// Eventarc trigger (volumetrigger_test.go); AlloyDB's servers run the images the workflow's alloydb-images
 // job built and the part loads (#3368: in core, AlloyDB's first server
 // built them, about 7.5 minutes on a runner, and no core job finished
 // within 12). Every service is in one part. CLOUDBURROW_UPGRADE_PART picks

@@ -16,7 +16,8 @@ name: Upgrade test
 # published), and runs each of the test's CIParts (core: the data services;
 # infra: the default services with a GKE cluster's workload and a Compute
 # Engine VM's disk; alloydb: the default services with an AlloyDB cluster,
-# on the server images the alloydb-images job builds, #3368), one job a
+# on the server images the alloydb-images job builds, #3368, and a Cloud Run
+# service with a Cloud Storage volume and an Eventarc trigger, #3443), one job a
 # release and part, side by side, so that no job runs over 12 minutes. Two instances per job, one
 # after the other: the core part took 3.6 to 5.5 minutes from v0.2.0, and
 # a job about 6 (run 47662214898). The emulator,
