@@ -1772,7 +1772,7 @@ and a tag pushed by hand needs a passing full run of it on the tagged commit ([R
 #3373). A called run is in its caller's run's own concurrency group, so the nightly and a release's
 gate never cancel each other. It upgrades
 from the newest published release and each release the test's `CIReleases` names (the latest
-release and the two before it, today `v1.0.3`, `v1.0.2` and `v1.0.1`), and runs each part its
+release and the two before it, today `v1.0.4`, `v1.0.3` and `v1.0.2`), and runs each part its
 `CIParts` names (`core`, `infra`, `alloydb`), one job a release and part, side by side (`upgrade
 from v1.0.2 (core)`, `upgrade from v1.0.2 (alloydb)`, ...; `fail-fast` off, so one job's failure does not hide
 the others' results). The build job reads the parts from the test and makes the release list with
