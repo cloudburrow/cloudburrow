@@ -20,7 +20,7 @@ import (
 func directoryClient(t *testing.T) *admin.Service {
 	t.Helper()
 	ep := endpoint(t, envResourceManager)
-	svc, err := admin.NewService(context.Background(), option.WithEndpoint("http://"+strings.TrimPrefix(ep, "http://")+"/"), option.WithoutAuthentication())
+	svc, err := admin.NewService(context.Background(), option.WithEndpoint("http://"+strings.TrimPrefix(ep, "http://")+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestConsoleCloudIdentity2103(t *testing.T) {
 	dev := l.Devices[0]
 	t.Cleanup(func() { _, _ = svc.Devices.Delete(dev.Name).Do() })
 	body, _ := json.Marshal(map[string]string{"userEmail": email, "serialNumber": serial, "deviceType": "ANDROID"})
-	resp, err := http.Post("http://"+strings.TrimPrefix(endpoint(t, envResourceManager), "http://")+"/cloudburrow/v1/devices:signIn", "application/json", bytes.NewReader(body))
+	resp, err := instanceHTTP.Post("http://"+strings.TrimPrefix(endpoint(t, envResourceManager), "http://")+"/cloudburrow/v1/devices:signIn", "application/json", bytes.NewReader(body))
 	if err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("sign in = %v, %v", resp, err)
 	}

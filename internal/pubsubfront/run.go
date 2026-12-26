@@ -10,6 +10,7 @@ import (
 	"net"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/apienable"
 	"github.com/cloudburrow/cloudburrow/internal/faultgate"
 	"github.com/cloudburrow/cloudburrow/internal/iamcheck"
@@ -62,6 +63,10 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// Disabled APIs (#1914) are the host's too.
 		apienable.Use(&apienable.Remote{Base: *resourceManager})
 		defer apienable.Use(nil)
+		// Whether a credential is the instance's (#3413) is the host's
+		// to say; without a Resource Manager every call is refused.
+		apiauth.Use(apiauth.Remote(*resourceManager))
+		defer apiauth.Use(nil)
 		// Fault rules (#2113) are the host's, applied here.
 		faultgate.Use(&faultgate.Remote{Base: *resourceManager})
 		defer faultgate.Use(nil)

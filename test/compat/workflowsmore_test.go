@@ -62,7 +62,7 @@ func TestWorkflowsCallLogsInCloudLogging(t *testing.T) {
 	w := workflowsClients(t, h)
 	logAddr := runShardEndpoint(h, "CLOUDBURROW_TEST_RUN_LOGGING", EnvLogging)
 	ctx := h.Context()
-	la, err := logadmin.NewClient(ctx, "projects/"+h.Project(), option.WithEndpoint(logAddr), option.WithoutAuthentication(),
+	la, err := logadmin.NewClient(ctx, "projects/"+h.Project(), option.WithEndpoint(logAddr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -296,7 +296,7 @@ func TestWorkflowsCustomerManagedKey(t *testing.T) {
 	w := workflowsClients(t, h)
 	ctx := h.Context()
 	kc, err := kms.NewKeyManagementClient(ctx, option.WithEndpoint(runShardEndpoint(h, "CLOUDBURROW_TEST_RUN_KMS", EnvKMS)),
-		option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithoutAuthentication(), instanceGRPC(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -457,7 +457,7 @@ func TestWorkflowsConnectorsReadBack(t *testing.T) {
 	logAddr := runShardEndpoint(h, "CLOUDBURROW_TEST_RUN_LOGGING", EnvLogging)
 	h.Endpoint(EnvRun)
 	grpcOpts := func(addr string) []option.ClientOption {
-		return []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+		return []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 			option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	}
 	kc, err := kms.NewKeyManagementClient(ctx, grpcOpts(kmsAddr)...)
@@ -816,7 +816,7 @@ func TestWorkflowsAcrossRestart(t *testing.T) {
 	if len(l.Callbacks) != 1 || l.Callbacks[0].Name != p.Callback {
 		t.Fatalf("callbacks after the restart %+v, want %s", l.Callbacks, p.Callback)
 	}
-	resp, err := http.Post("http://"+w.addr+"/v1/"+p.Callback, "application/json", strings.NewReader(`"after-restart"`))
+	resp, err := instanceHTTP.Post("http://"+w.addr+"/v1/"+p.Callback, "application/json", strings.NewReader(`"after-restart"`))
 	if err != nil {
 		t.Fatal(err)
 	}

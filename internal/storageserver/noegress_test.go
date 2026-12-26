@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strings"
 	"sync"
@@ -91,6 +92,18 @@ func TestStorageNoEgress(t *testing.T) {
 		t.Fatalf("the guard missed a lookup of storage.googleapis.com (saw %q); the test would prove nothing", seen)
 	}
 
+	// The pod's metadata server, whose token the notifications present
+	// (#3413), on loopback: the server must dial no other address for it.
+	md := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Metadata-Flavor") != "Google" {
+			http.Error(w, "no Metadata-Flavor", http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"access_token":"pod-token","expires_in":3600,"token_type":"Bearer"}`)
+	}))
+	defer md.Close()
+	t.Setenv("GCE_METADATA_HOST", strings.TrimPrefix(md.URL, "http://"))
 	ps := pstest.NewServer()
 	defer ps.Close()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

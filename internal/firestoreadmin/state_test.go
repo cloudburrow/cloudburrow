@@ -18,6 +18,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/firestoreadmin"
 	"github.com/cloudburrow/cloudburrow/internal/firestoreadmin/fstest"
 	"github.com/cloudburrow/cloudburrow/internal/frontstate"
@@ -38,7 +39,7 @@ func keptAdmin(t *testing.T, docs, dir string) (c *admin.FirestoreAdminClient, a
 	}
 	go func() { _ = a.GRPCServer().Serve(l) }()
 	c, err = admin.NewFirestoreAdminClient(context.Background(), option.WithEndpoint(l.Addr().String()), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), option.WithGRPCDialOption(apiauthtest.DialOption()))
 	if err != nil {
 		t.Fatal(err)
 	}

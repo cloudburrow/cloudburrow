@@ -2,7 +2,6 @@ package resourcemanager
 
 import (
 	"context"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"google.golang.org/api/option"
 	"google.golang.org/grpc/codes"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/store"
 )
@@ -137,7 +137,7 @@ func TestTagBindingNamesAndREST(t *testing.T) {
 	}
 
 	c, err := crmv3.NewService(context.Background(), option.WithEndpoint("http://"+srv.Addr()+"/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+		apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

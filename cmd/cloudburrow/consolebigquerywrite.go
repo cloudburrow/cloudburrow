@@ -295,7 +295,7 @@ func (p bigqueryProvider) WriteReport(ctx context.Context, project string, path 
 	}
 	ctx, cancel := context.WithTimeout(ctx, dbTimeout)
 	defer cancel()
-	svc, err := bqv2.NewService(ctx, option.WithEndpoint("http://"+p.endpoint), option.WithoutAuthentication())
+	svc, err := bqv2.NewService(ctx, option.WithEndpoint("http://"+p.endpoint), ownerREST())
 	if err != nil {
 		return "", fmt.Errorf("cannot reach BigQuery: %w", err)
 	}

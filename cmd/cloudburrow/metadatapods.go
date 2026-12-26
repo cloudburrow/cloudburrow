@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"strings"
 
+	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/images"
@@ -20,7 +21,10 @@ import (
 // instance issued (a Cloud Run revision's, #1388; a Managed Kafka Connect
 // worker's), so a workload that dials metadata.google.internal or
 // 169.254.169.254 itself, whatever its GCE_METADATA_HOST, is told its own
-// account, as on Cloud Run. Any other pod, and every pod of a Kubernetes
+// account, as on Cloud Run. A Cloud Storage FUSE mounter (#3413), whose
+// GCE_METADATA_HOST is its project's host, names its account's host in
+// runadapter.GCSFuseAccountHostEnv instead, and is told that account, as
+// GKE's Workload Identity tells a pod its own. Any other pod, and every pod of a Kubernetes
 // Engine cluster, is answered as the project's Compute Engine default
 // service account.
 type metadataPods struct {
@@ -43,9 +47,57 @@ func (p *metadataPods) resolve(ctx context.Context, clusterName string, ip netip
 	return podAccountFromList(out, p.label)
 }
 
+// service reports whether the pod at ip is one of the instance's own
+// service pods (servicePodFromList).
+func (p *metadataPods) service(ctx context.Context, clusterName string, ip netip.Addr) bool {
+	if clusterName != p.cfg.ClusterName() || !ip.IsValid() {
+		return false
+	}
+	out, err := cluster.PodsWithIP(ctx, p.docker, p.cfg.KubeconfigPath(), ip.String())
+	if err != nil {
+		return false
+	}
+	return servicePodFromList(out)
+}
+
+// servicePodNamespace is where the instance deploys its own services.
+const servicePodNamespace = "cloudburrow"
+
+// servicePodFromList reports whether the one live pod, not on its node's
+// network, in a pod list is one of the instance's own service pods (#3413):
+// in its namespace, carrying its ownership label and an app label, and run
+// by a ReplicaSet (a Deployment the instance applied). The console's
+// terminal pod, which has no app label, is not one, nor is any workload
+// (they name an account host and are answered as their account first).
+func servicePodFromList(list string) bool {
+	var pl podList
+	if json.Unmarshal([]byte(list), &pl) != nil {
+		return false
+	}
+	found, service := 0, false
+	for _, it := range pl.Items {
+		if it.Spec.HostNetwork || (it.Status.Phase != "Running" && it.Status.Phase != "Pending") {
+			continue
+		}
+		found++
+		m := it.Metadata
+		owned := len(m.OwnerReferences) == 1 && m.OwnerReferences[0].Kind == "ReplicaSet"
+		service = m.Namespace == servicePodNamespace && m.Labels["cloudburrow.dev/owned"] == "true" &&
+			m.Labels["app"] != "" && owned
+	}
+	return found == 1 && service
+}
+
 // podList is what podAccountFromList reads of `kubectl get pods -o json`.
 type podList struct {
 	Items []struct {
+		Metadata struct {
+			Namespace       string            `json:"namespace"`
+			Labels          map[string]string `json:"labels"`
+			OwnerReferences []struct {
+				Kind string `json:"kind"`
+			} `json:"ownerReferences"`
+		} `json:"metadata"`
 		Spec struct {
 			HostNetwork    bool `json:"hostNetwork"`
 			InitContainers []struct {
@@ -62,8 +114,8 @@ type podList struct {
 }
 
 // podAccountFromList is the account of the one live pod, not on its node's
-// network, in a pod list: the account host its containers' GCE_METADATA_HOST
-// names. Two pods at one address (one finished, one new) name nobody.
+// network, in a pod list: the account host its containers' GCE_METADATA_HOST,
+// or a mounter's runadapter.GCSFuseAccountHostEnv, names. Two pods at one address (one finished, one new) name nobody.
 func podAccountFromList(list string, label func(string) (string, bool)) (string, bool) {
 	var pl podList
 	if json.Unmarshal([]byte(list), &pl) != nil {
@@ -77,7 +129,7 @@ func podAccountFromList(list string, label func(string) (string, bool)) (string,
 		found++
 		for _, c := range append(it.Spec.InitContainers, it.Spec.Containers...) {
 			for _, e := range c.Env {
-				if e.Name != "GCE_METADATA_HOST" {
+				if e.Name != "GCE_METADATA_HOST" && e.Name != runadapter.GCSFuseAccountHostEnv {
 					continue
 				}
 				host := e.Value

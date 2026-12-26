@@ -100,7 +100,7 @@ func TestBigQueryPartitionDecoratorRefusals(t *testing.T) {
 	}
 
 	endpoint := strings.TrimSuffix(h.Endpoint(EnvBigQuery), "/")
-	b := newBqSession(t, nil, "--api", endpoint, "--project_id", project, bqToken)
+	b := newBqSession(t, nil, "--api", endpoint, "--project_id", project, bqToken(t))
 	fail := func(want string, args ...string) {
 		t.Helper()
 		out, errOut, err := b.run(nil, args...)
@@ -224,7 +224,7 @@ func TestBigQueryPartitionWriteByName(t *testing.T) {
 
 	// bq.
 	endpoint := strings.TrimSuffix(h.Endpoint(EnvBigQuery), "/")
-	b := newBqSession(t, nil, "--api", endpoint, "--project_id", project, bqToken)
+	b := newBqSession(t, nil, "--api", endpoint, "--project_id", project, bqToken(t))
 	b.must("query", "--use_legacy_sql=false", "--append_table", "--destination_table", d+".wn$20240103",
 		"SELECT 's7' AS s, DATE '2024-01-03' AS d, 7 AS n")
 	csv := filepath.Join(t.TempDir(), "rows.csv")

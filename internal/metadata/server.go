@@ -126,9 +126,11 @@ type Server struct {
 	oauth *authplatform.Endpoints
 	// pods names a relayed pod's own account (podchannel.go, #3388); nil
 	// names every pod the Compute Engine default service account.
-	pods     PodResolver
-	podMu    sync.Mutex
-	podCache map[string]podEntry
+	pods PodResolver
+	// servicePods tells the instance's own service pods (#3413).
+	servicePods ServicePodResolver
+	podMu       sync.Mutex
+	podCache    map[string]podEntry
 
 	mu   sync.Mutex
 	ln   net.Listener
@@ -525,6 +527,10 @@ func (s *Server) serviceAccounts(w http.ResponseWriter, r *http.Request) {
 			refuseMint(w)
 			return
 		}
+		if s.servicePod(r) {
+			writeTokenJSON(w, s.creds.MintServiceAccessTokenFor(email, TokenTTL))
+			return
+		}
 		s.writeAccessToken(w, email)
 	case "identity":
 		if !mint {
@@ -597,6 +603,14 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		subtle.ConstantTimeCompare([]byte(rt), []byte(s.creds.GcloudRefreshToken())) == 1 {
 		s.writeOwnerAccessToken(w)
 		return
+	}
+	// A console terminal session's credential (sessions.go, #3413).
+	if rt := r.PostForm.Get("refresh_token"); r.PostForm.Get("grant_type") == "refresh_token" && rt != "" {
+		if tok, ok := s.creds.SessionAccessToken(rt); ok {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"access_token":%q,"expires_in":%d,"token_type":"Bearer"}`, tok, int(SessionTokenTTL.Seconds()))
+			return
+		}
 	}
 	if r.PostForm.Get("assertion") == "" && r.PostForm.Get("refresh_token") == "" {
 		http.Error(w, `{"error":"invalid_request","error_description":"missing assertion"}`,

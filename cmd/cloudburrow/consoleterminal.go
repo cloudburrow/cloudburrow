@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -14,6 +15,8 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/console"
 	"github.com/cloudburrow/cloudburrow/internal/images"
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
+	"github.com/cloudburrow/cloudburrow/internal/metadata"
+	"github.com/cloudburrow/cloudburrow/internal/service/vertexai"
 	"github.com/cloudburrow/cloudburrow/internal/terminal"
 )
 
@@ -25,36 +28,48 @@ import (
 
 // podGcloudEnv is `gcloud-setup`'s configuration as a pod's environment:
 // the endpoint override of every service gcloudVerified names that a pod
-// can reach at inCluster, auth/disable_credentials, and no credential file.
+// can reach at inCluster, and no credential file: gcloud signs in through
+// the pod's metadata server (#3413), with auth/disable_credentials unset.
 // gcloud reads CLOUDSDK_<SECTION>_<PROPERTY> as it reads the configuration
 // file, so the pod needs no file written into it.
 //
 // A service with no in-cluster address is left out rather than pointed at
 // a host address: the pod cannot reach loopback, and a missing override
-// sends that one command to Google's endpoint, where, with credentials
-// disabled, it is refused as unauthenticated.
+// sends that one command to Google's endpoint, where the pod holds no
+// credential Google would accept.
 func podGcloudEnv(inCluster map[string]string) []envVar {
 	vars := []envVar{
-		{"CLOUDSDK_AUTH_DISABLE_CREDENTIALS", "true", "CloudBurrow authenticates nothing; no credential is sent"},
 		{"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING", "true", ""},
 		{"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK", "true", ""},
-		// As `cloudburrow env` and gcloud-setup set (#2038): gcloud never
-		// asks metadata.google.internal whether it runs on GCE. Without
-		// them every gcloud command in the pod looked it up, and on a node
-		// whose resolv.conf has a search domain the lookup left the
-		// cluster as metadata.google.internal.<domain> (#2284's block,
-		// Landing 172 run 46333822489).
-		{"CLOUDSDK_METRICS_ENVIRONMENT", "cloudburrow", "gcloud's environment named, so it never probes metadata.google.internal"},
-		{"CLOUDSDK_CORE_CHECK_GCE_METADATA", "false", "gcloud takes no account or project from a metadata server"},
+		// As `cloudburrow env` and gcloud-setup set (#2038): gcloud's
+		// User-Agent never asks the metadata server whether it runs on GCE.
+		{"CLOUDSDK_METRICS_ENVIRONMENT", "cloudburrow", "gcloud's environment named, so it never probes the metadata server to find out"},
 	}
-	// gcloud reads the metadata server at GCE_METADATA_ROOT (default
-	// metadata.google.internal), Python's google-auth and Node's
-	// gcp-metadata ping GCE_METADATA_IP: both this instance's, as
-	// GCE_METADATA_HOST is.
+	// A process in the pod outside a terminal shell signs in through the
+	// pod's metadata server, as on Compute Engine, as the pod's account
+	// (#3413); each shell is the console's user instead, with a credential
+	// of its own (terminalCredential), and asks no metadata server. A GKE
+	// pod's metadata.google.internal resolves to 169.254.169.254 in the
+	// cluster's DNS, and that address on each node is the relay to the
+	// instance's metadata server, which answers the pod as its own account
+	// (clustermetadata.go, #2641, #3388); it mints nothing to a caller at
+	// cloudburrow-host, which podEnvMap's GCE_METADATA_HOST names, so the
+	// terminal names the relay instead. gcloud reads the server at
+	// GCE_METADATA_ROOT, takes its credential from it when
+	// core/check_gce_metadata is true, and Python's google-auth and Node's
+	// gcp-metadata ping GCE_METADATA_IP. No name is looked up off the
+	// cluster: metadata.google.internal is the cluster's own (#2284's leak
+	// was a lookup the cluster's DNS did not answer). Without the
+	// instance's metadata server in the cluster, gcloud takes nothing from
+	// a metadata server.
 	if addr := inCluster["metadata"]; isInClusterAddr(addr) {
 		vars = append(vars,
-			envVar{"GCE_METADATA_ROOT", addr, "gcloud's metadata server: this instance's"},
-			envVar{"GCE_METADATA_IP", addr, "google-auth's and gcp-metadata's metadata ping: this instance's"})
+			envVar{"CLOUDSDK_CORE_CHECK_GCE_METADATA", "true", "gcloud signs in as the pod's account, through its node's metadata relay"},
+			envVar{"GCE_METADATA_HOST", "metadata.google.internal", "the metadata server through the node's relay: the pod's own account's tokens"},
+			envVar{"GCE_METADATA_ROOT", "metadata.google.internal", "gcloud's metadata server: the node's relay to this instance's"},
+			envVar{"GCE_METADATA_IP", "169.254.169.254", "google-auth's and gcp-metadata's metadata ping: the node's relay"})
+	} else {
+		vars = append(vars, envVar{"CLOUDSDK_CORE_CHECK_GCE_METADATA", "false", "gcloud takes no account or project from a metadata server"})
 	}
 	for _, v := range gcloudVerified {
 		addr := inCluster[string(v.service)]
@@ -84,7 +99,9 @@ func terminalEnv(inCluster map[string]string) map[string]string {
 // the terminal waits for rather than racing it with a pull.
 // trust is the environment that makes the pod trust the Google API relay's
 // CA (#2689), nil while it is not applied.
-func newConsoleTerminal(cfg config.Config, addrs func() map[string]string, trust func() map[string]string, warm *terminalWarm) console.Terminal {
+//
+// creds makes each shell's credential (terminalCredential), nil for none.
+func newConsoleTerminal(cfg config.Config, addrs func() map[string]string, trust func() map[string]string, warm *terminalWarm, creds *metadata.Credentials) console.Terminal {
 	kubeconfig := cfg.KubeconfigPath()
 	return consoleTerminal{terminal.New(terminal.Config{
 		Before:       warm.wait,
@@ -104,7 +121,69 @@ func newConsoleTerminal(cfg config.Config, addrs func() map[string]string, trust
 			}
 			return env
 		},
+		Credential: terminalCredential(creds, addrs),
 	})}
+}
+
+// terminalCredential makes a terminal shell's credential (#3413): the
+// console's user's, as Cloud Shell's: authorizing it "grants your
+// environment temporary credentials" so tools "use your credentials to make
+// calls", and "This authorization lasts the lifetime of your Cloud Shell
+// session" (https://docs.cloud.google.com/shell/docs/auth, read
+// 2026-12-24). The console's user is the instance's owner
+// (vertexai.LocalUser), and the terminal is opened only from the console
+// session. The shell is given an authorized_user of its own, which gcloud,
+// bq and the client libraries (GOOGLE_APPLICATION_CREDENTIALS) refresh at
+// the instance's token endpoint through cloudburrow-host, for owner
+// access tokens of metadata.SessionTokenTTL; the session's end drops it and
+// revokes them (metadata/sessions.go). It is in no pod variable, spec or
+// Secret: the pod's own processes still have the pod's account, through
+// its metadata relay, which never mints the owner's token (#3388).
+func terminalCredential(creds *metadata.Credentials, addrs func() map[string]string) func() (terminal.SessionCredential, error) {
+	if creds == nil {
+		return nil
+	}
+	return func() (terminal.SessionCredential, error) {
+		addr := addrs()["metadata"]
+		if !isInClusterAddr(addr) {
+			return terminal.SessionCredential{}, errors.New("the instance's token endpoint is not reachable from the cluster yet")
+		}
+		tokenURI := "http://" + addr + "/token"
+		rt, err := creds.IssueSessionRefreshToken()
+		if err != nil {
+			return terminal.SessionCredential{}, err
+		}
+		file, err := metadata.SessionCredentialFile(rt, tokenURI, vertexai.LocalUser)
+		if err != nil {
+			creds.EndSession(rt)
+			return terminal.SessionCredential{}, err
+		}
+		return terminal.SessionCredential{
+			File: file,
+			Paths: map[string]string{
+				// The client libraries' ADC.
+				"GOOGLE_APPLICATION_CREDENTIALS": "",
+				// gcloud's own configuration for the session, where
+				// Setup stores the account, as `gcloud auth list` shows it.
+				"CLOUDSDK_CONFIG": "gcloud",
+			},
+			Env: map[string]string{
+				"CLOUDSDK_AUTH_DISABLE_CREDENTIALS": "false",
+				// gcloud refreshes at auth/token_host (gcloudsetup.go).
+				"CLOUDSDK_AUTH_TOKEN_HOST":      tokenURI,
+				"CLOUDSDK_AUTH_MTLS_TOKEN_HOST": tokenURI,
+				// The shell's gcloud is the user's account, not the pod's
+				// from its metadata server.
+				"CLOUDSDK_CORE_CHECK_GCE_METADATA": "false",
+				"CLOUDSDK_CORE_ACCOUNT":            vertexai.LocalUser,
+			},
+			// The refresh token on stdin: the command prompts for it,
+			// when it is not an argument.
+			Setup: []string{"gcloud", "auth", "activate-refresh-token", vertexai.LocalUser},
+			Stdin: []byte(rt + "\n"),
+			End:   func() { creds.EndSession(rt) },
+		}, nil
+	}
 }
 
 // terminalPullProgress reads the first pull of the terminal image on the

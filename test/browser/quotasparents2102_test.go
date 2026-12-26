@@ -4,7 +4,6 @@ package browser
 
 import (
 	"context"
-	"net/http"
 	"strings"
 	"testing"
 
@@ -21,7 +20,7 @@ import (
 func TestQuotasAtTheOrganizationThroughThePage(t *testing.T) {
 	needService(t, "serviceusage")
 	rm := endpoint(t, envResourceManager)
-	c, err := cloudquotas.NewRESTClient(context.Background(), option.WithEndpoint("http://"+rm), option.WithoutAuthentication(), option.WithHTTPClient(&http.Client{}))
+	c, err := cloudquotas.NewRESTClient(context.Background(), option.WithEndpoint("http://"+rm), option.WithHTTPClient(instanceHTTP))
 	if err != nil {
 		t.Fatal(err)
 	}

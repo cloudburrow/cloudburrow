@@ -37,7 +37,7 @@ func TestBigtableTableClusterStates(t *testing.T) {
 		t.Fatalf("CreateInstanceWithClusters: %v", err)
 	}
 	t.Cleanup(func() { _ = iac.DeleteInstance(h.Context(), id) })
-	admin, err := bigtable.NewAdminClient(ctx, h.Project(), id)
+	admin, err := bigtable.NewAdminClient(ctx, h.Project(), id, instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}

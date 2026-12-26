@@ -36,27 +36,35 @@ for client in "$@"; do
     self) getent hosts control.googleapis.com >/dev/null; echo "OK self" ;;
     # Under `cloudburrow env` alone: a fresh configuration, nothing else.
     gcloud-env)
-      export CLOUDSDK_CONFIG=$(mktemp -d)
+      CLOUDSDK_CONFIG=$(mktemp -d) || { echo "FAIL setup: mktemp"; exit 1; }
+      export CLOUDSDK_CONFIG
       g version "$gcloud" version
       g config-list "$gcloud" config list
       g auth-list "$gcloud" auth list
       g storage-ls-no-account "$gcloud" storage ls
-      CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true g storage-ls "$gcloud" storage ls
-      CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true g pubsub-topics "$gcloud" pubsub topics list
+      # gcloud's credential is the one `env` names
+      # (CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE): every API call needs the
+      # instance's (#3413).
+      g storage-ls "$gcloud" storage ls
+      g pubsub-topics "$gcloud" pubsub topics list
       ;;
     # The second control: the variables before #2038, which must show the
     # lookup of metadata.google.internal this test exists to catch.
     gcloud-before)
       unset GCE_METADATA_ROOT GCE_METADATA_IP CLOUDSDK_METRICS_ENVIRONMENT CLOUDSDK_CORE_CHECK_GCE_METADATA
-      export CLOUDSDK_CONFIG=$(mktemp -d)
+      CLOUDSDK_CONFIG=$(mktemp -d) || { echo "FAIL setup: mktemp"; exit 1; }
+      export CLOUDSDK_CONFIG
       CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true g pubsub-topics "$gcloud" pubsub topics list
       ;;
-    # The fixture as gcloud's credential (auth/credential_file_override):
-    # with credentials on, gcloud's own google-auth would start the
-    # Regional Access Boundary lookup (#1981); `env` exports
-    # CLOUDSDK_AUTH_DISABLE_CREDENTIALS, so none is loaded (#2040).
+    # gcloud's credential (auth/credential_file_override) as `env` names
+    # it (#3413), in a fresh configuration: an authorized_user refreshed at
+    # the instance's token endpoint, never the service-account fixture,
+    # whose Regional Access Boundary google-auth would look up at
+    # iamcredentials.googleapis.com (#1981, #2040).
     gcloud-fixture)
-      export CLOUDSDK_CONFIG=$(mktemp -d) CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=$GOOGLE_APPLICATION_CREDENTIALS
+      [ -n "${CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE:-}" ] || { echo "FAIL setup: env named no gcloud credential"; exit 1; }
+      CLOUDSDK_CONFIG=$(mktemp -d) || { echo "FAIL setup: mktemp"; exit 1; }
+      export CLOUDSDK_CONFIG
       g storage-ls "$gcloud" storage ls
       ;;
     # Under gcloud-setup's configuration alone (EGRESS_GCLOUD_CONFIG, as

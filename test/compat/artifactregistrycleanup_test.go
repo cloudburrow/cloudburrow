@@ -144,7 +144,7 @@ func TestArtifactRegistryCleanupPolicies(t *testing.T) {
 // checkCleanupAudit finds the dry run's BatchDeleteVersions entry.
 func checkCleanupAudit(t *testing.T, h *Harness, ctx context.Context, version string) {
 	t.Helper()
-	ac, err := logadmin.NewClient(ctx, "projects/"+h.Project(), option.WithEndpoint(h.Endpoint(EnvLogging)), option.WithoutAuthentication(),
+	ac, err := logadmin.NewClient(ctx, "projects/"+h.Project(), option.WithEndpoint(h.Endpoint(EnvLogging)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

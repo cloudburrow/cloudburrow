@@ -38,7 +38,7 @@ func observabilityClient(t *testing.T, h *Harness, endpoint string) *obs.Client 
 	if endpoint == "" {
 		t.Fatal("no Logging endpoint")
 	}
-	c, err := obs.NewRESTClient(h.Context(), option.WithEndpoint("http://"+endpoint), option.WithoutAuthentication())
+	c, err := obs.NewRESTClient(h.Context(), option.WithEndpoint("http://"+endpoint), instanceREST())
 	if err != nil {
 		t.Fatalf("observability.NewRESTClient: %v", err)
 	}

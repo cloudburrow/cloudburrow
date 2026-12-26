@@ -38,7 +38,7 @@ const EnvMonitoring = "CLOUDBURROW_TEST_MONITORING"
 func monitoringClient(t *testing.T, h *Harness) *monitoring.MetricClient {
 	t.Helper()
 	addr := h.Endpoint(EnvMonitoring)
-	c, err := monitoring.NewMetricClient(h.Context(), option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := monitoring.NewMetricClient(h.Context(), option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -243,7 +243,7 @@ func TestMonitoringLogBasedMetrics(t *testing.T) {
 	h := New(t)
 	c := monitoringClient(t, h)
 	ctx := h.Context()
-	lopts := []option.ClientOption{option.WithEndpoint(h.Endpoint(EnvLogging)), option.WithoutAuthentication(),
+	lopts := []option.ClientOption{option.WithEndpoint(h.Endpoint(EnvLogging)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	parent := "projects/" + h.Project()
 	lc, err := logging.NewClient(ctx, parent, lopts...)

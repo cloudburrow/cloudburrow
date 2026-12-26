@@ -56,6 +56,16 @@ type Identity struct {
 	// the instance's IAM keys: a Workbench instance's metadata server's
 	// identity endpoint (#2198).
 	MintID func(account string, claims map[string]any) (string, error)
+	// Owner reports whether the caller of ctx presents the instance
+	// owner's own credential (decided by how it was minted, #3402),
+	// whatever IAM enforcement; nil is never.
+	Owner func(ctx context.Context) bool
+}
+
+// ownerCaller reports whether the caller of ctx is the instance's owner.
+func (s *Server) ownerCaller(ctx context.Context) bool {
+	id := s.ident()
+	return id.Owner != nil && id.Owner(ctx)
 }
 
 // SetIdentity installs the execution identity hooks.
@@ -114,13 +124,36 @@ func RunAsToken(ctx context.Context) string {
 	return t
 }
 
+// unknownCreator is the creator of an execution or schedule made, with
+// IAM enforcement off, by a caller other than the instance's owner, whose
+// email Caller does not name (creatorOf).
+const unknownCreator = "\x00unknown"
+
+// creatorOf is the caller of ctx as an execution's creator: its email,
+// "" for the instance's owner, or unknownCreator.
+func (s *Server) creatorOf(ctx context.Context) string {
+	if c := s.callerOf(ctx); c != "" || s.ownerCaller(ctx) {
+		return c
+	}
+	return unknownCreator
+}
+
 // jobIdentity is the account an execution runs as: its service account,
-// or for execution_user the creator (creator, "" for the owner).
+// or for execution_user the creator, or the user it names when the owner
+// created it (creator ""). One an unknown caller made with execution_user
+// runs with no credentials. Never the instance's own, which no notebook's
+// code is given (#3398, #3413).
 func jobIdentity(serviceAccount, executionUser, creator string) string {
 	if serviceAccount != "" {
 		return strings.TrimPrefix(serviceAccount, "serviceAccount:")
 	}
 	if executionUser != "" {
+		switch creator {
+		case "":
+			return executionUser
+		case unknownCreator:
+			return ""
+		}
 		return creator
 	}
 	return ""

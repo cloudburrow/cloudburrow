@@ -25,7 +25,7 @@ const EnvFirebaseRules = "CLOUDBURROW_TEST_FIREBASERULES"
 
 func firebaseRulesClient(t *testing.T, h *Harness) *rules.Service {
 	t.Helper()
-	hc := &http.Client{}
+	hc := instanceHTTPOver(nil)
 	t.Cleanup(hc.CloseIdleConnections)
 	c, err := rules.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvFirebaseRules)+"/"),
 		option.WithoutAuthentication(), option.WithHTTPClient(hc))
@@ -124,7 +124,7 @@ func TestFirebaseRulesReleaseEnforcesOnClientCalls(t *testing.T) {
 	// Before any release, a client call is denied, as on Google (#2050).
 	admin := func() *firestore.Client {
 		t.Setenv("FIRESTORE_EMULATOR_HOST", fsAddr)
-		fc, err := firestore.NewClient(ctx, project)
+		fc, err := firestore.NewClient(ctx, project, instanceConn(t, h.Endpoint(EnvFirestore)))
 		if err != nil {
 			t.Fatal(err)
 		}

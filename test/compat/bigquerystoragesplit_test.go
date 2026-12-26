@@ -39,7 +39,7 @@ func TestBigQueryStorageReadSplitAndRestart(t *testing.T) {
 	}
 	newClient := func() *bqstorage.BigQueryReadClient {
 		rc, err := bqstorage.NewBigQueryReadClient(ctx,
-			option.WithEndpoint(endpoint), option.WithoutAuthentication(),
+			option.WithEndpoint(endpoint), option.WithoutAuthentication(), instanceGRPC(),
 			option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 		if err != nil {
 			t.Fatalf("NewBigQueryReadClient: %v", err)

@@ -5,6 +5,7 @@ package compat
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -34,6 +35,8 @@ func openConsoleTerminal(t *testing.T, addr, project string) *consoleTerminal {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The terminal is the console's: it needs the browser session (#3392).
+	cfg.Header.Set("Cookie", consoleSessionCookie(t).String())
 	ws, err := websocket.DialConfig(cfg)
 	if err != nil {
 		t.Fatalf("open the console terminal: %v", err)
@@ -165,6 +168,41 @@ func TestConsoleTerminalReachesThisInstanceAndNotGoogle(t *testing.T) {
 	term := openConsoleTerminal(t, addr, h.Project())
 	term.untilFrom(0, regexp.MustCompile(`cloudburrow \(`+regexp.QuoteMeta(h.Project())+`\):`), time.Minute)
 
+	// The shell acts as the console's user, the instance's owner, as Cloud
+	// Shell acts as the signed-in user (#3413): its credential is a file of
+	// its own (0600, in a 0700 directory with the session's gcloud
+	// configuration), which gcloud names as the account, and nothing in the
+	// pod's environment.
+	const consoleUser = "developer@cloudburrow.local"
+	if out, code := term.run(`f="$GOOGLE_APPLICATION_CREDENTIALS"; d="$(dirname "$f")"; test -n "$f" && test "$CLOUDSDK_CONFIG" = "$d/gcloud" && `+
+		`test "$(stat -c %a "$f")" = 600 && test "$(stat -c %a "$d")" = 700 && `+
+		`! tr '\0' '\n' < /proc/1/environ | grep -q -e '^GOOGLE_APPLICATION_CREDENTIALS=' -e '^CLOUDSDK_CONFIG=' -e '^CLOUDSDK_CORE_ACCOUNT=' && `+
+		`gcloud config get core/account 2>/dev/null && gcloud config get auth/disable_credentials 2>/dev/null`, time.Minute); code != 0 ||
+		!strings.Contains(out, consoleUser) || !strings.Contains(strings.ToLower(out), "false") {
+		t.Errorf("the shell's credential is not its own file as %s, or the pod's environment names one: exit %d", consoleUser, code)
+	}
+	if out, code := term.run(`gcloud auth list --format='value(account)' 2>&1`, time.Minute); code != 0 || !strings.Contains(out, consoleUser) {
+		t.Errorf("gcloud auth list: exit %d; want %s listed", code, consoleUser)
+	}
+	// With IAM enforcement on, the shell may do what the console's user may,
+	// and the pod's own account, which a process outside the session has,
+	// may not: list the project's topics.
+	enforcement := os.Getenv(envIAMEnforcement)
+	if enforcement == "" {
+		t.Log("IAM enforcement is off on this instance: the pod's own account's refusal is not checked")
+	}
+	if enforcement == "on" {
+		podAccount := `env -u GOOGLE_APPLICATION_CREDENTIALS -u CLOUDSDK_CONFIG -u CLOUDSDK_CORE_ACCOUNT ` +
+			`-u CLOUDSDK_AUTH_TOKEN_HOST -u CLOUDSDK_AUTH_MTLS_TOKEN_HOST CLOUDSDK_CORE_CHECK_GCE_METADATA=true `
+		if out, code := term.run(podAccount+"gcloud pubsub topics list --format='value(name)' 2>&1", 3*time.Minute); code == 0 || strings.Contains(out, topicName) ||
+			!regexp.MustCompile(`PERMISSION_DENIED|403|[Pp]ermission`).MatchString(out) {
+			t.Errorf("the pod's own account was not refused the topics with a permission error (exit %d)", code)
+		}
+		if out, code := term.run("gcloud pubsub topics list --format='value(name)' 2>&1", 3*time.Minute); code != 0 || !strings.Contains(out, topicName) {
+			t.Errorf("the shell, as %s, could not list the topics: exit %d", consoleUser, code)
+		}
+	}
+
 	block := blockPodEgress(t, "", terminal.PodName, "shell")
 	// No proxy is part of the block: the shell has none set.
 	if out, code := term.run(`echo "proxies=$(env | grep -ci '_proxy=')"`, time.Minute); code != 0 || !regexp.MustCompile(`proxies=0\b`).MatchString(out) {
@@ -174,10 +212,6 @@ func TestConsoleTerminalReachesThisInstanceAndNotGoogle(t *testing.T) {
 	if out, code := term.run("gcloud version 2>&1 | head -1; kubectl version --client 2>&1 | head -1", time.Minute); code != 0 ||
 		!strings.Contains(out, "Google Cloud SDK") {
 		t.Errorf("gcloud version: exit %d", code)
-	}
-	if out, code := term.run(`test -z "$GOOGLE_APPLICATION_CREDENTIALS" && gcloud config get auth/disable_credentials 2>/dev/null`, time.Minute); code != 0 ||
-		!strings.Contains(strings.ToLower(out), "true") {
-		t.Errorf("the shell has a credential or credentials enabled: exit %d", code)
 	}
 	if out, code := term.run("gcloud storage ls", 3*time.Minute); code != 0 || !strings.Contains(out, "gs://"+bkt+"/") {
 		t.Errorf("gcloud storage ls: exit %d; want gs://%s/ listed", code, bkt)

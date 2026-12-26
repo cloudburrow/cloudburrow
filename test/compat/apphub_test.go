@@ -33,12 +33,12 @@ func appHubClients(t *testing.T, h *Harness) map[string]*apphub.Client {
 	t.Helper()
 	addr := h.Endpoint(EnvAppHub)
 	ctx := h.Context()
-	g, err := apphub.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	g, err := apphub.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := apphub.NewRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	r, err := apphub.NewRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

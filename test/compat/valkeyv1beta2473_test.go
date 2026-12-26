@@ -33,7 +33,7 @@ func valkeyBetaClient(t *testing.T, h *Harness) (*memorystorebeta.Client, *memor
 	t.Helper()
 	vc, project := valkeyAdminClient(t, h) // skips without the admin API
 	endpoint := h.Endpoint(EnvMemorystoreAdmin)
-	beta, err := memorystorebeta.NewClient(context.Background(), option.WithEndpoint(endpoint), option.WithoutAuthentication(),
+	beta, err := memorystorebeta.NewClient(context.Background(), option.WithEndpoint(endpoint), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

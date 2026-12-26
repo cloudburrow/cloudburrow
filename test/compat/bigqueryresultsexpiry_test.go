@@ -5,7 +5,6 @@ package compat
 import (
 	"encoding/json"
 	"errors"
-	"net/http"
 	"net/url"
 	"reflect"
 	"strings"
@@ -47,7 +46,7 @@ func TestBigQueryExpiredQueryResultsAreNotFound(t *testing.T) {
 	}
 	old, recent := run(), run()
 
-	resp, err := http.Post(h.Endpoint(EnvBigQuery)+expireQueryResultsPath+"?job="+url.QueryEscape(old.ID()), "application/json", nil)
+	resp, err := instanceHTTP.Post(h.Endpoint(EnvBigQuery)+expireQueryResultsPath+"?job="+url.QueryEscape(old.ID()), "application/json", nil)
 	if err != nil {
 		t.Fatalf("POST %s: %v", expireQueryResultsPath, err)
 	}

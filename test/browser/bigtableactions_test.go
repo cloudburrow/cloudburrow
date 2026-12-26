@@ -42,11 +42,11 @@ func bigtableClients(t *testing.T, project string) (*bigtable.AdminClient, *bigt
 	}
 	t.Setenv("BIGTABLE_EMULATOR_HOST", addr)
 	ctx := context.Background()
-	admin, err := bigtable.NewAdminClient(ctx, project, bigtableInstanceID)
+	admin, err := bigtable.NewAdminClient(ctx, project, bigtableInstanceID, instanceEmulator(t, "BIGTABLE_EMULATOR_HOST"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	client, err := localclient.Bigtable(ctx, project, bigtableInstanceID)
+	client, err := localclient.Bigtable(ctx, project, bigtableInstanceID, instanceEmulator(t, "BIGTABLE_EMULATOR_HOST"))
 	if err != nil {
 		t.Fatal(err)
 	}

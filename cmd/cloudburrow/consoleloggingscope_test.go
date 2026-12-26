@@ -18,6 +18,7 @@ import (
 	ltype "google.golang.org/genproto/googleapis/logging/type"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/console"
 	"github.com/cloudburrow/cloudburrow/internal/service/logging"
 	"github.com/cloudburrow/cloudburrow/internal/service/storage"
@@ -52,8 +53,8 @@ func TestConsoleLogBucketsParentScope(t *testing.T) {
 	hs := httptest.NewServer(gcs)
 	defer hs.Close()
 	host := strings.TrimPrefix(hs.URL, "http://")
-	svc.admin.UseStorage(storageObjectWriter{src: storageSourceFetcher{addr: func() string { return host }}, client: http.DefaultClient})
-	if resp, err := http.Post(hs.URL+"/storage/v1/b?project=proj-1", "application/json", strings.NewReader(`{"name":"copies"}`)); err != nil || resp.StatusCode != 200 {
+	svc.admin.UseStorage(storageObjectWriter{src: storageSourceFetcher{addr: func() string { return host }}, client: apiauthtest.Client()})
+	if resp, err := apiauthtest.Client().Post(hs.URL+"/storage/v1/b?project=proj-1", "application/json", strings.NewReader(`{"name":"copies"}`)); err != nil || resp.StatusCode != 200 {
 		t.Fatalf("bucket insert: %v %v", resp, err)
 	}
 	const billing = "billingAccounts/0A1B2C-3D4E5F-6A7B8C"
@@ -165,7 +166,7 @@ func TestConsoleLogExplorerThroughView(t *testing.T) {
 		textEntry("projects/proj-1/logs/errors", "broke long ago", "ERROR", time.Now().Add(-40*24*time.Hour)))
 
 	get := func(path string) (int, string) {
-		resp, err := http.Get(hs.URL + path)
+		resp, err := apiauthtest.Client().Get(hs.URL + path)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -194,7 +195,7 @@ func TestConsoleLogExplorerThroughView(t *testing.T) {
 	sctx, stop := context.WithCancel(ctx)
 	defer stop()
 	req, _ := http.NewRequestWithContext(sctx, http.MethodGet, hs.URL+"/api/stream?view="+url.QueryEscape(view), nil)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := apiauthtest.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

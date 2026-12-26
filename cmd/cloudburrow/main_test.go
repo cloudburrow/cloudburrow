@@ -182,9 +182,11 @@ func TestEnvExportsEveryClientVariable(t *testing.T) {
 		"GCE_METADATA_ROOT",
 		"CLOUDSDK_METRICS_ENVIRONMENT",
 		"CLOUDSDK_CORE_CHECK_GCE_METADATA",
-		// Read by gcloud: no credential, so no Regional Access Boundary
-		// lookup at Google's IAM Credentials host (#2040).
-		"CLOUDSDK_AUTH_DISABLE_CREDENTIALS",
+		// Read by gcloud: the instance's authorized_user, not the service
+		// account fixture, so no Regional Access Boundary lookup at
+		// Google's IAM Credentials host (#2040), and a credential every
+		// API here accepts (#3413).
+		"CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE",
 		// Read by the auth libraries: no Regional Access Boundary lookup
 		// at iamcredentials.googleapis.com (#1981).
 		"GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED",

@@ -90,7 +90,7 @@ func pipelineSpec2173(t *testing.T, image string) *structpb.Struct {
 
 func pipelineClient(t *testing.T, h *Harness, endpoint, token string) *aiplatform.PipelineClient {
 	t.Helper()
-	opts := []option.ClientOption{option.WithEndpoint(endpoint), option.WithoutAuthentication(),
+	opts := []option.ClientOption{option.WithEndpoint(endpoint), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	if token != "" {
 		opts = grpcAs(endpoint, token)
@@ -374,7 +374,7 @@ func TestIAMEnforcementVertexAIRunIdentity(t *testing.T) {
 	_, err = nb.StopNotebookRuntime(ctx, &aiplatformpb.StopNotebookRuntimeRequest{Name: stop})
 	wantDenied(t, "StopNotebookRuntime without a role", err, newerDenied("aiplatform.notebookRuntimes.update", stop), "aiplatform.notebookRuntimes.update", true)
 
-	gcs, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithEndpoint("http://"+stripScheme(h.Endpoint(EnvStorage))+"/storage/v1/"), option.WithoutAuthentication())
+	gcs, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithEndpoint("http://"+stripScheme(h.Endpoint(EnvStorage))+"/storage/v1/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

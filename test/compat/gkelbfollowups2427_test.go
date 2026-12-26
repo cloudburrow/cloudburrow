@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"os/exec"
 	"regexp"
 	"sort"
@@ -25,7 +24,7 @@ import (
 // sorted.
 func ruleAddresses2427(t *testing.T, computeAddr, project, rel string) []string {
 	t.Helper()
-	resp, err := http.Get("http://" + computeAddr + "/compute/v1/projects/" + project + "/" + rel)
+	resp, err := instanceHTTP.Get("http://" + computeAddr + "/compute/v1/projects/" + project + "/" + rel)
 	if err != nil {
 		t.Fatal(err)
 	}

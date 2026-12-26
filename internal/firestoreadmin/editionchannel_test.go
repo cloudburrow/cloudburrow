@@ -14,6 +14,8 @@ import (
 	"time"
 
 	adminpb "cloud.google.com/go/firestore/apiv1/admin/adminpb"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // channelEmulator is a WebChannel Write session's server side, as the
@@ -90,7 +92,7 @@ func TestEditionGuardWriteChannel(t *testing.T) {
 		for i, r := range reqs {
 			v.Set("req"+strconv.Itoa(i)+"___data__", r)
 		}
-		res, err := http.Post(u, "application/x-www-form-urlencoded", strings.NewReader(v.Encode()))
+		res, err := apiauthtest.Client().Post(u, "application/x-www-form-urlencoded", strings.NewReader(v.Encode()))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -104,7 +106,7 @@ func TestEditionGuardWriteChannel(t *testing.T) {
 	// chunks reads a backchannel's chunks as they come.
 	backchannel := func(aid string) (<-chan string, func()) {
 		t.Helper()
-		res, err := http.Get(channel("(default)", "SID", "SID1", "RID", "rpc", "TYPE", "xmlhttp", "AID", aid, "CI", "0"))
+		res, err := apiauthtest.Client().Get(channel("(default)", "SID", "SID1", "RID", "rpc", "TYPE", "xmlhttp", "AID", aid, "CI", "0"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -186,7 +188,7 @@ func TestEditionGuardWriteChannel(t *testing.T) {
 	closeDown()
 
 	// An Enterprise database's channel is the emulator's.
-	res, err := http.Post(channel("ent", "SID", "SID2", "RID", "2"), "text/plain", strings.NewReader("count=1&ofs=0&req0___data__="+url.QueryEscape(int32)))
+	res, err := apiauthtest.Client().Post(channel("ent", "SID", "SID2", "RID", "2"), "text/plain", strings.NewReader("count=1&ofs=0&req0___data__="+url.QueryEscape(int32)))
 	if err != nil {
 		t.Fatal(err)
 	}

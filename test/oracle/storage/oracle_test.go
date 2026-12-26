@@ -14,6 +14,7 @@ package storageoracle
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -27,6 +28,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/service/storage"
 )
 
@@ -42,6 +44,10 @@ type target struct {
 	c    *http.Client
 }
 
+// oracleBearer is the credential the oracle's calls present, which the
+// builtin server's verifier accepts as one the instance issued.
+const oracleBearer = "oracle-instance-token"
+
 // targets returns the testbench and a fresh in-process builtin server.
 func targets(t *testing.T) (tb, cb *target) {
 	t.Helper()
@@ -55,6 +61,11 @@ func targets(t *testing.T) (tb, cb *target) {
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	waitReady(t, c, base)
+	// The builtin server serves a caller without a credential only what
+	// allUsers holds (#3413); the oracle's calls present one it accepts,
+	// as a client of Google's presents its own. The testbench ignores it.
+	apiauth.Use(func(_ context.Context, bearer string) bool { return bearer == oracleBearer })
+	t.Cleanup(func() { apiauth.Use(nil) })
 	s, err := storage.NewServer(storage.Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -106,6 +117,7 @@ func (tg *target) do(t *testing.T, r req) (*http.Response, []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	hr.Header.Set("Authorization", "Bearer "+oracleBearer)
 	for k, v := range r.header {
 		hr.Header.Set(k, v)
 	}

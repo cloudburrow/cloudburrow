@@ -198,7 +198,7 @@ func (x *scheduleService) CreateSchedule(ctx context.Context, req *aiplatformpb.
 		sc.State = aiplatformpb.Schedule_COMPLETED
 	}
 	st.schedules[sc.Name] = sc
-	st.owners[sc.Name] = x.s.callerOf(ctx)
+	st.owners[sc.Name] = x.s.creatorOf(ctx)
 	st.save()
 	return proto.Clone(sc).(*aiplatformpb.Schedule), nil
 }

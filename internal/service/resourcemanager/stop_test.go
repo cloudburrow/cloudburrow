@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/stats"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/store"
 )
 
@@ -44,7 +45,7 @@ func TestStopWaitsForCallEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	rc, err := resourcemanager.NewProjectsClient(ctx, option.WithEndpoint(rm.Addr()), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), option.WithGRPCDialOption(apiauthtest.DialOption()))
 	if err != nil {
 		t.Fatal(err)
 	}

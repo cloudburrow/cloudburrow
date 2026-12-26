@@ -617,7 +617,7 @@ func (j *JobsServer) RunJob(ctx context.Context, req *runpb.RunJobRequest) (*lon
 		}
 		release := s.holdVolumes(tmpl.GetVolumes())
 		defer release()
-		if err := s.ensureGCSFuse(ctx, projectOf(spec.GetName()), tmpl.GetVolumes()); err != nil {
+		if err := s.ensureGCSFuse(ctx, projectOf(spec.GetName()), tmpl.GetServiceAccount(), tmpl.GetVolumes()); err != nil {
 			return nil, err
 		}
 	}

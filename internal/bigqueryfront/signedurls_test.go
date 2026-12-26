@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/service/storage"
 )
 
@@ -36,7 +37,7 @@ func TestSignURLVerifiedByStorage(t *testing.T) {
 	defer gcs.Close()
 	do := func(method, u, body string) (int, string) {
 		req, _ := http.NewRequest(method, u, strings.NewReader(body))
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := apiauthtest.Client().Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}

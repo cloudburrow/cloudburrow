@@ -105,7 +105,7 @@ func TestConsoleFunctionsV1(t *testing.T) {
 	c := functionsV1Client(t, h)
 
 	t.Setenv("PUBSUB_EMULATOR_HOST", pubsubAddr)
-	pc, err := pubsub.NewClient(ctx, project)
+	pc, err := pubsub.NewClient(ctx, project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestConsoleFunctionsV1(t *testing.T) {
 	t.Cleanup(func() {
 		_ = pc.TopicAdminClient.DeleteTopic(context.Background(), &pubsubpb.DeleteTopicRequest{Topic: tn})
 	})
-	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithoutAuthentication(), option.WithEndpoint(storageAddr+"/storage/v1/"))
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), instanceREST(), option.WithEndpoint(storageAddr+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)
 	}

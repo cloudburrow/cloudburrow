@@ -69,7 +69,7 @@ func TestEventarcFirestoreTriggers(t *testing.T) {
 	fsAddr := runShardEndpoint(h, "CLOUDBURROW_TEST_RUN_FIRESTORE", EnvFirestore)
 	f := newEventarcFixture(t, h, "eventarc-fs-probe")
 	t.Setenv("FIRESTORE_EMULATOR_HOST", fsAddr)
-	fc, err := firestore.NewClient(f.ctx, h.Project())
+	fc, err := firestore.NewClient(f.ctx, h.Project(), instanceConn(t, h.Endpoint(EnvFirestore)))
 	if err != nil {
 		t.Fatal(err)
 	}

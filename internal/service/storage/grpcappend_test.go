@@ -15,6 +15,8 @@ import (
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	pb "github.com/cloudburrow/cloudburrow/internal/service/storage/storagev2pb"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 func readAll(t *testing.T, ctx context.Context, o *gcs.ObjectHandle) string {
@@ -131,7 +133,7 @@ func TestGRPCAppendTakeoverSupersedes(t *testing.T) {
 		CustomPlacementConfig: &gcs.CustomPlacementConfig{DataLocations: []string{"us-central1-a"}}}); err != nil {
 		t.Fatal(err)
 	}
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()), apiauthtest.DialOption())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +197,7 @@ func TestGRPCSetIamPolicyUpdateMask(t *testing.T) {
 	if err := g.Bucket("iam").Create(ctx, "p", nil); err != nil {
 		t.Fatal(err)
 	}
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()), apiauthtest.DialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

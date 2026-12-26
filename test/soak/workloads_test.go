@@ -37,7 +37,7 @@ import (
 
 func grpcOpts(addr string) []option.ClientOption {
 	return []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), ownerCreds()}
 }
 
 // --- Storage ---------------------------------------------------------------
@@ -69,7 +69,7 @@ func runStorage(ctx context.Context, e *env, wg *sync.WaitGroup) (func(), error)
 	os.Setenv("STORAGE_EMULATOR_HOST", addr)
 	sc, cancel := call()
 	defer cancel()
-	c, err := storage.NewClient(sc, storage.WithDisabledClientMetrics(), option.WithoutAuthentication(), option.WithEndpoint(addr+"/storage/v1/"))
+	c, err := storage.NewClient(sc, storage.WithDisabledClientMetrics(), ownerHTTP(), option.WithEndpoint(addr+"/storage/v1/"))
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +193,7 @@ func runPubSub(ctx context.Context, e *env, wg *sync.WaitGroup) (func(), error) 
 	os.Setenv("PUBSUB_EMULATOR_HOST", addr)
 	sc, cancel := call()
 	defer cancel()
-	c, err := pubsub.NewClient(sc, e.project)
+	c, err := pubsub.NewClient(sc, e.project, ownerCreds())
 	if err != nil {
 		return nil, err
 	}
@@ -459,7 +459,7 @@ func runSecrets(ctx context.Context, e *env, wg *sync.WaitGroup) (func(), error)
 	sc, cancel := call()
 	defer cancel()
 	// A payload needs a credential the instance issued (#3385).
-	c, err := secretmanager.NewClient(sc, append(grpcOpts(addr), option.WithGRPCDialOption(grpc.WithPerRPCCredentials(&instanceToken{})))...)
+	c, err := secretmanager.NewClient(sc, grpcOpts(addr)...)
 	if err != nil {
 		return nil, err
 	}
@@ -524,7 +524,11 @@ func runFirestore(ctx context.Context, e *env, wg *sync.WaitGroup) (func(), erro
 	os.Setenv("FIRESTORE_EMULATOR_HOST", addr)
 	sc, cancel := call()
 	defer cancel()
-	c, err := firestore.NewClient(sc, e.project)
+	conn, err := ownerConn(addr)
+	if err != nil {
+		return nil, err
+	}
+	c, err := firestore.NewClient(sc, e.project, conn)
 	if err != nil {
 		return nil, err
 	}
@@ -642,7 +646,7 @@ func runBigQuery(ctx context.Context, e *env, wg *sync.WaitGroup) (func(), error
 	}
 	sc, cancel := call()
 	defer cancel()
-	c, err := bigquery.NewClient(sc, project, option.WithEndpoint(addr), option.WithoutAuthentication())
+	c, err := bigquery.NewClient(sc, project, option.WithEndpoint(addr), ownerHTTP())
 	if err != nil {
 		return nil, err
 	}

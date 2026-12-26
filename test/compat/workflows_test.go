@@ -439,7 +439,7 @@ func TestWorkflowsCallbackAndCancel(t *testing.T) {
 	if callback == "" {
 		t.Fatal("the execution listed no callback with a waiter")
 	}
-	resp, err := http.Post("http://"+w.addr+"/v1/"+callback, "application/json", strings.NewReader(`{"approved": true}`))
+	resp, err := instanceHTTP.Post("http://"+w.addr+"/v1/"+callback, "application/json", strings.NewReader(`{"approved": true}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -500,7 +500,7 @@ func TestWorkflowsCallRunStorageAndPubSub(t *testing.T) {
 		t.Fatalf("the service: %v", err)
 	}
 
-	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithoutAuthentication(),
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), instanceREST(),
 		option.WithEndpoint(runShardEndpoint(h, "CLOUDBURROW_TEST_RUN_STORAGE", EnvStorage)+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)

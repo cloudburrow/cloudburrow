@@ -37,7 +37,7 @@ func TestOrgPolicyCustomConstraintsBigtable(t *testing.T) {
 	c := orgPolicyClients(t, h)["grpc"]
 	_, _, pc := foldersClientsAt(t, h, rmOptionsAt(h.Endpoint(EnvResourceManager)))
 	project := orgPolicyProject(t, h, pc, localOrg, "ocb-")
-	iac, err := bigtable.NewInstanceAdminClient(ctx, project)
+	iac, err := bigtable.NewInstanceAdminClient(ctx, project, instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestOrgPolicyCustomConstraintsBigtable(t *testing.T) {
 		NumNodes: 1, StorageType: bigtable.SSD})
 	wantFailedPrecondition(t, "a cluster in Europe", err, bigtableCustomMessage(us, usDesc))
 
-	ac, err := bigtable.NewAdminClient(ctx, project, "cc-us-inst")
+	ac, err := bigtable.NewAdminClient(ctx, project, "cc-us-inst", instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}

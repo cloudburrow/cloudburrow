@@ -75,7 +75,7 @@ func TestEventarcDatastoreTriggers(t *testing.T) {
 	dsAddr := runShardEndpoint(h, "CLOUDBURROW_TEST_RUN_DATASTORE", EnvDatastore)
 	f := newEventarcFixture(t, h, "eventarc-ds-probe")
 	t.Setenv("DATASTORE_EMULATOR_HOST", dsAddr)
-	dc, err := datastore.NewClient(f.ctx, h.Project())
+	dc, err := datastore.NewClient(f.ctx, h.Project(), instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestGcloudAndTerraformEventarcDatastoreTriggers(t *testing.T) {
 	g := newGcloudSession(t, h)
 	m := newTFModule(t)
 	t.Setenv("DATASTORE_EMULATOR_HOST", dsAddr)
-	dc, err := datastore.NewClient(f.ctx, h.Project())
+	dc, err := datastore.NewClient(f.ctx, h.Project(), instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

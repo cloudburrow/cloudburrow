@@ -79,7 +79,10 @@ func registryOptions(h *Harness) []crane.Option {
 	tr := &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, network, addr)
 	}}
-	return []crane.Option{crane.Insecure, crane.WithTransport(tr)}
+	// A push or pull of a private repository needs a credential, as on
+	// Google's registry: the instance's token, as gcloud's credential
+	// helper presents. A caller's own crane.WithAuth after these replaces it.
+	return []crane.Option{crane.Insecure, crane.WithTransport(tr), crane.WithAuth(instanceRegistryAuth{})}
 }
 
 // covers: google.devtools.artifactregistry.v1.ArtifactRegistry/ListPackages, google.devtools.artifactregistry.v1.ArtifactRegistry/GetPackage, google.devtools.artifactregistry.v1.ArtifactRegistry/DeletePackage, google.devtools.artifactregistry.v1.ArtifactRegistry/ListVersions, google.devtools.artifactregistry.v1.ArtifactRegistry/GetVersion, google.devtools.artifactregistry.v1.ArtifactRegistry/DeleteVersion, google.devtools.artifactregistry.v1.ArtifactRegistry/ListTags, google.devtools.artifactregistry.v1.ArtifactRegistry/GetTag, google.devtools.artifactregistry.v1.ArtifactRegistry/CreateTag, google.devtools.artifactregistry.v1.ArtifactRegistry/UpdateTag, google.devtools.artifactregistry.v1.ArtifactRegistry/DeleteTag, google.devtools.artifactregistry.v1.ArtifactRegistry/ListDockerImages, google.devtools.artifactregistry.v1.ArtifactRegistry/GetDockerImage, google.devtools.artifactregistry.v1.ArtifactRegistry/ListFiles, google.devtools.artifactregistry.v1.ArtifactRegistry/GetFile, google.devtools.artifactregistry.v1.ArtifactRegistry/UpdateRepository, google.devtools.artifactregistry.v1.ArtifactRegistry/DeleteRepository, google.cloud.run.v2.Services/CreateService

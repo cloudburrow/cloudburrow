@@ -79,8 +79,12 @@ func TestIAMEnforcementLoggingTailAndExtras(t *testing.T) {
 		return err
 	}
 	rest := func(token string) *logrest.Service {
+		hc := instanceHTTP // "": the instance's own account
+		if token != "" {
+			hc = &http.Client{Transport: &oauth2.Transport{Source: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token})}}
+		}
 		svc, err := logrest.NewService(ctx, option.WithEndpoint("http://"+strings.TrimPrefix(endpoint, "http://")+"/"),
-			option.WithHTTPClient(&http.Client{Transport: &oauth2.Transport{Source: oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token})}}))
+			option.WithHTTPClient(hc))
 		if err != nil {
 			t.Fatal(err)
 		}

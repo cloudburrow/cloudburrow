@@ -40,7 +40,8 @@ func ownerTokenAs(t *testing.T, endpoint string) []option.ClientOption {
 // Cloud Scheduler's message (Cloud Tasks' wording, no ErrorInfo); Cloud
 // Scheduler Viewer on the project lets GetJob and ListJobs through but not
 // RunJob or PauseJob; Job Runner adds RunJob; the instance's own account
-// (no token, and its own minted token) does everything.
+// (its token, minted by the harness or through IAM Credentials) does
+// everything.
 func TestIAMEnforcementScheduler(t *testing.T) {
 	h := New(t)
 	endpoint := h.Endpoint(EnvScheduler)
@@ -143,7 +144,8 @@ func TestIAMEnforcementScheduler(t *testing.T) {
 // IAM_PERMISSION_DENIED; Workflows Invoker on the project runs an
 // execution and reads it, but cannot read the workflow or deploy one;
 // step entries over JSON are 403 until Workflows Viewer; the instance's
-// own account (no token, and its own minted token) deploys and runs.
+// own account (its token, minted by the harness or through IAM
+// Credentials) deploys and runs.
 func TestIAMEnforcementWorkflows(t *testing.T) {
 	h := New(t)
 	endpoint := h.Endpoint(EnvWorkflows)
@@ -182,7 +184,7 @@ func TestIAMEnforcementWorkflows(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = exOwner.Close() })
 	if _, err := exOwner.CreateExecution(ctx, &executionspb.CreateExecutionRequest{Parent: wf.GetName()}); err != nil {
-		t.Fatalf("CreateExecution with no token: %v", err)
+		t.Fatalf("CreateExecution with the instance's token: %v", err)
 	}
 
 	p := newIAMPrincipal(t, h, project, "iewf")

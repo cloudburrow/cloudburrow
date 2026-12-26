@@ -118,7 +118,7 @@ func TestDataflowProvidedFirestoreToFirestore(t *testing.T) {
 	f := newFirestoreCopyEnv(t, "f2f")
 	ctx := f.ctx
 	t.Setenv("DATASTORE_EMULATOR_HOST", f.h.Endpoint(EnvDatastore))
-	dc, err := datastore.NewClientWithDatabase(ctx, f.project, f.src)
+	dc, err := datastore.NewClientWithDatabase(ctx, f.project, f.src, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,7 @@ func TestDataflowProvidedFirestoreToFirestoreDefault(t *testing.T) {
 		fruit + "/apple/" + notes + "/n1": {"text": "crisp"}})
 	seed(srcC, map[string]map[string]any{veg + "/leek": {"qty": int64(2)}})
 
-	dc, err := datastore.NewClient(ctx, e.project)
+	dc, err := datastore.NewClient(ctx, e.project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

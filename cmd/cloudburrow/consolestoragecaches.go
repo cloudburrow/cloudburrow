@@ -163,7 +163,7 @@ func pauseAnywhereCache(ctx context.Context, endpoint, bucket, id string) error 
 	if endpoint == "" {
 		return errors.New("no Cloud Storage endpoint")
 	}
-	conn, err := grpc.NewClient(endpoint, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(endpoint, grpc.WithTransportCredentials(insecure.NewCredentials()), ownerDial())
 	if err != nil {
 		return fmt.Errorf("cannot reach Cloud Storage: %w", err)
 	}

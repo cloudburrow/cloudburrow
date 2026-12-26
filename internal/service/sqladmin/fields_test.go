@@ -17,6 +17,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // discoverySchemas reads the schemas of the pinned module's sqladmin v1
@@ -128,7 +130,7 @@ func fieldsServer(t *testing.T) (*httptest.Server, *fakeKMS) {
 func call(t *testing.T, method, url, body string) (int, string) {
 	t.Helper()
 	req, _ := http.NewRequest(method, url, strings.NewReader(body))
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := apiauthtest.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

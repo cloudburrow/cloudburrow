@@ -43,7 +43,7 @@ func TestDatastoreNotEqualInNotInAndOr(t *testing.T) {
 		t.Fatalf("CreateDatabase %s: %v", db, err)
 	}
 	t.Setenv("DATASTORE_EMULATOR_HOST", ep)
-	conn, err := grpc.NewClient(ep, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(ep, grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestDatastoreNotEqualInNotInAndOr(t *testing.T) {
 
 	for _, database := range []string{"", db} {
 		t.Run("database="+database, func(t *testing.T) {
-			c, err := datastore.NewClientWithDatabase(ctx, project, database)
+			c, err := datastore.NewClientWithDatabase(ctx, project, database, instanceGRPC())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -216,7 +216,7 @@ func TestDatastoreNotEqualInNotInAndOr(t *testing.T) {
 
 			// Over REST, as JSON.
 			body := fmt.Sprintf(`{"databaseId": %q, "query": {"kind": [{"name": %q}], "filter": {"propertyFilter": {"property": {"name": "I"}, "op": "IN", "value": {"arrayValue": {"values": [{"integerValue": "1"}, {"integerValue": "4"}]}}}}}}`, database, kind)
-			hc := &http.Client{Timeout: 30 * time.Second}
+			hc := &http.Client{Timeout: 30 * time.Second, Transport: instanceRoundTripper{}}
 			t.Cleanup(hc.CloseIdleConnections)
 			hr, err := hc.Post("http://"+ep+"/v1/projects/"+project+":runQuery", "application/json", strings.NewReader(body))
 			if err != nil {

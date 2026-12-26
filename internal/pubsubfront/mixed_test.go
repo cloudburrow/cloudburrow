@@ -13,6 +13,8 @@ import (
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/hpack"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // rawH2 is a client connection to the front spoken frame by frame.
@@ -51,6 +53,8 @@ func dialRawH2(t *testing.T, addr string) *rawH2 {
 func (r *rawH2) request(id uint32, body []byte, kv ...string) {
 	r.t.Helper()
 	r.hb.Reset()
+	// Every call carries a credential the instance issued (#3413).
+	kv = append(kv, "authorization", apiauthtest.Bearer())
 	for i := 0; i < len(kv); i += 2 {
 		_ = r.enc.WriteField(hpack.HeaderField{Name: kv[i], Value: kv[i+1]})
 	}
@@ -252,6 +256,8 @@ func TestRouterFramesGoBetweenTheServers(t *testing.T) {
 // frame that leaves the stream open.
 func (r *rawH2) open(id uint32, body []byte, kv ...string) {
 	r.t.Helper()
+	// Every call carries a credential the instance issued (#3413).
+	kv = append(kv, "authorization", apiauthtest.Bearer())
 	r.writeBlock(id, false, kv...)
 	if err := r.fr.WriteData(id, false, body); err != nil {
 		r.t.Fatal(err)

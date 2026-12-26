@@ -40,8 +40,7 @@ The Go client takes the endpoint with its scheme:
 
 ```go
 c, err := compute.NewNetworksRESTClient(ctx,
-    option.WithEndpoint("http://"+os.Getenv("CLOUDBURROW_COMPUTE_ENDPOINT")),
-    option.WithoutAuthentication())
+    option.WithEndpoint("http://"+os.Getenv("CLOUDBURROW_COMPUTE_ENDPOINT"))) // application default credentials: the fixture after cloudburrow env (#3413)
 ```
 
 Terraform's `google_compute_network` and `google_compute_subnetwork` run through `cloudburrow terraform`. Since #1578 (2026-12-02) so do firewalls, routes, peering, Cloud Router and Cloud NAT, and the global and regional load balancers' health checks, backend buckets, URL maps, target proxies, SSL certificates and policies, Cloud Armor policies, network endpoint groups, target pools and unmanaged instance groups, with their data sources: apply, plan clean, update, import and destroy ([compatibility.md](compatibility.md#compute-engine-vpc-networking--computegoogleapiscom-v1)). Since #1578's ninth round (2026-12-02) so do snapshots, regional instance templates, target instances, service attachments, network edge security services, Shared VPC host and service projects, and the IAM resources of disks, regional disks, instances, snapshots, subnetworks and network firewall policies.
@@ -428,7 +427,7 @@ The guest's port 22 is forwarded to a loopback port, named in `instances.get` an
 **gcloud compute ssh always dials port 22 of the natIP**: it has no port flag of its own, and the port cannot be put in the instance's address. Pass the forwarded port, and `127.0.0.1` in place of the natIP, to its `ssh` with `--ssh-flag` (the console's Connect shows this command):
 
 ```sh
-PORT=$(curl -s http://127.0.0.1:COMPUTE_PORT/compute/v1/projects/PROJECT/zones/us-central1-a/instances/vm-1 | jq -r .cloudburrowSshAddress | cut -d: -f2)
+PORT=$(curl -s -H "Authorization: Bearer $(gcloud auth print-access-token)" http://127.0.0.1:COMPUTE_PORT/compute/v1/projects/PROJECT/zones/us-central1-a/instances/vm-1 | jq -r .cloudburrowSshAddress | cut -d: -f2)
 gcloud compute ssh vm-1 --zone us-central1-a --ssh-flag="-p $PORT" --ssh-flag="-o HostName=127.0.0.1" --strict-host-key-checking=no
 ```
 

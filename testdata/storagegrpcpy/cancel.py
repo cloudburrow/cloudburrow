@@ -1,7 +1,8 @@
 """CancelResumableWrite through the official Python google-cloud-storage
 SDK's generated gRPC client of google.storage.v2, over an insecure channel to
-CB_ENDPOINT (a relay to the instance's Cloud Storage port), with no
-credentials. Prints one RESULT line of JSON for the Go test to check."""
+CB_ENDPOINT (a relay to the instance's Cloud Storage port), presenting the
+instance's access token (CB_ACCESS_TOKEN): every call needs one (#3413).
+Prints one RESULT line of JSON for the Go test to check."""
 
 import json
 import os
@@ -20,8 +21,34 @@ def code(fn):
         return e.grpc_status_code.name if e.grpc_status_code else type(e).__name__
 
 
+class _Bearer(grpc.UnaryUnaryClientInterceptor, grpc.StreamUnaryClientInterceptor):
+    """Adds the token to each call, as call credentials would over TLS."""
+
+    def __init__(self, token):
+        self.md = ("authorization", "Bearer " + token)
+
+    def _with(self, details):
+        md = list(details.metadata or []) + [self.md]
+        return details._replace(metadata=md) if hasattr(details, "_replace") else _Details(details, md)
+
+    def intercept_unary_unary(self, continuation, details, request):
+        return continuation(self._with(details), request)
+
+    def intercept_stream_unary(self, continuation, details, request_iterator):
+        return continuation(self._with(details), request_iterator)
+
+
+class _Details(grpc.ClientCallDetails):
+    def __init__(self, d, metadata):
+        self.method, self.timeout, self.metadata = d.method, d.timeout, metadata
+        self.credentials = d.credentials
+        self.wait_for_ready = getattr(d, "wait_for_ready", None)
+        self.compression = getattr(d, "compression", None)
+
+
 def main():
-    channel = grpc.insecure_channel(os.environ["CB_ENDPOINT"])
+    channel = grpc.intercept_channel(grpc.insecure_channel(os.environ["CB_ENDPOINT"]),
+                                     _Bearer(os.environ["CB_ACCESS_TOKEN"]))
     client = storage_v2.StorageClient(transport=StorageGrpcTransport(channel=channel))
     bucket = "projects/_/buckets/" + os.environ["CB_BUCKET"]
     res = {}

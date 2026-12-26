@@ -56,7 +56,7 @@ const wsCodeOSS = "us-central1-docker.pkg.dev/cloud-workstations-images/predefin
 // on the instance's port, gRPC, without credentials.
 func wsClient(t *testing.T, h *Harness) *workstations.Client {
 	t.Helper()
-	c, err := workstations.NewClient(h.Context(), option.WithEndpoint(h.Endpoint(EnvWorkstations)), option.WithoutAuthentication(),
+	c, err := workstations.NewClient(h.Context(), option.WithEndpoint(h.Endpoint(EnvWorkstations)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func wsClient(t *testing.T, h *Harness) *workstations.Client {
 // wsRESTClient is the official Go client over REST (JSON).
 func wsRESTClient(t *testing.T, h *Harness) *workstations.Client {
 	t.Helper()
-	c, err := workstations.NewRESTClient(h.Context(), option.WithEndpoint("http://"+stripScheme(h.Endpoint(EnvWorkstations))), option.WithoutAuthentication())
+	c, err := workstations.NewRESTClient(h.Context(), option.WithEndpoint("http://"+stripScheme(h.Endpoint(EnvWorkstations))), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

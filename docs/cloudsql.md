@@ -98,13 +98,12 @@ served:
 
 ```sh
 eval "$(cloudburrow env)"
-curl -s http://$CLOUDBURROW_SQLADMIN_ENDPOINT/v1/projects/$GOOGLE_CLOUD_PROJECT/instances
+curl -s -H "Authorization: Bearer $(gcloud auth print-access-token)" http://$CLOUDBURROW_SQLADMIN_ENDPOINT/v1/projects/$GOOGLE_CLOUD_PROJECT/instances
 ```
 
 ```go
 svc, _ := sqladmin.NewService(ctx,
-    option.WithEndpoint("http://"+os.Getenv("CLOUDBURROW_SQLADMIN_ENDPOINT")+"/"),
-    option.WithoutAuthentication())
+    option.WithEndpoint("http://"+os.Getenv("CLOUDBURROW_SQLADMIN_ENDPOINT")+"/")) // application default credentials: the fixture after cloudburrow env (#3413)
 _, err := svc.Databases.Insert(project, "postgres", &sqladmin.Database{Name: "orders"}).Do()
 ```
 
@@ -1621,8 +1620,9 @@ db, err := sql.Open("cloudsql-postgres",
 ```
 
 MySQL is the same with `cloud.google.com/go/cloudsqlconn/mysql/mysql`, the instance `mysql`,
-and `MYSQL_PASSWORD`. The connector still wants a credential to send. CloudBurrow checks none,
-so ADC, the metadata server or `cloudsqlconn.WithTokenSource` all work.
+and `MYSQL_PASSWORD`. The connector sends a credential to the Admin API, which needs one the instance issued (#3413):
+ADC after `eval "$(cloudburrow env)"` (the fixture), `cloudsqlconn.WithTokenSource` with the
+instance's token, or, in a pod, its metadata server's token.
 
 What happens underneath is what Cloud SQL does:
 

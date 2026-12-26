@@ -121,7 +121,7 @@ func TestCloudAssetAnalyzeIamPolicyEveryAssetType(t *testing.T) {
 
 	// Bigtable: an instance's, a table's and a backup's policies.
 	t.Setenv("BIGTABLE_EMULATOR_HOST", btAddr)
-	iac, err := bigtable.NewInstanceAdminClient(ctx, project)
+	iac, err := bigtable.NewInstanceAdminClient(ctx, project, instanceConn(t, btAddr))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestCloudAssetAnalyzeIamPolicyEveryAssetType(t *testing.T) {
 		t.Fatalf("Bigtable CreateInstance: %v", err)
 	}
 	t.Cleanup(func() { _ = iac.DeleteInstance(context.Background(), btInst) })
-	bta, err := bigtable.NewAdminClient(ctx, project, btInst)
+	bta, err := bigtable.NewAdminClient(ctx, project, btInst, instanceConn(t, btAddr))
 	if err != nil {
 		t.Fatal(err)
 	}

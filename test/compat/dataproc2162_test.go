@@ -79,7 +79,7 @@ func dataprocGet(ctx context.Context, url string) (string, error) {
 	var last error
 	for deadline := time.Now().Add(3 * time.Minute); time.Now().Before(deadline); time.Sleep(3 * time.Second) {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := instanceHTTP.Do(req)
 		if err != nil {
 			last = err
 			continue
@@ -157,7 +157,7 @@ type dataprocClusterClients struct {
 func newDataprocClusterClients(t *testing.T, ctx context.Context, h *Harness, addr string) *dataprocClusterClients {
 	t.Helper()
 	grpcOpts := append(dataprocGRPC(), option.WithEndpoint(addr))
-	restOpts := []option.ClientOption{option.WithEndpoint("http://" + addr), option.WithoutAuthentication()}
+	restOpts := []option.ClientOption{option.WithEndpoint("http://" + addr), instanceREST()}
 	var d dataprocClusterClients
 	var err error
 	if d.cc, err = dataproc.NewClusterControllerClient(ctx, grpcOpts...); err != nil {
@@ -586,7 +586,7 @@ func TestDataprocWorkflowTemplates(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer wc.Close()
-	wr, err := dataproc.NewWorkflowTemplateRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	wr, err := dataproc.NewWorkflowTemplateRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -757,7 +757,7 @@ func TestDataprocJupyterNotebookAndSparkR(t *testing.T) {
 			_, _ = dop.Wait(h.Context())
 		}
 	})
-	conn, err := grpc.NewClient("passthrough:///"+addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient("passthrough:///"+addr, grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

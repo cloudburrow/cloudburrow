@@ -164,7 +164,7 @@ func TestConsoleBigQueryLoadExportAndJobHistory(t *testing.T) {
 	addr := consoleAddr(t, h)
 	ctx := h.Context()
 	sc := instanceStorage(t, h)
-	gen, err := bq.NewService(ctx, option.WithEndpoint(h.Endpoint(EnvBigQuery)), option.WithoutAuthentication())
+	gen, err := bq.NewService(ctx, option.WithEndpoint(h.Endpoint(EnvBigQuery)), instanceREST())
 	if err != nil {
 		t.Fatalf("bigquery/v2 NewService: %v", err)
 	}

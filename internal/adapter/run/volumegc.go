@@ -141,6 +141,9 @@ func specVolumeRefs(raw string, into map[string]bool) {
 		switch n := n.(type) {
 		case map[string]any:
 			if vols, ok := n["volumes"].([]any); ok {
+				// The template's account, beside its volumes, names
+				// them too (#3413).
+				account, _ := n["serviceAccount"].(string)
 				for _, e := range vols {
 					b, err := json.Marshal(e)
 					if err != nil {
@@ -148,7 +151,7 @@ func specVolumeRefs(raw string, into map[string]bool) {
 					}
 					var v runpb.Volume
 					if (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(b, &v) == nil && v.GetGcs() != nil {
-						into[refMount+gcsMountName(project, v.GetGcs())] = true
+						into[refMount+gcsMountName(project, account, v.GetGcs())] = true
 					}
 				}
 			}

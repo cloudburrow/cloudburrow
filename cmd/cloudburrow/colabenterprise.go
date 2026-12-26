@@ -33,7 +33,7 @@ import (
 type colabHost struct{ m *nbruntime.Manager }
 
 func nbOptions(o vertexai.NotebookRuntimeOptions) nbruntime.Options {
-	n := nbruntime.Options{IdleTimeout: o.IdleTimeout, IdleDisabled: o.IdleDisabled, Env: o.Env, Token: o.Token}
+	n := nbruntime.Options{IdleTimeout: o.IdleTimeout, IdleDisabled: o.IdleDisabled, Env: o.Env, Token: o.Token, Account: o.Account}
 	if j := o.Jupyter; j != nil {
 		n.Jupyter = &nbruntime.Jupyter{Volume: j.Volume, Account: j.Account, Mint: j.Mint, MintID: j.MintID,
 			Name: j.Name, Zone: j.Zone, ID: j.ID, Attributes: j.Attributes, Created: j.Created}
@@ -119,12 +119,12 @@ func (x colabExecutor) client(ctx context.Context) (*storage.Client, error) {
 }
 
 // runAsAuth is a run's credentials (#2173): the bearer token of the
-// identity it executes as, else none (the instance's own).
+// identity it executes as, else the instance's own (#3413).
 func runAsAuth(ctx context.Context) option.ClientOption {
 	if tok := vertexai.RunAsToken(ctx); tok != "" {
 		return option.WithTokenSource(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: tok, TokenType: "Bearer"}))
 	}
-	return option.WithoutAuthentication()
+	return ownerREST()
 }
 
 func (x colabExecutor) ReadObject(ctx context.Context, bucket, object string, generation int64) ([]byte, error) {

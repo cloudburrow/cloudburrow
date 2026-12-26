@@ -211,7 +211,7 @@ func (t *providedTemplates) seedYAML(ctx context.Context) error {
 // providedPythonRepository makes the provided templates' Python
 // repository, unless it is there.
 func providedPythonRepository(ctx context.Context, addr string) error {
-	c, err := artifactregistry.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := artifactregistry.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		return fmt.Errorf("connect to Artifact Registry: %w", err)
@@ -256,7 +256,7 @@ func twineUpload(ctx context.Context, base string, pk beamrun.PyPackage, content
 		return err
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return fmt.Errorf("upload %s: %w", pk.File, err)
 	}

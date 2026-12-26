@@ -49,7 +49,7 @@ func TestTerraformFirestoreDocumentAndBigtableTable(t *testing.T) {
 	t.Setenv("BIGTABLE_EMULATOR_HOST", h.Endpoint(EnvBigtable))
 	ctx := h.Context()
 	const instance = "tf-instance"
-	admin, err := bigtable.NewAdminClient(ctx, h.Project(), instance)
+	admin, err := bigtable.NewAdminClient(ctx, h.Project(), instance, instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatalf("NewAdminClient: %v", err)
 	}

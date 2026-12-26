@@ -37,7 +37,7 @@ func wantReadPoolAutoScaleAudit(t *testing.T, h *Harness, project, pool string, 
 	t.Helper()
 	logAddr := shardEndpoint(h, envSQLLogging, EnvLogging)
 	ctx := h.Context()
-	ac, err := logadmin.NewClient(ctx, "projects/"+project, option.WithEndpoint(logAddr), option.WithoutAuthentication(),
+	ac, err := logadmin.NewClient(ctx, "projects/"+project, option.WithEndpoint(logAddr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

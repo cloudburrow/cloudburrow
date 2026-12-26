@@ -34,12 +34,12 @@ func dataTransferClients(t *testing.T, h *Harness) (g, r *datatransfer.Client) {
 	t.Helper()
 	addr := h.Endpoint(EnvDataTransfer)
 	ctx := context.Background()
-	g, err := datatransfer.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	g, err := datatransfer.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err = datatransfer.NewRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	r, err = datatransfer.NewRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

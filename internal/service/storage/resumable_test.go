@@ -15,6 +15,8 @@ import (
 
 	gcs "cloud.google.com/go/storage"
 	"google.golang.org/api/option"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // The Go client uploads anything over its chunk size resumably, with every
@@ -219,7 +221,7 @@ func TestStorageResumableSurvivesRestart(t *testing.T) {
 		b, _ := io.ReadAll(resp.Body)
 		t.Fatalf("finishing after a restart = %d %s", resp.StatusCode, b)
 	}
-	c, err := gcs.NewClient(context.Background(), gcs.WithDisabledClientMetrics(), option.WithEndpoint(h2.URL+"/storage/v1/"), option.WithoutAuthentication())
+	c, err := gcs.NewClient(context.Background(), gcs.WithDisabledClientMetrics(), option.WithEndpoint(h2.URL+"/storage/v1/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

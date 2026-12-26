@@ -37,8 +37,11 @@ type workflowsService struct {
 	interpose []grpc.UnaryServerInterceptor
 	// wrapJSON wraps the JSON API (IAM enforcement, #1879); nil is none.
 	wrapJSON func(http.Handler) http.Handler
-	requests func(rest.Request)
-	tokens   workflows.TokenMinter
+	// jsonNames name a refused JSON call's guarded method (#3413,
+	// secretGuarded), given to the server when it is built.
+	jsonNames []func(*http.Request) (service, method string)
+	requests  func(rest.Request)
+	tokens    workflows.TokenMinter
 	// kms is the instance's Cloud KMS, for workflows' customer-managed
 	// keys; nil without it.
 	kms *kmsService
@@ -142,6 +145,9 @@ func (s *workflowsService) Start(ctx context.Context) error {
 	}
 	s.api = api
 	s.server = grpctransport.New(net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.Workflows)))
+	for _, fn := range s.jsonNames {
+		s.server.NameJSON(fn)
+	}
 	s.server.Observe(s.calls)
 	if s.tracing != nil {
 		s.server.ServerOptions(s.tracing.ServerOptions()...)
@@ -208,7 +214,10 @@ func workflowsIngress(cfg config.Config) string {
 // otherwise to the CLI's log.
 func workflowsLogger(local func(string) string) func(project, location, workflow, execution, logID, severity string, payload any) {
 	// Behind the local-only guard (#2015), as every outbound client is.
-	client := egress.Client(&http.Client{Timeout: 10 * time.Second})
+	// Only the instance's own Cloud Logging is called with it, so it has
+	// the owner's token (#3413); a workflow's http steps have a client of
+	// their own, which never does.
+	client := ownerHTTPWith(egress.Client(&http.Client{Timeout: 10 * time.Second}))
 	return func(project, location, workflow, execution, logID, severity string, payload any) {
 		entry := map[string]any{
 			"logName":  "projects/" + project + "/logs/" + url.PathEscape(logID),

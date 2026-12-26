@@ -45,7 +45,7 @@ func sqlComputeOpts(t *testing.T, h *Harness) []option.ClientOption {
 	if addr == "" {
 		t.Fatal("no Compute Engine endpoint")
 	}
-	return []option.ClientOption{option.WithEndpoint("http://" + addr), option.WithoutAuthentication()}
+	return []option.ClientOption{option.WithEndpoint("http://" + addr), instanceREST()}
 }
 
 // computeNetwork makes a custom mode network with a subnet and a
@@ -54,7 +54,7 @@ func sqlComputeOpts(t *testing.T, h *Harness) []option.ClientOption {
 func computeNetwork(t *testing.T, addr, project, network, subnetRange, allocated string) {
 	t.Helper()
 	ctx := context.Background()
-	opts := []option.ClientOption{option.WithEndpoint("http://" + addr), option.WithoutAuthentication()}
+	opts := []option.ClientOption{option.WithEndpoint("http://" + addr), instanceREST()}
 	nets, err := computeapi.NewNetworksRESTClient(ctx, opts...)
 	if err != nil {
 		t.Fatal(err)

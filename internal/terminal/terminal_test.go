@@ -566,3 +566,56 @@ func TestPodMountsTheRelayCA2689(t *testing.T) {
 		t.Errorf("mounted without the trust variables: %s", b)
 	}
 }
+
+// A session's credential (#3413) reaches the pod only on kubectl exec's
+// stdin, into a 0700 directory of the session's own that only the shell's
+// environment names, and its end runs End and removes the directory.
+func TestSessionCredentialIsTheSessionsAlone(t *testing.T) {
+	t.Parallel()
+	kube := &fakeKube{}
+	m := manager(kube, map[string]string{"POD_VAR": "x"})
+	const secret = "1//cbs-not-a-real-token"
+	ended := 0
+	m.cfg.Credential = func() (SessionCredential, error) {
+		return SessionCredential{
+			File:  []byte(`{"refresh_token":"` + secret + `"}`),
+			Paths: map[string]string{"GOOGLE_APPLICATION_CREDENTIALS": "", "CLOUDSDK_CONFIG": "gcloud"},
+			Env:   map[string]string{"CLOUDSDK_CORE_ACCOUNT": "u@example.com"},
+			Setup: []string{"gcloud", "auth", "activate-refresh-token", "u@example.com"},
+			Stdin: []byte(secret + "\n"),
+			End:   func() { ended++ },
+		}, nil
+	}
+	s, err := m.Open("proj", 80, 24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := credentialDir(s.id)
+	term := strings.Join(kube.term, " ")
+	for _, want := range []string{"GOOGLE_APPLICATION_CREDENTIALS=" + dir + "/credential.json", "CLOUDSDK_CONFIG=" + dir + "/gcloud", "CLOUDSDK_CORE_ACCOUNT=u@example.com"} {
+		if !strings.Contains(term, want) {
+			t.Errorf("the shell's exec %q lacks %q", term, want)
+		}
+	}
+	kube.mu.Lock()
+	calls := strings.Join(append(append([]string{}, kube.calls...), kube.term...), "\n")
+	stdin := strings.Join(kube.stdin, "\n")
+	kube.mu.Unlock()
+	if strings.Contains(calls, secret) {
+		t.Errorf("the credential is in a kubectl argument")
+	}
+	if strings.Count(stdin, secret) != 2 {
+		t.Errorf("the credential was not given on stdin to the file write and the setup")
+	}
+	if !kube.ran(`umask 077 && mkdir -p "$1" && chmod 700 "$1"`) || !kube.ran("activate-refresh-token u@example.com") {
+		t.Errorf("the session's directory or setup was not made: %v", kube.calls)
+	}
+	if manifest, _ := m.manifest(); strings.Contains(manifest, secret) || strings.Contains(manifest, "GOOGLE_APPLICATION_CREDENTIALS") {
+		t.Errorf("the pod's spec holds or names the credential")
+	}
+	s.endCredential()
+	s.endCredential()
+	if ended != 1 || !kube.ran("rm -rf "+dir) {
+		t.Errorf("the session's end ran End %d times; removed: %v", ended, kube.ran("rm -rf "+dir))
+	}
+}

@@ -13,6 +13,8 @@ import (
 	"google.golang.org/genproto/googleapis/type/expr"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // Instance and database IAM (#1486): stored, a stale etag ABORTED, a
@@ -75,7 +77,7 @@ func TestIAMPoliciesAreStoredOnInstancesAndDatabases(t *testing.T) {
 	// REST, as gcloud and Terraform call it.
 	req, _ := http.NewRequest("POST", "http://"+addr+"/v1/"+dbName+":getIamPolicy", strings.NewReader(`{}`))
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := apiauthtest.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

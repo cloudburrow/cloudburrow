@@ -33,7 +33,7 @@ import (
 func bqSinkClients(t *testing.T, h *Harness) (*bigquery.Client, string, *vlogging.Client, *vlogging.ConfigClient) {
 	t.Helper()
 	bq, project := bigqueryClient(t, h)
-	opts := []option.ClientOption{option.WithEndpoint(runShardEndpoint(h, envSinkLogging, EnvLogging)), option.WithoutAuthentication(),
+	opts := []option.ClientOption{option.WithEndpoint(runShardEndpoint(h, envSinkLogging, EnvLogging)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	lc, err := vlogging.NewClient(h.Context(), opts...)
 	if err != nil {

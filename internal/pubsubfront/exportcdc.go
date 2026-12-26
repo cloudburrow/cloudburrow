@@ -50,6 +50,8 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
 	"google.golang.org/protobuf/types/dynamicpb"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 )
 
 const (
@@ -148,11 +150,13 @@ func (e *exporter) writeClient(ctx context.Context) (*storage.BigQueryWriteClien
 			e.writer.err = fmt.Errorf("the instance's BigQuery Storage API is not known to the Pub/Sub front")
 			return
 		}
-		// Never Google's endpoint: the instance's, without credentials.
+		// Never Google's endpoint: the instance's, with the pod's
+		// credential (#3413).
 		e.writer.client, e.writer.err = storage.NewBigQueryWriteClient(context.WithoutCancel(ctx),
 			option.WithEndpoint(e.bigqueryStorage),
 			option.WithoutAuthentication(),
-			option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+			option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+			option.WithGRPCDialOption(apiauth.PodDial()))
 	})
 	return e.writer.client, e.writer.err
 }

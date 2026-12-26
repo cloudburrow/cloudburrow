@@ -39,7 +39,7 @@ func TestAlloyDBUseMyIPThroughThePage2548(t *testing.T) {
 		t.Helper()
 		for deadline := time.Now().Add(8 * time.Minute); ; {
 			in.State, in.NetworkConfig, in.Outbound = "", netConfig{}, nil
-			if r, err := http.Get("http://" + endpoint(t, envAlloyDBBrowser) + "/v1/" + instance); err == nil {
+			if r, err := instanceHTTP.Get("http://" + endpoint(t, envAlloyDBBrowser) + "/v1/" + instance); err == nil {
 				_ = json.NewDecoder(r.Body).Decode(&in)
 				r.Body.Close()
 			}

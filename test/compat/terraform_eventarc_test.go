@@ -38,7 +38,7 @@ func TestTerraformEventarcTrigger(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = ec.Close() })
 	t.Setenv("PUBSUB_EMULATOR_HOST", pubsubAddr)
-	pc, err := pubsub.NewClient(ctx, h.Project())
+	pc, err := pubsub.NewClient(ctx, h.Project(), instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

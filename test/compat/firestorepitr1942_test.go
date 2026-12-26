@@ -52,7 +52,7 @@ func TestFirestorePointInTimeRecovery(t *testing.T) {
 			db.PointInTimeRecoveryEnablement, db.GetVersionRetentionPeriod().AsDuration(), db.GetEarliestVersionTime().AsTime(), db.GetCreateTime().AsTime())
 	}
 
-	fs, err := firestore.NewClientWithDatabase(ctx, h.Project(), id)
+	fs, err := firestore.NewClientWithDatabase(ctx, h.Project(), id, instanceConn(t, h.Endpoint(EnvFirestore)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestFirestorePointInTimeRecovery(t *testing.T) {
 	}
 	contents := func(id string) string {
 		t.Helper()
-		cl, err := firestore.NewClientWithDatabase(ctx, h.Project(), id)
+		cl, err := firestore.NewClientWithDatabase(ctx, h.Project(), id, instanceConn(t, h.Endpoint(EnvFirestore)))
 		if err != nil {
 			t.Fatal(err)
 		}

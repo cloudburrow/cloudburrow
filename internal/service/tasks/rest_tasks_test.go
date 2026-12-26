@@ -15,6 +15,7 @@ import (
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/store"
 	"github.com/cloudburrow/cloudburrow/internal/transport/rest"
 )
@@ -28,7 +29,7 @@ func TestRESTTasksWithTheOfficialRESTClient(t *testing.T) {
 	srv := httptest.NewServer(r)
 	defer srv.Close()
 	ctx := context.Background()
-	c, err := cloudtasks.NewRESTClient(ctx, option.WithEndpoint(srv.URL), option.WithoutAuthentication())
+	c, err := cloudtasks.NewRESTClient(ctx, option.WithEndpoint(srv.URL), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +100,7 @@ func TestRESTTaskPathsRefuseUnknownParameters(t *testing.T) {
 		{"GET", "/v2/projects/demo-proj/locations/us-central1/queues/absent/tasks", "", 404, "NOT_FOUND"},
 	} {
 		req, _ := http.NewRequest(c.method, srv.URL+c.path, strings.NewReader(c.body))
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := apiauthtest.Client().Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}

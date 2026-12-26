@@ -178,3 +178,39 @@ export function skipUnless(name) {
 export function suffix() {
   return `${process.pid}-${Date.now() % 1e9}`;
 }
+
+// --- the instance's credential -------------------------------------------------
+//
+// Every service API call needs a credential the instance issued (#3413), as
+// every Google API call needs one. The suite's clients present what
+// application default credentials (the fixture) give: a self-signed JWT of
+// the fixture's account for the API's audience, which Google's APIs, and the
+// instance, accept in place of an access token. google-auth-library signs it
+// itself and asks no token endpoint (it would ask oauth2.googleapis.com,
+// whatever the fixture's token_uri says, which the guard refuses).
+
+/** The instance's bearer credential for the API at host (e.g. pubsub.googleapis.com). */
+export async function instanceToken(host) {
+  const { GoogleAuth } = await import('google-auth-library');
+  const client = await new GoogleAuth().getClient();
+  const headers = await client.getRequestHeaders(`https://${host}/`);
+  const value = typeof headers.get === 'function' ? headers.get('authorization') : (headers.Authorization ?? headers.authorization);
+  if (!value || !value.startsWith('Bearer ')) throw new Error('application default credentials gave no bearer credential');
+  return value.slice('Bearer '.length);
+}
+
+/**
+ * Client options that make a google-gax client on a plaintext channel present
+ * token on every call that carries no authorization of its own. gRPC refuses
+ * call credentials on an insecure channel, so the token is set as the call's
+ * metadata by @grpc/grpc-js's callInvocationTransformer, which google-gax
+ * passes to the channel as grpc-gcp does.
+ */
+export function presenting(token) {
+  return {
+    'grpc.callInvocationTransformer': (call) => {
+      if (call.metadata.get('authorization').length === 0) call.metadata.set('authorization', `Bearer ${token}`);
+      return call;
+    },
+  };
+}

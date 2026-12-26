@@ -35,6 +35,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
@@ -116,8 +117,18 @@ func (p colabPipelines) loadFromRegistry(ctx context.Context, ref, local, locati
 	tr := &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, network, addr)
 	}}
-	img, err := remote.Image(src, remote.WithContext(ctx), remote.WithTransport(tr),
-		remote.WithPlatform(v1.Platform{OS: "linux", Architecture: runtime.GOARCH}))
+	opts := []remote.Option{remote.WithContext(ctx), remote.WithTransport(tr),
+		remote.WithPlatform(v1.Platform{OS: "linux", Architecture: runtime.GOARCH})}
+	// The registry needs a credential the instance issued (#3413): the
+	// run's account's token, else the instance's own.
+	tok := vertexai.RunAsToken(ctx)
+	if tok == "" {
+		tok = ownerToken()
+	}
+	if tok != "" {
+		opts = append(opts, remote.WithAuth(&authn.Basic{Username: "oauth2accesstoken", Password: tok}))
+	}
+	img, err := remote.Image(src, opts...)
 	if err != nil {
 		return fmt.Errorf("the image %s cannot be read from the instance's Artifact Registry: %v", ref, err)
 	}
@@ -170,8 +181,15 @@ func (p colabPipelines) FetchTemplate(ctx context.Context, uri string) ([]byte, 
 	if err != nil {
 		return nil, err
 	}
-	if tok := vertexai.RunAsToken(ctx); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
+	// The instance's own Artifact Registry is read as the run's account,
+	// else as the instance's own credentials (#3413); a URL elsewhere,
+	// which the template_uri's author chose, gets neither.
+	if req.URL.Host == p.addr("run") {
+		if tok := vertexai.RunAsToken(ctx); tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		} else {
+			withOwner(req)
+		}
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -210,7 +228,8 @@ func (p colabPipelines) BigQueryREST(ctx context.Context, method, path string, b
 	if tok := vertexai.RunAsToken(ctx); tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	// No run-as account is the instance's own credentials (#3413).
+	resp, err := http.DefaultClient.Do(withOwner(req))
 	if err != nil {
 		return 0, nil, err
 	}
@@ -239,7 +258,8 @@ func (p colabPipelines) DataflowREST(ctx context.Context, method, path string, b
 	if tok := vertexai.RunAsToken(ctx); tok != "" {
 		req.Header.Set("Authorization", "Bearer "+tok)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	// No run-as account is the instance's own credentials (#3413).
+	resp, err := http.DefaultClient.Do(withOwner(req))
 	if err != nil {
 		return 0, nil, err
 	}

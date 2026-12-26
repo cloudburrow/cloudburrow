@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -351,7 +352,7 @@ func TestConsoleFirestoreSubcollections(t *testing.T) {
 	addr := consoleAddr(t, h)
 	ctx := h.Context()
 	project := h.Project()
-	c, err := firestore.NewClient(ctx, project)
+	c, err := firestore.NewClient(ctx, project, instanceConn(t, os.Getenv("FIRESTORE_EMULATOR_HOST")))
 	if err != nil {
 		t.Fatalf("firestore.NewClient: %v", err)
 	}
@@ -605,7 +606,7 @@ func TestConsoleFirestoreListsMissingDocumentsWithSubcollections(t *testing.T) {
 	addr := consoleAddr(t, h)
 	ctx := h.Context()
 	project := h.Project()
-	c, err := firestore.NewClient(ctx, project)
+	c, err := firestore.NewClient(ctx, project, instanceConn(t, os.Getenv("FIRESTORE_EMULATOR_HOST")))
 	if err != nil {
 		t.Fatalf("firestore.NewClient: %v", err)
 	}
@@ -1018,7 +1019,7 @@ func TestConsoleFirestoreCountsMissingDocuments(t *testing.T) {
 	addr := consoleAddr(t, h)
 	ctx := h.Context()
 	project := h.Project()
-	c, err := firestore.NewClient(ctx, project)
+	c, err := firestore.NewClient(ctx, project, instanceConn(t, os.Getenv("FIRESTORE_EMULATOR_HOST")))
 	if err != nil {
 		t.Fatalf("firestore.NewClient: %v", err)
 	}

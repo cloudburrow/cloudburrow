@@ -31,8 +31,9 @@ gcloud parametermanager parameters versions render v1 --parameter app-config --l
 With the official Go client, point
 `cloud.google.com/go/parametermanager/apiv1` at
 `$CLOUDBURROW_PARAMETERMANAGER_ENDPOINT` with `option.WithEndpoint`,
-`option.WithoutAuthentication` and insecure gRPC credentials (or
-`NewRESTClient` with an `http://` endpoint).
+`option.WithoutAuthentication`, insecure gRPC credentials and the instance's token on each call
+(every call needs a credential the instance issued, #3413; [credentials.md](credentials.md#go-clients)),
+or `NewRESTClient` with an `http://` endpoint and application default credentials.
 
 As Google documents:
 

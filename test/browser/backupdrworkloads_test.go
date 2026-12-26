@@ -41,7 +41,7 @@ func TestBackupDRAlloyDBRestoresThroughThePages(t *testing.T) {
 	needService(t, "backupdr")
 	needService(t, "alloydb")
 	bdr, err := backupdr.NewService(context.Background(), option.WithEndpoint("http://"+endpoint(t, envBackupDR)+"/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+		option.WithHTTPClient(instanceHTTP))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestBackupDRAlloyDBRestoresThroughThePages(t *testing.T) {
 		}
 		// The cluster as AlloyDB's REST API answers it, with the source
 		// published alloydbpb lacks.
-		r, err := http.Get("http://" + endpoint(t, envAlloyDBBrowser) + "/v1/" + loc + "/clusters/" + id)
+		r, err := instanceHTTP.Get("http://" + endpoint(t, envAlloyDBBrowser) + "/v1/" + loc + "/clusters/" + id)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -294,7 +294,7 @@ func TestEventarcRedisDirectEvents(t *testing.T) {
 	h := New(t)
 	addr := runShardEndpoint(h, "CLOUDBURROW_TEST_RUN_MEMORYSTORE_ADMIN", EnvMemorystoreAdmin)
 	f := newEventarcFixture(t, h, "eventarc-redis-probe")
-	c, err := redis.NewCloudRedisClient(f.ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := redis.NewCloudRedisClient(f.ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

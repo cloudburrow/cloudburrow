@@ -3,10 +3,12 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/metadata"
 )
 
 func terraformAuthConfig(t *testing.T) config.Config {
@@ -24,21 +26,131 @@ func terraformAuthConfig(t *testing.T) config.Config {
 
 func envOf(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 
-// TestTerraformAuthWithoutEnforcementIsUnchanged: the provider blocks still
-// present "owner", and an override still clears credentials.
-func TestTerraformAuthWithoutEnforcementIsUnchanged(t *testing.T) {
+// TestTerraformBlocksNeverSendOwner (#3413): a rendered provider block
+// signs in with the instance's credentials fixture, never the literal
+// "owner", which no API here accepts.
+func TestTerraformBlocksNeverSendOwner(t *testing.T) {
 	cfg := config.Default()
 	set, _ := terraformSettings(cfg)
 	for _, override := range []bool{false, true} {
-		a := terraformProviderBlock(cfg, "google", override, set)
-		b := terraformProviderBlockAuth(cfg, "google", override, set, terraformOwnerAuth)
-		if a != b || !strings.Contains(unaligned(a), `access_token = "owner"`) {
-			t.Fatalf("override=%v: block changed or lost the owner token:\n%s", override, a)
+		a := unaligned(terraformProviderBlock(cfg, "google", override, set))
+		want := `credentials = "` + filepath.Join(cfg.InstanceDir(), metadata.CredentialsFileName) + `"`
+		if strings.Contains(a, `"owner"`) || !strings.Contains(a, want) {
+			t.Fatalf("override=%v: the block does not sign in with the fixture:\n%s", override, a)
+		}
+		if override != strings.Contains(a, "access_token = null") {
+			t.Fatalf("override=%v: access_token cleared only in an override:\n%s", override, a)
 		}
 	}
 }
 
-// TestTerraformEnforcedAuth: under enforcement the provider signs in with
+// TestTerraformOverrideReplacesTheModulesCredential (#3413): a module that
+// declares its own provider blocks, with a literal access_token or
+// credentials, aliased or not, google or google-beta, gets an override
+// block for each, which sets the wrapper's credential and nulls the other
+// argument, so neither the module's literal wins nor the provider sees
+// both.
+func TestTerraformOverrideReplacesTheModulesCredential(t *testing.T) {
+	cfg := terraformAuthConfig(t)
+	beta := "resource \"google_storage_bucket\" \"b\" {\n  provider = google-beta\n}\n"
+	module := `provider "google" {
+  project      = "p"
+  access_token = "placeholder" # SoraniOS-style literal
+}
+
+provider "google" {
+  alias       = "eu"
+  credentials = file("key.json")
+  batching {
+    alias = "not-the-provider's"
+  }
+}
+
+provider "google-beta" {
+  access_token = "placeholder"
+}
+
+provider "google-beta" {
+  alias        = "beta2"
+  access_token = "placeholder"
+  /* alias = "commented" */
+  # alias = "commented too"
+}
+` + beta
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.tf"), []byte(module), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if declared, aliases := moduleProviderConfigs(dir, "google"); !declared || strings.Join(aliases, ",") != "eu" {
+		t.Fatalf("google: declared %v aliases %v", declared, aliases)
+	}
+	if declared, aliases := moduleProviderConfigs(dir, "google-beta"); !declared || strings.Join(aliases, ",") != "beta2" {
+		t.Fatalf("google-beta: declared %v aliases %v", declared, aliases)
+	}
+	for name, auth := range map[string]terraformAuth{
+		"fixture": terraformFixturePath(cfg),
+		"token":   {accessToken: "cbl_x"},
+	} {
+		files, _ := terraformProviderFilesAuth(cfg, dir, auth)
+		if _, ok := files["cloudburrow_providers.tf"]; ok {
+			t.Errorf("%s: a plain block for a provider the module declares: %v", name, files)
+		}
+		over := unaligned(files["cloudburrow_providers_override.tf"])
+		blocks := regexp.MustCompile(`(?s)provider "(google|google-beta)" \{\n(.*?)\n\}`).FindAllStringSubmatch(over, -1)
+		got := map[string]string{}
+		for _, b := range blocks {
+			alias := ""
+			if m := regexp.MustCompile(`alias = "([^"]*)"`).FindStringSubmatch(b[2]); m != nil {
+				alias = m[1]
+			}
+			got[b[1]+"/"+alias] = b[2]
+		}
+		for _, key := range []string{"google/", "google/eu", "google-beta/", "google-beta/beta2"} {
+			body, ok := got[key]
+			if !ok {
+				t.Errorf("%s: no override for %s:\n%s", name, key, over)
+				continue
+			}
+			if strings.Contains(body, "placeholder") || strings.Contains(body, `"owner"`) {
+				t.Errorf("%s %s: kept a literal:\n%s", name, key, body)
+			}
+			if auth.credentials != "" {
+				if !strings.Contains(body, `credentials = "`+auth.credentials+`"`) || !strings.Contains(body, "access_token = null") {
+					t.Errorf("%s %s: want credentials and access_token = null:\n%s", name, key, body)
+				}
+			} else if !strings.Contains(body, `access_token = "cbl_x"`) || !strings.Contains(body, "credentials = null") {
+				t.Errorf("%s %s: want access_token and credentials = null:\n%s", name, key, body)
+			}
+			if !strings.Contains(body, "_custom_endpoint = ") {
+				t.Errorf("%s %s: no endpoints, so its calls would go to Google:\n%s", name, key, body)
+			}
+		}
+		if len(got) != 4 {
+			t.Errorf("%s: %d override blocks, want 4:\n%s", name, len(got), over)
+		}
+	}
+}
+
+// TestTerraformIgnoresTheStaleOwnerToken (#3413): GOOGLE_OAUTH_ACCESS_TOKEN
+// "owner", left by an earlier `env --format terraform`, is not sent: the
+// provider signs in with the instance's fixture instead.
+func TestTerraformIgnoresTheStaleOwnerToken(t *testing.T) {
+	cfg := terraformAuthConfig(t)
+	env := envOf(map[string]string{"GOOGLE_OAUTH_ACCESS_TOKEN": "owner"})
+	if !staleOwnerToken(env) {
+		t.Fatal("not reported as stale")
+	}
+	a, done, err := terraformEnforcedAuth(cfg, t.TempDir(), env)
+	defer done()
+	if err != nil || a.accessToken != "" || a.credentials != filepath.Join(cfg.InstanceDir(), metadata.CredentialsFileName) {
+		t.Fatalf("got %+v %v, want the fixture", a, err)
+	}
+	if fi, err := os.Stat(a.credentials); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("fixture file: %v %v, want mode 0600", fi, err)
+	}
+}
+
+// TestTerraformEnforcedAuth: the provider signs in with
 // the user's access token, else a local service account key, else the
 // instance's own fixture; keys that would sign in at Google, other file
 // types and impersonation are refused.
@@ -63,7 +175,7 @@ func TestTerraformEnforcedAuth(t *testing.T) {
 	}
 	done()
 	set, _ := terraformSettings(cfg)
-	block := unaligned(terraformProviderBlockAuth(cfg, "google", true, set, a))
+	block := unaligned(terraformProviderBlockAuth(cfg, "google", "", true, set, a))
 	if !strings.Contains(block, `credentials = "`+keyPath+`"`) || !strings.Contains(block, "access_token = null") || strings.Contains(block, `"owner"`) {
 		t.Fatalf("override block with a key:\n%s", block)
 	}
@@ -109,92 +221,5 @@ func TestTerraformEnforcedAuth(t *testing.T) {
 	}
 	if _, _, err := terraformEnforcedAuth(cfg, dir, envOf(nil)); err == nil {
 		t.Error("a module's impersonate_service_account was accepted")
-	}
-}
-
-// A module declaring an IAM Credentials data source signs the provider in
-// as a principal (#1578); one that only names it in a comment, a string or
-// the wrapper's own file does not.
-func TestModuleCallsIAMCredentials(t *testing.T) {
-	for body, want := range map[string]bool{
-		"data \"google_service_account_access_token\" \"t\" {\n}\n":     true,
-		"  data  \"google_service_account_id_token\" \"i\" {}\n":        true,
-		"data \"google_service_account_jwt\" \"j\" {}\n":                true,
-		"# data \"google_service_account_jwt\" \"j\" {}\n":              false,
-		"resource \"google_service_account\" \"sa\" {}\n":               false,
-		"locals { x = \"data \\\"google_service_account_jwt\\\"\" }\n":  false,
-		"data \"google_service_account_key\" \"k\" {}\n":                false,
-		"data \"google_service_account_access_token_extra\" \"x\" {}\n": false,
-	} {
-		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, "main.tf"), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		if got := moduleCallsIAMCredentials(dir); got != want {
-			t.Errorf("moduleCallsIAMCredentials(%q) = %v, want %v", body, got, want)
-		}
-	}
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "cloudburrow_providers_override.tf"), []byte("data \"google_service_account_jwt\" \"j\" {}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if moduleCallsIAMCredentials(dir) {
-		t.Error("the wrapper's own file counted")
-	}
-}
-
-// TestModuleReadsPayloads (#3385): a module that reads a secret's payload,
-// directly or through a local or fetched module, signs Terraform in; one
-// that only manages secrets, or names them in the providers file
-// CloudBurrow writes or in a provider's own files, does not.
-func TestModuleReadsPayloads(t *testing.T) {
-	for _, tc := range []struct {
-		name  string
-		files map[string]string
-		want  bool
-	}{
-		{"secret only", map[string]string{"main.tf": `resource "google_secret_manager_secret" "s" {}`}, false},
-		{"version", map[string]string{"main.tf": `resource "google_secret_manager_secret_version" "v" {}`}, true},
-		{"regional version data", map[string]string{"main.tf": `data "google_secret_manager_regional_secret_version" "v" {}`}, true},
-		{"access data", map[string]string{"main.tf": "  data   \"google_secret_manager_secret_version_access\" \"v\" {}"}, true},
-		{"rendered parameter", map[string]string{"main.tf": `data "google_parameter_manager_parameter_version_render" "r" {}`}, true},
-		{"local module", map[string]string{"main.tf": `module "m" { source = "./m" }`, "m/s.tf": `resource "google_secret_manager_secret_version" "v" {}`}, true},
-		{"fetched module", map[string]string{".terraform/modules/m/s.tf": `data "google_secret_manager_secret_version" "v" {}`}, true},
-		{"provider files", map[string]string{".terraform/providers/x/docs.tf": `resource "google_secret_manager_secret_version" "v" {}`}, false},
-		{"providers file", map[string]string{"cloudburrow_providers_override.tf": `resource "google_secret_manager_secret_version" "v" {}`}, false},
-		{"comment-like mention", map[string]string{"main.tf": `# google_secret_manager_secret_version`}, false},
-		// Other credential material (#3386).
-		{"service account key", map[string]string{"main.tf": `resource "google_service_account_key" "k" {}`}, true},
-		{"api key", map[string]string{"main.tf": `resource "google_apikeys_key" "k" {}`}, true},
-		{"hmac key", map[string]string{"main.tf": `resource "google_storage_hmac_key" "k" {}`}, true},
-		{"sql client cert", map[string]string{"main.tf": `resource "google_sql_ssl_cert" "c" {}`}, true},
-		{"redis instance", map[string]string{"main.tf": `resource "google_redis_instance" "r" {}`}, true},
-		{"gke cluster", map[string]string{"main.tf": `resource "google_container_cluster" "c" {}`}, true},
-		{"firestore user creds", map[string]string{"main.tf": `resource "google_firestore_user_creds" "u" {}`}, true},
-		{"service account alone", map[string]string{"main.tf": `resource "google_service_account" "a" {}`}, false},
-		// Resources that have the instance read a secret (#3393).
-		{"run secret env", map[string]string{"main.tf": "resource \"google_cloud_run_v2_service\" \"s\" {\n  template {\n    containers {\n      env {\n        value_source {\n          secret_key_ref {\n            secret = \"s\"\n          }\n        }\n      }\n    }\n  }\n}"}, true},
-		{"run secret volume", map[string]string{"main.tf": "resource \"google_cloud_run_v2_job\" \"j\" {\n  volumes {\n    secret {\n      secret = \"s\"\n    }\n  }\n}"}, true},
-		{"function secret env", map[string]string{"main.tf": "service_config {\n  secret_environment_variables {\n    key = \"A\"\n  }\n}"}, true},
-		{"build available secrets", map[string]string{"main.tf": "build {\n  available_secrets {\n    secret_manager {\n      version_name = \"v\"\n    }\n  }\n}"}, true},
-		{"dataform token", map[string]string{"main.tf": "git_remote_settings {\n  authentication_token_secret_version = \"v\"\n}"}, true},
-		{"datastream password", map[string]string{"main.tf": "postgresql_profile {\n  secret_manager_stored_password = \"v\"\n}"}, true},
-		{"kafka connect", map[string]string{"main.tf": "config {\n  secret_paths = [\"v\"]\n}"}, true},
-		{"workflow connector", map[string]string{"main.tf": "source_contents = <<EOF\n- a:\n    call: googleapis.secretmanager.v1.projects.secrets.versions.accessString\nEOF"}, true},
-		{"run without secrets", map[string]string{"main.tf": "resource \"google_cloud_run_v2_service\" \"s\" {\n  template {\n    containers {\n      image = \"i\"\n    }\n  }\n}"}, false},
-	} {
-		dir := t.TempDir()
-		for name, body := range tc.files {
-			p := filepath.Join(dir, name)
-			if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if got := moduleReadsPayloads(dir); got != tc.want {
-			t.Errorf("%s: moduleReadsPayloads = %v; want %v", tc.name, got, tc.want)
-		}
 	}
 }

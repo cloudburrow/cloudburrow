@@ -123,7 +123,7 @@ func TestNCCGatewayAdvertisedRoutes2771(t *testing.T) {
 	}
 
 	// The JSON API.
-	rs, err := ncrest.NewService(ctx, option.WithEndpoint("http://"+sqlComputeEndpoint(h)+"/"), option.WithoutAuthentication())
+	rs, err := ncrest.NewService(ctx, option.WithEndpoint("http://"+sqlComputeEndpoint(h)+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

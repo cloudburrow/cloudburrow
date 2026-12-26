@@ -7,6 +7,8 @@ import (
 
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // TestStopAndStartAnInstance is #1875: activationPolicy NEVER stops the
@@ -17,7 +19,7 @@ func TestStopAndStartAnInstance(t *testing.T) {
 	srv := NewServer("", newFake())
 	srv.EnableInstanceWrites(prov, "")
 	ts := serve(t, srv)
-	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
+	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

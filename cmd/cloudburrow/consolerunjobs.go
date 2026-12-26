@@ -111,7 +111,7 @@ func (p runJobsProvider) clients(ctx context.Context) (*runclient.JobsClient, *r
 	}
 	opts := append([]option.ClientOption{
 		option.WithEndpoint(p.endpoint()),
-		option.WithoutAuthentication(),
+		option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
 	}, consoleBearer()...)
 	jc, err := runclient.NewJobsClient(ctx, opts...)
@@ -131,7 +131,7 @@ func (p runJobsProvider) tasksClient(ctx context.Context) (*runclient.TasksClien
 	if p.endpoint() == "" {
 		return nil, errors.New("the Cloud Run adapter is not running")
 	}
-	tc, err := runclient.NewTasksClient(ctx, option.WithEndpoint(p.endpoint()), option.WithoutAuthentication(),
+	tc, err := runclient.NewTasksClient(ctx, option.WithEndpoint(p.endpoint()), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		return nil, fmt.Errorf("connect to Cloud Run: %w", err)

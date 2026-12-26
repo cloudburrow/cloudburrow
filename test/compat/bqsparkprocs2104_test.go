@@ -23,7 +23,7 @@ import (
 func TestBqSparkStoredProcedure(t *testing.T) {
 	h, c, project := sparkEnv(t)
 	vars := bqEnv(t, h)
-	b := newBqSession(t, vars, "--nouse_google_auth", bqToken)
+	b := newBqSession(t, vars, "--nouse_google_auth", bqToken(t))
 	_, conn := sparkConnection(t, h, project, strings.ReplaceAll(h.Project(), "-", "_")+"_bqspark", nil)
 	ds := strings.ReplaceAll(h.Project(), "-", "_") + "_bqspark2104"
 	b.must("mk", "--dataset", "--location=US", project+":"+ds)

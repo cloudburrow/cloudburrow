@@ -34,7 +34,7 @@ func TestRedisClusterV1Beta1(t *testing.T) {
 	if endpoint == "" {
 		t.Skip("no Memorystore admin endpoint")
 	}
-	svc, err := redisbeta.NewService(h.Context(), option.WithEndpoint("http://"+endpoint+"/"), option.WithoutAuthentication())
+	svc, err := redisbeta.NewService(h.Context(), option.WithEndpoint("http://"+endpoint+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestRedisClusterV1Beta1(t *testing.T) {
 		t.Errorf("v1beta1 backupCollections.list: %v", err)
 	}
 
-	conn, err := grpc.NewClient(endpoint, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(endpoint, grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

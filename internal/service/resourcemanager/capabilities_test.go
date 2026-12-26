@@ -2,12 +2,13 @@ package resourcemanager
 
 import (
 	"context"
-	"net/http"
 	"testing"
 
 	crmv3 "google.golang.org/api/cloudresourcemanager/v3"
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // Folder capabilities through Google's generated v3 client: unset reads
@@ -17,7 +18,7 @@ func TestFolderCapabilities(t *testing.T) {
 	reg, srv, _ := startAPI(t)
 	ctx := context.Background()
 	c, err := crmv3.NewService(ctx, option.WithEndpoint("http://"+srv.Addr()+"/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+		apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

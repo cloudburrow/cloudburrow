@@ -9,6 +9,8 @@ import (
 
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // TestCreatedInstanceHasAServerCA: Cloud SQL has a server CA for every
@@ -42,7 +44,7 @@ func TestCreatedInstanceHasAServerCA(t *testing.T) {
 		if srv.conn.unavailable == "" {
 			t.Fatal("the connector bound an address that is taken")
 		}
-		svc, err := sqladmin.NewService(ctx, option.WithEndpoint("http://"+srv.ln.Addr().String()+"/"), option.WithoutAuthentication())
+		svc, err := sqladmin.NewService(ctx, option.WithEndpoint("http://"+srv.ln.Addr().String()+"/"), apiauthtest.REST())
 		if err != nil {
 			t.Fatal(err)
 		}

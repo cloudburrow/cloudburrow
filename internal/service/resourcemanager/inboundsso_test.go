@@ -20,6 +20,7 @@ import (
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/store"
 )
 
@@ -99,7 +100,7 @@ func TestSecuritySettingsAndInboundSSO1959(t *testing.T) {
 	srv := httptest.NewServer(r.IdentityHandler())
 	defer srv.Close()
 	ctx := context.Background()
-	svc, err := ci.NewService(ctx, option.WithEndpoint(srv.URL+"/"), option.WithoutAuthentication())
+	svc, err := ci.NewService(ctx, option.WithEndpoint(srv.URL+"/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

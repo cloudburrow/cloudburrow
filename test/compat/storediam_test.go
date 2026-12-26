@@ -247,7 +247,7 @@ func TestTerraformBigtableTableIAM(t *testing.T) {
 	m := newTFModule(t)
 	const id, cluster, table = "tf-bt-iam", "tf-bt-iam-c1", "tfiam"
 	t.Cleanup(func() { _ = iac.DeleteInstance(h.Context(), id) })
-	ac, err := bigtable.NewAdminClient(h.Context(), h.Project(), id)
+	ac, err := bigtable.NewAdminClient(h.Context(), h.Project(), id, instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,7 +305,7 @@ func TestGcloudBigtableTableIAM(t *testing.T) {
 		t.Fatalf("CreateInstance: %v", err)
 	}
 	t.Cleanup(func() { _ = iac.DeleteInstance(h.Context(), id) })
-	ac, err := bigtable.NewAdminClient(ctx, h.Project(), id)
+	ac, err := bigtable.NewAdminClient(ctx, h.Project(), id, instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,7 +350,7 @@ func TestConsoleBigtableTablePermissions(t *testing.T) {
 	addr := consoleAddr(t, h)
 	ctx := h.Context()
 	// The console's default instance (cmd/cloudburrow's bigtableInstance).
-	ac, err := bigtable.NewAdminClient(ctx, h.Project(), "cloudburrow")
+	ac, err := bigtable.NewAdminClient(ctx, h.Project(), "cloudburrow", instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}

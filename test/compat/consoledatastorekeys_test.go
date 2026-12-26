@@ -20,7 +20,7 @@ import (
 // another project or database (the client's Key has neither).
 func rawDatastore(t *testing.T, h *Harness) datastorepb.DatastoreClient {
 	t.Helper()
-	conn, err := grpc.NewClient(h.Endpoint(EnvDatastore), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(h.Endpoint(EnvDatastore), grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

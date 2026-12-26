@@ -10,6 +10,8 @@ import (
 
 	crmv1 "google.golang.org/api/cloudresourcemanager/v1"
 	"google.golang.org/api/option"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // TestV1OrgPolicyOnFoldersAndTheOrganization (#1534): the folder and
@@ -20,7 +22,7 @@ func TestV1OrgPolicyOnFoldersAndTheOrganization(t *testing.T) {
 	reg, srv, _ := startAPI(t)
 	ctx := context.Background()
 	c, err := crmv1.NewService(ctx, option.WithEndpoint("http://"+srv.Addr()+"/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+		apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

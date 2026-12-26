@@ -113,7 +113,7 @@ metadata:
 	}
 	// Then CloudBurrow's endpoints and project (#576), as a revision gets.
 	injected = append(injected, runtime...)
-	o := containerRender{project: projectOf(spec.GetName()), secrets: secrets, batch: true, injected: injected,
+	o := containerRender{project: projectOf(spec.GetName()), serviceAccount: tt.GetServiceAccount(), secrets: secrets, batch: true, injected: injected,
 		volumes: tt.GetVolumes(), cloudSQL: sql}
 	if err := renderVolumes(&b, tt.GetVolumes(), o); err != nil {
 		return "", err

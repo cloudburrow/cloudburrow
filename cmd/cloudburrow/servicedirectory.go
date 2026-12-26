@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/grpchttp"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
 	"github.com/cloudburrow/cloudburrow/internal/iameval"
@@ -158,13 +159,13 @@ func (s *computeService) startServiceDirectoryPort(sd *servicedirectory.Server) 
 	var protos http.Protocols
 	protos.SetHTTP1(true)
 	protos.SetUnencryptedHTTP2(true)
-	srv := &http.Server{Handler: hostguard.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := &http.Server{Handler: hostguard.Wrap(apiauth.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
 			g.ServeHTTP(w, r)
 			return
 		}
 		jsonAPI.ServeHTTP(w, r)
-	}), "servicedirectory.googleapis.com"), ReadHeaderTimeout: 10 * time.Second, Protocols: &protos}
+	}), apiauth.Options{Service: "servicedirectory.googleapis.com"}), "servicedirectory.googleapis.com"), ReadHeaderTimeout: 10 * time.Second, Protocols: &protos}
 	s.sdLn, s.sdSrv, s.sdGRPC = ln, srv, g
 	go func() { _ = srv.Serve(ln) }()
 	return nil

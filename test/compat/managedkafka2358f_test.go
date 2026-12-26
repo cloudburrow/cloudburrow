@@ -238,7 +238,7 @@ func TestManagedKafkaDebeziumPrivateIP(t *testing.T) {
 
 	// The instance's private services access range on default, and another
 	// network with a /22 subnet for the first Connect cluster.
-	copts := []option.ClientOption{option.WithEndpoint("http://" + computeAddr), option.WithoutAuthentication()}
+	copts := []option.ClientOption{option.WithEndpoint("http://" + computeAddr), instanceREST()}
 	gaddrs, err := computeapi.NewGlobalAddressesRESTClient(ctx, copts...)
 	if err != nil {
 		t.Fatal(err)

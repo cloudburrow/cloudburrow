@@ -39,7 +39,7 @@ func predictionClientAt(t *testing.T, h *Harness, envVar string) *aiplatform.Pre
 	addr := h.Endpoint(envVar)
 	c, err := aiplatform.NewPredictionClient(h.Context(),
 		option.WithEndpoint(addr),
-		option.WithoutAuthentication(),
+		option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
 	)
 	if err != nil {

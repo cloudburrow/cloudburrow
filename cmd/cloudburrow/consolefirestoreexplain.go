@@ -101,7 +101,7 @@ func (p firestoreDatabasesProvider) explainQuery(ctx context.Context, db string,
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("cannot reach Firestore: %w", err)
 	}

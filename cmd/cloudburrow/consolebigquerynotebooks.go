@@ -79,7 +79,9 @@ func (p bigqueryProvider) studioRuntime(ctx context.Context, project string, bod
 	}
 	switch req.Op {
 	case "connect":
-		return p.notebooks.Connect(key, project), nil
+		// The console's user's end-user credentials (#3413), as a
+		// Colab Enterprise runtime the console assigns has (colabUser).
+		return p.notebooks.ConnectWith(key, project, nbruntime.Options{Account: colabUser}), nil
 	case "status":
 		return p.notebooks.Status(key), nil
 	case "run":

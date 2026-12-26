@@ -66,7 +66,7 @@ func TestBigQuerySparkProcedureStagingAndCMEK(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateCryptoKey: %v", err)
 	}
-	svc, err := bq.NewService(ctx, option.WithEndpoint(h.Endpoint(EnvBigQuery)), option.WithoutAuthentication())
+	svc, err := bq.NewService(ctx, option.WithEndpoint(h.Endpoint(EnvBigQuery)), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestBigQuerySparkProcedureStagingAndCMEK(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rc, err := bqconn.NewService(ctx, option.WithEndpoint(u.Scheme+"://"+u.Host+"/"), option.WithoutAuthentication())
+	rc, err := bqconn.NewService(ctx, option.WithEndpoint(u.Scheme+"://"+u.Host+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

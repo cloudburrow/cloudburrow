@@ -26,7 +26,7 @@ import (
 func cloudIdentityClient(t *testing.T) *ci.Service {
 	t.Helper()
 	ep := endpoint(t, envResourceManager)
-	svc, err := ci.NewService(context.Background(), option.WithEndpoint("http://"+strings.TrimPrefix(ep, "http://")+"/"), option.WithoutAuthentication())
+	svc, err := ci.NewService(context.Background(), option.WithEndpoint("http://"+strings.TrimPrefix(ep, "http://")+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

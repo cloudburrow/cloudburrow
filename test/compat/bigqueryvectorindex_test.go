@@ -48,7 +48,7 @@ import (
 func TestBigQueryVectorIndex(t *testing.T) {
 	h := New(t)
 	c, project := bigqueryClient(t, h)
-	svc, err := bq.NewService(h.Context(), option.WithEndpoint(h.Endpoint(EnvBigQuery)), option.WithoutAuthentication())
+	svc, err := bq.NewService(h.Context(), option.WithEndpoint(h.Endpoint(EnvBigQuery)), instanceREST())
 	if err != nil {
 		t.Fatalf("bigquery/v2 NewService: %v", err)
 	}

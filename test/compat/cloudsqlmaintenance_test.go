@@ -24,7 +24,7 @@ func scheduleSQLMaintenance(t *testing.T, h *Harness, project, name string, star
 		body = `{"startTime":"` + start.UTC().Format(time.RFC3339) + `"}`
 	}
 	url := "http://" + h.Endpoint(EnvSQLAdmin) + "/cloudburrow/v1/projects/" + project + "/instances/" + name + ":scheduleMaintenance"
-	res, err := http.Post(url, "application/json", bytes.NewBufferString(body))
+	res, err := instanceHTTP.Post(url, "application/json", bytes.NewBufferString(body))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -266,3 +266,36 @@ func Wrap(err error) error {
 	}
 	return From(err)
 }
+
+// V1Detail is one entry of the older JSON APIs' "errors" array (Compute
+// Engine, BigQuery, Cloud Storage), with the location fields their 401s
+// carry.
+type V1Detail struct {
+	Message      string `json:"message"`
+	Domain       string `json:"domain"`
+	Reason       string `json:"reason"`
+	Location     string `json:"location,omitempty"`
+	LocationType string `json:"locationType,omitempty"`
+}
+
+// v1Error is google.rpc.Status's JSON mapping with the older APIs'
+// "errors" array beside it, as their 401s answer.
+type v1Error struct {
+	Error struct {
+		Code    int               `json:"code"`
+		Message string            `json:"message"`
+		Errors  []V1Detail        `json:"errors"`
+		Status  string            `json:"status"`
+		Details []json.RawMessage `json:"details,omitempty"`
+	} `json:"error"`
+}
+
+// WriteV1JSON renders err as WriteJSON does, with d as its "errors" array.
+func WriteV1JSON(w http.ResponseWriter, err error, d V1Detail) {
+	e := From(err)
+	s := statusBody(e)
+	var body v1Error
+	body.Error.Code, body.Error.Message, body.Error.Status, body.Error.Details = s.Error.Code, s.Error.Message, s.Error.Status, s.Error.Details
+	body.Error.Errors = []V1Detail{d}
+	write(w, e.HTTPStatus(), body)
+}

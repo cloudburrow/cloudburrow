@@ -23,6 +23,7 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/callfront"
 	"github.com/cloudburrow/cloudburrow/internal/calllog"
 	"github.com/cloudburrow/cloudburrow/internal/spannerfront"
@@ -105,7 +106,7 @@ func serve(t *testing.T) (string, instancepb.InstanceAdminClient) {
 	srv := callfront.Server(callfront.HandlerWith(el.Addr().String(), &calllog.Ring{}, t.Logf, callfront.Intercepts{si, spannerfront.NewRefusals()}), t.Logf)
 	go func() { _ = srv.Serve(fl) }()
 	t.Cleanup(func() { _ = srv.Close() })
-	conn, err := grpc.NewClient(fl.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(fl.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()), apiauthtest.DialOption())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +160,7 @@ func TestUpdateInstanceOverREST(t *testing.T) {
 		t.Helper()
 		req, _ := http.NewRequest(method, "http://"+addr+path, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := apiauthtest.Client().Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -238,7 +239,7 @@ func TestAddSplitPointsIsAStoredNoOp(t *testing.T) {
 	req, _ := http.NewRequest("POST", "http://"+addr+"/v1/"+db+":addSplitPoints",
 		strings.NewReader(`{"splitPoints":[{"table":"Items","keys":[{"keyParts":["200"]}]}]}`))
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := apiauthtest.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

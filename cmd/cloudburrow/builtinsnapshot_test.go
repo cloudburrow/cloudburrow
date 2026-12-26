@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	gcsbuiltin "github.com/cloudburrow/cloudburrow/internal/service/storage"
 )
 
@@ -52,7 +53,7 @@ func builtinAt(t *testing.T) (*httptest.Server, func(method, path string, body i
 	return h, func(method, path string, body io.Reader) (int, string) {
 		req, _ := http.NewRequest(method, h.URL+path, body)
 		req.Header.Set("Content-Type", "application/json")
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := apiauthtest.Client().Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}

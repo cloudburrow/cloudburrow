@@ -124,7 +124,7 @@ var testRelay = &TraceRelayConfig{IP: "10.96.0.42", Names: []string{"cloudtrace.
 // spec version, no trace flags, so gcsfuse's exporter is Google's Cloud
 // Trace's.
 func olderMounter(g *runpb.GCSVolumeSource) map[string]any {
-	name := gcsMountName("proj-a", g)
+	name := gcsMountName("proj-a", "", g)
 	opts, _ := gcsFuseArgs(g)
 	args := append([]any{"--foreground", "--anonymous-access", "--custom-endpoint=http://s:1/storage/v1/",
 		"--implicit-dirs", "-o", "allow_other"}, toAny(opts)...)
@@ -166,7 +166,7 @@ func toAny(s []string) []any {
 func TestAnOlderVersionsMounterIsReplacedAtStart(t *testing.T) {
 	t.Parallel()
 	g := &runpb.GCSVolumeSource{Bucket: "data", ReadOnly: true, MountOptions: []string{"trace-sampling-ratio=1,implicit-dirs"}}
-	name := gcsMountName("proj-a", g)
+	name := gcsMountName("proj-a", "", g)
 	f := &fuseKube{pods: map[string]map[string]any{name: olderMounter(g)}, workloads: map[string]map[string]any{
 		"pool-1":    workloadPod("pool-1", true, map[string]any{"hostPath": map[string]any{"path": GCSFuseHostRoot + "/" + name}}),
 		"rev-1":     workloadPod("rev-1", true, map[string]any{"persistentVolumeClaim": map[string]any{"claimName": name}}),
@@ -216,15 +216,15 @@ func TestAnOlderVersionsMounterIsReplacedAtStart(t *testing.T) {
 func TestWritingAWorkloadReplacesAnOlderMounter(t *testing.T) {
 	t.Parallel()
 	g := &runpb.GCSVolumeSource{Bucket: "data", MountOptions: []string{"trace-exporters=gcpexporter"}}
-	name := gcsMountName("proj-a", g)
+	name := gcsMountName("proj-a", "", g)
 	f := &fuseKube{pods: map[string]map[string]any{name: olderMounter(g)}}
 	ensure := func(s *Server, project string, relay *TraceRelayConfig) {
 		t.Helper()
-		m, err := gcsFusePod("cloudburrow-run", "inst", "http://s:1", project, g, relay)
+		m, err := gcsFusePod("cloudburrow-run", "inst", "http://s:1", project, "", g, relay)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := s.ensureGCSFusePod(context.Background(), gcsMountName(project, g), m, relay); err != nil {
+		if _, err := s.ensureGCSFusePod(context.Background(), gcsMountName(project, "", g), m, relay); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -252,7 +252,7 @@ func TestWritingAWorkloadReplacesAnOlderMounter(t *testing.T) {
 	}
 	// Another project's workload gets a mounter of its own, its spans in
 	// its own project, and leaves the first one's as it is (#2677).
-	other := gcsMountName("proj-b", g)
+	other := gcsMountName("proj-b", "", g)
 	ensure(fuseServer(f, testRelay), "proj-b", testRelay)
 	if want := []string{"unmount " + GCSFuseHostRoot + "/" + other, "apply " + other}; other == name || !reflect.DeepEqual(f.calls, want) {
 		t.Errorf("another project's workload: calls = %q; want %q", f.calls, want)
@@ -279,7 +279,7 @@ func TestAMountersMountReadsBack(t *testing.T) {
 	for _, opts := range [][]string{nil, {"trace-sampling-ratio=1", "ro"}, {"trace-project-id=other"}} {
 		for _, relay := range []*TraceRelayConfig{nil, testRelay} {
 			g := &runpb.GCSVolumeSource{Bucket: "b", MountOptions: opts}
-			m, err := gcsFusePod("ns", "inst", "http://s:1", "proj-a", g, relay)
+			m, err := gcsFusePod("ns", "inst", "http://s:1", "proj-a", "", g, relay)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -287,7 +287,7 @@ func TestAMountersMountReadsBack(t *testing.T) {
 			if _, err := f.Run(context.Background(), m, "--kubeconfig", "k", "-n", "ns", "apply", "-f", "-"); err != nil {
 				t.Fatal(err)
 			}
-			bucket, got, ok := f.pod(t, gcsMountName("proj-a", g)).mount()
+			bucket, got, _, ok := f.pod(t, gcsMountName("proj-a", "", g)).mount()
 			want, _ := gcsFuseArgs(g)
 			if relay == nil {
 				want = slicesWithout(want, "--trace-exporters")
@@ -314,7 +314,7 @@ func slicesWithout(s []string, prefix string) []string {
 func TestAnUnreadableOlderMounterIsRemoved(t *testing.T) {
 	t.Parallel()
 	g := &runpb.GCSVolumeSource{Bucket: "data"}
-	name := gcsMountName("proj-a", g)
+	name := gcsMountName("proj-a", "", g)
 	old := olderMounter(g)
 	old["spec"].(map[string]any)["containers"].([]any)[0].(map[string]any)["args"] = []any{"data", "/mnt/gcsfuse/" + name}
 	f := &fuseKube{pods: map[string]map[string]any{name: old}}
@@ -353,11 +353,11 @@ func TestAtStartAnOlderMounterIsReplacedOnceWithTheRelay(t *testing.T) {
 	t.Parallel()
 	old := &runpb.GCSVolumeSource{Bucket: "old", MountOptions: []string{"trace-sampling-ratio=1"}}
 	stdout := &runpb.GCSVolumeSource{Bucket: "stdout"}
-	m, err := gcsFusePod("cloudburrow-run", "inst", "http://s:1", "proj-a", stdout, nil)
+	m, err := gcsFusePod("cloudburrow-run", "inst", "http://s:1", "proj-a", "", stdout, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fuseKube{pods: map[string]map[string]any{gcsMountName("proj-a", old): olderMounter(old)}}
+	f := &fuseKube{pods: map[string]map[string]any{gcsMountName("proj-a", "", old): olderMounter(old)}}
 	if _, err := f.Run(context.Background(), m, "--kubeconfig", "k", "-n", "ns", "apply", "-f", "-"); err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +369,7 @@ func TestAtStartAnOlderMounterIsReplacedOnceWithTheRelay(t *testing.T) {
 	if err != nil || n != 2 {
 		t.Fatalf("RefreshGCSFuse = %d, %v; want both mounters replaced", n, err)
 	}
-	o, so := gcsMountName("proj-a", old), gcsMountName("proj-a", stdout)
+	o, so := gcsMountName("proj-a", "", old), gcsMountName("proj-a", "", stdout)
 	// The older pod first, before the relay; then, in either order, the
 	// two applied with it.
 	early := []string{"delete " + o, "unmount " + GCSFuseHostRoot + "/" + o}
@@ -405,7 +405,7 @@ func TestAtStartAnOlderMounterIsReplacedOnceWithTheRelay(t *testing.T) {
 func TestAtStartTheMountersAreListedOnceTheClusterAnswers(t *testing.T) {
 	t.Parallel()
 	g := &runpb.GCSVolumeSource{Bucket: "data", MountOptions: []string{"trace-sampling-ratio=1"}}
-	name := gcsMountName("proj-a", g)
+	name := gcsMountName("proj-a", "", g)
 	f := &fuseKube{pods: map[string]map[string]any{name: olderMounter(g)}, down: 2}
 	n, err := fuseServer(f, testRelay).RefreshGCSFuse(context.Background())
 	if err != nil || n != 1 {

@@ -49,7 +49,7 @@ func TestSpannerQueryModesDatabaseSQL(t *testing.T) {
 					p[k] = v
 				}
 				c, err := localclient.SpannerSQL(spannerdriver.ConnectorConfig{Host: addr,
-					Project: parts[1], Instance: parts[3], Database: parts[5], Params: p})
+					Project: parts[1], Instance: parts[3], Database: parts[5], Params: p, Configurator: spannerSQLInstanceCreds3413})
 				if err != nil {
 					t.Fatalf("localclient.SpannerSQL: %v", err)
 				}

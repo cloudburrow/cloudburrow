@@ -100,7 +100,7 @@ func tqfEligible(ctx context.Context, t *testing.T, c *pgx.Conn, q string) bool 
 func TestAlloyDBQueryForwarding2354(t *testing.T) {
 	h := New(t)
 	c := alloyDBClients(t, h)["grpc"]
-	mc, err := monitoring.NewMetricClient(h.Context(), option.WithEndpoint(h.Endpoint(envSQLMonitoring)), option.WithoutAuthentication(),
+	mc, err := monitoring.NewMetricClient(h.Context(), option.WithEndpoint(h.Endpoint(envSQLMonitoring)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

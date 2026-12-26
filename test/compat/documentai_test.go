@@ -27,13 +27,13 @@ func documentAIClients(t *testing.T, h *Harness) (*documentai.DocumentProcessorC
 	if addr == "" {
 		t.Fatal("no local AI endpoint")
 	}
-	g, err := documentai.NewDocumentProcessorClient(h.Context(), option.WithEndpoint(addr), option.WithoutAuthentication(),
+	g, err := documentai.NewDocumentProcessorClient(h.Context(), option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("documentai.NewDocumentProcessorClient: %v", err)
 	}
 	t.Cleanup(func() { _ = g.Close() })
-	r, err := documentai.NewDocumentProcessorRESTClient(h.Context(), option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	r, err := documentai.NewDocumentProcessorRESTClient(h.Context(), option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatalf("documentai.NewDocumentProcessorRESTClient: %v", err)
 	}

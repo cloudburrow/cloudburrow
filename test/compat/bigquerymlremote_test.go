@@ -32,7 +32,7 @@ func remoteModelSetup(t *testing.T, h *Harness, c *bigquery.Client, suffix strin
 		t.Fatalf("BigQuery endpoint %q: %v", endpoint, err)
 	}
 	ctx := h.Context()
-	cc, err := connection.NewRESTClient(ctx, option.WithEndpoint(u.Scheme+"://"+u.Host), option.WithoutAuthentication())
+	cc, err := connection.NewRESTClient(ctx, option.WithEndpoint(u.Scheme+"://"+u.Host), instanceREST())
 	if err != nil {
 		t.Fatalf("connection.NewRESTClient: %v", err)
 	}

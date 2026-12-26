@@ -277,7 +277,7 @@ func TestBqTableFunctionTableParameter(t *testing.T) {
 		t.Fatalf("create dataset: %v", err)
 	}
 	t.Cleanup(func() { _ = ds.DeleteWithContents(context.Background()) })
-	b := newBqSession(t, vars, "--nouse_google_auth", bqToken)
+	b := newBqSession(t, vars, "--nouse_google_auth", bqToken(t))
 	b.must("query", "--nouse_legacy_sql", "CREATE TABLE `"+project+"."+d+".years` AS SELECT * FROM UNNEST([STRUCT('a' AS name, 2019 AS year), ('b', 2021)])")
 	b.must("query", "--nouse_legacy_sql", "CREATE TABLE FUNCTION `"+project+"."+d+".after`(t1 TABLE<year INT64>, y INT64) AS (SELECT * FROM t1 WHERE year > y)")
 	out := b.must("query", "--nouse_legacy_sql", "--format=json", "SELECT * FROM `"+project+"."+d+".after`(TABLE `"+project+"."+d+".years`, 2020)")

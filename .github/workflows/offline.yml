@@ -577,7 +577,7 @@ jobs:
           # Only the variables the test reads, each required (--strict): no
           # gcloud, no tools container.
           ./bin/cloudburrow env "${CB[@]}" --format json > env.json
-          COMPAT_ENV=$(scripts/compat-env.sh --strict --only RUN,STORAGE,KUBECONFIG,ADMIN_TOKEN --env-json env.json \
+          COMPAT_ENV=$(scripts/compat-env.sh --strict --only RUN,STORAGE,KUBECONFIG,ADMIN_TOKEN,CREDENTIALS --env-json env.json \
             --cli "$PWD/bin/cloudburrow" -- "${CB[@]}")
           eval "$COMPAT_ENV"
 

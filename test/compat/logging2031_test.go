@@ -29,7 +29,7 @@ import (
 func TestLoggingRecentQueriesList(t *testing.T) {
 	h := New(t)
 	addr := consoleAddr(t, h)
-	svc, err := loggingjson.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvLogging)+"/"), option.WithoutAuthentication())
+	svc, err := loggingjson.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvLogging)+"/"), instanceREST())
 	if err != nil {
 		t.Fatalf("logging.NewService: %v", err)
 	}
@@ -146,7 +146,7 @@ func TestLoggingRecentQueriesList(t *testing.T) {
 // covers: google.monitoring.dashboard.v1.DashboardsService/CreateDashboard, google.monitoring.dashboard.v1.DashboardsService/GetDashboard, google.monitoring.dashboard.v1.DashboardsService/ListDashboards, google.monitoring.dashboard.v1.DashboardsService/UpdateDashboard, google.monitoring.dashboard.v1.DashboardsService/DeleteDashboard
 func TestMonitoringDashboardOpsAnalyticsQuery(t *testing.T) {
 	h := New(t)
-	svc, err := monitoringjson.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvMonitoring)+"/"), option.WithoutAuthentication())
+	svc, err := monitoringjson.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvMonitoring)+"/"), instanceREST())
 	if err != nil {
 		t.Fatalf("monitoring.NewService: %v", err)
 	}

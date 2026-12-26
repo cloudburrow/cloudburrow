@@ -49,7 +49,7 @@ func TestConsolePubSubCreateOptions(t *testing.T) {
 	ps := pubsubClient(t, h)
 	ctx := h.Context()
 	project := h.Project()
-	sc, err := vkit.NewSchemaClient(ctx)
+	sc, err := vkit.NewSchemaClient(ctx, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestConsoleKMSCreateKeyOptions(t *testing.T) {
 	h := New(t)
 	addr := consoleAddr(t, h)
 	ctx := h.Context()
-	c, err := kms.NewKeyManagementClient(ctx, option.WithEndpoint(h.Endpoint(EnvKMS)), option.WithoutAuthentication(),
+	c, err := kms.NewKeyManagementClient(ctx, option.WithEndpoint(h.Endpoint(EnvKMS)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

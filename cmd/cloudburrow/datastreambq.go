@@ -51,7 +51,7 @@ func (b *dsBigQuery) restClient(ctx context.Context, project string) (*bigquery.
 		return nil, errors.New("BigQuery has not started on this instance")
 	}
 	return bigquery.NewClient(ctx, project, option.WithEndpoint("http://"+f.HostAddr()), option.WithoutAuthentication(),
-		option.WithHTTPClient(&http.Client{Timeout: 2 * time.Minute}))
+		option.WithHTTPClient(ownerHTTPWith(&http.Client{Timeout: 2 * time.Minute})))
 }
 
 func (b *dsBigQuery) writeClient(ctx context.Context) (*bqstorage.BigQueryWriteClient, error) {
@@ -65,7 +65,7 @@ func (b *dsBigQuery) writeClient(ctx context.Context) (*bqstorage.BigQueryWriteC
 		return b.client, nil
 	}
 	// Never Google's endpoint: the instance's, without credentials.
-	c, err := bqstorage.NewBigQueryWriteClient(context.WithoutCancel(ctx), option.WithEndpoint(f.HostAddr()), option.WithoutAuthentication(),
+	c, err := bqstorage.NewBigQueryWriteClient(context.WithoutCancel(ctx), option.WithEndpoint(f.HostAddr()), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		return nil, err

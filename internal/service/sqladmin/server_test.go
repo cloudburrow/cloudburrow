@@ -11,6 +11,7 @@ import (
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 )
 
@@ -95,7 +96,7 @@ func TestEveryUnservedMethodIsNotImplemented(t *testing.T) {
 			body = `{"reschedule":{"rescheduleType":"IMMEDIATE"}}`
 		}
 		req, _ := http.NewRequest(m.HTTPMethod, ts.URL+"/"+path+"?name=x", strings.NewReader(body))
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := apiauthtest.Client().Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -114,7 +115,7 @@ func TestEveryUnservedMethodIsNotImplemented(t *testing.T) {
 func TestDatabasesAndUsersThroughTheGoClient(t *testing.T) {
 	ts := serve(t, NewServer("", newFake()))
 	ctx := context.Background()
-	svc, err := sqladmin.NewService(ctx, option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
+	svc, err := sqladmin.NewService(ctx, option.WithEndpoint(ts.URL+"/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

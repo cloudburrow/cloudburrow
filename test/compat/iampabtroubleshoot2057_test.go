@@ -94,7 +94,7 @@ func TestIAMEnforcementPABTroubleshooter(t *testing.T) {
 	}
 
 	base := "http://" + strings.TrimPrefix(rmEndpoint, "http://") + "/"
-	beta, err := ptb.NewService(ctx, option.WithEndpoint(base), option.WithoutAuthentication())
+	beta, err := ptb.NewService(ctx, option.WithEndpoint(base), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestIAMEnforcementPABTroubleshooter(t *testing.T) {
 	explained("home project", resp.PabPolicyExplanation, "PAB_ACCESS_STATE_ALLOWED", "RESOURCE_INCLUSION_STATE_INCLUDED")
 
 	// The official v3 client gets the same overall states.
-	v3, err := ptiam.NewPolicyTroubleshooterRESTClient(ctx, option.WithEndpoint(base), option.WithoutAuthentication())
+	v3, err := ptiam.NewPolicyTroubleshooterRESTClient(ctx, option.WithEndpoint(base), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

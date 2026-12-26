@@ -75,7 +75,7 @@ func TestAlloyDBPoolerStatsUsersThroughThePage2386(t *testing.T) {
 		ConnectionPoolConfig poolConfig `json:"connectionPoolConfig"`
 	}
 	for deadline := time.Now().Add(5 * time.Minute); ; {
-		if r, err := http.Get("http://" + endpoint(t, envAlloyDBBrowser) + "/v1/" + instance); err == nil {
+		if r, err := instanceHTTP.Get("http://" + endpoint(t, envAlloyDBBrowser) + "/v1/" + instance); err == nil {
 			_ = json.NewDecoder(r.Body).Decode(&in)
 			r.Body.Close()
 		}

@@ -250,7 +250,7 @@ func jupyterRun(ctx context.Context, base, kernelName, code string) (string, err
 	body := strings.NewReader(`{"name":"` + kernelName + `"}`)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+"api/kernels", body)
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := instanceHTTP.Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -264,7 +264,7 @@ func jupyterRun(ctx context.Context, base, kernelName, code string) (string, err
 	}
 	defer func() {
 		r, _ := http.NewRequest(http.MethodDelete, base+"api/kernels/"+k.ID, nil)
-		if resp, err := http.DefaultClient.Do(r); err == nil {
+		if resp, err := instanceHTTP.Do(r); err == nil {
 			_ = resp.Body.Close()
 		}
 	}()
@@ -557,7 +557,7 @@ func dataprocHTTPGet(t *testing.T, ctx context.Context, u string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := instanceHTTP.Do(req)
 	if err != nil {
 		t.Fatalf("GET %s: %v", u, err)
 	}

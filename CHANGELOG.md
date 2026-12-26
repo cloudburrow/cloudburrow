@@ -44,6 +44,65 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   TCP tunnel gcloud's `start-tcp-tunnel` uses. `cloudburrow env`, `gcloud-setup` and `terraform`
   (`workstations_custom_endpoint`) point at it. The console's pages are #3375.
 
+### Changed
+
+- **Breaking:** every service API call now needs a credential the instance issued (#3413), as on
+  Google; there is no switch to turn it off. A call without one, or with a token the instance did
+  not issue (including Firestore's emulator token `Bearer owner`), is Google's 401
+  `UNAUTHENTICATED` over gRPC and JSON, on every port: the services `up` serves, the Cloud
+  Storage, Pub/Sub, Bigtable, BigQuery, Spanner, Firestore and Datastore fronts, the Docker
+  registry and package formats, IAM Credentials and the internal runners. **Tokenless `curl` and
+  scripts now get 401**: use `cloudburrow env` (whose credentials file the client libraries read)
+  or `gcloud auth print-access-token` after `cloudburrow gcloud-setup`, which now configures gcloud
+  with the instance's credential instead of disabling credentials. An application using an SDK's
+  emulator mode (`PUBSUB_EMULATOR_HOST` and the like, which send no credential) must attach the
+  instance's token itself: [docs/credentials.md](docs/credentials.md) shows how per language. What
+  Google serves without a credential still is: public (`allUsers`) objects, website buckets and
+  repositories, signed URLs, unauthenticated Cloud Run and Functions invoke, Firebase client SDK
+  calls under Security Rules, the CA certificates and CRLs Certificate Authority Service publishes,
+  and health, readiness, token and certificate endpoints. The console, controllers and fronts
+  present the instance's own credentials. Notebook code has its own identity's: a Colab Enterprise
+  runtime and a BigQuery Studio notebook have their end user's credentials (none when the template
+  disables them, or when anyone but the owner or that user started the runtime), an execution its
+  service account's or execution user's, and a Dataform notebook action its service account's or
+  the Dataform service agent's (which needs BigQuery roles, as on Google). The console's terminal
+  acts as you, as Cloud Shell does: each shell gets its own short-lived credential for the
+  console's user, refreshed while it is open and revoked when it ends, so `gcloud auth list` names
+  `developer@cloudburrow.local` (before, gcloud in the terminal had credentials disabled). Nothing
+  else in the terminal pod has it (docs/credentials.md). ADR-0004 is amended.
+  **For existing setups:**
+  - Terraform: `cloudburrow terraform` and `cloudburrow env --format terraform` no longer send the
+    literal `owner`, which every API now answers with 401. The provider signs in with the
+    instance's credentials file (`credentials`, exchanged at the instance's token endpoint and
+    refreshed as each token nears expiry, so a long apply keeps working). The env output now
+    exports `GOOGLE_CREDENTIALS` and unsets `GOOGLE_OAUTH_ACCESS_TOKEN`: run `eval "$(cloudburrow
+    env --format terraform)"` again in an open shell. The wrapper ignores a leftover
+    `GOOGLE_OAUTH_ACCESS_TOKEN=owner` and says so. A module's own provider blocks, aliased ones
+    and `google-beta` included, are overridden: the wrapper's credential replaces a placeholder
+    `access_token` or a `credentials` there, and the other argument is set to null. Before, an
+    aliased provider block got neither the credential nor the instance's endpoints. The
+    provider's Bigtable clients, which send no credential in emulator mode, reach the Bigtable
+    port through a loopback front the wrapper runs for the apply, which adds the provider's
+    credential. The env output also exports `GCE_METADATA_HOST`, so the provider's auth library
+    no longer probes `169.254.169.254`. As before, Bigtable tables need `cloudburrow terraform`:
+    the env output does not point the provider's Bigtable clients here.
+  - The instance's own fronts present their pod's metadata token to the other services (Pub/Sub's
+    BigQuery and Cloud Storage exports, BigQuery's loads, CMEK calls of Cloud KMS). The token is
+    marked as a service's, and BigQuery serves it as the instance's account, as it served those
+    tokenless calls before. Pub/Sub's own check of the writing account's roles
+    (`--iam-enforcement=on`) is unchanged.
+  - Cloud Run Cloud Storage FUSE volumes now read the bucket as the workload's service account,
+    one mount per account, instead of anonymously. Redeploy each service, worker pool and
+    instance that mounts a bucket. Until then its old mount gets 401 on a bucket that is not
+    public. Jobs pick up the new mount on their next execution, and old mounts are removed once
+    nothing uses them. The account needs access to the bucket.
+  - Eventarc and Cloud Build trigger push subscriptions made before this release carry no OIDC
+    token, so their deliveries are refused. Update or recreate those triggers.
+  - Workflows calling Firestore and the Firestore with MongoDB compatibility endpoint now
+    present their service account's or the front's own credential.
+  - Cluster image pulls now need the node pull key that `up` writes into each node's
+    registry configuration. A cluster made by an older version needs `cloudburrow up` again.
+
 ### Fixed
 
 - Security: a create, update or run that has the instance read a Secret Manager secret for the

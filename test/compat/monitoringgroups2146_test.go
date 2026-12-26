@@ -120,7 +120,7 @@ func TestMonitoringUptimeLogCheckFailures(t *testing.T) {
 	logAddr := h.Endpoint(EnvLogging)
 	ctx := h.Context()
 	project := h.Project()
-	svc, err := monitoringapi.NewService(ctx, option.WithEndpoint("http://"+endpoint+"/"), option.WithoutAuthentication())
+	svc, err := monitoringapi.NewService(ctx, option.WithEndpoint("http://"+endpoint+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestMonitoringUptimeLogCheckFailures(t *testing.T) {
 	}
 	checkID := c.Name[strings.LastIndex(c.Name, "/")+1:]
 
-	ac, err := logadmin.NewClient(ctx, "projects/"+project, option.WithEndpoint(logAddr), option.WithoutAuthentication(),
+	ac, err := logadmin.NewClient(ctx, "projects/"+project, option.WithEndpoint(logAddr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

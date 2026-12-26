@@ -17,6 +17,7 @@ import (
 
 	gcs "cloud.google.com/go/storage"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/metadata"
@@ -63,7 +64,7 @@ func TestUpRegistersTheFixtureKeyForSignedURLs(t *testing.T) {
 	t.Cleanup(func() { cancel(); <-done })
 	base := "http://" + addr
 	for i := 0; ; i++ {
-		if resp, err := http.Get(base + "/storage/v1/b?project=proj"); err == nil {
+		if resp, err := apiauthtest.Client().Get(base + "/storage/v1/b?project=proj"); err == nil {
 			resp.Body.Close()
 			break
 		}
@@ -74,7 +75,7 @@ func TestUpRegistersTheFixtureKeyForSignedURLs(t *testing.T) {
 	}
 	post := func(url, ctype, body string) {
 		t.Helper()
-		resp, err := http.Post(url, ctype, strings.NewReader(body))
+		resp, err := apiauthtest.Client().Post(url, ctype, strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -40,6 +40,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/apienable"
 	"github.com/cloudburrow/cloudburrow/internal/calllog"
 	"github.com/cloudburrow/cloudburrow/internal/faultgate"
@@ -197,6 +198,9 @@ func (f *Front) Server() *grpc.Server {
 		grpc.ForceServerCodec(rawCodec{}),
 		grpc.UnknownServiceHandler(f.handle),
 		grpc.ChainStreamInterceptor(calllog.StreamInterceptor(&f.calls, firstName, streaming),
+			// Every call needs a credential the instance issued (#3413):
+			// the host's tunnel to this port is raw, so the check is here.
+			apiauth.StreamInterceptor("", nil),
 			// Disabled APIs (#1914), by the call's routing headers.
 			apienable.StreamInterceptorFor(nil, func(m string) string {
 				if strings.HasPrefix(m, "/google.bigtable.v2.") {
@@ -225,7 +229,7 @@ func (f *Front) Serve(ctx context.Context, l net.Listener) error {
 	// so the Host and Origin checks are here (#1587). Pods name the
 	// Service; a kubelet probe the pod's address.
 	srv := &http.Server{
-		Handler:           hostguard.WrapService(frontready.Wrap(apienable.Gate(nil, "bigtableadmin.googleapis.com", sysparams.Wrap(f.gate.Wrap(f.httpHandler()), sysparams.Options{}), apienable.Options{ServiceOf: bigtableAPI}), f.addr), "bigtable"),
+		Handler:           hostguard.WrapService(frontready.Wrap(apiauth.Wrap(apienable.Gate(nil, "bigtableadmin.googleapis.com", sysparams.Wrap(f.gate.Wrap(f.httpHandler()), sysparams.Options{}), apienable.Options{ServiceOf: bigtableAPI}), apiauth.Options{}), f.addr), "bigtable"), // #3413
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	grpcL, httpL := pubsubfront.Split(l)

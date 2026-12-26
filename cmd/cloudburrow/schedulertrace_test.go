@@ -23,6 +23,7 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/netfwd"
 	rmsvc "github.com/cloudburrow/cloudburrow/internal/service/resourcemanager"
@@ -60,7 +61,7 @@ func spanCollector(t *testing.T) (*sync.Mutex, map[string]string) {
 
 func insecureClient(addr string) []option.ClientOption {
 	return []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), apiauthtest.GRPC()}
 }
 
 // With OTEL_EXPORTER_OTLP_ENDPOINT set, Cloud Scheduler, Cloud Logging and

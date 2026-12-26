@@ -89,7 +89,7 @@ func TestFirestoreCallsReachMetricsAndTheRequestLog(t *testing.T) {
 	h := New(t)
 	t.Setenv("FIRESTORE_EMULATOR_HOST", h.Endpoint(EnvFirestore))
 	since := time.Now().Add(-time.Second)
-	c, err := firestore.NewClient(h.Context(), h.Project())
+	c, err := firestore.NewClient(h.Context(), h.Project(), instanceConn(t, h.Endpoint(EnvFirestore)))
 	if err != nil {
 		t.Fatalf("firestore.NewClient: %v", err)
 	}
@@ -133,7 +133,7 @@ func TestBigtableCallsReachMetricsAndTheRequestLog(t *testing.T) {
 	// GetClientConfiguration naming no instance, INVALID_ARGUMENT (the
 	// front serves it since #1523; ListBackups, the refused call this
 	// used first, since #1499). Sent by name, with an empty request.
-	conn, err := grpc.NewClient(h.Endpoint(EnvBigtable), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(h.Endpoint(EnvBigtable), grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

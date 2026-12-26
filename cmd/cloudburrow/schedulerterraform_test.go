@@ -35,7 +35,7 @@ func TestTerraformSetsSchedulerAndLogging(t *testing.T) {
 
 func TestEnvTerraformExportsSchedulerAndLogging(t *testing.T) {
 	var out bytes.Buffer
-	writeTerraformEnv(&out, formatsConfig(t, "scheduler,logging"))
+	writeTerraformEnv(&out, formatsConfig(t, "scheduler,logging"), nil)
 	got := out.String()
 	if !strings.Contains(got, `GOOGLE_CLOUD_SCHEDULER_CUSTOM_ENDPOINT="http://127.0.0.1:9008/v1/"`) {
 		t.Errorf("GOOGLE_CLOUD_SCHEDULER_CUSTOM_ENDPOINT is not the local endpoint:\n%s", got)

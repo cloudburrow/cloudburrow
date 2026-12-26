@@ -41,7 +41,7 @@ const EnvDatastream = "CLOUDBURROW_TEST_DATASTREAM"
 // on the instance's port, gRPC, without credentials.
 func dsClient(t *testing.T, h *Harness) *datastream.Client {
 	t.Helper()
-	c, err := datastream.NewClient(h.Context(), option.WithEndpoint(h.Endpoint(EnvDatastream)), option.WithoutAuthentication(),
+	c, err := datastream.NewClient(h.Context(), option.WithEndpoint(h.Endpoint(EnvDatastream)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +64,7 @@ func dsStorage(t *testing.T, h *Harness) *storage.Client {
 	t.Helper()
 	endpoint := runShardEndpoint(h, envNoPubSubStorage, EnvStorage)
 	t.Setenv("STORAGE_EMULATOR_HOST", endpoint)
-	c, err := storage.NewClient(h.Context(), storage.WithDisabledClientMetrics(), option.WithoutAuthentication(),
+	c, err := storage.NewClient(h.Context(), storage.WithDisabledClientMetrics(), instanceREST(),
 		option.WithEndpoint(endpoint+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)
@@ -82,7 +82,7 @@ func dsBigQuery(t *testing.T, h *Harness) (*bigquery.Client, string) {
 	if project == "" {
 		t.Skipf("%s is not set: the emulator serves one project", EnvBigQueryProject)
 	}
-	c, err := bigquery.NewClient(h.Context(), project, option.WithEndpoint(endpoint), option.WithoutAuthentication())
+	c, err := bigquery.NewClient(h.Context(), project, option.WithEndpoint(endpoint), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

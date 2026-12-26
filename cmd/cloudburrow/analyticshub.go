@@ -188,7 +188,7 @@ func (h hubLinker) do(ctx context.Context, method, path string, link *analyticsh
 		v, _ := json.Marshal(m)
 		req.Header.Set(bigqueryfront.HubLinkHeader, string(v))
 	}
-	resp, err := h.client.Do(req)
+	resp, err := h.client.Do(withOwner(req))
 	if err != nil {
 		return nil, apierror.Internal(err, "BigQuery: %v", err)
 	}

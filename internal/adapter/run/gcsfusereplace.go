@@ -76,7 +76,9 @@ func (p *gcsFuseState) stale(relay *TraceRelayConfig) bool {
 	return relay != nil && p.Metadata.Annotations[annTraceRelay] != relay.IP
 }
 
-// gcsfuse is the pod's gcsfuse container's args and STORAGE_EMULATOR_HOST.
+// gcsfuse is the pod's gcsfuse container's args and the storage server's
+// URL: its STORAGE_EMULATOR_HOST, which an anonymous mounter has, or else
+// what its --custom-endpoint names (an account's mounter, #3413).
 func (p *gcsFuseState) gcsfuse() (args []string, endpoint string) {
 	for _, c := range p.Spec.Containers {
 		if c.Name != "gcsfuse" {
@@ -87,25 +89,49 @@ func (p *gcsFuseState) gcsfuse() (args []string, endpoint string) {
 				endpoint = e.Value
 			}
 		}
+		if endpoint == "" {
+			for _, a := range c.Args {
+				if v, ok := strings.CutPrefix(a, "--custom-endpoint="); ok {
+					endpoint = strings.TrimSuffix(v, "/storage/v1/")
+					break
+				}
+			}
+		}
 		return c.Args, endpoint
 	}
 	return nil, ""
 }
 
-// mount reads back the mount the pod serves: the bucket, and gcsfuse's
-// flags from the volume's options (gcsFuseArgs), as every version since
-// #1474 lays out its args: the instance's six, the options, the bucket and
-// the mount point; version 2 adds the project's flag first among the
-// options, and stdout's exporter last, when it set them.
-func (p *gcsFuseState) mount() (bucket string, opts []string, ok bool) {
+// mount reads back the mount the pod serves: the bucket, gcsfuse's flags
+// from the volume's options (gcsFuseArgs), and the account it reads the
+// bucket as ("": anonymous). Every version since #1474 lays out its args
+// as the instance's flags, the options, the bucket and the mount point;
+// version 2 adds the project's flag first among the options, and stdout's
+// exporter last, when it set them. The instance's flags are six before
+// #3413, --anonymous-access second, and five since, for a pod whose
+// annotation names its account; any other mix is not read back.
+func (p *gcsFuseState) mount() (bucket string, opts []string, account string, ok bool) {
 	a, _ := p.gcsfuse()
-	if len(a) < 8 || a[0] != "--foreground" || a[1] != "--anonymous-access" ||
-		!strings.HasPrefix(a[2], "--custom-endpoint=") || a[3] != "--implicit-dirs" ||
-		a[4] != "-o" || a[5] != "allow_other" || a[len(a)-1] != "/mnt/gcsfuse/"+p.Metadata.Name {
-		return "", nil, false
+	account = p.Metadata.Annotations[annGCSAccount]
+	fixed := []string{"--foreground", "--anonymous-access"}
+	if account != "" {
+		fixed = fixed[:1]
+	}
+	n := len(fixed) + 4
+	if len(a) < n+2 || a[len(a)-1] != "/mnt/gcsfuse/"+p.Metadata.Name {
+		return "", nil, "", false
+	}
+	for i, f := range fixed {
+		if a[i] != f {
+			return "", nil, "", false
+		}
+	}
+	if rest := a[len(fixed):n]; !strings.HasPrefix(rest[0], "--custom-endpoint=") || rest[1] != "--implicit-dirs" ||
+		rest[2] != "-o" || rest[3] != "allow_other" {
+		return "", nil, "", false
 	}
 	bucket = a[len(a)-2]
-	opts = append([]string(nil), a[6:len(a)-2]...)
+	opts = append([]string(nil), a[n:len(a)-2]...)
 	if p.Metadata.Labels[labelGCSFuseSpec] == gcsFuseSpec {
 		if proj := p.Metadata.Annotations[annGCSProject]; proj != "" && len(opts) > 0 && opts[0] == "--trace-project-id="+proj {
 			opts = opts[1:]
@@ -114,7 +140,7 @@ func (p *gcsFuseState) mount() (bucket string, opts []string, ok bool) {
 			opts = opts[:n-1]
 		}
 	}
-	return bucket, opts, bucket != ""
+	return bucket, opts, account, bucket != ""
 }
 
 // getGCSFuse reads the mounter's pod name; nil when there is none.
@@ -222,7 +248,10 @@ func (s *Server) RefreshGCSFuse(ctx context.Context) (int, error) {
 			if !volumeObject(name) || p.Metadata.DeletionTimestamp != "" || !(p.stale(relay) || late) {
 				continue
 			}
-			bucket, opts, ok := p.mount()
+			// A mounter of before #3413 (no account) is re-made as it
+			// was, anonymous, under its own name, for the workloads made
+			// then that still name it (gcsfuse.go's migration).
+			bucket, opts, account, ok := p.mount()
 			_, endpoint := p.gcsfuse()
 			project := p.Metadata.Annotations[annGCSProject]
 			if !ok || endpoint == "" {
@@ -240,7 +269,7 @@ func (s *Server) RefreshGCSFuse(ctx context.Context) (int, error) {
 				}
 			}
 			pending = append(pending, mount{name: name, bucket: bucket, apply: func(r *TraceRelayConfig) string {
-				return gcsFuseManifest(s.kn.namespace(), s.instance, endpoint, project, name, bucket, opts, r)
+				return gcsFuseManifest(s.kn.namespace(), s.instance, endpoint, project, account, name, bucket, opts, r)
 			}})
 		}
 		return nil

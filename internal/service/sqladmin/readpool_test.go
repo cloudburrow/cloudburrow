@@ -14,6 +14,8 @@ import (
 
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // poolProv runs each server as a fake engine keyed by its server's name,
@@ -130,7 +132,7 @@ func poolTestServer(t *testing.T) (*Server, *poolProv, *sqladmin.Service) {
 	srv.EnableInstanceWrites(prov, "")
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
-	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
+	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -21,7 +21,6 @@ import (
 	betapb "cloud.google.com/go/alloydb/apiv1beta/alloydbpb"
 	"cloud.google.com/go/alloydbconn"
 	"github.com/jackc/pgx/v5"
-	"golang.org/x/oauth2"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
@@ -42,12 +41,12 @@ func alloyDBClients(t *testing.T, h *Harness) map[string]*alloydb.AlloyDBAdminCl
 	t.Helper()
 	addr := h.Endpoint(EnvAlloyDB)
 	ctx := h.Context()
-	g, err := alloydb.NewAlloyDBAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	g, err := alloydb.NewAlloyDBAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := alloydb.NewAlloyDBAdminRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	r, err := alloydb.NewAlloyDBAdminRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +73,8 @@ func alloyDBDialer(t *testing.T, h *Harness) *alloydbconn.Dialer {
 	t.Helper()
 	opts := []alloydbconn.Option{
 		alloydbconn.WithAdminAPIEndpoint("http://" + h.Endpoint(EnvAlloyDB)),
-		alloydbconn.WithTokenSource(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "cloudburrow", Expiry: time.Now().Add(time.Hour)})),
+		// The Admin API calls need a credential the instance issued (#3413).
+		alloydbconn.WithTokenSource(instanceOAuth2{}),
 		alloydbconn.WithOptOutOfBuiltInTelemetry(),
 		// The opt-out alone still leaves NewDialer opening a Cloud
 		// Monitoring gRPC client, which connects to
@@ -541,12 +541,12 @@ func TestAlloyDBBetaClient(t *testing.T) {
 	h := New(t)
 	addr := h.Endpoint(EnvAlloyDB)
 	ctx := alloyDBWait(t)
-	g, err := alloydbbeta.NewAlloyDBAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	g, err := alloydbbeta.NewAlloyDBAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := alloydbbeta.NewAlloyDBAdminRESTClient(ctx, option.WithEndpoint("http://"+addr), option.WithoutAuthentication())
+	r, err := alloydbbeta.NewAlloyDBAdminRESTClient(ctx, option.WithEndpoint("http://"+addr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -135,7 +135,7 @@ func (s *Server) writeInstance(ctx context.Context, w workload, spec *runpb.Inst
 	}
 	release := s.holdVolumes(spec.GetVolumes())
 	defer release()
-	if err := s.ensureGCSFuse(ctx, projectOf(w.name), spec.GetVolumes()); err != nil {
+	if err := s.ensureGCSFuse(ctx, projectOf(w.name), spec.GetServiceAccount(), spec.GetVolumes()); err != nil {
 		return err
 	}
 	// A volume an update dropped goes once nothing uses it (#1476).

@@ -34,7 +34,7 @@ func TestIAPAttributePropagationThroughTheBrowser1868(t *testing.T) {
 	bs := lb + "-backend-service"
 	settings := func() map[string]any {
 		t.Helper()
-		resp, err := http.Get("http://" + caddr + "/v1/projects/" + project + "/iap_web/compute/services/" + bs + ":iapSettings")
+		resp, err := instanceHTTP.Get("http://" + caddr + "/v1/projects/" + project + "/iap_web/compute/services/" + bs + ":iapSettings")
 		if err != nil {
 			t.Fatal(err)
 		}

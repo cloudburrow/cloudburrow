@@ -36,13 +36,13 @@ func storageSDK(t *testing.T) (*storage.Client, *storagev1.Service) {
 	}
 	ctx := context.Background()
 	t.Setenv("STORAGE_EMULATOR_HOST", ep)
-	c, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithoutAuthentication(), option.WithEndpoint(ep+"/storage/v1/"))
+	c, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), instanceREST(), option.WithEndpoint(ep+"/storage/v1/"))
 	if err != nil {
 		t.Fatalf("storage.NewClient: %v", err)
 	}
 	t.Cleanup(func() { _ = c.Close() })
 	s, err := storagev1.NewService(ctx, option.WithEndpoint(ep+"/storage/v1/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+		option.WithHTTPClient(instanceHTTP))
 	if err != nil {
 		t.Fatalf("storagev1.NewService: %v", err)
 	}

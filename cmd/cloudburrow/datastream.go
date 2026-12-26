@@ -44,6 +44,9 @@ type datastreamService struct {
 	interpose []grpc.UnaryServerInterceptor
 	requests  func(rest.Request)
 	wrapJSON  func(http.Handler) http.Handler
+	// jsonNames name a refused JSON call's guarded method (#3413,
+	// secretGuarded), given to the server when it is built.
+	jsonNames []func(*http.Request) (service, method string)
 
 	// sql is the Cloud SQL Admin API, nil without Cloud SQL; alloy
 	// AlloyDB's, nil without it; compute Compute Engine's (its networks),
@@ -150,6 +153,9 @@ func (s *datastreamService) Start(ctx context.Context) error {
 	}
 	s.api = api
 	s.server = grpctransport.New(net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.Datastream)))
+	for _, fn := range s.jsonNames {
+		s.server.NameJSON(fn)
+	}
 	s.server.Observe(s.calls)
 	if s.tracing != nil {
 		s.server.ServerOptions(s.tracing.ServerOptions()...)
@@ -306,7 +312,7 @@ func (s dsStorage) Bucket(ctx context.Context, bucket string) error {
 	if err != nil {
 		return err
 	}
-	resp, err := s.client.Do(req)
+	resp, err := s.client.Do(withOwner(req))
 	if err != nil {
 		return err
 	}
@@ -333,7 +339,7 @@ func (s dsStorage) Write(ctx context.Context, bucket, object, contentType string
 		return err
 	}
 	req.Header.Set("Content-Type", contentType)
-	resp, err := s.client.Do(req)
+	resp, err := s.client.Do(withOwner(req))
 	if err != nil {
 		return err
 	}

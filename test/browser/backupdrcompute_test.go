@@ -8,7 +8,6 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -44,14 +43,14 @@ func TestBackupDRComputeRestoresThroughThePages(t *testing.T) {
 	needService(t, "backupdr")
 	needService(t, "compute-instances")
 	bdr, err := backupdr.NewService(context.Background(), option.WithEndpoint("http://"+endpoint(t, envBackupDR)+"/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+		option.WithHTTPClient(instanceHTTP))
 	if err != nil {
 		t.Fatal(err)
 	}
 	caddr := endpoint(t, envBDRCompute)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	t.Cleanup(cancel)
-	copts := []option.ClientOption{option.WithEndpoint("http://" + caddr), option.WithoutAuthentication()}
+	copts := []option.ClientOption{option.WithEndpoint("http://" + caddr), instanceREST()}
 	insts, err := computeapi.NewInstancesRESTClient(ctx, copts...)
 	if err != nil {
 		t.Fatal(err)
@@ -127,7 +126,7 @@ func TestBackupDRComputeRestoresThroughThePages(t *testing.T) {
 		var out string
 		deadline := time.Now().Add(3 * time.Minute)
 		for {
-			resp, err := http.Get("http://" + caddr + "/compute/v1/projects/" + project + "/zones/" + zone + "/instances/" + name)
+			resp, err := instanceHTTP.Get("http://" + caddr + "/compute/v1/projects/" + project + "/zones/" + zone + "/instances/" + name)
 			var v struct {
 				SSH string `json:"cloudburrowSshAddress"`
 			}

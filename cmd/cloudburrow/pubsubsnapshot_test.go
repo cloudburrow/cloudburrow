@@ -20,6 +20,7 @@ import (
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/pubsubfront"
 )
 
@@ -60,13 +61,13 @@ func TestPubSubStateRoundTrip(t *testing.T) {
 	front, addr := pubsubBehindFront(t)
 	ctx := context.Background()
 	const project = "unregistered-proj"
-	c, err := pubsub.NewClient(ctx, project, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := pubsub.NewClient(ctx, project, option.WithEndpoint(addr), option.WithoutAuthentication(), apiauthtest.GRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	sc, err := apiv1.NewSchemaClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	sc, err := apiv1.NewSchemaClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), apiauthtest.GRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -184,7 +185,7 @@ func TestPubSubStateKeepsUpdatedLabels(t *testing.T) {
 	_, addr := pubsubBehindFront(t)
 	ctx := context.Background()
 	const project = "labels-proj"
-	c, err := pubsub.NewClient(ctx, project, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := pubsub.NewClient(ctx, project, option.WithEndpoint(addr), option.WithoutAuthentication(), apiauthtest.GRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

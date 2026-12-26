@@ -35,7 +35,7 @@ func (p artifactRegistryProvider) withClient(ctx context.Context, fn func(*artif
 	if addr == "" {
 		return errors.New("the Cloud Run adapter, which serves Artifact Registry, is not running")
 	}
-	c, err := artifactregistry.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := artifactregistry.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		return fmt.Errorf("connect to Artifact Registry: %w", err)

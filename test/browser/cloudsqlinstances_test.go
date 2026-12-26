@@ -30,7 +30,7 @@ const (
 func sqlAdminSDK(t *testing.T) *sqladmin.Service {
 	t.Helper()
 	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint("http://"+endpoint(t, envSQLAdmin)+"/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+		option.WithHTTPClient(instanceHTTP))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestCloudSQLInstanceActionsThroughThePage(t *testing.T) {
 		t.Error("Delete database left the database databases.get reads")
 	}
 
-	sm, err := secretmanager.NewClient(ctx, option.WithEndpoint(endpoint(t, envSecrets)), option.WithoutAuthentication(),
+	sm, err := secretmanager.NewClient(ctx, option.WithEndpoint(endpoint(t, envSecrets)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

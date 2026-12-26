@@ -94,9 +94,11 @@ func TestGcloudRefusesAnUnservedAPILocally(t *testing.T) {
 // overrides only for the served APIs, so gcloud sent it to
 // dns.googleapis.com (the test used Workflows until #1986 served it). gcloud
 // runs in the tools container, whose network fails the test on any request
-// bound off the machine. Credentials are disabled, as gcloud-setup does: with no
-// account gcloud stops before sending anything ("You do not currently have
-// an active account selected"), which would prove nothing.
+// bound off the machine. gcloud presents the credential `env` names (the
+// authorized_user CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE names), as every call needs
+// one (#3413): with no account it would stop before sending anything ("You
+// do not currently have an active account selected"), which would prove
+// nothing.
 func TestEnvRefusesAnUnservedGcloudAPILocally(t *testing.T) {
 	h := New(t)
 	h.Endpoint(EnvResourceManager)
@@ -115,8 +117,7 @@ exec "$CB_GCLOUD" dns managed-zones list --project "$CB_PROJECT" --quiet`
 	cmd := exec.Command("bash", append([]string{"-c", script, "bash"}, cliArgs()...)...)
 	cmd.Env = append(gcloudTargetEnv(os.Environ()), "CB_CLI="+cli, "CB_GCLOUD="+gcloud, "CB_PROJECT="+h.Project(),
 		"CLOUDSDK_CONFIG="+t.TempDir(), "CLOUDSDK_CORE_DISABLE_PROMPTS=1", "CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true",
-		"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true", "CLOUDSDK_CORE_CHECK_GCE_METADATA=false",
-		"CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true")
+		"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true", "CLOUDSDK_CORE_CHECK_GCE_METADATA=false")
 	cmd.Env = withoutProxy(cmd.Env)
 	b, err := cmd.CombinedOutput()
 	out := string(b)

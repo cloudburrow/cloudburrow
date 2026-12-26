@@ -19,8 +19,8 @@ import (
 // endpoints follow the bucket's cors configuration, JSON endpoints always
 // allow. Both only for an origin that passes CloudBurrow's own check first
 // (#677, ADR-0004): a loopback origin, or one the server was started with
-// --cors-allow-origin for. Any other is refused with 403, because the
-// server checks no credentials.
+// --cors-allow-origin for. Any other is refused with 403: a page on any
+// origin could otherwise drive a browser holding a credential.
 
 // EnvCORSOrigin names an origin the instance under test was started with
 // --cors-allow-origin for (#677). scripts/compat-env.sh sets it from the
@@ -49,21 +49,30 @@ func preflight(t *testing.T, h *Harness, path string, hdr map[string]string) *ht
 }
 
 // corsDo sends one request to the storage endpoint (or to an absolute URL
-// on it, a session URI) with the given headers.
+// on it, a session URI) with the given headers. An API request presents
+// the instance's token (#3413), as a page's request does; a preflight
+// carries none, as a browser's never does, nor does a request to a session
+// URI, which is its own authorization.
 func corsDo(t *testing.T, h *Harness, method, path, body string, hdr map[string]string) *http.Response {
 	t.Helper()
 	u := path
+	ctx := h.Context()
 	if strings.HasPrefix(path, "/") {
 		u = h.Endpoint(EnvStorage) + path
+	} else {
+		ctx = noCredential(ctx)
 	}
-	req, err := http.NewRequestWithContext(h.Context(), method, u, strings.NewReader(body))
+	if method == http.MethodOptions {
+		ctx = noCredential(ctx)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u, strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for k, v := range hdr {
 		req.Header.Set(k, v)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := instanceHTTP.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}

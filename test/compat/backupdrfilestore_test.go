@@ -49,12 +49,12 @@ func TestGKEFilestoreBackupDRRoundTrip(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	t.Cleanup(cancel)
-	bdr, err := backupdr.NewRESTClient(ctx, option.WithEndpoint("http://"+bdrAddr), option.WithoutAuthentication())
+	bdr, err := backupdr.NewRESTClient(ctx, option.WithEndpoint("http://"+bdrAddr), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = bdr.Close() })
-	files, err := fileapi.NewService(ctx, option.WithEndpoint("http://"+h.Endpoint(EnvFilestore)+"/"), option.WithoutAuthentication())
+	files, err := fileapi.NewService(ctx, option.WithEndpoint("http://"+h.Endpoint(EnvFilestore)+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

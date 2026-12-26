@@ -134,7 +134,7 @@ func (p storageProvider) noPubSubReason(ctx context.Context, bucket string) stri
 		return lead + err.Error()
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return lead + "the storage server could not be asked whether it delivers notifications: " + err.Error()
 	}
@@ -294,7 +294,7 @@ func (p storageProvider) getNotification(ctx context.Context, bucket, id string)
 	if err != nil {
 		return n, 0, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return n, 0, err
 	}

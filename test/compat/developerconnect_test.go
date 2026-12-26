@@ -4,7 +4,6 @@ package compat
 
 import (
 	"context"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -266,7 +265,7 @@ func TestDeveloperConnectSourceManagerTrigger(t *testing.T) {
 
 	// A BuildTrigger over a link, through the JSON API's official client.
 	svc, err := cbrest.NewService(ctx, option.WithEndpoint("http://"+h.Endpoint(EnvRun)+"/"), option.WithoutAuthentication(),
-		option.WithHTTPClient(http.DefaultClient))
+		option.WithHTTPClient(instanceHTTP))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -48,7 +48,7 @@ func (p buildRepositoriesProvider) withRepoManager(ctx context.Context, fn func(
 	if addr == "" {
 		return errors.New("the Cloud Run adapter is not running")
 	}
-	c, err := cloudbuildv2.NewRepositoryManagerClient(ctx, append([]option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := cloudbuildv2.NewRepositoryManagerClient(ctx, append([]option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}, consoleBearer()...)...)
 	if err != nil {
 		return fmt.Errorf("connect to Cloud Build: %w", err)
@@ -68,7 +68,7 @@ func (p buildRepositoriesProvider) storeSecret(ctx context.Context, project, id,
 	if addr == "" {
 		return "", errors.New("Secret Manager is not enabled: a connection's tokens are stored there")
 	}
-	c, err := secretmanager.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := secretmanager.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		return "", err

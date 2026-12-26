@@ -32,7 +32,7 @@ func TestOrgPolicyCustomConstraintsBigQuery(t *testing.T) {
 	c := orgPolicyClients(t, h)["grpc"]
 	_, _, pc := foldersClientsAt(t, h, rmOptionsAt(h.Endpoint(EnvResourceManager)))
 	project := orgPolicyProject(t, h, pc, localOrg, "ocq-")
-	bq, err := bigquery.NewClient(ctx, project, option.WithEndpoint(endpoint), option.WithoutAuthentication())
+	bq, err := bigquery.NewClient(ctx, project, option.WithEndpoint(endpoint), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

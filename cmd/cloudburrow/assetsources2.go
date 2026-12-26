@@ -627,8 +627,9 @@ func (l *restLister) get(ctx context.Context, u string, out any) bool {
 	return ok
 }
 
-// restGet is a GET of the instance's own API: it carries no bearer token,
-// so it is served as the instance's own account, with every permission.
+// restGet is a GET of the instance's own API, with the owner's token
+// (#3413): it is served as the instance's own account, with every
+// permission.
 // ok is a 200 with a body read; err is a failure to get an answer (a
 // transport error, a timeout, a 5xx other than 501 Not Implemented).
 func restGet(ctx context.Context, u string, out any) (ok bool, err error) {
@@ -638,7 +639,7 @@ func restGet(ctx context.Context, u string, out any) (ok bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return false, err
 	}

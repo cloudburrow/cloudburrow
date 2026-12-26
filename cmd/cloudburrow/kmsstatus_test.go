@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/doctor"
 	"github.com/cloudburrow/cloudburrow/internal/metrics"
@@ -100,7 +100,7 @@ func TestKMSCallsAreMeasured(t *testing.T) {
 	svc := startedKMS(t, cfg, reg)
 	ctx := context.Background()
 	c, err := kmsapi.NewKeyManagementClient(ctx, option.WithEndpoint(svc.Addr()), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())), apiauthtest.GRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestKMSCallsAreMeasured(t *testing.T) {
 	}
 	h := httptest.NewServer(metricsHandler(reg))
 	defer h.Close()
-	resp, err := http.Get(h.URL)
+	resp, err := apiauthtest.Client().Get(h.URL)
 	if err != nil {
 		t.Fatal(err)
 	}

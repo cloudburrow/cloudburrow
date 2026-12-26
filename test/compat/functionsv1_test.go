@@ -327,12 +327,12 @@ func TestGcloudFunctionsV1(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	t.Cleanup(cancel)
 	t.Setenv("PUBSUB_EMULATOR_HOST", pubsubAddr)
-	pc, err := pubsub.NewClient(ctx, g.project)
+	pc, err := pubsub.NewClient(ctx, g.project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = pc.Close() })
-	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithoutAuthentication(), option.WithEndpoint(storageAddr+"/storage/v1/"))
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), instanceREST(), option.WithEndpoint(storageAddr+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)
 	}

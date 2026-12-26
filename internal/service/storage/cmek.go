@@ -84,8 +84,10 @@ func (c kmsClient) GetIamPolicy(ctx context.Context, in *iampb.GetIamPolicyReque
 
 // DialKMS is the KeyService of the Cloud KMS at addr (host:port, plaintext
 // gRPC, as the instance serves it to the cluster through cloudburrow-host).
-func DialKMS(addr string) (KeyService, io.Closer, error) {
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+// opts are added to the connection's: the storage server's presents the
+// pod's credential (apiauth.PodDial, #3413).
+func DialKMS(addr string, opts ...grpc.DialOption) (KeyService, io.Closer, error) {
+	conn, err := grpc.NewClient(addr, append([]grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}, opts...)...)
 	if err != nil {
 		return nil, nil, err
 	}

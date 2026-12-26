@@ -15,6 +15,8 @@ import (
 
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // presented is the fingerprint of the server certificate the listener
@@ -74,7 +76,7 @@ func TestSQLServerCertificates(t *testing.T) {
 	defer srv.Stop(ctx)
 	connAddr := srv.conn.ln.Addr().String()
 	api := "http://" + srv.Addr() + "/"
-	svc, err := sqladmin.NewService(ctx, option.WithEndpoint(api), option.WithoutAuthentication())
+	svc, err := sqladmin.NewService(ctx, option.WithEndpoint(api), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -55,7 +55,7 @@ func sdClients(t *testing.T, h *Harness) map[string]struct {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rest := []option.ClientOption{option.WithEndpoint("http://" + addr + "/servicedirectory"), option.WithoutAuthentication()}
+	rest := []option.ClientOption{option.WithEndpoint("http://" + addr + "/servicedirectory"), instanceREST()}
 	r, err := servicedirectory.NewRegistrationRESTClient(ctx, rest...)
 	if err != nil {
 		t.Fatal(err)

@@ -139,7 +139,7 @@ func TestEmbedContentEmbedsWebPAndBMPThroughThePredictionClient(t *testing.T) {
 
 	// The lossy WebP in this instance's Cloud Storage, as file_data with no
 	// mime_type: the object's content type stands in.
-	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithoutAuthentication(), option.WithEndpoint(storageEndpoint+"/storage/v1/"))
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), instanceREST(), option.WithEndpoint(storageEndpoint+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)
 	}

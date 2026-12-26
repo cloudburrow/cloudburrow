@@ -38,6 +38,8 @@ import (
 	mrpb "google.golang.org/genproto/googleapis/api/monitoredres"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 )
 
 // adcPayload is what the probe encrypts and logs, for the host to find.
@@ -65,10 +67,12 @@ func injected(name string) (string, error) {
 }
 
 // plaintext is the options for a CloudBurrow gRPC port: the address, and a
-// plaintext channel, which is what those ports serve.
+// plaintext channel, which is what those ports serve, presenting the pod's
+// token from its metadata server, as every call needs one (#3413).
 func plaintext(addr string) []option.ClientOption {
 	return []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
-		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+		option.WithGRPCDialOption(apiauth.PodDial())}
 }
 
 // adcProbe runs the checks and reports what each returned. q names the

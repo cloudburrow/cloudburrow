@@ -36,7 +36,7 @@ func TestCloudIdentitySearch2103(t *testing.T) {
 	signIn := func(in map[string]any) *ci.GoogleAppsCloudidentityDevicesV1DeviceUser {
 		t.Helper()
 		b, _ := json.Marshal(in)
-		resp, err := http.Post(base+"/cloudburrow/v1/devices:signIn", "application/json", bytes.NewReader(b))
+		resp, err := instanceHTTP.Post(base+"/cloudburrow/v1/devices:signIn", "application/json", bytes.NewReader(b))
 		if err != nil || resp.StatusCode != http.StatusOK {
 			t.Fatalf("sign in = %v, %v", resp, err)
 		}

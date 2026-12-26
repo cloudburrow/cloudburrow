@@ -239,7 +239,7 @@ func TestFirestoreMongoDB(t *testing.T) {
 
 	// The Firestore client sees the same documents.
 	t.Setenv("FIRESTORE_EMULATOR_HOST", h.Endpoint(EnvFirestore))
-	fs, err := firestore.NewClientWithDatabase(ctx, h.Project(), "mongo-ent")
+	fs, err := firestore.NewClientWithDatabase(ctx, h.Project(), "mongo-ent", instanceConn(t, h.Endpoint(EnvFirestore)))
 	if err != nil {
 		t.Fatalf("NewClientWithDatabase: %v", err)
 	}

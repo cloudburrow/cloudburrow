@@ -35,7 +35,7 @@ func runCloudSQLConn(t *testing.T, h *Harness) string {
 	}
 	// The Admin API serves either engine: an instance with only Cloud SQL
 	// for MySQL has no postgres instance, and skips (#1304).
-	svc, err := sqladmin.NewService(h.Context(), option.WithoutAuthentication(),
+	svc, err := sqladmin.NewService(h.Context(), instanceREST(),
 		option.WithEndpoint("http://"+runShardEndpoint(h, "CLOUDBURROW_TEST_RUN_SQLADMIN", EnvSQLAdmin)+"/"))
 	if err != nil {
 		t.Fatal(err)

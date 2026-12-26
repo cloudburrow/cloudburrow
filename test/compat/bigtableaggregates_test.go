@@ -26,12 +26,12 @@ func TestBigtableAggregateFamiliesMinMaxAndHLL(t *testing.T) {
 	h := New(t)
 	t.Setenv("BIGTABLE_EMULATOR_HOST", h.Endpoint(EnvBigtable))
 	ctx := h.Context()
-	ac, err := bigtable.NewAdminClient(ctx, h.Project(), bigtableInstance)
+	ac, err := bigtable.NewAdminClient(ctx, h.Project(), bigtableInstance, instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ac.Close() })
-	c, err := localclient.Bigtable(ctx, h.Project(), bigtableInstance)
+	c, err := localclient.Bigtable(ctx, h.Project(), bigtableInstance, instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -35,7 +35,7 @@ func (p sourceManagerProvider) withDevConnect(ctx context.Context, fn func(*deve
 	if addr == "" {
 		return errors.New("the Cloud Run adapter is not running")
 	}
-	c, err := developerconnect.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := developerconnect.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		return fmt.Errorf("connect to Developer Connect: %w", err)

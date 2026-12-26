@@ -7,6 +7,8 @@ import (
 
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // TestRotateDuringMaintenance (#1524): with AUTOMATIC_ROTATION_DURING_MAINTENANCE
@@ -26,7 +28,7 @@ func TestRotateDuringMaintenance(t *testing.T) {
 	}
 	defer srv.Stop(ctx)
 	api := "http://" + srv.Addr() + "/"
-	svc, err := sqladmin.NewService(ctx, option.WithEndpoint(api), option.WithoutAuthentication())
+	svc, err := sqladmin.NewService(ctx, option.WithEndpoint(api), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

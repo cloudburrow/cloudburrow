@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/localai"
 	"github.com/cloudburrow/cloudburrow/internal/speech"
 )
@@ -20,7 +20,7 @@ func recognizeCall(t *testing.T, path, body string) (int, map[string]any) {
 	t.Helper()
 	srv := httptest.NewServer(NewServer(nil).Handler())
 	defer srv.Close()
-	resp, err := http.Post(srv.URL+path, "application/json", strings.NewReader(body))
+	resp, err := apiauthtest.Client().Post(srv.URL+path, "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}

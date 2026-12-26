@@ -5,7 +5,6 @@ package browser
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -190,7 +189,7 @@ func TestDynamicTagValuesThroughTheBrowser(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = keys.Close(); _ = bindings.Close() })
 	v3, err := crmv3.NewService(ctx, option.WithEndpoint("http://"+endpoint(t, envResourceManager)+"/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+		option.WithHTTPClient(instanceHTTP))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -148,7 +148,7 @@ func TestAlloyDBResetDuringAnAutoscale(t *testing.T) {
 	c := alloyDBClients(t, h)["grpc"]
 	control := h.Endpoint(EnvControl)
 	needKubeconfig(t)
-	rs, err := adbrest.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvAlloyDB)+"/"), option.WithoutAuthentication())
+	rs, err := adbrest.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvAlloyDB)+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

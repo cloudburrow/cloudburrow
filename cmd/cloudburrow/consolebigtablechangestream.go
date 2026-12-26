@@ -90,7 +90,7 @@ func (p bigtableProvider) changeStreamSection(ctx context.Context, project, tabl
 	if err != nil {
 		return fail("cannot read the change stream", err)
 	}
-	conn, err := grpc.NewClient(p.endpoint, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(p.endpoint, grpc.WithTransportCredentials(insecure.NewCredentials()), ownerDial())
 	if err != nil {
 		return fail("cannot reach Bigtable", err)
 	}

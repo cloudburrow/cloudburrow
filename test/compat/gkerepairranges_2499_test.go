@@ -30,7 +30,7 @@ func gkeRepairDelay2499(t *testing.T, h *Harness, delay string) string {
 	if addr == "" {
 		t.Fatal("no Kubernetes Engine endpoint")
 	}
-	res, err := http.Post("http://"+strings.TrimPrefix(addr, "http://")+"/cloudburrow/v1/autoRepair:setDelay", "application/json",
+	res, err := instanceHTTP.Post("http://"+strings.TrimPrefix(addr, "http://")+"/cloudburrow/v1/autoRepair:setDelay", "application/json",
 		strings.NewReader(fmt.Sprintf(`{"delay": %q}`, delay)))
 	if err != nil {
 		t.Fatal(err)

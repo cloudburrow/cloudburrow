@@ -64,7 +64,7 @@ func watchDatastore(ctx context.Context, addr string, w runadapter.DatastoreWatc
 	}
 	var prev map[string]*datastorepb.EntityResult // nil until the first snapshot
 	for ctx.Err() == nil {
-		conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+		conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()), ownerDial())
 		c := datastorepb.NewDatastoreClient(conn)
 		for err == nil && ctx.Err() == nil {
 			var cur map[string]*datastorepb.EntityResult

@@ -16,6 +16,8 @@ import (
 	grpcstatus "google.golang.org/grpc/status"
 
 	pb "github.com/cloudburrow/cloudburrow/internal/service/storage/storagev2pb"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 func hasGRPCRule(rules []gcs.ACLRule, entity gcs.ACLEntity, role gcs.ACLRole) bool {
@@ -115,7 +117,7 @@ func TestGRPCManagedFolderIAM(t *testing.T) {
 		t.Fatalf("insert the managed folder: %v %v", resp, err)
 	}
 	resp.Body.Close()
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()), apiauthtest.DialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

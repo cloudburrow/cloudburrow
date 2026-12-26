@@ -55,10 +55,20 @@ func TestEnvResolvesNoGoogleName(t *testing.T) {
 	}
 	vars := envVarsFromCLI(t)
 	for _, k := range []string{"GOOGLE_APPLICATION_CREDENTIALS", "GCE_METADATA_HOST", "GCE_METADATA_ROOT", "GCE_METADATA_IP",
-		"CLOUDSDK_METRICS_ENVIRONMENT", "CLOUDSDK_CORE_CHECK_GCE_METADATA", "CLOUDSDK_AUTH_TOKEN_HOST", "CLOUDSDK_AUTH_DISABLE_CREDENTIALS"} {
+		"CLOUDSDK_METRICS_ENVIRONMENT", "CLOUDSDK_CORE_CHECK_GCE_METADATA", "CLOUDSDK_AUTH_TOKEN_HOST"} {
 		if vars[k] == "" {
 			t.Fatalf("cloudburrow env exported no %s", k)
 		}
+	}
+	// Every API call needs the instance's credential (#3413): `env` gives
+	// gcloud one, and does not turn it off.
+	if v, ok := vars["CLOUDSDK_AUTH_DISABLE_CREDENTIALS"]; ok {
+		t.Fatalf("cloudburrow env exported CLOUDSDK_AUTH_DISABLE_CREDENTIALS=%s; gcloud would send no credential", v)
+	}
+	if p := vars["CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"]; p == "" {
+		t.Fatal("cloudburrow env exported no CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: gcloud would send no credential")
+	} else if _, err := os.Stat(p); err != nil {
+		t.Fatalf("gcloud's exported credential: %v", err)
 	}
 	for _, k := range []string{"GCE_METADATA_HOST", "GCE_METADATA_ROOT", "GCE_METADATA_IP", "CLOUDSDK_AUTH_TOKEN_HOST"} {
 		h.requireLocal(vars[k])
@@ -77,8 +87,14 @@ func TestEnvResolvesNoGoogleName(t *testing.T) {
 		t.Fatal(err)
 	}
 	mounts := []string{"-v", fixture + ":" + fixture + ":ro"}
-	if m := regexp.MustCompile(`(?m)^credential_file_override = (.+)$`).FindStringSubmatch(string(conf)); m != nil && m[1] != fixture {
+	mounted := map[string]bool{fixture: true}
+	if m := regexp.MustCompile(`(?m)^credential_file_override = (.+)$`).FindStringSubmatch(string(conf)); m != nil && !mounted[m[1]] {
 		mounts = append(mounts, "-v", m[1]+":"+m[1]+":ro")
+		mounted[m[1]] = true
+	}
+	// gcloud's credential under `env` (#3413), at the same path.
+	if p := vars["CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"]; !mounted[p] {
+		mounts = append(mounts, "-v", p+":"+p+":ro")
 	}
 	for _, want := range []string{"check_gce_metadata = false", "[metrics]\nenvironment = "} {
 		if !strings.Contains(string(conf), want) {
@@ -260,12 +276,13 @@ func TestEnvResolvesNoGoogleName(t *testing.T) {
 		{client: "python", withEnv: true, want: []string{"python adc", "python metadata"}},
 		{client: "node", withEnv: true, want: []string{"node adc", "node metadata"}},
 		{client: "java", withEnv: true, want: []string{"java adc", "java metadata"}},
-		// The fixture as gcloud's credential: gcloud's bundled google-auth
-		// would look up its Regional Access Boundary at
-		// iamcredentials.googleapis.com, a host no property moves, but
-		// `env` exports CLOUDSDK_AUTH_DISABLE_CREDENTIALS, so no credential
-		// is loaded (#2040). gcloud-setup's own configuration loads an
-		// authorized_user instead (#2303, #3385), which has no boundary.
+		// gcloud's credential as `env` names it
+		// (CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE, #3413): an
+		// authorized_user refreshed at the instance's token endpoint, as
+		// gcloud-setup's configuration loads (#2303, #3385). It has no
+		// Regional Access Boundary, so gcloud's bundled google-auth looks
+		// nothing up at iamcredentials.googleapis.com (#2040), as a
+		// service account's credential would.
 		{client: "gcloud-fixture", withEnv: true, want: []string{"gcloud storage-ls"}},
 		// gtoken's hard-coded token URL: a program's own getAccessToken()
 		// for a service-account key. No variable, fixture field or

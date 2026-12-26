@@ -126,7 +126,7 @@ func TestSpannerQueryModes(t *testing.T) {
 		return
 	}
 	h := New(t)
-	rc, err := sp.NewRESTClient(ctx, option.WithEndpoint(h.Endpoint(EnvSpannerREST)), option.WithoutAuthentication())
+	rc, err := sp.NewRESTClient(ctx, option.WithEndpoint(h.Endpoint(EnvSpannerREST)), instanceREST())
 	if err != nil {
 		t.Fatalf("spanner.NewRESTClient: %v", err)
 	}

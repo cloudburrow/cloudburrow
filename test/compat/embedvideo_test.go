@@ -179,7 +179,7 @@ func TestEmbedContentEmbedsVideoAndPDFThroughThePredictionClient(t *testing.T) {
 	}
 
 	// The video in this instance's Cloud Storage, as file_data.
-	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithoutAuthentication(), option.WithEndpoint(storageEndpoint+"/storage/v1/"))
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), instanceREST(), option.WithEndpoint(storageEndpoint+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)
 	}

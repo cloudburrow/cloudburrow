@@ -36,7 +36,7 @@ func TestConsoleDatastoreStudio(t *testing.T) {
 	}
 	bh := bucket(t, h, sc)
 	t.Setenv("DATASTORE_EMULATOR_HOST", dsAddr)
-	dc, err := datastore.NewClientWithDatabase(ctx, project, id)
+	dc, err := datastore.NewClientWithDatabase(ctx, project, id, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}

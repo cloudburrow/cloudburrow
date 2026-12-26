@@ -43,7 +43,7 @@ func TestRedisInstanceTags2457(t *testing.T) {
 	v1grpc, project := memorystoreAdminClient(t, h) // skips without the admin API
 	shardEndpoint(h, envMemorystoreResourceManager, EnvResourceManager)
 	endpoint := h.Endpoint(EnvMemorystoreAdmin)
-	v1, err := redisrest.NewService(h.Context(), option.WithEndpoint("http://"+endpoint+"/"), option.WithoutAuthentication())
+	v1, err := redisrest.NewService(h.Context(), option.WithEndpoint("http://"+endpoint+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

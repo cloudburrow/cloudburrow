@@ -267,7 +267,7 @@ func TestTerraformBigtableGCPolicy(t *testing.T) {
 	iac := bigtableInstanceAdmin(t, h)
 	ctx := h.Context()
 	const id, cluster, table = "tf-bt-batch5", "tf-bt-batch5-c1", "tf-gc"
-	admin, err := bigtable.NewAdminClient(ctx, h.Project(), id)
+	admin, err := bigtable.NewAdminClient(ctx, h.Project(), id, instanceConn(t, h.Endpoint(EnvBigtable)))
 	if err != nil {
 		t.Fatalf("NewAdminClient: %v", err)
 	}

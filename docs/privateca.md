@@ -13,7 +13,8 @@ The API is gRPC and JSON on one port, `--port-privateca` (default `9028`). `env`
 c, err := privateca.NewCertificateAuthorityClient(ctx,
 	option.WithEndpoint(os.Getenv("CLOUDBURROW_PRIVATECA_ENDPOINT")),
 	option.WithoutAuthentication(),
-	option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+	option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+	withToken) // withToken: the instance's token on each call, credentials.md#go-clients (#3413)
 ```
 
 or `NewCertificateAuthorityRESTClient` with `http://` before the address.

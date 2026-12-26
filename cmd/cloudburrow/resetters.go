@@ -136,7 +136,7 @@ func (s *builtinStorageResetter) reset(ctx context.Context, project string) erro
 	if err != nil {
 		return err
 	}
-	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	resp, err := ownerHTTPWith(&http.Client{Timeout: 30 * time.Second}).Do(req)
 	if err != nil {
 		return err
 	}
@@ -261,7 +261,7 @@ func pubsubSchemas(ctx context.Context, tunnel *netfwd.Forwarder) (*apiv1.Schema
 	if tunnel == nil || tunnel.HostAddr() == "" {
 		return nil, errors.New("the Pub/Sub tunnel is not running")
 	}
-	return apiv1.NewSchemaClient(ctx, option.WithEndpoint(tunnel.HostAddr()), option.WithoutAuthentication(),
+	return apiv1.NewSchemaClient(ctx, option.WithEndpoint(tunnel.HostAddr()), option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 }
 
@@ -272,7 +272,7 @@ func pubsubAdmin(ctx context.Context, tunnel *netfwd.Forwarder, project string) 
 	}
 	return pubsub.NewClient(ctx, project,
 		option.WithEndpoint(tunnel.HostAddr()),
-		option.WithoutAuthentication(),
+		option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 }
 
@@ -313,7 +313,7 @@ func (s *frontStateResetter) Reset(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	resp, err := (&http.Client{Timeout: 2 * time.Minute}).Do(req)
+	resp, err := ownerHTTPWith(&http.Client{Timeout: 2 * time.Minute}).Do(req)
 	if err != nil {
 		return err
 	}

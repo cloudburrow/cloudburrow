@@ -38,7 +38,7 @@ func TestDatastoreNamedDatabaseKeysInGQLCursorsAndErrors(t *testing.T) {
 		t.Fatalf("CreateDatabase %s: %v", db, err)
 	}
 	t.Setenv("DATASTORE_EMULATOR_HOST", dsAddr)
-	c, err := datastore.NewClientWithDatabase(ctx, project, db)
+	c, err := datastore.NewClientWithDatabase(ctx, project, db, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestDatastoreNamedDatabaseKeysInGQLCursorsAndErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	conn, err := grpc.NewClient(dsAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(dsAddr, grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

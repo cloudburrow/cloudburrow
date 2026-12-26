@@ -38,7 +38,7 @@ type channel struct {
 func stopChannel(t *testing.T, svc *storagev1.Service, ch channel) int {
 	t.Helper()
 	in, _ := json.Marshal(channel{Id: ch.Id, ResourceId: ch.ResourceId})
-	resp, err := http.Post(svc.BasePath+"channels/stop", "application/json", bytes.NewReader(in))
+	resp, err := instanceHTTP.Post(svc.BasePath+"channels/stop", "application/json", bytes.NewReader(in))
 	if err != nil {
 		t.Errorf("channels.stop: %v", err)
 		return 0
@@ -96,7 +96,7 @@ func TestStorageObjectChangeChannels(t *testing.T) {
 
 	in, _ := json.Marshal(channel{Id: "compat-channel", Type: "web_hook", Address: hook.URL + "/notify",
 		Token: "compat-token", Expiration: time.Now().Add(time.Hour).UnixMilli()})
-	resp, err := http.Post(svc.BasePath+"b/"+bucket+"/o/watch", "application/json", bytes.NewReader(in))
+	resp, err := instanceHTTP.Post(svc.BasePath+"b/"+bucket+"/o/watch", "application/json", bytes.NewReader(in))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +231,7 @@ func TestStorageObjectChangeChannelSelection(t *testing.T) {
 	watch := func(id string, q url.Values) {
 		t.Helper()
 		in, _ := json.Marshal(channel{Id: id, Type: "web_hook", Address: hook.URL + "/" + id})
-		resp, err := http.Post(svc.BasePath+"b/"+bucket+"/o/watch?"+q.Encode(), "application/json", bytes.NewReader(in))
+		resp, err := instanceHTTP.Post(svc.BasePath+"b/"+bucket+"/o/watch?"+q.Encode(), "application/json", bytes.NewReader(in))
 		if err != nil {
 			t.Fatal(err)
 		}

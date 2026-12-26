@@ -14,6 +14,8 @@ import (
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // lastServer and lastHTTP are what the latest sdk call serves; tests are
@@ -34,7 +36,7 @@ func sdk(t *testing.T) (*gcs.Client, *httptest.Server) {
 	t.Cleanup(h.Close)
 	lastServer, lastHTTP = s, h
 	t.Setenv("STORAGE_EMULATOR_HOST", "")
-	c, err := gcs.NewClient(context.Background(), gcs.WithDisabledClientMetrics(), option.WithEndpoint(h.URL+"/storage/v1/"), option.WithoutAuthentication())
+	c, err := gcs.NewClient(context.Background(), gcs.WithDisabledClientMetrics(), option.WithEndpoint(h.URL+"/storage/v1/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}

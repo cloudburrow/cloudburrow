@@ -18,6 +18,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // fakeHost is a NotebookHost whose runtimes connect at once.
@@ -223,7 +225,7 @@ func TestNotebookRuntimeTemplatesAndRuntimes(t *testing.T) {
 	// setDefault over REST.
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
-	resp, err := http.Post(srv.URL+"/v1/"+parent+"/notebookRuntimeTemplates:setDefault", "application/json", strings.NewReader(`{"name":"`+tpl.GetName()+`"}`))
+	resp, err := apiauthtest.Client().Post(srv.URL+"/v1/"+parent+"/notebookRuntimeTemplates:setDefault", "application/json", strings.NewReader(`{"name":"`+tpl.GetName()+`"}`))
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("setDefault = %v, %v", resp, err)
 	}
@@ -231,7 +233,7 @@ func TestNotebookRuntimeTemplatesAndRuntimes(t *testing.T) {
 	if s.DefaultNotebookRuntimeTemplate(parent) != tpl.GetName() {
 		t.Errorf("default = %q", s.DefaultNotebookRuntimeTemplate(parent))
 	}
-	resp, err = http.Get(srv.URL + "/v1/" + parent + "/notebookRuntimeTemplates")
+	resp, err = apiauthtest.Client().Get(srv.URL + "/v1/" + parent + "/notebookRuntimeTemplates")
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("REST list = %v, %v", resp, err)
 	}
@@ -252,7 +254,7 @@ func TestNotebookRuntimeTemplatesAndRuntimes(t *testing.T) {
 	} {
 		req, _ := http.NewRequest(c.method, srv.URL+c.path, strings.NewReader(c.body))
 		req.Header.Set("Content-Type", "application/json")
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := apiauthtest.Client().Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -264,7 +266,7 @@ func TestNotebookRuntimeTemplatesAndRuntimes(t *testing.T) {
 		if c.method == "POST" {
 			var op struct{ Name string }
 			_ = json.Unmarshal(b, &op)
-			resp, err := http.Get(srv.URL + "/v1/" + op.Name)
+			resp, err := apiauthtest.Client().Get(srv.URL + "/v1/" + op.Name)
 			if err != nil || resp.StatusCode != 200 {
 				t.Errorf("REST operation %s = %v, %v", op.Name, resp, err)
 			} else {

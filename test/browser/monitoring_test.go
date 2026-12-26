@@ -41,7 +41,7 @@ func TestMonitoringThroughThePage(t *testing.T) {
 	needService(t, "monitoring-explorer")
 	addr := endpoint(t, envMonitoring)
 	ctx := context.Background()
-	c, err := monitoring.NewMetricClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := monitoring.NewMetricClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -117,7 +117,7 @@ func monitoringOpts(t *testing.T) []option.ClientOption {
 	if addr == "" {
 		t.Fatal("no Monitoring endpoint")
 	}
-	return []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(),
+	return []option.ClientOption{option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 }
 

@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 
 	"github.com/cloudburrow/cloudburrow/internal/admin"
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/service/secrets"
 	"github.com/cloudburrow/cloudburrow/internal/store"
 	grpctransport "github.com/cloudburrow/cloudburrow/internal/transport/grpc"
@@ -31,7 +32,7 @@ func startObservedSecrets(t *testing.T) (secretmanagerpb.SecretManagerServiceCli
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = srv.Stop(context.Background()) })
-	conn, err := grpc.NewClient(srv.Addr(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(srv.Addr(), grpc.WithTransportCredentials(insecure.NewCredentials()), apiauthtest.DialOption())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +116,9 @@ func TestSecretManagerCallsAreRecordedWithoutTheirPayloads(t *testing.T) {
 // a token.
 func TestSecretManagerJSONRequestsAreRecordedOnce(t *testing.T) {
 	_, addr, rec := startObservedSecrets(t)
-	resp, err := http.Get(fmt.Sprintf("http://%s/v1/projects/demo-local/secrets?access_token=LEAKED-TOKEN", addr))
+	// The credential in the query string is the canary (#3413: the port
+	// takes only one the instance issued).
+	resp, err := http.Get(fmt.Sprintf("http://%s/v1/projects/demo-local/secrets?access_token=%s", addr, apiauthtest.Token()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +139,7 @@ func TestSecretManagerJSONRequestsAreRecordedOnce(t *testing.T) {
 		t.Errorf("event = %+v", e)
 	}
 	all, _ := json.Marshal(rec.EventsWhere(admin.Filter{}, 0))
-	if strings.Contains(string(all), "LEAKED-TOKEN") {
+	if strings.Contains(string(all), apiauthtest.Token()) {
 		t.Fatalf("the query string was recorded:\n%s", all)
 	}
 }

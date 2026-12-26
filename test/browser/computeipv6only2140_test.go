@@ -26,7 +26,7 @@ func TestIPv6OnlySubnetAndInstanceThroughTheBrowser2140(t *testing.T) {
 	const vm = "browser-v6only"
 	t.Cleanup(func() {
 		req, _ := http.NewRequest(http.MethodDelete, "http://"+caddr+"/compute/v1/projects/"+project+"/zones/us-central1-a/instances/"+vm, nil)
-		if resp, err := http.DefaultClient.Do(req); err == nil {
+		if resp, err := instanceHTTP.Do(req); err == nil {
 			resp.Body.Close()
 		}
 		time.Sleep(5 * time.Second)

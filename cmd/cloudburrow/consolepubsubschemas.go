@@ -83,7 +83,7 @@ func (pubsubSchemasProvider) Title() string { return "Pub/Sub schemas" }
 func (p pubsubSchemasProvider) client(ctx context.Context) (*vkit.SchemaClient, error) {
 	return vkit.NewSchemaClient(ctx,
 		option.WithEndpoint(p.endpoint),
-		option.WithoutAuthentication(),
+		option.WithoutAuthentication(), ownerGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
 	)
 }

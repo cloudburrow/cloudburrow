@@ -150,7 +150,7 @@ func TestIAMEnforcementAPIKeysLookupOperations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ownerUsage, err := su.NewService(ctx, option.WithEndpoint("http://"+stripScheme(usageEndpoint)+"/"), option.WithoutAuthentication())
+	ownerUsage, err := su.NewService(ctx, option.WithEndpoint("http://"+stripScheme(usageEndpoint)+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

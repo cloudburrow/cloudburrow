@@ -31,7 +31,7 @@ func TestFirestoreTextIndexAndExplainThroughThePage(t *testing.T) {
 		t.Skipf("%s is not set: every change is read back through the Admin API itself", envFirestore)
 	}
 	ctx := context.Background()
-	ac, err := admin.NewFirestoreAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	ac, err := admin.NewFirestoreAdminClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
@@ -49,7 +49,7 @@ func TestFirestoreTextIndexAndExplainThroughThePage(t *testing.T) {
 		t.Fatalf("CreateDatabase (Enterprise): %v", err)
 	}
 	t.Setenv("FIRESTORE_EMULATOR_HOST", addr)
-	client, err := firestore.NewClientWithDatabase(ctx, project, dbID)
+	client, err := firestore.NewClientWithDatabase(ctx, project, dbID, instanceEmulator(t, "FIRESTORE_EMULATOR_HOST"))
 	if err != nil {
 		t.Fatal(err)
 	}

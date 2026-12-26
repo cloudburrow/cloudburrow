@@ -109,7 +109,7 @@ func (s *builtinStorageSnapshotter) importLegacy(ctx context.Context, r admin.En
 		return err
 	}
 	base := strings.TrimSuffix(u, "/_cloudburrow/state")
-	c, err := storage.NewClient(ctx, option.WithEndpoint(base+"/storage/v1/"), option.WithoutAuthentication(),
+	c, err := storage.NewClient(ctx, option.WithEndpoint(base+"/storage/v1/"), ownerREST(),
 		storage.WithDisabledClientMetrics())
 	if err != nil {
 		return err
@@ -181,7 +181,7 @@ func (s *builtinStorageSnapshotter) putEmptyState(ctx context.Context) error {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/x-tar")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return err
 	}

@@ -166,7 +166,7 @@ func ruleSettings(v json.RawMessage) string {
 // client's TableMetadata has no field for, so the generated client reads
 // them. None when the view has no budget, or its resource cannot be read.
 func (p bigqueryProvider) budgetRemainingProps(ctx context.Context, datasetID, tableID string) []console.Property {
-	svc, err := bqv2.NewService(ctx, option.WithEndpoint("http://"+p.endpoint), option.WithoutAuthentication())
+	svc, err := bqv2.NewService(ctx, option.WithEndpoint("http://"+p.endpoint), ownerREST())
 	if err != nil {
 		return nil
 	}

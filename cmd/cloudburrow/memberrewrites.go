@@ -35,7 +35,7 @@ var memberRewriteFronts = []string{"storage", "bigquery", "pubsub", "bigtable", 
 // opens; a front whose tunnel is down (its service off) is skipped.
 func wireMemberRewrites(reg *resourcemanager.Registry, tasksSvc *tasksService, secretsSvc *secretsService, kmsSvc *kmsService,
 	loggingSvc *loggingService, runSvc *runService, forwarders []*netfwd.Forwarder) {
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := ownerHTTPWith(&http.Client{Timeout: 30 * time.Second})
 	reg.OnMemberRewrite(func(from, to string) error {
 		var errs []error
 		if st := tasksSvc.Store(); st != nil {

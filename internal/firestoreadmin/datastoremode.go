@@ -27,13 +27,24 @@ import (
 	adminpb "cloud.google.com/go/firestore/apiv1/admin/adminpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/frontstate"
 )
 
 // SetDatastore names the Datastore call front (host:port), which clears a
 // deleted Datastore mode database's entities; "" when Datastore is not
 // served, and a Datastore mode database then has no entities to clear.
-func (a *Admin) SetDatastore(addr string) { a.datastore = addr }
+func (a *Admin) SetDatastore(addr string) {
+	a.datastore = addr
+	if addr == "" {
+		return
+	}
+	// The Datastore front checks the pod's credential on its paths too
+	// (#3413).
+	c := *a.client
+	c.Transport = apiauth.PodTransport(a.client.Transport, addr)
+	a.client = &c
+}
 
 // clearEntities has the Datastore front delete every entity of the
 // database dbName.

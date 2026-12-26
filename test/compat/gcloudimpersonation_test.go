@@ -27,10 +27,11 @@ import (
 //
 // Measured in CI with Cloud SDK 586.0.0 (#697):
 //
-//   - auth/disable_credentials = true (what `cloudburrow env` exports, and
-//     gcloud-setup wrote before #3385): no credential is loaded before the
-//     impersonation branch is reached, so the flag is ignored and requests go
-//     out unauthenticated, locally.
+//   - auth/disable_credentials = true (what `cloudburrow env` exported
+//     before #3413, and gcloud-setup wrote before #3385): no credential is
+//     loaded before the impersonation branch is reached, so the flag is
+//     ignored and requests went out unauthenticated, which every API now
+//     refuses (#3413).
 //   - No account, no access token and no credential_file_override (a fresh
 //     configuration with only `cloudburrow env`): gcloud does not read
 //     GOOGLE_APPLICATION_CREDENTIALS for its own calls, so there is no source
@@ -130,20 +131,20 @@ func newEnvGcloudSession(t *testing.T, vars map[string]string, rec *iamRecorder)
 	return &gcloudSession{t: t, bin: bin, env: withoutProxy(env), project: vars["CLOUDSDK_CORE_PROJECT"]}
 }
 
-const impersonationWarning = "This command is using service account impersonation"
-
 // TestGcloudImpersonationThroughEnv (#697): `gcloud storage ls
 // --impersonate-service-account` in a fresh configuration set up by
-// `cloudburrow env`. `env` exports CLOUDSDK_AUTH_DISABLE_CREDENTIALS (#2040),
-// as gcloud-setup writes auth/disable_credentials, so as exported the flag
-// is ignored and the buckets are listed unauthenticated, even with the
-// fixture as auth/credential_file_override. With credentials turned back on
-// and the exported variables alone gcloud has no source credential and
-// fails before any request. With the exported ADC fixture also named as
-// auth/credential_file_override, gcloud refreshes it at the exported
-// CLOUDSDK_AUTH_TOKEN_HOST, this instance's token endpoint (#2034), and the
-// IAM Credentials override refuses generateAccessToken. A request bound off
-// the machine, such as a refresh at oauth2.googleapis.com, fails the test.
+// `cloudburrow env`. Every API call needs a credential the instance issued
+// (#3413), so `env` no longer exports CLOUDSDK_AUTH_DISABLE_CREDENTIALS
+// (#2040) and names gcloud's credential instead
+// (CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE, gcloud-setup's authorized_user),
+// refreshed at the exported CLOUDSDK_AUTH_TOKEN_HOST, this instance's token
+// endpoint (#2034): as exported gcloud impersonates through the IAM
+// Credentials override, which refuses generateAccessToken. The
+// service-account fixture is never gcloud's credential: google-auth would
+// look up its Regional Access Boundary at Google (#2040). Without
+// that credential gcloud has no source credential and fails before any
+// request. A request bound off the machine, such as a refresh at
+// oauth2.googleapis.com, fails the test.
 func TestGcloudImpersonationThroughEnv(t *testing.T) {
 	h := New(t)
 	h.Endpoint(EnvStorage)
@@ -168,52 +169,16 @@ func TestGcloudImpersonationThroughEnv(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = sc.Bucket(bucket).Delete(h.Context()) })
 	sa := "worker@" + project + ".iam.gserviceaccount.com"
-	if vars["CLOUDSDK_AUTH_DISABLE_CREDENTIALS"] != "true" {
-		t.Fatalf("cloudburrow env does not export CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true (#2040)")
+	if v, ok := vars["CLOUDSDK_AUTH_DISABLE_CREDENTIALS"]; ok {
+		t.Fatalf("cloudburrow env exports CLOUDSDK_AUTH_DISABLE_CREDENTIALS=%s; every call needs a credential (#3413)", v)
 	}
-	credentialsOn := "CLOUDSDK_AUTH_DISABLE_CREDENTIALS=false"
-
-	t.Run("as exported, fixture as credential_file_override", func(t *testing.T) {
-		rec := newIAMRecorder(t, override)
-		g := newEnvGcloudSession(t, vars, rec)
-		out, err := g.run([]string{"CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=" + fixture},
-			"storage", "ls", "--impersonate-service-account="+sa)
-		if err != nil {
-			t.Fatalf("gcloud storage ls --impersonate-service-account: %v\n%s", err, out)
-		}
-		if !strings.Contains(out, "gs://"+bucket+"/") {
-			t.Errorf("gcloud storage ls does not show gs://%s/:\n%s", bucket, out)
-		}
-		if strings.Contains(out, impersonationWarning) {
-			t.Errorf("gcloud impersonated under CLOUDSDK_AUTH_DISABLE_CREDENTIALS; docs/credentials.md says it does not:\n%s", out)
-		}
-		if got := rec.seen(); len(got) != 0 {
-			t.Errorf("gcloud reached the IAM Credentials override with credentials disabled: %v", got)
-		}
-	})
-
-	t.Run("credentials enabled, exported variables alone", func(t *testing.T) {
-		rec := newIAMRecorder(t, override)
-		g := newEnvGcloudSession(t, vars, rec)
-		out, err := g.run([]string{credentialsOn}, "storage", "ls", "--impersonate-service-account="+sa)
-		t.Logf("gcloud storage ls --impersonate-service-account:\n%s", out)
-		if err == nil {
-			t.Fatalf("gcloud succeeded with no source credential; docs/credentials.md says it fails")
-		}
-		if !strings.Contains(out, "You do not currently have an active account selected") {
-			t.Errorf("gcloud failed otherwise than for want of an active account")
-		}
-		if got := rec.seen(); len(got) != 0 {
-			t.Errorf("gcloud reached the IAM Credentials override with no source credential: %v", got)
-		}
-	})
-
-	t.Run("credentials enabled, fixture as credential_file_override", func(t *testing.T) {
-		rec := newIAMRecorder(t, override)
-		g := newEnvGcloudSession(t, vars, rec)
+	if vars["CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"] == "" {
+		t.Fatal("cloudburrow env exports no CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE: gcloud would send no credential (#3413)")
+	}
+	refused := func(t *testing.T, g *gcloudSession, rec *iamRecorder, extra ...string) {
+		t.Helper()
 		escapes := toolEscapes(t)
-		out, err := g.run([]string{credentialsOn, "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=" + fixture},
-			"storage", "ls", "--impersonate-service-account="+sa)
+		out, err := g.run(extra, "storage", "ls", "--impersonate-service-account="+sa)
 		t.Logf("gcloud storage ls --impersonate-service-account:\n%s", out)
 		if err == nil {
 			t.Fatal("gcloud impersonated without roles/iam.serviceAccountTokenCreator; want PERMISSION_DENIED")
@@ -226,6 +191,33 @@ func TestGcloudImpersonationThroughEnv(t *testing.T) {
 		}
 		if got := rec.seen(); !slices.ContainsFunc(got, func(p string) bool { return strings.HasSuffix(p, ":generateAccessToken") }) {
 			t.Errorf("gcloud did not reach the IAM Credentials override's generateAccessToken: %v", got)
+		}
+	}
+
+	t.Run("as exported", func(t *testing.T) {
+		rec := newIAMRecorder(t, override)
+		refused(t, newEnvGcloudSession(t, vars, rec), rec)
+	})
+
+	t.Run("without gcloud's exported credential", func(t *testing.T) {
+		rec := newIAMRecorder(t, override)
+		bare := map[string]string{}
+		for k, v := range vars {
+			if k != "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE" {
+				bare[k] = v
+			}
+		}
+		g := newEnvGcloudSession(t, bare, rec)
+		out, err := g.run(nil, "storage", "ls", "--impersonate-service-account="+sa)
+		t.Logf("gcloud storage ls --impersonate-service-account:\n%s", out)
+		if err == nil {
+			t.Fatalf("gcloud succeeded with no source credential; docs/credentials.md says it fails")
+		}
+		if !strings.Contains(out, "You do not currently have an active account selected") {
+			t.Errorf("gcloud failed otherwise than for want of an active account")
+		}
+		if got := rec.seen(); len(got) != 0 {
+			t.Errorf("gcloud reached the IAM Credentials override with no source credential: %v", got)
 		}
 	})
 }
@@ -272,7 +264,7 @@ func TestGcloudImpersonationUnderGcloudSetup(t *testing.T) {
 		}
 	})
 
-	t.Run("credentials enabled with the exported override", func(t *testing.T) {
+	t.Run("with the exported override", func(t *testing.T) {
 		vars := envVarsFromCLI(t)
 		override := vars["CLOUDSDK_API_ENDPOINT_OVERRIDES_IAMCREDENTIALS"]
 		if override == "" {
@@ -280,8 +272,7 @@ func TestGcloudImpersonationUnderGcloudSetup(t *testing.T) {
 		}
 		rec := newIAMRecorder(t, override)
 		escapes := toolEscapes(t)
-		out, err := g.run([]string{"CLOUDSDK_AUTH_DISABLE_CREDENTIALS=false",
-			"CLOUDSDK_API_ENDPOINT_OVERRIDES_IAMCREDENTIALS=" + rec.url},
+		out, err := g.run([]string{"CLOUDSDK_API_ENDPOINT_OVERRIDES_IAMCREDENTIALS=" + rec.url},
 			"storage", "ls", "--impersonate-service-account="+sa)
 		t.Logf("gcloud storage ls --impersonate-service-account:\n%s", out)
 		if err == nil {

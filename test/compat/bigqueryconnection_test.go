@@ -45,7 +45,7 @@ func TestBigQueryConnectionAPI(t *testing.T) {
 		t.Fatalf("BigQuery endpoint %q: %v", endpoint, err)
 	}
 	ctx := h.Context()
-	c, err := connection.NewRESTClient(ctx, option.WithEndpoint(u.Scheme+"://"+u.Host), option.WithoutAuthentication())
+	c, err := connection.NewRESTClient(ctx, option.WithEndpoint(u.Scheme+"://"+u.Host), instanceREST())
 	if err != nil {
 		t.Fatalf("connection.NewRESTClient: %v", err)
 	}
@@ -73,7 +73,7 @@ func TestBigQueryConnectionAPIGRPC(t *testing.T) {
 		t.Skipf("%s is not set", EnvBigQueryProject)
 	}
 	ctx := h.Context()
-	c, err := connection.NewClient(ctx, option.WithEndpoint(endpoint), option.WithoutAuthentication(),
+	c, err := connection.NewClient(ctx, option.WithEndpoint(endpoint), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("connection.NewClient: %v", err)

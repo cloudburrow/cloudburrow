@@ -31,7 +31,7 @@ func registryDo(t *testing.T, addr, method, path, ctype string, body []byte) {
 	if ctype != "" {
 		req.Header.Set("Content-Type", ctype)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := instanceHTTP.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestCloudRunArtifactRegistryPackageFormatsThroughThePage(t *testing.T) {
 		t.Skipf("%s is not set: the repository is read back through the Artifact Registry API itself", envRun)
 	}
 	ctx := context.Background()
-	c, err := artifactregistry.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := artifactregistry.NewClient(ctx, option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

@@ -2,18 +2,18 @@
 
 No Python client reads an emulator variable for Cloud KMS, so the channel is
 built explicitly: plaintext gRPC to CLOUDBURROW_KMS_ENDPOINT, the recipe
-docs/credentials.md gives for Cloud Tasks and Secret Manager. Skipped where
+docs/credentials.md gives for Cloud Tasks and Secret Manager, presenting the
+instance's token, as every call needs (#3413). Skipped where
 the instance does not run KMS.
 """
 
 import google_crc32c
-import grpc
 import pytest
 from google.api_core import exceptions
 from google.cloud import kms
 from google.cloud.kms_v1.services.key_management_service.transports import KeyManagementServiceGrpcTransport
 
-from conftest import channel_target, require
+from conftest import instance_channel, require
 
 
 def crc32c(data):
@@ -23,7 +23,7 @@ def crc32c(data):
 
 def test_key_ring_key_encrypt_and_decrypt(project, suffix):
     endpoint = require("CLOUDBURROW_KMS_ENDPOINT")
-    channel = grpc.insecure_channel(channel_target(endpoint))
+    channel = instance_channel(endpoint)
     client = kms.KeyManagementServiceClient(transport=KeyManagementServiceGrpcTransport(channel=channel))
 
     location = f"projects/{project}/locations/global"

@@ -5,7 +5,6 @@ package compat
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"strconv"
 	"testing"
 
@@ -151,7 +150,7 @@ func invResourceManager(t *testing.T, h *Harness, ctx context.Context, e invEnv)
 	if err != nil {
 		t.Fatalf("CreateTagBinding: %v", err)
 	}
-	v3, err := crmv3.NewService(ctx, option.WithEndpoint("http://"+rm+"/"), option.WithoutAuthentication(), option.WithHTTPClient(http.DefaultClient))
+	v3, err := crmv3.NewService(ctx, option.WithEndpoint("http://"+rm+"/"), option.WithoutAuthentication(), option.WithHTTPClient(instanceHTTP))
 	if err != nil {
 		t.Fatal(err)
 	}

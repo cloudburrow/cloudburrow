@@ -150,7 +150,7 @@ func (p bigqueryProvider) loadClient(ctx context.Context, x *loadExtras) (*bigqu
 		return p.client(ctx)
 	}
 	c, err := bigquery.NewClient(ctx, p.project, option.WithEndpoint("http://"+p.endpoint),
-		option.WithHTTPClient(&http.Client{Transport: loadExtrasTransport{x: x, next: http.DefaultTransport}}))
+		option.WithHTTPClient(&http.Client{Transport: loadExtrasTransport{x: x, next: bearerTransport{token: ownerToken}}}))
 	if err != nil {
 		return nil, fmt.Errorf("cannot reach BigQuery: %w", err)
 	}

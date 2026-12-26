@@ -38,6 +38,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
 	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/sysparams"
@@ -428,7 +429,7 @@ func (s *Server) Start(context.Context) error {
 	}
 	ln = newMDSListener(s, ln)
 	s.ln = ln
-	s.srv = &http.Server{Handler: hostguard.Wrap(sysparams.Wrap(s, sysparams.Options{V1Errors: true})), ReadHeaderTimeout: 10 * time.Second}
+	s.srv = &http.Server{Handler: hostguard.Wrap(apiauth.Wrap(sysparams.Wrap(s, sysparams.Options{V1Errors: true}), apiauth.Options{Service: "compute.googleapis.com", Envelope: apiauth.V1Envelope, Open: OpenPath})), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = s.srv.Serve(ln) }()
 	return nil
 }

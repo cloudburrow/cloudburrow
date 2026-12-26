@@ -44,7 +44,7 @@ const (
 func sinkClients(t *testing.T, h *Harness) (*vlogging.Client, *vlogging.ConfigClient, *pubsub.Client, *storage.Client) {
 	t.Helper()
 	logEndpoint := runShardEndpoint(h, envSinkLogging, EnvLogging)
-	opts := []option.ClientOption{option.WithEndpoint(logEndpoint), option.WithoutAuthentication(),
+	opts := []option.ClientOption{option.WithEndpoint(logEndpoint), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 	lc, err := vlogging.NewClient(h.Context(), opts...)
 	if err != nil {
@@ -57,14 +57,14 @@ func sinkClients(t *testing.T, h *Harness) (*vlogging.Client, *vlogging.ConfigCl
 	}
 	t.Cleanup(func() { _ = cc.Close() })
 	t.Setenv("PUBSUB_EMULATOR_HOST", runShardEndpoint(h, envSinkPubSub, EnvPubSub))
-	ps, err := pubsub.NewClient(h.Context(), h.Project())
+	ps, err := pubsub.NewClient(h.Context(), h.Project(), instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ps.Close() })
 	se := runShardEndpoint(h, envSinkStorage, EnvStorage)
 	t.Setenv("STORAGE_EMULATOR_HOST", se)
-	sc, err := storage.NewClient(h.Context(), storage.WithDisabledClientMetrics(), option.WithoutAuthentication(), option.WithEndpoint(se+"/storage/v1/"))
+	sc, err := storage.NewClient(h.Context(), storage.WithDisabledClientMetrics(), instanceREST(), option.WithEndpoint(se+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func advanceLoggingClock(t *testing.T, h *Harness, d time.Duration) time.Time {
 	if !strings.Contains(base, "://") {
 		base = "http://" + base
 	}
-	resp, err := http.Post(strings.TrimSuffix(base, "/")+"/cloudburrow/logging/v2/clock:advance", "application/json", bytes.NewReader(body))
+	resp, err := instanceHTTP.Post(strings.TrimSuffix(base, "/")+"/cloudburrow/logging/v2/clock:advance", "application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatalf("clock:advance: %v", err)
 	}

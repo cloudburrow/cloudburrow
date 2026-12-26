@@ -17,6 +17,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/frontstate"
 	"github.com/cloudburrow/cloudburrow/internal/localclient"
 )
@@ -173,7 +174,7 @@ func TestFrontKeepsItsStateAcrossARestart(t *testing.T) {
 		t.Errorf("GetIamPolicy after the restart = %v, %v", p, err)
 	}
 
-	resp, err := http.Post("http://"+addr2+frontstate.ResetPath, "", nil)
+	resp, err := apiauthtest.Client().Post("http://"+addr2+frontstate.ResetPath, "", nil)
 	if err != nil || resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("reset = %v, %v", resp, err)
 	}

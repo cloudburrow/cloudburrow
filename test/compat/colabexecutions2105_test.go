@@ -238,7 +238,7 @@ func TestColabEnterpriseNotebookExecutions(t *testing.T) {
 func scheduleClient(t *testing.T, h *Harness) (string, *aiplatform.ScheduleClient) {
 	t.Helper()
 	addr := runShardEndpoint(h, envRunLocalAI, EnvPrediction)
-	c, err := aiplatform.NewScheduleClient(h.Context(), option.WithEndpoint(addr), option.WithoutAuthentication(),
+	c, err := aiplatform.NewScheduleClient(h.Context(), option.WithEndpoint(addr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("aiplatform.NewScheduleClient: %v", err)

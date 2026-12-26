@@ -42,6 +42,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/iamcheck"
 	"github.com/cloudburrow/cloudburrow/internal/iampolicy"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
@@ -408,7 +409,9 @@ func (r remote) GetIamPolicy(ctx context.Context, in *iampb.GetIamPolicyRequest)
 // Dial is the Cloud KMS at addr (host:port, plaintext gRPC, as the instance
 // serves it to the cluster through cloudburrow-host).
 func Dial(addr string) (KMS, io.Closer, error) {
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	// Every call presents the pod's credential (#3413), as a service
+	// agent's call of Cloud KMS does on Google.
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()), apiauth.PodDial())
 	if err != nil {
 		return nil, nil, err
 	}

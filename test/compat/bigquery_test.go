@@ -44,7 +44,7 @@ func bigqueryClient(t *testing.T, h *Harness) (*bigquery.Client, string) {
 		t.Skipf("%s is not set: the emulator serves one project, and the test must use it", EnvBigQueryProject)
 	}
 	c, err := bigquery.NewClient(h.Context(), project,
-		option.WithEndpoint(endpoint), option.WithoutAuthentication())
+		option.WithEndpoint(endpoint), instanceREST())
 	if err != nil {
 		t.Fatalf("bigquery.NewClient: %v", err)
 	}
@@ -167,7 +167,7 @@ func TestBigQueryStorageReadAPIStreamsArrowRows(t *testing.T) {
 	ds, _ := seedOrders(t, h, c)
 
 	rc, err := bqstorage.NewBigQueryReadClient(h.Context(),
-		option.WithEndpoint(h.Endpoint(EnvBigQueryStorage)), option.WithoutAuthentication(),
+		option.WithEndpoint(h.Endpoint(EnvBigQueryStorage)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("NewBigQueryReadClient: %v", err)

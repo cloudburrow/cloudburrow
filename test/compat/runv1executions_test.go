@@ -21,7 +21,7 @@ import (
 func runV1Regional(t *testing.T, h *Harness) *runv1.APIService {
 	t.Helper()
 	c, err := runv1.NewService(h.Context(), option.WithEndpoint("http://"+h.Endpoint(EnvRun)+"/"),
-		option.WithoutAuthentication(), option.WithHTTPClient(&http.Client{Transport: regionalHost{"us-central1-run.localhost"}}))
+		option.WithoutAuthentication(), option.WithHTTPClient(instanceHTTPOver(regionalHost{"us-central1-run.localhost"})))
 	if err != nil {
 		t.Fatal(err)
 	}

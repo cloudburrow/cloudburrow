@@ -255,7 +255,7 @@ func TestBigQueryAIForecast2293(t *testing.T) {
 	t.Run("bq", func(t *testing.T) {
 		h := h.For(t)
 		endpoint := strings.TrimSuffix(h.Endpoint(EnvBigQuery), "/")
-		b := newBqSession(t, nil, "--api", endpoint, "--project_id", project, bqToken)
+		b := newBqSession(t, nil, "--api", endpoint, "--project_id", project, bqToken(t))
 		out := b.must("query", "--nouse_legacy_sql", "--format=json", sql)
 		var rows []map[string]string
 		if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &rows); err != nil || len(rows) != 4 || rows[0]["id"] != "a" || rows[3]["id"] != "b" ||

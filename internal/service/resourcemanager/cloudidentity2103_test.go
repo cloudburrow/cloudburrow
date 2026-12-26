@@ -15,6 +15,7 @@ import (
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/store"
 )
 
@@ -24,11 +25,11 @@ func ci2103(t *testing.T) (*Registry, *ci.Service, *admin.Service, string) {
 	srv := httptest.NewServer(r.IdentityHandler())
 	t.Cleanup(srv.Close)
 	ctx := context.Background()
-	c, err := ci.NewService(ctx, option.WithEndpoint(srv.URL+"/"), option.WithoutAuthentication())
+	c, err := ci.NewService(ctx, option.WithEndpoint(srv.URL+"/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := admin.NewService(ctx, option.WithEndpoint(srv.URL+"/"), option.WithoutAuthentication())
+	a, err := admin.NewService(ctx, option.WithEndpoint(srv.URL+"/"), apiauthtest.REST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +221,7 @@ func TestDevices2103(t *testing.T) {
 		t.Errorf("duplicate: %v", err)
 	}
 	body, _ := json.Marshal(SignInInput{UserEmail: "ann@" + OrganizationDomain, SerialNumber: "SN1", DeviceType: "ANDROID", DeviceID: "aid-1"})
-	resp, err := http.Post(url+"/cloudburrow/v1/devices:signIn", "application/json", bytes.NewReader(body))
+	resp, err := apiauthtest.Client().Post(url+"/cloudburrow/v1/devices:signIn", "application/json", bytes.NewReader(body))
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("sign in: %v %v", resp, err)
 	}
@@ -289,7 +290,7 @@ func TestDevices2103(t *testing.T) {
 	// Lookup is the caller's own.
 	req, _ := http.NewRequest("GET", url+"/v1/devices/-/deviceUsers:lookup?userId=me&androidId=aid-1", nil)
 	req.Header.Set("Authorization", "Bearer ann-token")
-	resp, err = http.DefaultClient.Do(req)
+	resp, err = apiauthtest.Client().Do(req)
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("lookup: %v %v", resp, err)
 	}
@@ -356,7 +357,7 @@ func TestInvitationsPoliciesAllowlist2103(t *testing.T) {
 		t.Errorf("after cancel: %s", inv.State)
 	}
 	_, _ = c.Customers.Userinvitations.Send(name, &ci.SendUserInvitationRequest{}).Do()
-	resp, err := http.Post(url+"/cloudburrow/v1/"+name+":accept", "application/json", strings.NewReader(`{"givenName":"Carol","familyName":"Ng"}`))
+	resp, err := apiauthtest.Client().Post(url+"/cloudburrow/v1/"+name+":accept", "application/json", strings.NewReader(`{"givenName":"Carol","familyName":"Ng"}`))
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("accept: %v %v", resp, err)
 	}

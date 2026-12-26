@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc/stats"
 	"google.golang.org/protobuf/types/known/emptypb"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
 )
 
@@ -60,7 +61,7 @@ func (h *SlowEnd) HandleRPC(_ context.Context, s stats.RPCStats) {
 // not the point: the call is one the server's stats handlers see begin and
 // end. It reports whether the call could be made at all.
 func Call(ctx context.Context, addr, method string, opts ...grpc.CallOption) error {
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()), apiauthtest.DialOption())
 	if err != nil {
 		return err
 	}

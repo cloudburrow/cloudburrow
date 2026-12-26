@@ -22,7 +22,7 @@ import (
 func TestIAMWorkloadIdentityFederationPage(t *testing.T) {
 	needService(t, "iam-workload-identity")
 	ctx := context.Background()
-	svc, err := iam.NewService(ctx, option.WithEndpoint("http://"+endpoint(t, envResourceManager)+"/"), option.WithoutAuthentication())
+	svc, err := iam.NewService(ctx, option.WithEndpoint("http://"+endpoint(t, envResourceManager)+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+
+	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
 )
 
 // TestHeapWatchReadsFullCollections (#1969): the heap's maximum is read
@@ -281,7 +283,7 @@ func testCompactionKeepsAcknowledgedWrites(t *testing.T, setup func(context.Cont
 	go func() {
 		req, _ := http.NewRequest(http.MethodPost, front.URL+"/google.firestore.v1.Firestore/Listen", nil)
 		req.Header.Set("Content-Type", "application/grpc")
-		res, err := http.DefaultClient.Do(req)
+		res, err := apiauthtest.Client().Do(req)
 		if err != nil {
 			t.Errorf("Listen: %v", err)
 			listen <- nil

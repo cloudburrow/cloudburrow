@@ -45,13 +45,21 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/frontstate"
 )
 
 // SetStorage names the instance's Cloud Storage (a base URL, such as
 // http://storage:4443), which exports are written to and imports read
 // from; without it, they are refused.
-func (a *Admin) SetStorage(base string) { a.storage = strings.TrimSuffix(base, "/") }
+func (a *Admin) SetStorage(base string) {
+	a.storage = strings.TrimSuffix(base, "/")
+	// Cloud Storage needs a credential the instance issued (#3413): the
+	// pod's, as Firestore's service agent's on Google.
+	c := *a.client
+	c.Transport = apiauth.PodTransport(a.client.Transport, a.storage)
+	a.client = &c
+}
 
 // asOwner is ctx calling the emulator as its owner: its metadata calls
 // (ListCollectionIds) require admin authentication, which the Firestore

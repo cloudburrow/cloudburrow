@@ -266,24 +266,57 @@ func TestTokenAuth(t *testing.T) {
 	public = false
 	// A cluster node's containerd pulls through the mirror (ns names
 	// {location}-docker.pkg.dev) as the instance's account, with or
-	// without the anonymous token.
+	// without the anonymous token, when it presents the node pull key its
+	// hosts.toml gives it (#3413).
+	UseNodePullKey("node-key")
+	defer UseNodePullKey("")
 	mirror := srv.URL + "/v2/p/r/app/manifests/v1?ns=us-central1-docker.pkg.dev"
-	for _, auth := range []string{"", "Bearer " + AnonymousToken} {
+	head := func(auth, key string) int {
+		t.Helper()
 		req, _ := http.NewRequest(http.MethodHead, mirror, nil)
 		if auth != "" {
 			req.Header.Set("Authorization", auth)
+		}
+		if key != "" {
+			req.Header.Set(NodePullHeader, key)
 		}
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
 		resp.Body.Close()
-		if resp.StatusCode != 200 {
-			t.Errorf("the cluster's pull through the mirror (%q) = %d; want 200", auth, resp.StatusCode)
+		return resp.StatusCode
+	}
+	for _, auth := range []string{"", "Bearer " + AnonymousToken} {
+		if code := head(auth, "node-key"); code != 200 {
+			t.Errorf("the cluster's pull through the mirror (%q) = %d; want 200", auth, code)
 		}
 	}
+	// Naming the mirror's ns without the key, or with another, is no
+	// cluster pull: from the host or a pod it is allUsers alone, which a
+	// repository that is not public refuses (#3413).
+	for _, key := range []string{"", "not-the-key"} {
+		if code := head("", key); code != 401 {
+			t.Errorf("a tokenless pull naming the mirror (key %q) = %d; want 401", key, code)
+		}
+		if code := head("Bearer "+AnonymousToken, key); code != 403 {
+			t.Errorf("an anonymous pull naming the mirror (key %q) = %d; want 403", key, code)
+		}
+	}
+	public = true
+	if code := head("Bearer "+AnonymousToken, ""); code != 200 {
+		t.Errorf("an anonymous pull of a public repository naming the mirror = %d; want 200", code)
+	}
+	public = false
+	// Without a key set, nothing is a cluster pull.
+	UseNodePullKey("")
+	if code := head("", ""); code != 401 {
+		t.Errorf("a tokenless pull naming the mirror, no key set = %d; want 401", code)
+	}
+	UseNodePullKey("node-key")
 	req, _ := http.NewRequest(http.MethodPut, srv.URL+"/v2/p/r/app/manifests/v9?ns=us-central1-docker.pkg.dev", strings.NewReader("{}"))
 	req.Header.Set("Authorization", "Bearer "+AnonymousToken)
+	req.Header.Set(NodePullHeader, "node-key")
 	if resp, err := http.DefaultClient.Do(req); err != nil {
 		t.Fatal(err)
 	} else if resp.Body.Close(); resp.StatusCode != 403 {

@@ -310,7 +310,7 @@ func backupDRJobLogEntries(t *testing.T, h *Harness, logAddr, project, log strin
 		t.Fatal("no Cloud Logging endpoint")
 	}
 	ctx := h.Context()
-	ac, err := logadmin.NewClient(ctx, "projects/"+project, option.WithEndpoint(logAddr), option.WithoutAuthentication(),
+	ac, err := logadmin.NewClient(ctx, "projects/"+project, option.WithEndpoint(logAddr), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

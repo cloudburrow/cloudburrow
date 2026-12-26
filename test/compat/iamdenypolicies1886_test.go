@@ -150,7 +150,7 @@ func TestIAMEnforcementDenyPolicies(t *testing.T) {
 	}
 	wantDenied(t, "AccessSecretVersion denied on the folder", access(), deniedMsg, "secretmanager.versions.access", true)
 	base := "http://" + strings.TrimPrefix(rmEndpoint, "http://") + "/"
-	pts, err := pt.NewService(ctx, option.WithEndpoint(base), option.WithoutAuthentication())
+	pts, err := pt.NewService(ctx, option.WithEndpoint(base), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

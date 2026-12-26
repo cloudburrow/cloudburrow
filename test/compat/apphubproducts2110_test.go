@@ -60,7 +60,7 @@ func TestAppHubDiscoversOtherProducts(t *testing.T) {
 	suffix := time.Now().UnixNano() % 1e6
 
 	t.Setenv("PUBSUB_EMULATOR_HOST", pubsubAddr)
-	pc, err := pubsub.NewClient(ctx, project)
+	pc, err := pubsub.NewClient(ctx, project, instanceGRPC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +228,7 @@ func appHubLogEntryHasApp(t *testing.T, h *Harness, project, topicID, via, app s
 	post := func(path string, body any, out any) {
 		t.Helper()
 		b, _ := json.Marshal(body)
-		resp, err := http.Post(base+path, "application/json", bytes.NewReader(b))
+		resp, err := instanceHTTP.Post(base+path, "application/json", bytes.NewReader(b))
 		if err != nil {
 			t.Fatalf("POST %s: %v", path, err)
 		}
@@ -278,7 +278,7 @@ func appHubLogFilters(t *testing.T, h *Harness, project, logName, app, kind, id 
 	post := func(filter string) {
 		t.Helper()
 		b, _ := json.Marshal(map[string]any{"resourceNames": []string{"projects/" + project}, "filter": filter})
-		resp, err := http.Post(base+"/v2/entries:list", "application/json", bytes.NewReader(b))
+		resp, err := instanceHTTP.Post(base+"/v2/entries:list", "application/json", bytes.NewReader(b))
 		if err != nil {
 			t.Fatalf("entries.list: %v", err)
 		}
@@ -302,7 +302,7 @@ func appHubLogFilters(t *testing.T, h *Harness, project, logName, app, kind, id 
 			t.Errorf("entries.list (REST) filter %s: %d entries, want %d", filter, len(got.Entries), want)
 		}
 		ctx := h.Context()
-		ac, err := logadmin.NewClient(ctx, "projects/"+project, option.WithEndpoint(logAddr), option.WithoutAuthentication(),
+		ac, err := logadmin.NewClient(ctx, "projects/"+project, option.WithEndpoint(logAddr), option.WithoutAuthentication(), instanceGRPC(),
 			option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 		if err != nil {
 			t.Fatal(err)

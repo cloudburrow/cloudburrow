@@ -41,7 +41,7 @@ const (
 )
 
 func gardenOpts(h *Harness, envVar string) []option.ClientOption {
-	return []option.ClientOption{option.WithEndpoint(h.Endpoint(envVar)), option.WithoutAuthentication(),
+	return []option.ClientOption{option.WithEndpoint(h.Endpoint(envVar)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))}
 }
 

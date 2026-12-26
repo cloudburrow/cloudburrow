@@ -1923,15 +1923,19 @@ compat_shard() {
         # Compute Engine's encrypted disks across stop and up (#2572):
         # three running VMs with Cloud KMS and customer-supplied disks,
         # one restarted and two terminated as host events, and the
-        # console's view of them. The probe reads the console too.
+        # console's view of them. The probe reads the console too, which
+        # needs a browser session (#3392) minted through the restarted
+        # instance's admin API with its own, new admin token.
         # And a plain VM's host tunnels across them (#2679): SSH at its
         # cloudburrowSshAddress and through the console's SSH action, and
         # its port 80 through a forwarding rule.
         SETUP_TESTS="TestComputeReopenRestartSetup2572 TestComputeTunnelsRestartSetup2679"
         PROBE_TESTS="TestComputeReopenAcrossRestart2572 TestComputeTunnelsAcrossRestart2679"
-        PROBE_VARS=COMPUTE,KMS,CONSOLE
+        PROBE_VARS=CREDENTIALS,COMPUTE,KMS,CONSOLE
         # The two restarts of the instance, as gke's (140).
         PART1_SECONDS=140
+        # The console's session (#3392), from the restarted instance.
+        PROBE_VARS+=,CONTROL,ADMIN_TOKEN
       elif [ "$1" = vpcvms ]; then
         # The served shard's instance again, for the VPC tests that carry
         # VM traffic (COMPAT_VPC_VM_TESTS), and Resource Manager, which every
@@ -1953,7 +1957,7 @@ compat_shard() {
         # the CLI was stopped too, its in-cluster agent ships once.
         SETUP_TESTS="TestGKELogsRestartSetup"
         PROBE_TESTS="TestGKELogsAcrossRestart"
-        PROBE_VARS=GKE,LOGGING
+        PROBE_VARS=CREDENTIALS,GKE,LOGGING
         PART1_SECONDS=140
       else
         COMPAT_SKIP="$COMPAT_GKE_TESTS|$COMPAT_COMPUTE_VM_TESTS|$COMPAT_VPC_VM_TESTS"
@@ -1961,7 +1965,7 @@ compat_shard() {
         # DESTROY_SCHEDULED versions and a ciphertext.
         SETUP_TESTS="TestKMSRestartSetup"
         PROBE_TESTS="TestKMSAcrossRestart"
-        PROBE_VARS=KMS
+        PROBE_VARS=CREDENTIALS,KMS
         # 100, not 85, since #2621: the first part ran 287 s past its
         # tests' planned seconds (90th percentile), 198 more than the
         # others, and planned 413 s of tests at 26 parts.
@@ -2059,7 +2063,7 @@ compat_shard() {
         # packet for the address may reach the egress block.
         SETUP_TESTS="TestWorkflowsRestartSetup TestMetadataRedirectRestartSetup2687"
         PROBE_TESTS="TestWorkflowsAcrossRestart TestMetadataRedirectAcrossRestart2687"
-        PROBE_VARS=WORKFLOWS,RUN_STORAGE
+        PROBE_VARS=CREDENTIALS,WORKFLOWS,RUN_STORAGE
         # 330, not 190, since #2621: the first part ran 534 s past its
         # tests' planned seconds (90th percentile; 13.8 minutes in main
         # run 47680580110), 312 more than the others.
@@ -2391,7 +2395,7 @@ compat_shard() {
       # alone, as a front-state reset in the suite forgets the database.
       SETUP_TESTS="TestFirestoreRestartSetup"
       PROBE_TESTS="TestDatastoreAcrossRestart TestFirestoreAcrossRestart"
-      PROBE_VARS=DATASTORE,FIRESTORE
+      PROBE_VARS=CREDENTIALS,DATASTORE,FIRESTORE
       # The probe entity TestDatastoreAcrossRestart reads is the suite's,
       # written by TestDatastoreSurvivesAPodRestart; and the Node.js suite.
       # The Node.js suite's box image (#2174), built on the part's cold
@@ -2421,7 +2425,7 @@ compat_shard() {
       # persistence as well (#1384), and Redis clusters and Valkey instances
       # with and without persistence_config (#1557).
       PROBE_TESTS="TestMemorystoreAcrossRestart TestMemorystoreCreatedAcrossRestart TestMemorystoreRDBAcrossRestart TestMemorystoreClustersAcrossRestart"
-      PROBE_VARS=MEMORYSTORE,MEMORYSTORE_ADMIN,MEMORYSTORE_PROJECT
+      PROBE_VARS=CREDENTIALS,MEMORYSTORE,MEMORYSTORE_ADMIN,MEMORYSTORE_PROJECT
       # TestMemorystoreAcrossRestart's key is TestMemorystoreDataPlane's.
       PART1_TESTS="TestMemorystoreDataPlane" PART1_SECONDS=125 ;;
     sql|sqlreplicas|alloydb|alloydbmetrics)
@@ -2501,7 +2505,7 @@ compat_shard() {
         # Cloud SQL for PostgreSQL (#701): a table with a row.
         SETUP_TESTS="TestCloudSQLRestartSetup"
         PROBE_TESTS="TestCloudSQLMySQLAcrossRestart TestCloudSQLAcrossRestart"
-        PROBE_VARS=MYSQL,MYSQL_PASSWORD,CLOUDSQL,CLOUDSQL_PASSWORD
+        PROBE_VARS=CREDENTIALS,MYSQL,MYSQL_PASSWORD,CLOUDSQL,CLOUDSQL_PASSWORD
         # TestCloudSQLMySQLAcrossRestart's row is TestCloudSQLMySQLDataPlane's.
         # 160, not 120, since #2621: the first part ran 325 s past its
         # tests' planned seconds (90th percentile; 13.4 minutes in main

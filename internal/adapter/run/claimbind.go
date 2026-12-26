@@ -36,7 +36,7 @@ var claimBindPoll = 250 * time.Millisecond
 
 // volumeClaims renders the PersistentVolumes and claims a service's
 // volumes mount, and names the claims.
-func volumeClaims(namespace, instance, project string, volumes []*runpb.Volume) (string, []string) {
+func volumeClaims(namespace, instance, project, serviceAccount string, volumes []*runpb.Volume) (string, []string) {
 	var names []string
 	seen := map[string]bool{}
 	for _, v := range volumes {
@@ -45,7 +45,7 @@ func volumeClaims(namespace, instance, project string, volumes []*runpb.Volume) 
 		case v.GetNfs() != nil:
 			name = nfsClaimName(v.GetNfs())
 		case v.GetGcs() != nil:
-			name = gcsMountName(project, v.GetGcs())
+			name = gcsMountName(project, serviceAccount, v.GetGcs())
 		default:
 			continue
 		}
@@ -54,7 +54,7 @@ func volumeClaims(namespace, instance, project string, volumes []*runpb.Volume) 
 			names = append(names, name)
 		}
 	}
-	return nfsClaims(namespace, instance, volumes) + gcsClaims(namespace, instance, project, volumes), names
+	return nfsClaims(namespace, instance, volumes) + gcsClaims(namespace, instance, project, serviceAccount, volumes), names
 }
 
 // bindClaims applies the claims a service's volumes mount and waits, up to
@@ -62,8 +62,8 @@ func volumeClaims(namespace, instance, project string, volumes []*runpb.Volume) 
 // never scheduled against a claim the cluster has not bound yet. Only a
 // failure to apply them is an error: a claim still Pending at the bound is
 // left to awaitReady, which waits for it with the revision.
-func (s *Server) bindClaims(ctx context.Context, project string, volumes []*runpb.Volume) error {
-	manifest, names := volumeClaims(s.kn.namespace(), s.instance, project, volumes)
+func (s *Server) bindClaims(ctx context.Context, project, serviceAccount string, volumes []*runpb.Volume) error {
+	manifest, names := volumeClaims(s.kn.namespace(), s.instance, project, serviceAccount, volumes)
 	if len(names) == 0 {
 		return nil
 	}

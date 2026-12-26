@@ -151,7 +151,7 @@ func newLB2160(t *testing.T, h *Harness, origin http.Handler) *lb2160 {
 // (cloudburrowAddress, which the client's proto does not carry).
 func ruleAddress(t *testing.T, computeAddr, project, rel string) string {
 	t.Helper()
-	resp, err := http.Get("http://" + computeAddr + "/compute/v1/projects/" + project + "/" + rel)
+	resp, err := instanceHTTP.Get("http://" + computeAddr + "/compute/v1/projects/" + project + "/" + rel)
 	if err != nil {
 		t.Fatal(err)
 	}

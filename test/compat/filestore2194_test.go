@@ -33,11 +33,11 @@ import (
 func fsBeta(t *testing.T, h *Harness) (*filev1beta1.Service, betapb.CloudFilestoreManagerClient) {
 	t.Helper()
 	addr := h.Endpoint(EnvFilestore)
-	svc, err := filev1beta1.NewService(context.Background(), option.WithEndpoint("http://"+addr+"/"), option.WithoutAuthentication())
+	svc, err := filev1beta1.NewService(context.Background(), option.WithEndpoint("http://"+addr+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()), instanceDialOption())
 	if err != nil {
 		t.Fatal(err)
 	}

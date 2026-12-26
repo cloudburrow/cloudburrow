@@ -45,7 +45,7 @@ func sysGet(t *testing.T, url string, header map[string]string) (int, string, []
 	for k, v := range header {
 		req.Header.Set(k, v)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := instanceHTTP.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestSystemParametersKMS(t *testing.T) {
 		t.Fatal("no Cloud KMS endpoint")
 	}
 	ctx := h.Context()
-	js, err := cloudkms.NewService(ctx, option.WithEndpoint("http://"+addr+"/"), option.WithoutAuthentication())
+	js, err := cloudkms.NewService(ctx, option.WithEndpoint("http://"+addr+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestSystemParametersSecretManager(t *testing.T) {
 		t.Fatal("no Secret Manager endpoint")
 	}
 	ctx := h.Context()
-	s, err := smv1.NewService(ctx, option.WithEndpoint("http://"+ep+"/"), option.WithoutAuthentication())
+	s, err := smv1.NewService(ctx, option.WithEndpoint("http://"+ep+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +334,7 @@ func TestSystemParametersBigQuery(t *testing.T) {
 		t.Skipf("%s is not set", EnvBigQueryProject)
 	}
 	ctx := h.Context()
-	svc, err := bq.NewService(ctx, option.WithEndpoint(ep), option.WithoutAuthentication())
+	svc, err := bq.NewService(ctx, option.WithEndpoint(ep), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

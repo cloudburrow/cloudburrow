@@ -30,7 +30,7 @@ func memorystoreAdminClient(t *testing.T, h *Harness) (*redisadmin.CloudRedisCli
 		t.Skipf("%s is not set", EnvMemorystoreProject)
 	}
 	c, err := redisadmin.NewCloudRedisClient(h.Context(), option.WithEndpoint(h.Endpoint(EnvMemorystoreAdmin)),
-		option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+		option.WithoutAuthentication(), instanceGRPC(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)
 	}

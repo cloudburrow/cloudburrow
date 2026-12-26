@@ -62,7 +62,7 @@ func TestBigQueryStorageReadOfATableIDAnotherDatasetHas(t *testing.T) {
 	}
 
 	rc, err := bqstorage.NewBigQueryReadClient(ctx,
-		option.WithEndpoint(h.Endpoint(EnvBigQueryStorage)), option.WithoutAuthentication(),
+		option.WithEndpoint(h.Endpoint(EnvBigQueryStorage)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatalf("NewBigQueryReadClient: %v", err)
@@ -178,7 +178,7 @@ func TestBigQueryStorageReadOfATableIDAnotherDatasetHas(t *testing.T) {
 	// The Go client's reads through the Storage Read API.
 	sc, _ := bigqueryClient(t, h)
 	if err := sc.EnableStorageReadClient(h.Context(),
-		option.WithEndpoint(h.Endpoint(EnvBigQueryStorage)), option.WithoutAuthentication(),
+		option.WithEndpoint(h.Endpoint(EnvBigQueryStorage)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials()))); err != nil {
 		t.Fatalf("EnableStorageReadClient: %v", err)
 	}

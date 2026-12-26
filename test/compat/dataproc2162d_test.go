@@ -254,7 +254,7 @@ func TestDataprocDockerComponentOff(t *testing.T) {
 		t.Errorf("GetCluster of the refused cluster = %v; want NOT_FOUND", err)
 	}
 	body := `{"clusterName":"` + name + `","config":{"softwareConfig":{"imageVersion":"2.3","optionalComponents":["DOCKER"]}}}`
-	resp, err := http.Post("http://"+addr+"/v1/projects/"+project+"/regions/"+region+"/clusters", "application/json", strings.NewReader(body))
+	resp, err := instanceHTTP.Post("http://"+addr+"/v1/projects/"+project+"/regions/"+region+"/clusters", "application/json", strings.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}

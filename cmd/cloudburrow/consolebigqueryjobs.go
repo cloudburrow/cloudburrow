@@ -807,7 +807,7 @@ func (bigqueryJobsProvider) Title() string { return "Job history" }
 // service is the generated client, whose jobs.list gives each job's
 // configuration and errorResult.
 func (p bigqueryJobsProvider) service(ctx context.Context) (*bqv2.Service, error) {
-	svc, err := bqv2.NewService(ctx, option.WithEndpoint("http://"+p.bq.endpoint), option.WithoutAuthentication())
+	svc, err := bqv2.NewService(ctx, option.WithEndpoint("http://"+p.bq.endpoint), ownerREST())
 	if err != nil {
 		return nil, fmt.Errorf("cannot reach BigQuery: %w", err)
 	}
@@ -986,7 +986,7 @@ func (p bigqueryJobsProvider) getJob(ctx context.Context, id string) (*bqv2.Job,
 	if err != nil {
 		return nil, rawJob{}, err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := ownerHTTP().Do(req)
 	if err != nil {
 		return nil, rawJob{}, fmt.Errorf("cannot reach BigQuery: %w", err)
 	}

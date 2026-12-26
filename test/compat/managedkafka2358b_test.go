@@ -782,7 +782,7 @@ func mkPatchAllowDownscale(t *testing.T, h *Harness, ctx context.Context, g *man
 	body := fmt.Sprintf(`{"capacityConfig":{"vcpuCount":"%d","memoryBytes":"%d"},"updateOptions":{"allowBrokerDownscaleOnClusterUpscale":true}}`, vcpus, vcpus<<30)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPatch, "http://"+h.Endpoint(EnvManagedKafka)+"/v1/"+name+"?updateMask=capacityConfig,updateOptions", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := instanceHTTP.Do(req)
 	if err != nil {
 		return err
 	}

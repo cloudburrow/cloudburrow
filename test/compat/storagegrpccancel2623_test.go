@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -25,7 +26,7 @@ const storageGRPCPyImage = "dev.local/cloudburrow-storagegrpcpy:test"
 // (testdata/storagegrpcpy; Google's Go client never calls the method, it
 // abandons a session by not finishing it). The SDK runs in a container on an
 // internal Docker network whose one route is a relay to the instance's Cloud
-// Storage port, over an insecure channel with no credentials, so nothing it
+// Storage port, over an insecure channel with the instance's token, so nothing it
 // does can reach Google. It starts a resumable write in a bucket the official
 // Go client made, reads its status (nothing persisted), cancels it, and then,
 // as the method's reference says ("Any attempts to write to the resumable
@@ -67,8 +68,11 @@ func TestStorageGRPCCancelResumableWrite2623(t *testing.T) {
 	network := loopbackNetwork(t, ctx, storageGRPCPyImage, endpoint)
 	run := exec.CommandContext(ctx, "docker", "run", "--pull=never", "--rm", "--network", network,
 		"-v", filepath.Join(moduleRoot(t), "testdata", "storagegrpcpy", "cancel.py")+":/flow/cancel.py:ro",
-		"-e", "CB_ENDPOINT=host.docker.internal:"+port, "-e", "CB_BUCKET="+bkt,
+		"-e", "CB_ENDPOINT=host.docker.internal:"+port, "-e", "CB_BUCKET="+bkt, "-e", "CB_ACCESS_TOKEN",
 		storageGRPCPyImage, "/flow/cancel.py")
+	// The instance's token (#3413), through the environment, never in the
+	// arguments.
+	run.Env = append(os.Environ(), "CB_ACCESS_TOKEN="+instanceToken(t, h))
 	out, combined, err := runForResult(run)
 	if err != nil {
 		t.Fatalf("the Python SDK flow: %v\n%s", err, combined)

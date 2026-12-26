@@ -35,7 +35,7 @@ func TestCloudSQLMySQLVectorRunSQLAndTerminalThroughThePage2545(t *testing.T) {
 	svc := sqlAdminSDK(t)
 	project := servedProject(t)
 	ctx := context.Background()
-	sm, err := secretmanager.NewClient(ctx, option.WithEndpoint(endpoint(t, envSecrets)), option.WithoutAuthentication(),
+	sm, err := secretmanager.NewClient(ctx, option.WithEndpoint(endpoint(t, envSecrets)), option.WithoutAuthentication(), instanceGRPC(),
 		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
 	if err != nil {
 		t.Fatal(err)

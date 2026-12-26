@@ -23,7 +23,7 @@ var _ console.ObjectStore = storageProvider{}
 func (p storageProvider) storageClient(ctx context.Context) (*storage.Client, error) {
 	return storage.NewClient(ctx,
 		option.WithEndpoint("http://"+p.endpoint+"/storage/v1/"),
-		option.WithoutAuthentication(),
+		ownerREST(),
 		// The JSON media path, which the backend serves at any Host. Its XML
 		// download path matches only the host it advertises to clients.
 		storage.WithJSONReads(),

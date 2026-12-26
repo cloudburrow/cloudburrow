@@ -417,6 +417,13 @@ func newWalk(t *testing.T) *walk {
 	}
 	w.instance = filepath.Base(w.dir)
 	w.vmA, w.vmB = w.instance+"-aws", w.instance+"-az"
+	// Each move restarts the instance's up, which makes a new admin token:
+	// the console's sign-ins (#3392) read the instance's file each time,
+	// as `cloudburrow console` does, not the token the walk started with.
+	useAdminTokenFrom(t, func() string {
+		b, _ := os.ReadFile(filepath.Join(w.dir, "admin-token"))
+		return strings.TrimSpace(string(b))
+	})
 	if !w.nodeOn("") {
 		t.Fatalf("the instance's node %s-control-plane is not on this machine's Docker to start from", w.cluster)
 	}

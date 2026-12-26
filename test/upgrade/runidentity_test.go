@@ -68,7 +68,7 @@ func newRunIdentityInstance(in instance, stateDir, name string) runIdentityInsta
 
 func (in runIdentityInstance) runClient(ctx context.Context, t *testing.T) *run.ServicesClient {
 	t.Helper()
-	c, err := run.NewServicesClient(ctx, grpcOpts(t, in.env.need(t, "CLOUDBURROW_RUN_ENDPOINT"))...)
+	c, err := run.NewServicesClient(ctx, in.env.grpcOpts(t, in.env.need(t, "CLOUDBURROW_RUN_ENDPOINT"))...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func (in runIdentityInstance) verifyRunIdentity(ctx context.Context, t *testing.
 			return fmt.Errorf("the traffic changed: %v", svc.GetTrafficStatuses())
 		}
 	}
-	rc, err := run.NewRevisionsClient(ctx, grpcOpts(t, in.env.need(t, "CLOUDBURROW_RUN_ENDPOINT"))...)
+	rc, err := run.NewRevisionsClient(ctx, in.env.grpcOpts(t, in.env.need(t, "CLOUDBURROW_RUN_ENDPOINT"))...)
 	if err != nil {
 		return err
 	}

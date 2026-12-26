@@ -41,7 +41,7 @@ type assetFixture struct {
 func assetClient(t *testing.T, h *Harness, rmEndpoint string) *asset.Client {
 	t.Helper()
 	base := "http://" + strings.TrimPrefix(rmEndpoint, "http://")
-	c, err := asset.NewRESTClient(h.Context(), option.WithEndpoint(base), option.WithoutAuthentication())
+	c, err := asset.NewRESTClient(h.Context(), option.WithEndpoint(base), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}

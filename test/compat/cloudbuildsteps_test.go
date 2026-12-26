@@ -112,7 +112,7 @@ func TestCloudBuildArbitraryStepsFilterAndRetry(t *testing.T) {
 	if !w.GetStartTime().AsTime().Before(s.GetEndTime().AsTime()) || !s.GetStartTime().AsTime().Before(w.GetEndTime().AsTime()) {
 		t.Errorf("the two waitFor \"-\" steps did not overlap: %v %v", w, s)
 	}
-	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), option.WithoutAuthentication(),
+	sc, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(), instanceREST(),
 		option.WithEndpoint(runShardEndpoint(h, "CLOUDBURROW_TEST_RUN_STORAGE", EnvStorage)+"/storage/v1/"))
 	if err != nil {
 		t.Fatal(err)

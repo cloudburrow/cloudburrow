@@ -196,7 +196,8 @@ request is relayed to the container's predict route through the cluster ingress:
 c, _ := aiplatform.NewPredictionClient(ctx,
     option.WithEndpoint("127.0.0.1:<local AI port>"),
     option.WithoutAuthentication(),
-    option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+    option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())),
+    withToken) // withToken: the instance's token on each call, credentials.md#go-clients (#3413)
 resp, err := c.Predict(ctx, &aiplatformpb.PredictRequest{
     Endpoint:  "projects/my-project/locations/us-central1/endpoints/predictor",
     Instances: []*structpb.Value{structpb.NewNumberValue(1)},

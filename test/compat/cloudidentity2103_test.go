@@ -29,7 +29,7 @@ func directoryUsers(t *testing.T, h *Harness, rm string) *admin.Service {
 	if rm == "" {
 		t.Skip("no Resource Manager endpoint")
 	}
-	svc, err := admin.NewService(h.Context(), option.WithEndpoint("http://"+strings.TrimPrefix(rm, "http://")+"/"), option.WithoutAuthentication())
+	svc, err := admin.NewService(h.Context(), option.WithEndpoint("http://"+strings.TrimPrefix(rm, "http://")+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestCloudIdentityDynamicGroups2103(t *testing.T) {
 	change := projectRoles(t, h, project, "group:"+email)
 	change("roles/browser", true)
 	t.Cleanup(func() { change("roles/browser", false) })
-	pts, err := pt.NewService(h.Context(), option.WithEndpoint("http://"+strings.TrimPrefix(rm, "http://")+"/"), option.WithoutAuthentication())
+	pts, err := pt.NewService(h.Context(), option.WithEndpoint("http://"+strings.TrimPrefix(rm, "http://")+"/"), instanceREST())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +273,7 @@ func TestCloudIdentityDevices2103(t *testing.T) {
 		t.Errorf("a second device of the serial = %v, want 409", err)
 	}
 	body, _ := json.Marshal(map[string]string{"userEmail": ann.PrimaryEmail, "serialNumber": serial, "deviceType": "ANDROID", "deviceId": "aid-" + sfx, "model": "Pixel 9"})
-	resp, err := http.Post(base+"/cloudburrow/v1/devices:signIn", "application/json", bytes.NewReader(body))
+	resp, err := instanceHTTP.Post(base+"/cloudburrow/v1/devices:signIn", "application/json", bytes.NewReader(body))
 	if err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("sign in = %v, %v", resp, err)
 	}
@@ -380,7 +380,7 @@ func TestCloudIdentityDevices2103(t *testing.T) {
 	if _, err := svc.Devices.Wipe(d.Name, &ci.GoogleAppsCloudidentityDevicesV1WipeDeviceRequest{}).Do(); err != nil {
 		t.Fatalf("devices.wipe: %v", err)
 	}
-	resp, err = http.Post(base+"/cloudburrow/v1/"+d.Name+":sync", "application/json", nil)
+	resp, err = instanceHTTP.Post(base+"/cloudburrow/v1/"+d.Name+":sync", "application/json", nil)
 	if err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("sync = %v, %v", resp, err)
 	}
@@ -465,7 +465,7 @@ func TestCloudIdentityInvitationsPolicies2103(t *testing.T) {
 	if _, err := inv.Send(name, &ci.SendUserInvitationRequest{}).Do(); err != nil {
 		t.Fatalf("send again: %v", err)
 	}
-	resp, err := http.Post(base+"/cloudburrow/v1/"+name+":accept", "application/json", strings.NewReader(`{"givenName":"Inv","familyName":"Tee"}`))
+	resp, err := instanceHTTP.Post(base+"/cloudburrow/v1/"+name+":accept", "application/json", strings.NewReader(`{"givenName":"Inv","familyName":"Tee"}`))
 	if err != nil || resp.StatusCode != http.StatusOK {
 		t.Fatalf("accept = %v, %v", resp, err)
 	}
