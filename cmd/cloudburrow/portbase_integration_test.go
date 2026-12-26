@@ -86,7 +86,7 @@ func TestTwoInstancesRunSideBySideWithAPortBase(t *testing.T) {
 		port := in.base + (config.Default().Endpoints.Storage - config.DefaultPortBase)
 		c, err := storage.NewClient(ctx, storage.WithDisabledClientMetrics(),
 			option.WithEndpoint(fmt.Sprintf("http://127.0.0.1:%d/storage/v1/", port)),
-			option.WithoutAuthentication())
+			option.WithHTTPClient(credentialOf(t, flags(in)...).client()))
 		if err != nil {
 			t.Fatalf("storage client for %s: %v", in.name, err)
 		}
