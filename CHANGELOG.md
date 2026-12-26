@@ -139,6 +139,9 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   a flags file in the instance directory with `--api` and `--project_id` for this instance. Plain
   `bq ls`, `bq mk` and `bq query` work with no flags and reach nothing else. When BigQuery is not
   served, bq is refused on this machine. While it is set, `BIGQUERYRC` replaces `~/.bigqueryrc`.
+  `gcloud-setup` also exports `GCE_METADATA_ROOT`, `GCE_METADATA_HOST` and `GCE_METADATA_IP`, as
+  `env` does. Without them, bq's launcher looks up `metadata.google.internal`. Apply its output
+  with `eval`: activating the configuration alone leaves bq calling Google.
 
 - With IAM enforcement off, BigQuery serves the project's Compute Engine default service account
   as the instance again (#3436). A Cloud Run service or pod using ordinary credentials, with no

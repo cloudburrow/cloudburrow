@@ -469,8 +469,22 @@ machine and never calls Google. The flags file is needed because bq's gcloud wra
 gcloud property, `CLOUDSDK_API_ENDPOINT_OVERRIDES_BIGQUERY` among them, while gcloud has no
 account selected. Without the file, bq would send the gcloud credential's token to
 `bigquery.googleapis.com`. A flag on bq's command line still wins over the file. `BIGQUERYRC`
-replaces `~/.bigqueryrc` while it is set, and `gcloud-teardown` unsets it if it names this file.
-`env --format docker-compose` leaves it out, as it leaves out the other host paths.
+replaces `~/.bigqueryrc` while it is set. `env --format docker-compose` leaves it out, as it
+leaves out the other host paths.
+
+`gcloud-setup` also prints `export` lines for `GCE_METADATA_ROOT`, `GCE_METADATA_HOST` and
+`GCE_METADATA_IP`, with the values `env` exports, taken from the same function. bq's launcher
+(`bin/bootstrapping/bq.py`) calls `gce.Metadata()` to check whether the account is a Compute
+Engine service account. That asks the metadata server at `GCE_METADATA_ROOT`, which defaults to
+`metadata.google.internal`, and ignores `core/check_gce_metadata`. gcloud's own commands skip the
+check because the configuration sets `metrics/environment`, but bq's launcher does not. No gcloud
+configuration can set these variables, so apply the lines with `eval "$(cloudburrow gcloud-setup
+…)"`. If you only activate the configuration (for example with `gcloud config configurations
+activate`) and skip the lines, bq looks up `metadata.google.internal` and calls
+`bigquery.googleapis.com` with the instance's token. No configuration setting can stop it, and
+`gcloud-setup` says so on stderr. `gcloud-teardown` unsets each variable only while it still has
+the value `gcloud-setup` exported, which `gcloud-setup` records in `gcloud-setup.env` in the
+instance directory.
 
 `env` also exports `CLOUDSDK_API_ENDPOINT_OVERRIDES_BIGQUERY`, which the client libraries ignore
 and bq reads only with `--nouse_google_auth --oauth_access_token=…`
