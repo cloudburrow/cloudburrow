@@ -836,7 +836,8 @@ crossservice	c	TestCloudAsset2366BigQuerySources	49
 crossservice	c	TestCloudAsset2366MoreSources	3
 crossservice	c	TestCloudAsset2366QueryAssets	88
 crossservice	c	TestCloudAsset2366MoreVerified	161
-crossservice	c	TestCloudAsset2366Packages	480
+# Landing 345 (2026-12-26): TestCloudAsset2366Packages (crossservice) 360, from the 480 estimated before CI had run it: 82 to 236 s, its image build included, in 18 passing runs of 2026-12-21 to 26. It is a part of its own, and 480 s left the part's start 300 s, which it takes (302 to 329 s), so the part was refused, retry included (runs 51949765279, 51990952359).
+crossservice	c	TestCloudAsset2366Packages	360
 crossservice	c	TestCloudAsset2366Round5	76
 crossservice	c	TestCloudAsset2366Round6	289
 crossservice	c	TestCloudAsset2366Sources	134
