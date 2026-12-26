@@ -2604,7 +2604,14 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		computeSvc.relayCA = googleAPIs.TrustsCA
 		computeSvc.nodeRelayAt = func() string { return hostComp.HostAddr("compute-relay") }
 		computeSvc.opsAgentHosts = func() (string, string) {
-			return hostComp.InCluster("logging"), hostComp.InCluster("monitoring")
+			// Cloud Monitoring through the Google API relay, over TLS: the
+			// agent's metric exporter sends no credential over a plaintext
+			// connection (#3435).
+			monitoring := hostComp.InCluster("monitoring")
+			if monitoring != "" {
+				monitoring = hostComp.InCluster(googleAPIsRelayService)
+			}
+			return hostComp.InCluster("logging"), monitoring
 		}
 		computeSvc.guestReach = hostComp.Reach
 		computeSvc.storage = func() string {

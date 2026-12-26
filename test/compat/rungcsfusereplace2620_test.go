@@ -217,14 +217,31 @@ func olderMounter2620(pod map[string]any, project string) (string, error) {
 	md := pod["metadata"].(map[string]any)
 	labels := md["labels"].(map[string]any)
 	delete(labels, "cloudburrow.dev/gcsfuse-spec")
-	md["annotations"] = map[string]any{"cloudburrow.dev/gcs-bucket": md["annotations"].(map[string]any)["cloudburrow.dev/gcs-bucket"]}
+	// Its account's annotation and the metadata server's alias stay: a
+	// mounter reads the bucket as its workload's service account (#3413),
+	// and one with neither gets no token, whatever its spec version.
+	ann := map[string]any{}
+	for _, k := range []string{"cloudburrow.dev/gcs-bucket", "cloudburrow.dev/gcs-service-account"} {
+		if v, ok := md["annotations"].(map[string]any)[k]; ok {
+			ann[k] = v
+		}
+	}
+	md["annotations"] = ann
 	for _, k := range []string{"uid", "resourceVersion", "creationTimestamp", "managedFields", "generation"} {
 		delete(md, k)
 	}
 	delete(pod, "status")
 	spec := pod["spec"].(map[string]any)
-	spec["hostAliases"] = []any{map[string]any{"ip": "127.0.0.1",
+	aliases := []any{map[string]any{"ip": "127.0.0.1",
 		"hostnames": []any{"cloudtrace.googleapis.com", "telemetry.googleapis.com"}}}
+	if was, _ := spec["hostAliases"].([]any); was != nil {
+		for _, a := range was {
+			if a.(map[string]any)["ip"] == "169.254.169.254" {
+				aliases = append(aliases, a)
+			}
+		}
+	}
+	spec["hostAliases"] = aliases
 	var vols []any
 	for _, v := range spec["volumes"].([]any) {
 		if v.(map[string]any)["name"] != "trace-ca" {
