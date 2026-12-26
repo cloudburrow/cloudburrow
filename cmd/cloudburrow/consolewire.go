@@ -408,15 +408,15 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 			buildWorkerPoolsProvider{b: runBuildsProvider{defaultProject: d.cfg.DefaultProject(), runAddr: runAddrOf(d.run)}},
 			// Cloud Build's Dashboard, Repositories and Settings (#1854).
 			buildDashboardProvider{b: runBuildsProvider{defaultProject: d.cfg.DefaultProject(), runAddr: runAddrOf(d.run)}},
-			buildRepositoriesProvider{ssm: sourceManagerProvider{b: runBuildsProvider{defaultProject: d.cfg.DefaultProject(), runAddr: runAddrOf(d.run)}},
+			buildRepositoriesProvider{ssm: sourceManagerProvider{b: runBuildsProvider{defaultProject: d.cfg.DefaultProject(), runAddr: runAddrOf(d.run), tlsDir: localTLSDir(d.cfg)}},
 				secretsAddr: runAddrOf(d.secrets)},
 			buildSettingsProvider{b: runBuildsProvider{defaultProject: d.cfg.DefaultProject(), runAddr: runAddrOf(d.run)}, registry: d.projects},
 			// Secure Source Manager's instances and repositories (#1527).
-			sourceManagerProvider{b: runBuildsProvider{defaultProject: d.cfg.DefaultProject(), runAddr: runAddrOf(d.run)}},
+			sourceManagerProvider{b: runBuildsProvider{defaultProject: d.cfg.DefaultProject(), runAddr: runAddrOf(d.run), tlsDir: localTLSDir(d.cfg)}},
 			// Developer Connect's Account connectors (#2105).
-			devConnectAccountsProvider{ssm: sourceManagerProvider{b: runBuildsProvider{defaultProject: d.cfg.DefaultProject(), runAddr: runAddrOf(d.run)}}},
+			devConnectAccountsProvider{ssm: sourceManagerProvider{b: runBuildsProvider{defaultProject: d.cfg.DefaultProject(), runAddr: runAddrOf(d.run), tlsDir: localTLSDir(d.cfg)}}},
 			// Artifact Registry's repositories are served on the Run port (#1347).
-			artifactRegistryProvider{defaultProject: d.cfg.DefaultProject(), runAddr: runAddrOf(d.run)},
+			artifactRegistryProvider{defaultProject: d.cfg.DefaultProject(), runAddr: runAddrOf(d.run), tlsDir: localTLSDir(d.cfg)},
 			// Its Settings page (#1855).
 			artifactRegistrySettingsProvider{defaultProject: d.cfg.DefaultProject()},
 			// Cloud Functions v2 is served on the Run port too (#1377).

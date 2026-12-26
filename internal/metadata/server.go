@@ -129,6 +129,11 @@ type Server struct {
 	pods PodResolver
 	// servicePods tells the instance's own service pods (#3413).
 	servicePods ServicePodResolver
+	// podPaths are the paths served to relayed pods alone (WithPodPath).
+	podPaths map[string]PodHandler
+	// agentTokens mints a service agent's token for the instance's own
+	// service pods (WithAgentTokens).
+	agentTokens func(email string) string
 	podMu       sync.Mutex
 	podCache    map[string]podEntry
 
@@ -404,7 +409,9 @@ func (s *Server) Handler() http.Handler {
 		// an earlier release dial their account's host of then
 		// (legacyhost.go).
 		if _, ok := podOf(r); ok {
-			inner.ServeHTTP(w, r)
+			if !s.servePodPath(w, r) {
+				inner.ServeHTTP(w, r)
+			}
 			return
 		}
 		if _, ok := s.workloadAccount(r); ok {
@@ -498,6 +505,15 @@ func (s *Server) serviceAccounts(w http.ResponseWriter, r *http.Request) {
 
 	account, field, _ := strings.Cut(rest, "/")
 	if account != "default" && account != email {
+		// One of the instance's own service pods acting as a service
+		// agent (#3413): the token Google's service would present for
+		// it, so the called API's IAM judges the agent.
+		if field == "token" && mint && s.agentTokens != nil && IsServiceAgentEmail(account) && s.servicePod(r) {
+			if tok := s.agentTokens(account); tok != "" {
+				writeTokenJSON(w, tok)
+				return
+			}
+		}
 		http.Error(w, "service account not found", http.StatusNotFound)
 		return
 	}

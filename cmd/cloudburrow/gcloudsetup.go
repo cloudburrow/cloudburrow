@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/localtls"
 	"github.com/cloudburrow/cloudburrow/internal/metadata"
 	"github.com/cloudburrow/cloudburrow/internal/unserved"
 )
@@ -468,6 +469,11 @@ func gcloudConfiguration(cfg config.Config, credPath string) string {
 	// environment is named (metrics.py), and that probe resolves
 	// GCE_METADATA_ROOT, which a configuration file cannot set.
 	fmt.Fprintf(&b, "[core]\nproject = %s\ndisable_usage_reporting = true\nshould_prompt_to_enable_api = false\ncheck_gce_metadata = false\n", cfg.DefaultProject())
+	// gcloud's git credential helper answers for Google's hosts and these:
+	// the Run port's, where Secure Source Manager serves git (#3435).
+	if h := gitCredentialHosts(cfg); h != "" {
+		fmt.Fprintf(&b, "credentialed_hosted_repo_domains = %s\n", h)
+	}
 	b.WriteString("\n[metrics]\nenvironment = cloudburrow\n")
 	b.WriteString("\n[api_endpoint_overrides]\n")
 	written := map[string]bool{}
@@ -556,6 +562,9 @@ func runGcloudSetup(args []string, stdout, stderr io.Writer) error {
 	if hint := dockerRegistryHint(cfg); hint != "" {
 		fmt.Fprintln(stderr, hint)
 	}
+	if hint := gitHint(cfg); hint != "" {
+		fmt.Fprintln(stderr, hint)
+	}
 	fmt.Fprintf(stdout, "export CLOUDSDK_ACTIVE_CONFIG_NAME=%s\n", gcloudConfigName(cfg))
 	return nil
 }
@@ -563,22 +572,37 @@ func runGcloudSetup(args []string, stdout, stderr io.Writer) error {
 // dockerRegistryHint tells a docker client where Artifact Registry's Docker
 // registry is (#1383): the Run port, under {region}-docker.pkg.localhost,
 // which resolves to loopback (RFC 6761) and so is an insecure registry
-// docker accepts without configuration. Nothing of docker's is written:
-// the registry asks for no credential, so `gcloud auth configure-docker`,
-// which edits ~/.docker/config.json, is not needed.
+// docker accepts without configuration. The registry wants a credential
+// (#3413), so the sign-in is Google's documented one with an access token.
+// Nothing of docker's is written here: the login writes the user's own
+// docker configuration, as `gcloud auth configure-docker` would, whose
+// helper answers only for Google's hosts.
 func dockerRegistryHint(cfg config.Config) string {
 	if !serviceEnabled(cfg, config.ServiceRun) || cfg.Endpoints.Run == 0 {
 		return ""
 	}
 	port := strconv.Itoa(cfg.Endpoints.Run)
 	if ip := net.ParseIP(cfg.BindAddress); ip == nil || !ip.IsLoopback() {
-		return fmt.Sprintf("cloudburrow: Artifact Registry's Docker registry is at %s; push an image to a DOCKER repository "+
-			"as %s/PROJECT/REPOSITORY/IMAGE:TAG (your docker configuration is unchanged)", net.JoinHostPort(cfg.BindAddress, port),
-			net.JoinHostPort(cfg.BindAddress, port))
+		return fmt.Sprintf("cloudburrow: Artifact Registry's Docker registry is at %[1]s; push an image to a DOCKER repository "+
+			"as %[1]s/PROJECT/REPOSITORY/IMAGE:TAG, signed in with: %[2]s", net.JoinHostPort(cfg.BindAddress, port),
+			dockerSignIn(net.JoinHostPort(cfg.BindAddress, port)))
 	}
 	return fmt.Sprintf("cloudburrow: Artifact Registry's Docker registry is at REGION-docker.pkg.localhost:%s; push an image "+
-		"to a DOCKER repository as, e.g., us-central1-docker.pkg.localhost:%s/PROJECT/REPOSITORY/IMAGE:TAG "+
-		"(your docker configuration is unchanged)", port, port)
+		"to a DOCKER repository as, e.g., us-central1-docker.pkg.localhost:%s/PROJECT/REPOSITORY/IMAGE:TAG, signed in with: %s",
+		port, port, dockerSignIn("us-central1-docker.pkg.localhost:"+port))
+}
+
+// gitHint tells a git user how git signs in to Secure Source Manager
+// (gitSetup), "" when it is not served on this machine's loopback, the only
+// addresses the port's certificates are for. Nothing of git's is written.
+func gitHint(cfg config.Config) string {
+	ip := net.ParseIP(cfg.BindAddress)
+	if gitCredentialHosts(cfg) == "" || ip == nil || !(ip.IsLoopback() || ip.IsUnspecified()) {
+		return ""
+	}
+	host := "127.0.0.1:" + strconv.Itoa(cfg.Endpoints.Run)
+	return "cloudburrow: git signs in to Secure Source Manager with gcloud's credential helper, once you run:\n  " +
+		strings.Join(gitSetup(host, filepath.Join(localTLSDir(cfg), localtls.CAFile)), "\n  ")
 }
 
 func runGcloudTeardown(args []string, stdout, stderr io.Writer) error {

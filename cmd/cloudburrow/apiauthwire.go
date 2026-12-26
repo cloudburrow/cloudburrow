@@ -59,6 +59,13 @@ func useAPIAuth(creds *metadata.Credentials) {
 	ownerTokens.Lock()
 	ownerTokens.creds, ownerTokens.tok = creds, ""
 	ownerTokens.Unlock()
+	// The internal packages this process runs (internal/apiauth's
+	// Instance and Agent forms) present the same: the owner's token for
+	// the instance's own calls, a service agent's for an agent's.
+	apiauth.UseSelf(&apiauth.Self{
+		Instance: func(context.Context) string { return ownerToken() },
+		Agent:    func(_ context.Context, email string) string { return serviceAgents.token(email) },
+	})
 }
 
 // ownerToken is the instance's own access token, or "" before useAPIAuth.

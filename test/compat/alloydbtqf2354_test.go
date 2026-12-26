@@ -338,8 +338,7 @@ func TestAlloyDBQueryForwarding2354(t *testing.T) {
 		}
 		alloyDBExec(ctx, t, pg, fmt.Sprintf(`GRANT SELECT ON tqf_items TO %q`, role))
 		ts := oauth2.StaticTokenSource(&oauth2.Token{AccessToken: p.token, Expiry: time.Now().Add(time.Hour)})
-		dd, err := alloydbconn.NewDialer(ctx, append(alloyDBIAMDialerOptions(h), alloydbconn.WithIAMAuthN(),
-			alloydbconn.WithTokenSource(ts), alloydbconn.WithIAMAuthNTokenSource(ts))...)
+		dd, err := alloydbconn.NewDialer(ctx, alloyDBIAMDialerOptions(h, ts, ts)...)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -416,6 +416,10 @@ func envVars(cfg config.Config, project, adcPath string) []envVar {
 		{"CLOUDSDK_CORE_PROJECT", project,
 			"gcloud's project"},
 	}
+	if h := gitCredentialHosts(cfg); h != "" {
+		vars = append(vars, envVar{"CLOUDSDK_CORE_CREDENTIALED_HOSTED_REPO_DOMAINS", h,
+			"read by gcloud's git credential helper: it answers for this instance's Secure Source Manager too (docs/credentials.md)"})
+	}
 	// Storage and Pub/Sub only when this instance serves them. They were
 	// exported unconditionally, so for an instance without them the
 	// variables named the default ports, which another instance may hold
@@ -1041,9 +1045,8 @@ func unexportableEmulators(cfg config.Config) []config.Service {
 func writeShell(w io.Writer, vars []envVar) {
 	fmt.Fprintln(w, "# eval \"$(cloudburrow env)\" to apply these to the current shell.")
 	fmt.Fprintln(w, "#")
-	fmt.Fprintln(w, "# None of this authenticates anything: CloudBurrow serves every caller,")
-	fmt.Fprintln(w, "# and the credentials file exists only so tools that insist on having one")
-	fmt.Fprintln(w, "# can run offline. See docs/credentials.md.")
+	fmt.Fprintln(w, "# The credentials here are this instance's own: every API of it wants one it")
+	fmt.Fprintln(w, "# issued, and none authenticates anything to Google. See docs/credentials.md.")
 	refusals := false
 	for _, v := range vars {
 		if v.Comment == gcloudRefusalComment {

@@ -289,7 +289,8 @@ func TestGatedServiceFixture(t *testing.T) {
 	var got []string
 	var mu sync.Mutex
 	c := &fakeCluster{engine: gatedEngine(&got, &mu)}
-	s := &GatedService{Cluster: c, Terms: &TermsLedger{}, ReadyTimeout: time.Minute, Fixture: true, FakeHubURL: "http://cloudburrow-host.test/v1/gated-models/fakehub"}
+	s := &GatedService{Cluster: c, Terms: &TermsLedger{}, ReadyTimeout: time.Minute, Fixture: true, FakeHubKey: "k3y",
+		FakeHubURL: "http://cloudburrow-host.test/v1/gated-models/fakehub/k3y"}
 	h := httptest.NewServer(s)
 	defer h.Close()
 	post := func(path, body string, hdr ...string) (int, string) {
@@ -338,7 +339,19 @@ func TestGatedServiceFixture(t *testing.T) {
 	if a := s.Terms.Get(TermsTimesFM); a == nil || a.Via != TermsViaFixture {
 		t.Errorf("fixture acceptance %+v", a)
 	}
-	resp, err := http.Get(h.URL + "/v1/gated-models/fakehub/google/timesfm-3.0-pytorch/resolve/" + TimesFM3Model.Revision + "/model.safetensors")
+	// Without the hub's key, which only the workload is given, it serves
+	// and logs nothing.
+	for _, path := range []string{"google/timesfm-3.0-pytorch/resolve/r/f", "wrong/google/f", "", "k3y2/f"} {
+		resp, err := http.Get(h.URL + "/v1/gated-models/fakehub/" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("fake hub %q without its key = %d, want 404", path, resp.StatusCode)
+		}
+	}
+	resp, err := http.Get(h.URL + "/v1/gated-models/fakehub/k3y/google/timesfm-3.0-pytorch/resolve/" + TimesFM3Model.Revision + "/model.safetensors")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +362,7 @@ func TestGatedServiceFixture(t *testing.T) {
 	}
 	// The fixture's acceptance holds for its own request only: one
 	// without the header is refused still, and the status accepts nothing.
-	if st := s.Status(); !st.Fixture || len(st.FakeHubRequests) != 1 || st.Models[TermsTimesFM].Accepted != nil {
+	if st := s.Status(); !st.Fixture || len(st.FakeHubRequests) != 1 || strings.Contains(st.FakeHubRequests[0], "k3y") || st.Models[TermsTimesFM].Accepted != nil {
 		t.Errorf("status = %+v", st)
 	}
 	if code, _ := post(TimesFM3ForecastPath, `{"instances":[]}`, "X-Other", "1"); code != http.StatusForbidden {

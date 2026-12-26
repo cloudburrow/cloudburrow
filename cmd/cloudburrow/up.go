@@ -231,6 +231,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// Every service port needs a credential this instance issued, and its
 	// own callers present the owner's (#3413), before anything serves.
 	useAPIAuth(creds)
+	serviceAgents = &agentTokens{creds: creds, enforced: cfg.IAMEnforced()}
 	metaSrv := metadata.NewServer(creds, cfg.DefaultProject(), cfg.BindAddress, cfg.Endpoints.Metadata)
 	if l := takeHeldPort(heldAddr(cfg, cfg.Endpoints.Metadata)); l != nil { // pinEarlyPorts's
 		metaSrv.UseListener(l)
@@ -406,7 +407,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	})
 	// A pod, through its node's relay, is told its own account (#3388).
 	pods := newMetadataPods(cfg, metaSrv.LabelAccount)
-	metaSrv.WithPods(pods.resolve).WithServicePods(pods.service)
+	metaSrv.WithPods(pods.resolve).WithServicePods(pods.service).WithAgentTokens(serviceAgents.token)
 	if runSvc != nil { // nil without Cloud Run
 		// Each Cloud Run workload is told its own service account (#1388).
 		accountResolvers = append(accountResolvers, runSvc.metadataAccount)
@@ -751,6 +752,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		traceSvc.logging = loggingSvc
 	}
 	traceSvc.register(coord)
+	requestTraces := newRunTracing(cfg, stdout, traceSvc)
+	requestTraces.takeSpans(metaSrv)
 	// Cloud Monitoring (#1939), in process: log-based metrics' values come
 	// from this instance's Cloud Logging, request metrics from its counters.
 	// The local mail sink (#2214): an SMTP server on the loopback interface
@@ -2572,7 +2575,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			// Each request to a revision a span in Cloud Trace, and a
 			// traceparent for the container (#2118), while Cloud Trace is
 			// served.
-			coord.Register(&runTracing{cfg: cfg, host: hostComp, out: stdout, trace: traceSvc})
+			coord.Register(requestTraces)
 		}
 	}
 	// Every revision and job task is given the in-cluster addresses (#576):
@@ -2602,7 +2605,14 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		computeSvc.relayCA = googleAPIs.TrustsCA
 		computeSvc.nodeRelayAt = func() string { return hostComp.HostAddr("compute-relay") }
 		computeSvc.opsAgentHosts = func() (string, string) {
-			return hostComp.InCluster("logging"), hostComp.InCluster("monitoring")
+			// Cloud Monitoring through the Google API relay, over TLS: the
+			// agent's metric exporter sends no credential over a plaintext
+			// connection (#3435).
+			monitoring := hostComp.InCluster("monitoring")
+			if monitoring != "" {
+				monitoring = hostComp.InCluster(googleAPIsRelayService)
+			}
+			return hostComp.InCluster("logging"), monitoring
 		}
 		computeSvc.guestReach = hostComp.Reach
 		computeSvc.storage = func() string {

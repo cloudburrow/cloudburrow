@@ -116,9 +116,11 @@ func TestSecureSourceManagerPushTrigger(t *testing.T) {
 	}
 
 	work := t.TempDir()
+	gitAs := gitEnv(t, "")
 	git := func(args ...string) string {
 		t.Helper()
-		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", work, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", work}, args...)...)
+		cmd.Env = gitAs
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)

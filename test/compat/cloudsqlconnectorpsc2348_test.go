@@ -337,6 +337,14 @@ func connectorPSC(t *testing.T, e connectorPSCEngine, cidr string) {
 	if out, err := run("cat > /tmp/sqlpsc && chmod +x /tmp/sqlpsc", bin); err != nil {
 		t.Fatalf("copy the probe: %v: %s", err, out)
 	}
+	// The Admin API calls' token, one the instance issued (#3413).
+	tok, err := theInstanceToken(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run("umask 077 && cat > /tmp/cb-token", []byte(tok)); err != nil {
+		t.Fatalf("copy the token: %v: %s", err, out)
+	}
 	// resolves waits for tg's record with the VM's network configuration.
 	resolves := func(tg target) bool {
 		var hosts string
@@ -361,7 +369,7 @@ func connectorPSC(t *testing.T, e connectorPSCEngine, cidr string) {
 		if !resolves(tg) {
 			continue
 		}
-		reads(t, "the connector with WithPSC to "+tg.conn, fmt.Sprintf("/tmp/sqlpsc -admin http://%s/ -instance %s -engine %s -user %s -password Root-pass1 -db %s -query %q -resolve %s",
+		reads(t, "the connector with WithPSC to "+tg.conn, fmt.Sprintf("/tmp/sqlpsc -token-file /tmp/cb-token -admin http://%s/ -instance %s -engine %s -user %s -password Root-pass1 -db %s -query %q -resolve %s",
 			admin, tg.conn, engine, e.user, e.db, e.query, tg.name))
 	}
 
@@ -399,7 +407,7 @@ func connectorPSC(t *testing.T, e connectorPSCEngine, cidr string) {
 			return
 		}
 		for _, d := range []string{"primary." + domain, "alias." + domain} {
-			reads(t, "the connector's DNS-name mode with "+d, fmt.Sprintf("/tmp/sqlpsc -dns -admin http://%s/ -instance %s -engine %s -user %s -password Root-pass1 -db %s -query %q",
+			reads(t, "the connector's DNS-name mode with "+d, fmt.Sprintf("/tmp/sqlpsc -token-file /tmp/cb-token -dns -admin http://%s/ -instance %s -engine %s -user %s -password Root-pass1 -db %s -query %q",
 				admin, strings.TrimSuffix(d, "."), engine, e.user, e.db, e.query))
 		}
 	})
@@ -421,7 +429,7 @@ func connectorPSC(t *testing.T, e connectorPSCEngine, cidr string) {
 		for i, tg := range targets {
 			port := 25432 + i
 			// Started in the background, its PID recorded; stopped by it.
-			start := fmt.Sprintf("nohup /tmp/cloud-sql-proxy --psc --sqladmin-api-endpoint http://%s/ --token cloudburrow --auto-iam-authn=false "+
+			start := fmt.Sprintf("nohup /tmp/cloud-sql-proxy --psc --sqladmin-api-endpoint http://%s/ --token \"$(cat /tmp/cb-token)\" --auto-iam-authn=false "+
 				"--address 127.0.0.1 --port %d %s > /tmp/proxy-%d.log 2>&1 & echo $! > /tmp/proxy-%d.pid", admin, port, tg.conn, i, i)
 			if out, err := run(start, nil); err != nil {
 				t.Fatalf("start the Auth Proxy: %v: %s", err, out)

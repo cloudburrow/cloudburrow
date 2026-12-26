@@ -30,7 +30,7 @@ func bdrPGRows(t *testing.T, conn, table string, stmts ...string) []string {
 	t.Helper()
 	opts := []cloudsqlconn.Option{
 		cloudsqlconn.WithAdminAPIEndpoint("http://" + endpoint(t, envSQLAdmin) + "/"),
-		cloudsqlconn.WithTokenSource(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "cloudburrow", Expiry: time.Now().Add(time.Hour)})),
+		cloudsqlconn.WithTokenSource(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: instanceBearer(t), Expiry: time.Now().Add(25 * time.Minute)})),
 		// No built-in metrics export to monitoring.googleapis.com.
 		cloudsqlconn.WithBuiltInMetrics(false),
 	}

@@ -135,7 +135,7 @@ func TestArtifactRegistryRemotePackageRepositories(t *testing.T) {
 		target := t.TempDir()
 		cmd := exec.Command(pip, "install", "--disable-pip-version-check", "--no-cache-dir", "--no-deps", "--no-input",
 			"--target", target, "--index-url", rbase+"/simple/", "demo-pkg==0.2.0")
-		cmd.Env = append(os.Environ(), "PIP_CONFIG_FILE="+os.DevNull)
+		cmd.Env = pkgEnv(t, pipNetrc(t))
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("pip install through the remote repository: %v\n%s", err, out)
 		}
@@ -173,7 +173,7 @@ func TestArtifactRegistryRemotePackageRepositories(t *testing.T) {
 		_ = os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"name":"consumer","version":"1.0.0"}`), 0o644)
 		cmd := exec.Command(npm, "install", "--no-audit", "--no-fund", "--registry", nbase+"/", "remote-demo@1.0.0")
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "npm_config_cache="+filepath.Join(dir, ".npm"), "npm_config_userconfig="+os.DevNull)
+		cmd.Env = pkgEnv(t, "npm_config_cache="+filepath.Join(dir, ".npm"), "npm_config_userconfig="+npmrc(t, nbase))
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("npm install through the remote repository: %v\n%s", err, out)
 		}

@@ -51,6 +51,11 @@ type Identity struct {
 	// Mint is a fresh access token for account (a service account, which
 	// must exist and be enabled, or a user).
 	Mint func(account string) (string, error)
+	// Default is the account a pipeline job that names none runs as in
+	// project: the Compute Engine default service account while IAM
+	// enforcement is on (#3413), and "" while it is off, when a run
+	// presents the instance's own credentials.
+	Default func(project string) string
 	// MintID is an identity token for account with the given claims
 	// (aud, sub, azp, and email and google for format=full), signed by
 	// the instance's IAM keys: a Workbench instance's metadata server's
@@ -105,6 +110,18 @@ func (s *Server) runAsToken(account string) (string, error) {
 		return "", nil
 	}
 	return id.Mint(account)
+}
+
+// pipelineAccount is the account a pipeline job in project that names
+// account runs as: account, or "if not specified, the Compute Engine
+// default service account in the project" (Identity.Default).
+func (s *Server) pipelineAccount(project, account string) string {
+	if account == "" {
+		if id := s.ident(); id.Default != nil {
+			return id.Default(project)
+		}
+	}
+	return strings.TrimPrefix(account, "serviceAccount:")
 }
 
 type runAsKey struct{}

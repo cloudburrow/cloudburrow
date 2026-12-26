@@ -124,6 +124,14 @@ type Options struct {
 	// LB reaches load balancers' backends (#2153, lbplane.go); nil
 	// reaches only those this package can itself.
 	LB LBBackends
+	// LocalAPIAuth puts the instance's own credential on a request the load
+	// balancers make of a local API (LBBackends.LocalAPI) to find where a
+	// request goes: a Cloud Run service's URL and ingress, a function's, a
+	// bucket's policy and website configuration (#3413). It is the load
+	// balancer's housekeeping, which Google's does as itself, and is never
+	// put on a request it forwards, nor on the read of a bucket's object,
+	// which is allUsers'. nil sends none.
+	LocalAPIAuth func(*http.Request)
 	// CertMaps is Certificate Manager, which target HTTPS and SSL proxies'
 	// certificate maps name (#2160, lbext.go); nil refuses certificateMap.
 	CertMaps CertificateMaps

@@ -105,6 +105,42 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 
 ### Fixed
 
+- Cloud Run, builds, Artifact Registry, Secure Source Manager and Compute Engine after #3413's
+  credential on every API (#3435). **git, docker, npm, pip and the go command now need one of the
+  instance's**, as on Google: [how each gets it](docs/credentials.md#git-docker-and-the-package-tools-3435).
+  The Run port speaks https beside http, so gcloud's git credential helper (which `gcloud-setup` and
+  `env` have answer for the instance) and the go command, which send a credential to an https URL
+  alone, work. The console's Setup instructions, `gcloud-setup` and the docs no longer say that none
+  is asked for. A Cloud Run request's spans reach Cloud Trace again; an Application Load Balancer
+  finds its Cloud Run service, function or backend bucket again; and the Ops Agent's metrics reach
+  Cloud Monitoring from a VM with a service account again, over TLS.
+- CloudBurrow's own calls of its own service ports present the right credential again after
+  #3413 (#3436). Before this fix, Firebase Rules rulesets and tests, Firestore and Datastore
+  exports, imports and database deletes, and Firestore with MongoDB compatibility `$text` could
+  answer 401. Under IAM enforcement, Storage CMEK writes, Pub/Sub's Cloud Storage subscriptions,
+  Analytics Hub subscriptions and BigQuery remote models were refused even with the grant.
+  - A front's own call is judged as the instance's, as it was before #3413.
+  - A call Google makes as a service agent presents that agent's token, so Cloud KMS judges the
+    Cloud Storage service agent's grant on a CMEK key.
+  - Internal clients get their credential one way (`internal/apiauth`), and an architecture test
+    fails a new client of an instance port built without one.
+- CloudBurrow's own calls in the AI, SQL and pipeline paths present a credential again, after every
+  API began to need one (#3432, part of #3413):
+  - A credential check whose instance does not answer yet is refused for that call only. The refusal
+    was kept for 5 seconds, so just after `up` valid tokens were a 401, among them the instance's
+    own (`up --seed`, RAG Engine imports and Speech batch recognition reading Cloud Storage).
+  - Cloud SQL's `mysql.ml_embedding`, `mysql.ml_predict_row` and PostgreSQL's
+    `google_ml_integration` call the Agent Platform as the instance's service account, which
+    `instances.get` now returns as `serviceAccountEmailAddress`. AlloyDB AI, the AlloyDB Omni model
+    relay and `bigquery_fdw` call as the project's AlloyDB service agent. With `--iam-enforcement on`
+    these accounts need the roles Google's setup pages grant them.
+  - Agent Platform Pipelines read a `template_uri` in Cloud Storage, and Google Cloud Pipeline
+    Components call the APIs, as the job's service account; with `--iam-enforcement on` a job that
+    names none runs as the Compute Engine default service account, as on Google.
+  - Database Migration Service's generated SSH script points `gcloud` at the instance's credential
+    file, so its `gcloud compute` commands are not refused.
+  - The docs give the credential the Cloud SQL Auth Proxy, the Google Gen AI SDK, the AlloyDB Go connector's
+    `WithHTTPClient`, `client_golang` and proxyless gRPC clients must present.
 - Security: a create, update or run that has the instance read a Secret Manager secret for the
   caller now needs authentication (#3393), with the same check as Secret Manager's payloads (#3385).
   **These tokenless calls are now 401 `UNAUTHENTICATED`** (`CREDENTIALS_MISSING`), over gRPC and
