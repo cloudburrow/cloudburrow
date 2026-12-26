@@ -4,6 +4,7 @@ package compat
 
 import (
 	"bytes"
+	"cloud.google.com/go/iam"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -470,6 +471,17 @@ func TestGsutilJSONAndHMACXML(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { deleteHMACKeys(h.Context(), c, h.Project(), key.ServiceAccountEmail) })
+	// An HMAC key acts as its service account, which needs access to the
+	// bucket as on Google: under IAM enforcement an ungranted one is 403.
+	bucketIAM := authedStorageClient(t, h).Bucket(name).IAM()
+	pol, err := bucketIAM.Policy(h.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pol.Add("serviceAccount:"+key.ServiceAccountEmail, iam.RoleName("roles/storage.objectAdmin"))
+	if err := bucketIAM.SetPolicy(h.Context(), pol); err != nil {
+		t.Fatalf("grant the HMAC key's service account the bucket: %v", err)
+	}
 	xmlCfg := common + fmt.Sprintf("[Credentials]\ngs_host = %s\ngs_port = %s\ngs_access_key_id = %s\ngs_secret_access_key = %s\n",
 		host, fu.Port(), key.AccessID, key.Secret)
 	gs(xmlCfg, "cp", src, "gs://"+name+"/xml.bin")
