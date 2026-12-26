@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -49,8 +50,11 @@ func TestSettledAfterTheAPIServersRestart(t *testing.T) {
 			return false
 		}
 	}
+	var mu sync.Mutex // Start runs commands in two goroutines at once
 	answered, restarted := false, false
 	r.seen = func(cmd string) {
+		mu.Lock()
+		defer mu.Unlock()
 		answered = answered || strings.Contains(cmd, "/readyz")
 		restarted = restarted || (answered && strings.Contains(cmd, applyConfigScript))
 		if settled() {
@@ -60,6 +64,8 @@ func TestSettledAfterTheAPIServersRestart(t *testing.T) {
 	if err := comp.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+	mu.Lock()
+	defer mu.Unlock()
 	if !restarted {
 		t.Error("the API server was not restarted after it answered: this test checks nothing")
 	}
