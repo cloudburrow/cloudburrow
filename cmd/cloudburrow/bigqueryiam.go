@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -46,6 +47,9 @@ type bigqueryIAM struct {
 	// addr is BigQuery's host address, "" while its tunnel is down.
 	addr   func() string
 	client *http.Client
+	// enforced is IAM enforcement: off, a Compute Engine default
+	// account's tokens are served as the instance's (asInstance).
+	enforced bool
 
 	mu     sync.Mutex
 	last   string
@@ -57,6 +61,27 @@ const (
 	bigqueryIAMRefresh = 30 * time.Second
 )
 
+// asInstance reports a token whose requests the front serves as the
+// instance's, with every permission, so the payload leaves it out: the
+// instance's own account's (the ADC fixture's), its own service pods'
+// (IssuedToken.Service, #3413), and, with IAM enforcement off, a Compute
+// Engine default service account's. That account is what a pod, a Cloud
+// Run revision, a VM or a build with no account of its own runs as, and
+// every other service serves it as the instance with enforcement off
+// (docs/credentials.md); before #3413 most such workloads sent no token
+// and were served so here too. An account the user named is still checked
+// (#1767), and with enforcement on so is the default account.
+func (b *bigqueryIAM) asInstance(t metadata.IssuedToken) bool {
+	if t.Email == "" || t.Service || strings.EqualFold(t.Email, b.creds.Email) {
+		return true
+	}
+	return !b.enforced && computeDefaultAccountRE.MatchString(strings.ToLower(t.Email))
+}
+
+// computeDefaultAccountRE is a project's Compute Engine default service
+// account, NUMBER-compute@developer.gserviceaccount.com.
+var computeDefaultAccountRE = regexp.MustCompile(`^[0-9]+-compute@developer\.gserviceaccount\.com$`)
+
 // payload is what the front is given now.
 func (b *bigqueryIAM) payload(now time.Time) bigqueryfront.BigQueryIAM {
 	m := bigqueryfront.BigQueryIAM{Tokens: []bigqueryfront.BigQueryIAMToken{}, Roles: map[string]map[string][]string{},
@@ -67,7 +92,7 @@ func (b *bigqueryIAM) payload(now time.Time) bigqueryfront.BigQueryIAM {
 		// The instance's own account (the ADC fixture's) is served as
 		// before, with every permission: its tokens are not given, nor
 		// those of its own service pods (IssuedToken.Service, #3413).
-		if t.Email == "" || t.Service || strings.EqualFold(t.Email, b.creds.Email) {
+		if b.asInstance(t) {
 			continue
 		}
 		m.Tokens = append(m.Tokens, bigqueryfront.BigQueryIAMToken{Hash: t.Hash, Email: strings.ToLower(t.Email), Expires: t.Expires})
@@ -326,7 +351,7 @@ func (b *bigqueryIAM) sync(ctx context.Context, force bool) error {
 // another token and waited again, until the Go SDK's job submission
 // failed with "cannot fetch token" (#2215 round 7).
 func (b *bigqueryIAM) issued(ctx context.Context, t metadata.IssuedToken) {
-	if t.Email == "" || t.Service || strings.EqualFold(t.Email, b.creds.Email) {
+	if b.asInstance(t) {
 		return
 	}
 	sctx, cancel := context.WithTimeout(ctx, 5*time.Second)

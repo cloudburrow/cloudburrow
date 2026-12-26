@@ -29,7 +29,10 @@ import (
 
 // BigQueryFDWQuery is a scan's request: the project its job runs in, the
 // query, and its result's columns' PostgreSQL types, in order (a type name
-// as format_type gives it, "vector" for a vector).
+// as format_type gives it, "vector" for a vector). The server scanning, as
+// whose cluster's service account BigQuery is called, is in the request's
+// path (mlServerOf): the extension is part of the servers' image, whose tag
+// a field here would change (#3432).
 type BigQueryFDWQuery struct {
 	Project string   `json:"project"`
 	Query   string   `json:"query"`
@@ -57,15 +60,32 @@ type bqQueryResponse struct {
 	PageToken string           `json:"pageToken"`
 }
 
-// bigQueryFDW serves POST {prefix}/bigquery.
-func (g *mlGateway) bigQueryFDW(w http.ResponseWriter, r *http.Request) {
+// noFDWServer is the answer to a scan whose request names no server of this
+// instance.
+const noFDWServer = "bigquery_fdw: this request does not name the AlloyDB server it comes from, " +
+	"so there is no service account to query BigQuery as: a server started by an earlier CloudBurrow release " +
+	"names itself once `cloudburrow up` has started it again"
+
+// bigQueryFDW serves POST {prefix}/servers/{server}/bigquery. A request
+// that names no server of this instance, at {prefix}/bigquery or with
+// another name, is refused and nothing is sent (#3432): BigQuery answers no
+// call without a credential, and any the gateway could choose, another
+// cluster's agent's or the instance's owner's, would let the scan read what
+// its own cluster's account may not. Only a server an earlier release
+// started, before `up` starts it again with its new gateway URL, asks so.
+func (g *mlGateway) bigQueryFDW(s *Server, w http.ResponseWriter, r *http.Request) {
+	server := mlServerOf(r.Context())
+	if !s.knownServer(server) {
+		http.Error(w, noFDWServer, http.StatusForbidden)
+		return
+	}
 	var q BigQueryFDWQuery
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&q); err != nil || q.Project == "" || q.Query == "" {
 		http.Error(w, "malformed bigquery_fdw query", http.StatusBadRequest)
 		return
 	}
 	g.mu.Lock()
-	base := ""
+	base, b := "", g.backends
 	if g.backends.BigQuery != nil {
 		base = strings.TrimRight(g.backends.BigQuery(), "/")
 	}
@@ -75,7 +95,7 @@ func (g *mlGateway) bigQueryFDW(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var out bytes.Buffer
-	if err := g.runBigQuery(r.Context(), base, q, &out); err != nil {
+	if err := g.runBigQuery(r.Context(), base, b.agentAuth(server), q, &out); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -83,13 +103,14 @@ func (g *mlGateway) bigQueryFDW(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(out.Bytes())
 }
 
-// runBigQuery runs q on BigQuery at base and writes its rows to out.
-func (g *mlGateway) runBigQuery(ctx context.Context, base string, q BigQueryFDWQuery, out *bytes.Buffer) error {
+// runBigQuery runs q on BigQuery at base, as auth, and writes its rows to
+// out.
+func (g *mlGateway) runBigQuery(ctx context.Context, base, auth string, q BigQueryFDWQuery, out *bytes.Buffer) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	body, _ := json.Marshal(map[string]any{"query": q.Query, "useLegacySql": false, "timeoutMs": 60000, "maxResults": 10000})
 	var resp bqQueryResponse
-	if err := g.bigQueryCall(ctx, http.MethodPost, base+"/bigquery/v2/projects/"+url.PathEscape(q.Project)+"/queries", body, &resp); err != nil {
+	if err := g.bigQueryCall(ctx, auth, http.MethodPost, base+"/bigquery/v2/projects/"+url.PathEscape(q.Project)+"/queries", body, &resp); err != nil {
 		return err
 	}
 	for {
@@ -116,7 +137,7 @@ func (g *mlGateway) runBigQuery(ctx context.Context, base string, q BigQueryFDWQ
 		}
 		fields := resp.Schema.Fields
 		resp = bqQueryResponse{}
-		if err := g.bigQueryCall(ctx, http.MethodGet, base+"/bigquery/v2/projects/"+url.PathEscape(project)+"/queries/"+url.PathEscape(job)+"?"+v.Encode(), nil, &resp); err != nil {
+		if err := g.bigQueryCall(ctx, auth, http.MethodGet, base+"/bigquery/v2/projects/"+url.PathEscape(project)+"/queries/"+url.PathEscape(job)+"?"+v.Encode(), nil, &resp); err != nil {
 			return err
 		}
 		if len(resp.Schema.Fields) == 0 {
@@ -128,7 +149,7 @@ func (g *mlGateway) runBigQuery(ctx context.Context, base string, q BigQueryFDWQ
 
 // bigQueryCall calls BigQuery's REST API and decodes its answer into v,
 // or answers its error's message.
-func (g *mlGateway) bigQueryCall(ctx context.Context, method, u string, body []byte, v any) error {
+func (g *mlGateway) bigQueryCall(ctx context.Context, auth, method, u string, body []byte, v any) error {
 	var rd io.Reader
 	if body != nil {
 		rd = bytes.NewReader(body)
@@ -136,6 +157,9 @@ func (g *mlGateway) bigQueryCall(ctx context.Context, method, u string, body []b
 	req, err := http.NewRequestWithContext(ctx, method, u, rd)
 	if err != nil {
 		return err
+	}
+	if auth != "" {
+		req.Header.Set("Authorization", auth)
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")

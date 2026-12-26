@@ -7,7 +7,18 @@
 > ([ADR-0004](adr/0004-local-access-and-no-authentication.md), amended). What follows is how
 > `gcloud`, Terraform, the Google SDKs and `curl` get such a credential, offline, from the local
 > instance. `--iam-enforcement` is the authorization layer on top: with it off, every
-> authenticated caller is the project owner.
+> authenticated caller is the project owner, with these exceptions, which check the account a
+> token names whatever enforcement says:
+>
+> - BigQuery checks a service account or user the caller named (a Cloud Run service's own
+>   `serviceAccount`, an impersonated account, a directory user) against its roles on the project
+>   and its datasets (#1767). The project's Compute Engine default service account
+>   (`NUMBER-compute@developer.gserviceaccount.com`) is served as the owner, as everywhere else.
+>   That account is what a pod, a Cloud Run revision, a VM or a build with no account of its own
+>   runs as (#3436). With enforcement on, the default account needs a BigQuery role too.
+> - IAM authentication to Memorystore and Firestore with MongoDB compatibility checks the
+>   connecting account's role, as on Google, because a client opts into it with that account's
+>   token.
 >
 > Served without a credential, because Google serves these anonymously too: objects, website
 > buckets and Artifact Registry repositories granted to `allUsers` (reads only); signed URLs and

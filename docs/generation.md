@@ -237,13 +237,16 @@ size); later loads take about 0.4 s. `TestGenerateContentOnTheAppleGPU` (with
 `cloudburrow_generate --backend=gpu` with no runtime container, and logs its rate (80 tokens/s
 over a whole 128-token stream, including the request's own load and prefill).
 
-Point the official SDK at it. **Supply credentials explicitly** — see §6.
+Point the official SDK at it, with `GOOGLE_APPLICATION_CREDENTIALS` naming the instance's own
+credentials file, as `eval "$(cloudburrow env)"` exports it. The endpoint takes only a credential the
+instance issued (#3413): the SDK exchanges that file at the instance's token endpoint, and anything
+else is a 401. Without the variable the SDK uses whatever login it finds on this machine (§6), so set
+it before the client is made (`TestGenerationWithTheExportedCredentials`).
 
 ```go
 cl, _ := genai.NewClient(ctx, &genai.ClientConfig{
     Backend:     genai.BackendVertexAI,
     Project:     "local", Location: "us-central1",
-    Credentials: auth.NewCredentials(&auth.CredentialsOptions{TokenProvider: static{}}),
     HTTPOptions: genai.HTTPOptions{BaseURL: "http://127.0.0.1:9095"},
 })
 resp, _ := cl.Models.GenerateContent(ctx, "gemma-4-e2b-it-community", genai.Text("..."), nil)
@@ -346,8 +349,10 @@ see it.
 
 So the guard is layered, because the first layer was believed sufficient and was not:
 
-1. **Explicit credentials** on every client pointed at a local endpoint, so `DetectDefault`
-   is never called.
+1. **Explicit credentials** on every client the suite points at a local endpoint, so `DetectDefault`
+   is never called: a token the instance issued (#3413). An application names the instance's
+   credentials file in `GOOGLE_APPLICATION_CREDENTIALS` instead, which `DetectDefault` reads before
+   the well-known file.
 2. **`WithoutADC`** moves `HOME` for the duration of client construction, so the well-known
    file cannot be found even if something does call it. The auth library resolves that path
    through `HOME` and honours no override — `CLOUDSDK_CONFIG` is *not* consulted, which was

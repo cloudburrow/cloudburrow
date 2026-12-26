@@ -211,14 +211,20 @@ func TestCloudSQLDataAPIAndFinalBackup(t *testing.T) {
 	if res, err := run("SELECT * FROM no_such_table", 0, ""); err != nil || res.Status == nil || !strings.Contains(res.Status.Message, "no_such_table") {
 		t.Errorf("an SQL error: %v %+v", err, res)
 	}
-	if _, err := svc.Instances.ExecuteSql(project, name, &sqladmin.ExecuteSqlPayload{Database: "postgres", AutoIamAuthn: true,
-		SqlStatement: "SELECT 1"}).Do(); err == nil {
+	iamSQL := &sqladmin.ExecuteSqlPayload{Database: "postgres", AutoIamAuthn: true, SqlStatement: "SELECT 1"}
+	if _, err := svc.Instances.ExecuteSql(project, name, iamSQL).Context(noCredential(t.Context())).Do(); err == nil {
 		t.Error("executeSql served autoIamAuthn to a caller with no access token")
 	} else {
 		// IAM database authentication is served since #1944
 		// (TestCloudSQLIAMDatabaseAuthentication): a caller with no token
-		// this instance minted is 401.
+		// is 401, as every call without one is (#3413).
 		wantCode(t, "executeSql with autoIamAuthn and no access token", err, 401, "access token")
+	}
+	// The instance's own account has a token, but is no IAM user of this
+	// database, so the sign-in is refused and no statement runs.
+	if res, err := svc.Instances.ExecuteSql(project, name, iamSQL).Do(); err != nil || len(res.Results) != 0 || res.Status == nil ||
+		!strings.Contains(res.Status.Message, "is not an IAM user") {
+		t.Errorf("executeSql with autoIamAuthn as an account that is no IAM user: %v %+v", err, res)
 	}
 	if _, err := withBearer(t, h, svc.Instances.ExecuteSql(project, "postgres", &sqladmin.ExecuteSqlPayload{User: "cloudburrow", Database: "cloudburrow",
 		PasswordSecretVersion: ver.Name, SqlStatement: "SELECT 1"})).Do(); err == nil {

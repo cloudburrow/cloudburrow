@@ -90,6 +90,7 @@ c	TestGcloudAlloyDB	18
 c	TestServiceNetworkingPeeredDNSDomainFromAlloyDB2507	18
 c	TestTerraformAlloyDB	18
 c	TestTerraformAlloyDBObservability2353	18
+c	TestIAMEnforcementAlloyDBServiceAgent	18
 b	TestAlloyDBAdvancedInsightsThroughThePage2353	16
 b	TestAlloyDBCMEKThroughThePage	18
 b	TestAlloyDBExtensionsListThroughThePage2311	18

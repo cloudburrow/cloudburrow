@@ -164,7 +164,8 @@ func gcloudSetup(t *testing.T, cli, gdir string) string {
 	if err != nil {
 		t.Fatalf("cloudburrow gcloud-setup: %v%s", err, stderrOf(err))
 	}
-	name, ok := strings.CutPrefix(strings.TrimSpace(string(b)), "export CLOUDSDK_ACTIVE_CONFIG_NAME=")
+	first, _, _ := strings.Cut(strings.TrimSpace(string(b)), "\n")
+	name, ok := strings.CutPrefix(first, "export CLOUDSDK_ACTIVE_CONFIG_NAME=")
 	if !ok {
 		t.Fatalf("gcloud-setup printed %q", b)
 	}

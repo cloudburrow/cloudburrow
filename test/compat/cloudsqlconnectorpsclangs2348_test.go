@@ -127,7 +127,7 @@ func (v pscVM) run(cmd string, stdin io.Reader) (string, error) {
 // with Private Service Connect, DNS automation (pscAutoDnsEnabled) and an
 // automatic endpoint in the network. Each connector reads connect.get's
 // pscEnabled and PSC DNS names from the Admin API (CloudBurrow's, in the
-// cluster, with a static token), resolves the automated name on the VM
+// cluster, with the instance's token), resolves the automated name on the VM
 // (Cloud DNS's record of the automatic endpoint) and dials it at 3307, and
 // reads the row written on the primary through its driver (PostgreSQL
 // JDBC, pg8000, pg; MySQL Connector/J, PyMySQL, mysql2). Then the
@@ -277,6 +277,14 @@ func connectorPSCLanguages(t *testing.T, e connectorPSCEngine, cidr string) {
 		t.Fatalf("prepare the chroot: %v: %s", err, out)
 	}
 	t.Cleanup(func() { _, _ = vm.run("sudo umount /opt/c/proc /opt/c/dev", nil) })
+	// The Admin API calls' token, one the instance issued (#3413).
+	tok, err := theInstanceToken(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := vm.run("umask 077 && cat > /opt/c/tmp/cb-token", strings.NewReader(tok)); err != nil {
+		t.Fatalf("copy the token: %v: %s", err, out)
+	}
 
 	// The automated name resolves on the VM to the automatic endpoint.
 	var hosts string
@@ -293,7 +301,7 @@ func connectorPSCLanguages(t *testing.T, e connectorPSCEngine, cidr string) {
 	// connectors are the three, each a command line taking the instance
 	// (a connection name, or with -dns a domain).
 	args := func(instance string, dns bool) string {
-		s := fmt.Sprintf("--admin http://%s/ --instance %s --engine %s --user %s --password Root-pass1 --db %s --query %s",
+		s := fmt.Sprintf("--admin http://%s/ --token-file /tmp/cb-token --instance %s --engine %s --user %s --password Root-pass1 --db %s --query %s",
 			admin, instance, engine, e.user, e.db, shellQuote(e.query))
 		if dns {
 			s += " --dns"

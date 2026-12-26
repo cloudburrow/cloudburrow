@@ -231,6 +231,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// Every service port needs a credential this instance issued, and its
 	// own callers present the owner's (#3413), before anything serves.
 	useAPIAuth(creds)
+	serviceAgents = &agentTokens{creds: creds, enforced: cfg.IAMEnforced()}
 	metaSrv := metadata.NewServer(creds, cfg.DefaultProject(), cfg.BindAddress, cfg.Endpoints.Metadata)
 	if l := takeHeldPort(heldAddr(cfg, cfg.Endpoints.Metadata)); l != nil { // pinEarlyPorts's
 		metaSrv.UseListener(l)
@@ -406,7 +407,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	})
 	// A pod, through its node's relay, is told its own account (#3388).
 	pods := newMetadataPods(cfg, metaSrv.LabelAccount)
-	metaSrv.WithPods(pods.resolve).WithServicePods(pods.service)
+	metaSrv.WithPods(pods.resolve).WithServicePods(pods.service).WithAgentTokens(serviceAgents.token)
 	if runSvc != nil { // nil without Cloud Run
 		// Each Cloud Run workload is told its own service account (#1388).
 		accountResolvers = append(accountResolvers, runSvc.metadataAccount)
@@ -919,7 +920,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if serviceEnabled(cfg, config.ServiceBigQuery) {
 		// BigQuery's per-project IAM of a caller with a minted token
 		// (#1767, bigqueryfront/iamcheck.go).
-		bqIAM := &bigqueryIAM{creds: creds, client: &http.Client{Timeout: 5 * time.Second},
+		bqIAM := &bigqueryIAM{creds: creds, client: &http.Client{Timeout: 5 * time.Second}, enforced: cfg.IAMEnforced(),
 			registry: func() *resourcemanager.Registry { return projectRegistry },
 			addr:     func() string { return forwardedAddr(forwarders, "bigquery") }}
 		bqIAM.start(ctx)

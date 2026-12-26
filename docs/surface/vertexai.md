@@ -223,11 +223,11 @@ Each answers `501 Not Implemented` (REST) or `UNIMPLEMENTED` (gRPC), with a mess
 | `google.cloud.aiplatform.v1.PipelineService/BatchDeletePipelineJobs` | call | TestVertexAIPipelineJobs |
 | `google.cloud.aiplatform.v1.PipelineService/CancelPipelineJob` | call | TestVertexAIPipelineJobs, TestVertexAIPipelineResolverAndLimits |
 | `google.cloud.aiplatform.v1.PipelineService/CancelTrainingPipeline` | call | TestVertexAICancelTrainingPipelineAndBatchPrediction2623 |
-| `google.cloud.aiplatform.v1.PipelineService/CreatePipelineJob` | call | TestPipelineTemplates, TestVertexAIPipelineJobs, TestVertexAIPipelineResolverAndLimits |
+| `google.cloud.aiplatform.v1.PipelineService/CreatePipelineJob` | call | TestIAMEnforcementPipelineTemplateAccount, TestPipelineTemplates, TestVertexAIPipelineJobs, TestVertexAIPipelineResolverAndLimits |
 | `google.cloud.aiplatform.v1.PipelineService/CreateTrainingPipeline` | call | TestVertexAICustomTraining |
 | `google.cloud.aiplatform.v1.PipelineService/DeletePipelineJob` | call | TestVertexAIPipelineJobs |
 | `google.cloud.aiplatform.v1.PipelineService/DeleteTrainingPipeline` | call | TestVertexAICustomTraining |
-| `google.cloud.aiplatform.v1.PipelineService/GetPipelineJob` | call | TestTerraformAgentPlatformCustomJobAndPipeline, TestVertexAIPipelineJobs, TestVertexAIPipelineResolverAndLimits |
+| `google.cloud.aiplatform.v1.PipelineService/GetPipelineJob` | call | TestIAMEnforcementPipelineTemplateAccount, TestTerraformAgentPlatformCustomJobAndPipeline, TestVertexAIPipelineJobs, TestVertexAIPipelineResolverAndLimits |
 | `google.cloud.aiplatform.v1.PipelineService/GetTrainingPipeline` | call | TestTerraformAgentPlatformDatasetAndTrainingPipeline, TestVertexAICustomTraining |
 | `google.cloud.aiplatform.v1.PipelineService/ListPipelineJobs` | call | TestVertexAIPipelineJobs |
 | `google.cloud.aiplatform.v1.PipelineService/ListTrainingPipelines` | call | TestVertexAICustomTraining |
