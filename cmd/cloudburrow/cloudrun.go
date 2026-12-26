@@ -547,7 +547,9 @@ func startVolumeUpkeep(kubeconfig string, u volumeUpkeeper) {
 		}
 		cctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		if _, err := u.CollectVolumes(cctx); err != nil {
+		// The API server may still be starting, or be restarted by `up`
+		// under this (#3450); RefreshGCSFuse asks again by itself.
+		if _, err := u.CollectVolumes(k8s.UntilAnswered(cctx)); err != nil {
 			slog.Warn("Cloud Run could not remove unused volume objects", "err", err)
 		}
 		rctx, rcancel := context.WithTimeout(context.Background(), 8*time.Minute)

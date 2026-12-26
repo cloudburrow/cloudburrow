@@ -115,6 +115,9 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   and an instance looked up during that restart was taken for gone and left `TERMINATED` until
   started by hand. `up` now takes instances back, and starts Managed Service for Apache Kafka's
   brokers again, once the API server is done restarting, and a failed lookup is tried again.
+- A Cloud Run service's mounted bucket is not left empty after an upgrade (#3450). The same restart of
+  the API server could end the replacement of an earlier release's mount half way, for good. `up` now
+  goes on with it once the API server answers.
 - The nightly Upgrade test covers state written by v1.0.4 (#3428): it upgrades from v1.0.4, v1.0.3
   and v1.0.2. From v1.0.1, which answered a Cloud Run service's `latestReadyRevision` with the
   revision's ID alone, it no longer mistakes the full name for a new revision.

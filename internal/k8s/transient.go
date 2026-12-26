@@ -3,6 +3,7 @@ package k8s
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -39,6 +40,11 @@ var transientMarks = []string{
 	"http2: client connection lost",
 	"http2: server sent goaway",
 	"unexpected eof",
+	// The connection ended before the API server answered, as it stops:
+	// `Get "https://127.0.0.1:29400/api/v1/...": EOF`, or kubectl's own
+	// `Unable to connect to the server: EOF` (#3450).
+	"\": eof",
+	"unable to connect to the server: eof",
 	"client.timeout exceeded while awaiting headers",
 }
 
@@ -137,6 +143,33 @@ type Backoff struct {
 // some 23 s of waits (1, 2, 4, 8, 8 s), enough for an etcd election or an
 // API server restart on a loaded machine, short against up's own budget.
 var UpBackoff = Backoff{Attempts: 6, First: time.Second, Max: 8 * time.Second}
+
+// untilAnswered marks a context UntilAnswered made.
+type untilAnswered struct{}
+
+// UntilAnswered returns a context in which a Runner's RetrySafe calls that
+// fail transiently run again for as long as the context lasts, rather than
+// as the Runner's WithRetry says. It is for work in the background that
+// takes several calls and must not stop between two of them, as when `up`
+// restarts the API server under it (#3450); give it a deadline.
+func UntilAnswered(ctx context.Context) context.Context {
+	return context.WithValue(ctx, untilAnswered{}, true)
+}
+
+// untilAnsweredBackoff is the retry of a call in an UntilAnswered context.
+var untilAnsweredBackoff = Backoff{Attempts: math.MaxInt, First: time.Second, Max: 5 * time.Second}
+
+// IsUntilAnswered reports whether ctx is one UntilAnswered made, for a
+// caller with a wait of its own.
+func IsUntilAnswered(ctx context.Context) bool { return ctx.Value(untilAnswered{}) != nil }
+
+// backoffFor is the retry of a call in ctx through a Runner whose own is b.
+func backoffFor(ctx context.Context, b Backoff) Backoff {
+	if IsUntilAnswered(ctx) {
+		return untilAnsweredBackoff
+	}
+	return b
+}
 
 // RetryTransient runs run, the kubectl call with args, and runs it again
 // while it fails transiently (IsTransient of the error and what it

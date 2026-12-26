@@ -14,6 +14,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
+	"github.com/cloudburrow/cloudburrow/internal/k8s"
 	"github.com/cloudburrow/cloudburrow/internal/metadata"
 )
 
@@ -607,6 +608,9 @@ func (s *Server) awaitGCSMount(ctx context.Context, name, bucket string) error {
 		}
 		if err == nil {
 			last = strings.TrimSpace(out)
+		} else if k8s.IsUntilAnswered(ctx) && k8s.IsTransient(err.Error()) {
+			// The API server is away, which says nothing of the mount.
+			deadline = time.Now().Add(gcsFuseWait)
 		}
 		if time.Now().After(deadline) {
 			if i := strings.LastIndex(last, "\n"); i >= 0 && len(last)-i > 0 {

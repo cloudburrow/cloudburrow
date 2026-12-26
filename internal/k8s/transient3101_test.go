@@ -24,11 +24,15 @@ func TestIsTransient3101(t *testing.T) {
 		"Error from server (Timeout): the server was unable to return a response in the time allotted":           true,
 		"Error from server (TooManyRequests): the server has received too many requests and has asked us to try": true,
 		"Unable to connect to the server: net/http: TLS handshake timeout":                                       true,
-		"Error from server (NotFound): deployments.apps \"coredns\" not found":                                   false,
-		"Error from server (Forbidden): configmaps is forbidden":                                                 false,
-		"Error from server (Invalid): Deployment.apps \"coredns\" is invalid":                                    false,
-		"error: timed out waiting for the condition":                                                             false,
-		`Error from server (InternalError): failed calling webhook "x": connection refused`:                      false,
+		// Upgrade run 52018300185: the API server stopped mid-request (#3450).
+		`from server for: "STDIN": Get "https://127.0.0.1:29400/api/v1/namespaces/default/pods/p": EOF`: true,
+		"Unable to connect to the server: EOF":                                              true,
+		"error: error parsing STDIN: unexpected end":                                        false,
+		"Error from server (NotFound): deployments.apps \"coredns\" not found":              false,
+		"Error from server (Forbidden): configmaps is forbidden":                            false,
+		"Error from server (Invalid): Deployment.apps \"coredns\" is invalid":               false,
+		"error: timed out waiting for the condition":                                        false,
+		`Error from server (InternalError): failed calling webhook "x": connection refused`: false,
 	} {
 		if got := IsTransient(msg); got != want {
 			t.Errorf("IsTransient(%q) = %v, want %v", msg, got, want)

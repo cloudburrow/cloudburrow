@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 
 	runpb "cloud.google.com/go/run/apiv2/runpb"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -373,7 +374,10 @@ func TestALegacyMounterWaitsForItsUsers3413(t *testing.T) {
 	f, name := legacyKube3413(t, testRelay)
 	f.service3413("web", name, acctB3413)
 	f.failList = resDeployments
-	if n, err := fuseServer3413(f, testRelay).RefreshGCSFuse(context.Background()); err == nil || n != 0 || len(f.calls) != 0 {
+	// It asks again until its context ends (#3450).
+	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	defer cancel()
+	if n, err := fuseServer3413(f, testRelay).RefreshGCSFuse(ctx); err == nil || n != 0 || len(f.calls) != 0 {
 		t.Errorf("a start = %d, %v, %q; want the failed read reported and nothing done", n, err, f.calls)
 	}
 }
