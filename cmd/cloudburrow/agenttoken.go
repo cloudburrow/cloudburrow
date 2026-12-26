@@ -78,11 +78,11 @@ func (a *agentTokens) token(email string) string {
 
 // alloyDBAgent is project's AlloyDB service agent, which AlloyDB calls the
 // Agent Platform as
-// (https://docs.cloud.google.com/alloydb/docs/ai/configure-vertex-ai, read
+// (https://docs.cloud.google.com/alloydb/docs/ai/configure-vertex-ai, re-read
 // 2026-12-26: grant it roles/aiplatform.user in the endpoint's project).
 // bigquery_fdw queries BigQuery as the cluster's serviceAccountEmail
 // (https://docs.cloud.google.com/alloydb/docs/configure-access-real-time-data,
-// read 2026-12-26), whose form that page does not give; it is taken to be
+// re-read 2026-12-26), whose form that page does not give; it is taken to be
 // this agent (UNVERIFIED).
 func alloyDBAgent(project string) string {
 	if project == "" {

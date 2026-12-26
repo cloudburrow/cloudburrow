@@ -14,7 +14,7 @@ import (
 // aiplatform.endpoints.predict for the instance's Agent Platform calls,
 // reading it from `gcloud sql instances describe`
 // (https://docs.cloud.google.com/sql/docs/mysql/integrate-cloud-sql-with-vertex-ai,
-// read 2026-12-26). Google documents no form for it; its instances' are
+// re-read 2026-12-26). Google documents no form for it; its instances' are
 // p{project number}-{six characters}@gcp-sa-cloud-sql.iam.gserviceaccount.com
 // (UNVERIFIED), here derived from the instance's name, so it stays the
 // instance's across restarts.
