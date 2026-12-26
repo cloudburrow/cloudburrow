@@ -208,9 +208,9 @@ func TestEnvExportsEveryClientVariable(t *testing.T) {
 		t.Errorf("env output points at Google:\n%s", out)
 	}
 	// The output is evaluated by a shell, so it must say plainly that it
-	// authenticates nothing rather than leave that to the docs.
-	if !strings.Contains(out, "authenticates") {
-		t.Errorf("env output does not say it authenticates nothing:\n%s", out)
+	// authenticates nothing to Google rather than leave that to the docs.
+	if !strings.Contains(out, "authenticates anything to Google") {
+		t.Errorf("env output does not say it authenticates nothing to Google:\n%s", out)
 	}
 }
 

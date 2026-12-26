@@ -359,9 +359,10 @@ func (s *Server) runPipeline(ctx context.Context, e *pipelineEntry, k *kfpSpec, 
 		endJob(aiplatformpb.PipelineState_PIPELINE_STATE_CANCELLED, codes.Canceled, "The pipeline job was cancelled.")
 		return
 	}
-	tok, err := s.runAsToken(e.runAs)
+	account := s.pipelineAccount(project, e.runAs)
+	tok, err := s.runAsToken(account)
 	if err != nil {
-		endJob(aiplatformpb.PipelineState_PIPELINE_STATE_FAILED, codes.FailedPrecondition, fmt.Sprintf("the pipeline job's service account %s: %v", e.runAs, err))
+		endJob(aiplatformpb.PipelineState_PIPELINE_STATE_FAILED, codes.FailedPrecondition, fmt.Sprintf("the pipeline job's service account %s: %v", account, err))
 		return
 	}
 	ctx = WithRunAsToken(ctx, tok)

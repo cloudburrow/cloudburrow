@@ -66,10 +66,10 @@ func documentEventData(t *testing.T, raw []byte) (value, old *firestorepb.Docume
 // database filter is refused.
 func TestEventarcFirestoreTriggers(t *testing.T) {
 	h := New(t)
-	fsAddr := runShardEndpoint(h, "CLOUDBURROW_TEST_RUN_FIRESTORE", EnvFirestore)
+	fsAddr := h.Endpoint(EnvFirestore)
 	f := newEventarcFixture(t, h, "eventarc-fs-probe")
 	t.Setenv("FIRESTORE_EMULATOR_HOST", fsAddr)
-	fc, err := firestore.NewClient(f.ctx, h.Project(), instanceConn(t, h.Endpoint(EnvFirestore)))
+	fc, err := firestore.NewClient(f.ctx, h.Project(), instanceConn(t, fsAddr))
 	if err != nil {
 		t.Fatal(err)
 	}

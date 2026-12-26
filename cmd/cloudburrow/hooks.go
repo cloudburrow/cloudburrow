@@ -73,7 +73,17 @@ func hookEnvironment(cfg config.Config, live func() map[string]string, adcPath s
 	return func() []string {
 		env := allowedEnv(os.Environ(), cfg.HookEnv)
 		lcfg := withLivePorts(cfg, live())
-		vars := envVars(lcfg, cfg.DefaultProject(), adcPath)
+		// exportedEnv, as `env` exports: with the gcloud credential
+		// (CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE) and bq's flags file, so
+		// gcloud, bq and the client libraries work in a hook unchanged, as
+		// every API needs the instance's credential (#3413). Before, a hook
+		// got the client libraries' fixture alone, and gcloud and curl had
+		// nothing to send.
+		_, vars, err := exportedEnv(lcfg, runtimeInfo{}, false)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "cloudburrow: hooks get the instance's variables without its gcloud credential: %v\n", err)
+			vars = envVars(lcfg, cfg.DefaultProject(), adcPath)
+		}
 		// A hook may run gcloud: it gets the refusals `env` exports (#1977).
 		for _, v := range append(vars, gcloudRefusalVars(lcfg, vars)...) {
 			env = append(env, v.Name+"="+v.Value)

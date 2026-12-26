@@ -64,7 +64,7 @@ func TestAlloyDBMLBuild2285(t *testing.T) {
 	}
 	b := WithAlloyDBML(Backend{Image: "x", Args: []string{"postgres", "-c", "a=b"}}, "dev.local/ml", "http://gw/t", "alloydb-s", "p", "us-central1", 32)
 	if b.Image != "dev.local/ml" || b.PullPolicy != "Never" || strings.Join(b.Args, " ") !=
-		"postgres -c a=b -c shared_preload_libraries=google_ml_integration,alloydb_scann,google_columnar_engine,google_plan_management,parameterized_views -c cloudburrow.ml_gateway=http://gw/t -c cloudburrow.ml_server=alloydb-s -c cloudburrow.ml_project=p -c cloudburrow.ml_location=us-central1 -c cloudburrow.ml_vcpus=32" {
+		"postgres -c a=b -c shared_preload_libraries=google_ml_integration,alloydb_scann,google_columnar_engine,google_plan_management,parameterized_views -c cloudburrow.ml_gateway=http://gw/t/servers/alloydb-s -c cloudburrow.ml_server=alloydb-s -c cloudburrow.ml_project=p -c cloudburrow.ml_location=us-central1 -c cloudburrow.ml_vcpus=32" {
 		t.Errorf("WithAlloyDBML = %+v", b)
 	}
 	// After what the server preloads (#2286): Query insights' and pgAudit's.

@@ -224,6 +224,15 @@ func tokenCaller(creds *metadata.Credentials, bearer string) iameval.Caller {
 		// email it names: a token for an account that merely has the
 		// owner's email is not live (TokenAccount refuses it).
 		return iameval.Caller{Email: email, Owner: true}
+	case creds.TokenService(bearer, time.Now()):
+		// A front's own call (#3413): the metadata server mints these
+		// only for the instance's own service pods, whose calls carried
+		// no credential before #3413 and were served as the instance's.
+		// The front checks the service agent it acts as itself (a CMEK
+		// key's grant, Pub/Sub's export roles), as before; a call Google
+		// leaves to the called API's IAM presents the agent's own token
+		// (apiauth.AgentToken), which is not one of these.
+		return iameval.Caller{Email: email, Owner: true}
 	}
 	if strings.HasPrefix(email, "principal://") {
 		// A federated subject (#1941) keeps its case: its

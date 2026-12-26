@@ -5,6 +5,7 @@ package upgrade
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -24,6 +25,7 @@ import (
 	"cloud.google.com/go/container/apiv1/containerpb"
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/oauth2"
+	"google.golang.org/api/iterator"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -60,16 +62,32 @@ func endpointOf(t *testing.T, e env, name string) string {
 	return v
 }
 
-// poll calls f every few seconds until it returns nil or d has passed,
-// and returns its last error.
+// pollEvery is how often poll calls its function.
+var pollEvery = 3 * time.Second
+
+// poll calls f every few seconds until it returns nil, d has passed or ctx
+// has ended, and returns its last error. When ctx ends (the test keeps time
+// for its diagnostics, #3430) that is the last one f returned before, which
+// says what was waited for, not the call ctx itself cut short.
 func poll(ctx context.Context, d time.Duration, f func() error) error {
 	deadline := time.Now().Add(d)
+	var last error
 	for {
 		err := f()
-		if err == nil || time.Now().After(deadline) || ctx.Err() != nil {
-			return err
+		if err == nil {
+			return nil
 		}
-		time.Sleep(3 * time.Second)
+		if ctx.Err() == nil || last == nil {
+			last = err
+		}
+		if ctx.Err() == nil && time.Now().After(deadline) {
+			return last
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the test's time ran out (%w); last: %w", ctx.Err(), last)
+		case <-time.After(pollEvery):
+		}
 	}
 }
 
@@ -447,7 +465,7 @@ func verifyVM(ctx context.Context, t *testing.T, in instance) error {
 		return nil
 	})
 	if err != nil {
-		return err
+		return fmt.Errorf("%w; %s", err, vmHostEvents(t, in))
 	}
 	if vm.GetLabels()["from"] != "upgrade" {
 		return fmt.Errorf("labels = %v", vm.GetLabels())
@@ -461,4 +479,34 @@ func verifyVM(ctx context.Context, t *testing.T, in instance) error {
 	}
 	// Booted again on the same disk, which still holds the first boot's file.
 	return vmSerial(ctx, c, in.project, "UPGRADE-DISK-KEPT "+vmSeed)
+}
+
+// vmHostEvents describes the zone's system operations: what the new release
+// did to the VM on its own, and why that failed (#3430). It has a context of
+// its own, since the test's may have ended.
+func vmHostEvents(t *testing.T, in instance) string {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	c, err := compute.NewZoneOperationsRESTClient(ctx, in.env.httpOpts(t, "http://"+endpointOf(t, in.env, "CLOUDSDK_API_ENDPOINT_OVERRIDES_COMPUTE"))...)
+	if err != nil {
+		return "its system operations: " + err.Error()
+	}
+	defer c.Close()
+	var out []string
+	it := c.List(ctx, &computepb.ListZoneOperationsRequest{Project: in.project, Zone: vmZone})
+	for {
+		op, err := it.Next()
+		if errors.Is(err, iterator.Done) {
+			break
+		}
+		if err != nil {
+			out = append(out, err.Error())
+			break
+		}
+		if op.GetUser() == "system" {
+			out = append(out, fmt.Sprintf("%s %s %s: %v", op.GetOperationType(), op.GetStatus(), op.GetStatusMessage(), op.GetError()))
+		}
+	}
+	return fmt.Sprintf("its system operations: %q", out)
 }

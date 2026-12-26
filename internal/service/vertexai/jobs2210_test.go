@@ -18,12 +18,14 @@ import (
 type richRunner struct {
 	*fakePipelineRunner
 	templates map[string]string
+	fetchedAs []string
 	bqMu      sync.Mutex
 	bqCalls   []string
 	bqBodies  []string
 }
 
-func (r *richRunner) FetchTemplate(_ context.Context, uri string) ([]byte, error) {
+func (r *richRunner) FetchTemplate(ctx context.Context, uri string) ([]byte, error) {
+	r.fetchedAs = append(r.fetchedAs, RunAsToken(ctx))
 	t, ok := r.templates[uri]
 	if !ok {
 		return nil, context.DeadlineExceeded
@@ -426,5 +428,31 @@ func TestExpandArgIfPresentThenElement(t *testing.T) {
 	var v map[string]any
 	if err := json.Unmarshal([]byte(got[0]), &v); err != nil {
 		t.Errorf("the payload is not JSON: %v", err)
+	}
+}
+
+// TestPipelineTemplateIsReadAsTheRunsAccount (#3413): template_uri is
+// fetched with a token of the account the job runs as: the one it names,
+// else Identity.Default's, else none (the instance's own credentials).
+func TestPipelineTemplateIsReadAsTheRunsAccount(t *testing.T) {
+	s, r := newRichServer(t)
+	const uri = "https://us-central1-kfp.pkg.dev/p/templates/t/v1"
+	def := ""
+	s.SetIdentity(Identity{Mint: func(a string) (string, error) { return "token-of-" + a, nil },
+		Default: func(string) string { return def }})
+	for _, c := range []struct{ named, def, want string }{
+		{"", "", ""},
+		{"", "1-compute@developer.gserviceaccount.com", "token-of-1-compute@developer.gserviceaccount.com"},
+		{"sa@p.iam.gserviceaccount.com", "1-compute@developer.gserviceaccount.com", "token-of-sa@p.iam.gserviceaccount.com"},
+		{"serviceAccount:sa@p.iam.gserviceaccount.com", "", "token-of-sa@p.iam.gserviceaccount.com"},
+	} {
+		def, r.fetchedAs = c.def, nil
+		// The runner has no such template, so the load ends at the fetch.
+		if err := s.loadTemplate(&aiplatformpb.PipelineJob{TemplateUri: uri}, s.pipelineAccount("p", c.named)); err == nil {
+			t.Error("a missing template loaded")
+		}
+		if len(r.fetchedAs) != 1 || r.fetchedAs[0] != c.want {
+			t.Errorf("account %q, default %q: fetched as %q, want %q", c.named, c.def, r.fetchedAs, c.want)
+		}
 	}
 }

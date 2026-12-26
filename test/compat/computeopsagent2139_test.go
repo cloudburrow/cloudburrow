@@ -34,6 +34,11 @@ import (
 // agent.googleapis.com/ time series of the same gce_instance (memory/bytes_used,
 // as ListTimeSeries filters name a single metric type), listed with the
 // official MetricClient.
+//
+// The VM runs as a service account with the cloud-platform scope, as
+// Google's documentation asks of an agent's VM
+// (https://docs.cloud.google.com/stackdriver/docs/solutions/agents/ops-agent/authorization):
+// without one it has no token to write either with.
 func TestComputeOpsAgentWritesLogsAndMetrics(t *testing.T) {
 	h := New(t)
 	opts := computeOpts(t, h)
@@ -61,7 +66,9 @@ func TestComputeOpsAgentWritesLogsAndMetrics(t *testing.T) {
 		Disks: []*computepb.AttachedDisk{{Boot: proto.Bool(true), AutoDelete: proto.Bool(true),
 			InitializeParams: &computepb.AttachedDiskInitializeParams{SourceImage: proto.String("projects/debian-cloud/global/images/family/debian-12")}}},
 		NetworkInterfaces: []*computepb.NetworkInterface{{Network: proto.String("global/networks/default")}},
-		Metadata:          &computepb.Metadata{Items: []*computepb.Items{{Key: proto.String("startup-script"), Value: proto.String(script)}}},
+		ServiceAccounts: []*computepb.ServiceAccount{{Email: proto.String("default"),
+			Scopes: []string{"https://www.googleapis.com/auth/cloud-platform"}}},
+		Metadata: &computepb.Metadata{Items: []*computepb.Items{{Key: proto.String("startup-script"), Value: proto.String(script)}}},
 	}})
 	if err != nil {
 		t.Fatal(err)

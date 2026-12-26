@@ -184,6 +184,7 @@ COMPAT_LOCALAI_TEST_NAMES="
   GenerateContentThinkingConfigThroughTheOfficialSDK
   GenerateContentThroughTheOfficialSDK
   GenerationNeverUsesApplicationDefaultCredentials
+  GenerationWithTheExportedCredentials
   MultimodalEmbeddingPredictThroughThePredictionClient
   ModelGardenDeploysAHubModelOnTheCluster ModelGardenDeploysAGGUFModelOnLlamaCpp
   TerraformAgentPlatformModelGardenDeployment
@@ -282,7 +283,7 @@ COMPAT_GKE_UPGRADE_TESTS="^Test($(echo "$COMPAT_GKE_UPGRADE_TEST_NAMES" | tr -s 
 # the machine type's vCPUs and memory with Google's 9 GB Code OSS image,
 # on the instance's Compute Engine networks, with gcloud and Terraform.
 COMPAT_COMPUTE_VM_TEST_NAMES="WorkstationsResources WorkstationsRuntime WorkstationsStartWithoutCapacity
-  GcloudWorkstations TerraformWorkstations
+  GcloudWorkstations TerraformWorkstations WorkstationTokenNeedsCredential
   ComputeRegionalDisksThroughTheGoClient ComputeVMsThroughTheGoClient
   ComputeLabelsSchedulingAndExternalIPsThroughTheGoClient ComputeRollingUpdatesThroughTheGoClient2139
   TerraformComputeInstance ComputeRegionalGroupsThroughTheGoClient GcloudComputeInstances
@@ -687,8 +688,8 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # at 20, 545, 520, 497, 477 at 24); sql from 17 to 19 (519, 490, 465);
 # sqlreplicas from 15 to 16 (495, 458); memorystore from 11 to 12 (484,
 # 443). TestCloudAsset2366Packages (#2366 round 6) builds the package
-# tools image (about 4 minutes on amd64) inside its part, so its row is
-# 480 s, its 240 s of test and the build: crossservice's 22 parts give it
+# tools image inside its part, so its row was
+# 480 s (360 since Landing 345), its 240 s of test and the build: crossservice's 22 parts give it
 # a part of its own (480 s), and the others plan at most 474 s. Four
 # shards' longest part is one item that no count splits (gkeupgrade
 # 600 s, emulators 493 s, localaispeech 513 s, remotehosts 700 s), as in
@@ -1131,7 +1132,7 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # row, so its part planned it at nothing. With the rows raised to those
 # times, 27 parts plan up to 370 s; 28 plan at most 361 s, within the 365,
 # but for TestCloudSQLPasswordAuthentication's part (379 s, alone).
-COMPAT_SHARD_PARTS="storage:13 served:30 gke:39 gkeupgrade:8 computevms:14 vpcvms:21 run:31 crossservice:38 scale:9 emulators:14 memorystore:22 sql:48 sqlreplicas:28 alloydb:24 alloydbmetrics:8 acceptance:1 iam:3 localai:13 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
+COMPAT_SHARD_PARTS="storage:13 served:30 gke:39 gkeupgrade:8 computevms:14 vpcvms:21 run:31 crossservice:38 scale:9 emulators:14 memorystore:22 sql:48 sqlreplicas:28 alloydb:24 alloydbmetrics:8 acceptance:1 iam:5 localai:13 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
 # COMPAT_PART_SECONDS: the most seconds of tests (compat_part_seconds) a
 # part may plan, unless one test alone plans more (it cannot be split):
 # 480 s, which with a median setup (about 110 s) and `up` (about 60 s)
@@ -1508,7 +1509,7 @@ COMPAT_BQ_FORECAST_TESTS='^TestBigQuery(AIForecast2293|GatedModels2295)$'
 # and the brokers' sized disks: seven parts (scripts/compat-durations.tsv).
 # Round 6 adds a full broker disk, Debezium against a private IP and the
 # schema registry (its serializer round trip on a cluster of its own).
-COMPAT_MANAGED_KAFKA_TESTS='^Test(ManagedKafka[A-Za-z]*|GcloudManagedKafka[A-Za-z]*|TerraformManagedKafka[A-Za-z]*)$'
+COMPAT_MANAGED_KAFKA_TESTS='^Test(ManagedKafka|GcloudManagedKafka|TerraformManagedKafka)[A-Za-z0-9]*$'
 # And mgtimesfm and mgtimesfm1 (#2292): Model Garden's TimesFM publisher
 # models deployed through the official ModelGardenClient, each pod
 # installing its timesfm runtime and downloading its checkpoint from
@@ -2129,9 +2130,11 @@ compat_shard() {
       # (#2110); Dataform, whose strict act-as mode checks actAs on a
       # repository's service account (#2173); Managed Service for Apache
       # Kafka, whose methods and schema registry are checked (#2358 round
-      # 6; no cluster is made).
-      SERVICES=storage,pubsub,tasks,secretmanager,kms,run,bigquery,scheduler,workflows,logging,monitoring,memorystore,cloudsql,privateca,gke,compute,firestore,datastore,spanner,bigtable,backupdr,parametermanager,apphub,dataform,managedkafka
-      TEST_VARS+=,MANAGEDKAFKA,STORAGE,PUBSUB,TASKS,SECRETS,KMS,RUN,RESOURCEMANAGER,ANALYTICSHUB,BIGQUERY,BIGQUERY_PROJECT,SCHEDULER,WORKFLOWS,LOGGING,MONITORING,MEMORYSTORE_ADMIN,SQLADMIN,PRIVATECA,GKE,COMPUTE,SERVICEDIRECTORY,APIKEYS,SERVICEUSAGE,LOCALAI,FIRESTORE,DATASTORE,SPANNER,BIGTABLE,DATATRANSFER,BACKUPDR,STORAGE_BATCH,STORAGE_INSIGHTS,STORAGE_TRANSFER,IAM_ENFORCEMENT,PARAMETERMANAGER,FIREBASERULES,APPHUB,DATAFORM,PREDICTION,CLOUDSQL_CONNECTOR
+      # 6; no cluster is made); AlloyDB, whose service agent calls the
+      # Agent Platform and BigQuery (#3432; its PostgreSQL 18 images are the
+      # alloydb-images job's).
+      SERVICES=storage,pubsub,tasks,secretmanager,kms,run,bigquery,scheduler,workflows,logging,monitoring,memorystore,cloudsql,privateca,gke,compute,firestore,datastore,spanner,bigtable,backupdr,parametermanager,apphub,dataform,managedkafka,alloydb
+      TEST_VARS+=,MANAGEDKAFKA,STORAGE,PUBSUB,TASKS,SECRETS,KMS,RUN,RESOURCEMANAGER,ANALYTICSHUB,BIGQUERY,BIGQUERY_PROJECT,SCHEDULER,WORKFLOWS,LOGGING,MONITORING,MEMORYSTORE_ADMIN,SQLADMIN,PRIVATECA,GKE,COMPUTE,SERVICEDIRECTORY,APIKEYS,SERVICEUSAGE,LOCALAI,FIRESTORE,DATASTORE,SPANNER,BIGTABLE,DATATRANSFER,BACKUPDR,STORAGE_BATCH,STORAGE_INSIGHTS,STORAGE_TRANSFER,IAM_ENFORCEMENT,PARAMETERMANAGER,FIREBASERULES,APPHUB,DATAFORM,PREDICTION,CLOUDSQL_CONNECTOR,ALLOYDB,ALLOYDB_CONNECTOR
       UP_FLAGS=(--iam-enforcement=on)
       # And Workload Identity Federation's federated principal reading a
       # bucket, refused until it is granted (#1941), and Workforce Identity

@@ -101,6 +101,8 @@ func TestDataformNotebooksTestsAndDataPreparations(t *testing.T) {
 	clients := dataformClients(t, h)
 	bq, project := dataformBigQuery(t, h)
 	gcs := dataformStorage(t, h)
+	// For grantBigQueryUser.
+	shardEndpoint(h, "CLOUDBURROW_TEST_RUN_RESOURCEMANAGER", EnvResourceManager)
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("docker is required: Dataform core and the notebook runtime run in containers")
 	}

@@ -27,6 +27,9 @@ import (
 type artifactRegistryProvider struct {
 	defaultProject string
 	runAddr        func() string
+	// tlsDir is where the Run port's certificate authority is
+	// (localTLSDir), for the Setup instructions.
+	tlsDir string
 }
 
 func (artifactRegistryProvider) ID() string    { return "artifact-registry" }
@@ -93,6 +96,9 @@ type runBuildsProvider struct {
 	// steps other than docker build, docker push and pack. The history says
 	// which, and why.
 	hostSteps bool
+	// tlsDir is where the Run port's certificate authority is
+	// (localTLSDir), for how git signs in.
+	tlsDir string
 }
 
 // buildStepsNote is what the build history says about arbitrary steps

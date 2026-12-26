@@ -36,6 +36,9 @@ type managedKafkaProvisioner struct {
 	cfg       config.Config
 	installer *components.Installer
 	bg        context.Context
+	// settled is closed once up has the cluster's API server as it stays
+	// (cluster.Component.Settled, #3430); nil is no wait.
+	settled <-chan struct{}
 	// host is the cluster-host publisher, which pods reach the front, the
 	// Google API relay and the metadata server through.
 	host func() *clusterHost
@@ -69,6 +72,9 @@ const managedKafkaReadyTimeout = 6 * time.Minute
 // waitCluster returns once the instance's cluster answers, so its brokers
 // can be applied.
 func (p *managedKafkaProvisioner) waitCluster(ctx context.Context) bool {
+	if !waitSettled(ctx, p.settled) {
+		return false
+	}
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
 	for {

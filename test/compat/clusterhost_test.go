@@ -31,6 +31,7 @@ const hostProbeImage = "dev.local/cloudburrow-hostprobe:compat"
 func TestAPodReachesTheCLIHostedServices(t *testing.T) {
 	h := New(t)
 	h.Endpoint(EnvRun)
+	h.Endpoint(EnvMetadata)
 	sm := secretsClient(t, h)
 	tc := tasksClient(t, h)
 	cli := os.Getenv(EnvCLI)

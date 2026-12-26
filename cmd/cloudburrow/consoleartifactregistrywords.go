@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 
 	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
 	"github.com/cloudburrow/cloudburrow/internal/console"
+	"github.com/cloudburrow/cloudburrow/internal/localtls"
 	"github.com/cloudburrow/cloudburrow/internal/registry"
 )
 
@@ -131,49 +133,73 @@ func (p artifactRegistryProvider) setupInstructions(r *arpb.Repository) string {
 	project, loc, id := parts[1], parts[3], parts[5]
 	port := p.runPort()
 	base := "http://127.0.0.1:" + port + "/" + r.GetRegistryUri()
-	const noAuth = "# This instance asks for no credential, so the credential helper Google's console\n" +
-		"# configures first is not needed here.\n\n"
+	hostport := "127.0.0.1:" + port
+	const again = "# Sign in with an access token (gcloud configured by `cloudburrow gcloud-setup`), again when it\n" +
+		"# expires, after an hour:\n"
 	switch r.GetFormat() {
 	case arpb.Repository_DOCKER:
 		host := loc + "-docker.pkg.localhost:" + port
 		img := host + "/" + project + "/" + id + "/IMAGE"
-		return "# On Google Cloud: gcloud auth configure-docker " + loc + "-docker.pkg.dev\n" + noAuth +
+		return "# On Google Cloud: gcloud auth configure-docker " + loc + "-docker.pkg.dev\n" + again +
+			dockerSignIn(host) + "\n\n" +
 			"# Tag and push an image (a .localhost name is loopback, which docker treats as an insecure registry):\n" +
 			"docker tag SOURCE-IMAGE " + img + ":TAG\n" +
 			"docker push " + img + ":TAG\n\n" +
 			"# Pull it:\n" +
 			"docker pull " + img + ":TAG\n"
 	case arpb.Repository_PYTHON:
-		return "# On Google Cloud: pip install keyrings.google-artifactregistry-auth\n" + noAuth +
+		return "# On Google Cloud: pip install keyrings.google-artifactregistry-auth, which answers for pkg.dev alone.\n" +
+			"# pip and twine read a netrc file here.\n" + again + netrcSetup("127.0.0.1") + "\n" +
 			"# ~/.pypirc\n[distutils]\nindex-servers =\n    " + id + "\n\n[" + id + "]\nrepository: " + base + "/\n\n" +
-			"# Upload: twine upload --repository-url " + base + "/ dist/*\n\n" +
+			"# Upload:\nTWINE_USERNAME=oauth2accesstoken TWINE_PASSWORD=$(gcloud auth print-access-token) \\\n" +
+			"  twine upload --repository-url " + base + "/ dist/*\n\n" +
 			"# pip.conf\n[global]\nindex-url = " + base + "/simple/\n\n" +
 			"# Install: pip install --index-url " + base + "/simple/ PACKAGE\n"
 	case arpb.Repository_NPM:
-		return "# On Google Cloud: npx google-artifactregistry-auth\n" + noAuth +
+		return "# On Google Cloud: npx google-artifactregistry-auth, which answers for pkg.dev alone.\n" + again +
+			"(umask 077; printf '%s:_authToken=%s\\n' //" + hostport + "/" + r.GetRegistryUri() +
+			"/ \"$(gcloud auth print-access-token)\" >> ~/.npmrc)\n\n" +
 			"# .npmrc\nregistry=" + base + "/\n\n" +
 			"# Publish: npm publish --registry " + base + "/\n" +
 			"# Install: npm install --registry " + base + "/ PACKAGE\n"
 	case arpb.Repository_MAVEN:
-		return "# On Google Cloud: the artifactregistry-maven-wagon extension authenticates mvn.\n" + noAuth +
+		return "# On Google Cloud: the artifactregistry-maven-wagon extension authenticates mvn.\n" + again +
+			"export AR_TOKEN=$(gcloud auth print-access-token)\n\n" +
+			"<!-- ~/.m2/settings.xml -->\n<settings><servers><server>\n  <id>" + id + "</id>\n" +
+			"  <username>oauth2accesstoken</username>\n  <password>${env.AR_TOKEN}</password>\n</server></servers></settings>\n\n" +
 			"<!-- pom.xml -->\n<distributionManagement>\n  <snapshotRepository>\n    <id>" + id + "</id>\n    <url>" + base + "</url>\n" +
 			"  </snapshotRepository>\n  <repository>\n    <id>" + id + "</id>\n    <url>" + base + "</url>\n  </repository>\n" +
 			"</distributionManagement>\n<repositories>\n  <repository>\n    <id>" + id + "</id>\n    <url>" + base + "</url>\n" +
 			"    <releases><enabled>true</enabled></releases>\n    <snapshots><enabled>true</enabled></snapshots>\n  </repository>\n</repositories>\n"
 	case arpb.Repository_APT:
-		return noAuth + "# Import .deb packages from this instance's Cloud Storage with Import from Cloud Storage, then:\n" +
+		return "# On Google Cloud: the apt-transport-artifact-registry package authenticates apt.\n" + again +
+			"printf 'machine http://%s login oauth2accesstoken password %s\\n' " + hostport + " \"$(gcloud auth print-access-token)\" |\n" +
+			"  sudo sh -c 'umask 077; cat > /etc/apt/auth.conf.d/cloudburrow.conf'\n\n" +
+			"# Import .deb packages from this instance's Cloud Storage with Import from Cloud Storage, then:\n" +
 			"echo 'deb [trusted=yes] " + base + " " + id + " main' | sudo tee /etc/apt/sources.list.d/" + id + ".list\n" +
 			"sudo apt update\n"
 	case arpb.Repository_YUM:
-		return noAuth + "# Import .rpm packages from this instance's Cloud Storage with Import from Cloud Storage, then:\n" +
+		return "# On Google Cloud: the dnf-plugin-artifact-registry package authenticates dnf.\n" +
+			"# Here the .repo file, readable by root alone, holds an access token (gcloud auth print-access-token),\n" +
+			"# which expires after an hour.\n\n" +
+			"# Import .rpm packages from this instance's Cloud Storage with Import from Cloud Storage, then:\n" +
 			"# /etc/yum.repos.d/" + id + ".repo\n[" + id + "]\nname=" + id + "\nbaseurl=" + base + "/" + id + "\nenabled=1\n" +
-			"repo_gpgcheck=0\ngpgcheck=0\n"
+			"repo_gpgcheck=0\ngpgcheck=0\nusername=oauth2accesstoken\npassword=ACCESS_TOKEN\n"
 	case arpb.Repository_GENERIC:
-		return noAuth + "# Upload a file:\ngcloud artifacts generic upload --project=" + project + " --location=" + loc +
+		return "# Upload a file:\ngcloud artifacts generic upload --project=" + project + " --location=" + loc +
 			" --repository=" + id + " --package=PACKAGE --version=VERSION --source=FILE\n\n" +
 			"# Download it:\ngcloud artifacts generic download --project=" + project + " --location=" + loc +
 			" --repository=" + id + " --package=PACKAGE --version=VERSION --destination=DIR\n\n" +
 			"# gcloud reaches this instance through the overrides `cloudburrow gcloud-setup` prints.\n"
+	}
+	if r.GetFormat() == arpb.Repository_GO {
+		return "# On Google Cloud: go run github.com/GoogleCloudPlatform/artifact-registry-go-tools/cmd/auth refresh\n" + again +
+			netrcSetup(hostport) + "\n" +
+			"# The go command sends a credential to an https URL alone; the instance's certificate authority\n" +
+			"# (Go 1.27 and later read SSL_CERT_FILE on every system, earlier ones on Linux alone):\n" +
+			"export SSL_CERT_FILE=" + shellPath(filepath.Join(p.tlsDir, localtls.RootsFile)) + "\n" +
+			"export GOPROXY=https://" + hostport + "/" + r.GetRegistryUri() + ",https://proxy.golang.org,direct\n" +
+			"export GONOSUMDB=MODULE_PATH_PREFIX\n"
 	}
 	return packageUse(r)
 }

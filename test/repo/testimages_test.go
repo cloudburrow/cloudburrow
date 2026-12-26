@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -205,7 +206,7 @@ func TestTestImagesArePrebuiltAndLoaded(t *testing.T) {
 		testNames[n] = true
 	}
 	using := func(n string) map[string]bool {
-		re := regexp.MustCompile(`\bprebuiltTestImage\(ctx, t, "` + regexp.QuoteMeta(n) + `"\)`)
+		re := regexp.MustCompile(regexp.QuoteMeta(`prebuiltTestImage(ctx, t, "` + n + `")`)) // a literal, which regexp finds fast
 		u := testsUsing(t, compatDir, re)
 		for name := range testsUsing(t, browserDir, re) {
 			u[name] = true
@@ -246,24 +247,15 @@ func TestTestImagesArePrebuiltAndLoaded(t *testing.T) {
 		}
 	}
 	script := filepath.Join(root, "scripts", "compat-shards.sh")
-	items := filepath.Join(t.TempDir(), "items")
-	partImages := func(in string) []string {
-		t.Helper()
-		if err := os.WriteFile(items, []byte(in), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		out, err := exec.Command("bash", "-c", `set -eu; . "$1"; compat_part_test_images "$2"`, "bash", script, items).CombinedOutput()
-		if err != nil {
-			t.Fatalf("compat_part_test_images over %q: %v\n%s", in, err, out)
-		}
-		return strings.Fields(string(out))
-	}
+	// One shell reads the script once and answers for every part: a shell a
+	// part, each reading it again, took over six minutes on a busy macOS
+	// runner (run 51976378119).
 	other := "c\tTestCloudSQLPSCAutoConnectionStatuses2348\nb\tTestCloudSQLConsole\n"
-	for _, in := range []string{"", other} {
-		if got := partImages(in); len(got) != 0 {
-			t.Errorf("compat_part_test_images over %q = %v; want none", in, got)
-		}
+	type partCase struct {
+		name, in string
+		want     []string
 	}
+	cases := []partCase{{"no test", "", nil}, {"tests of no image", other, nil}}
 	for name := range testNames {
 		var want []string
 		for _, n := range names {
@@ -271,11 +263,30 @@ func TestTestImagesArePrebuiltAndLoaded(t *testing.T) {
 				want = append(want, n)
 			}
 		}
-		if want == nil {
-			continue
+		if want != nil {
+			cases = append(cases, partCase{name, other + "c\t" + name + "\n", want})
 		}
-		if got := partImages(other + "c\t" + name + "\n"); !slices.Equal(got, want) {
-			t.Errorf("compat_part_test_images for a part with %s = %v; want %v", name, got, want)
+	}
+	items := t.TempDir()
+	args := []string{"-c", `set -eu; . "$1"; shift; for f; do compat_part_test_images "$f"; done`, "bash", script}
+	for i, c := range cases {
+		f := filepath.Join(items, strconv.Itoa(i))
+		if err := os.WriteFile(f, []byte(c.in), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		args = append(args, f)
+	}
+	out, err := exec.Command("bash", args...).CombinedOutput()
+	if err != nil {
+		t.Fatalf("compat_part_test_images: %v\n%s", err, out)
+	}
+	answers := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+	if len(answers) != len(cases) {
+		t.Fatalf("compat_part_test_images answered %d lines for %d parts:\n%s", len(answers), len(cases), out)
+	}
+	for i, c := range cases {
+		if got := strings.Fields(answers[i]); !slices.Equal(got, c.want) {
+			t.Errorf("compat_part_test_images for a part with %s = %v; want %v", c.name, got, c.want)
 		}
 	}
 

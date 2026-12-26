@@ -274,7 +274,10 @@ func (k Keys) Seal(ctx context.Context, project, agent, key string, plaintext, a
 	if _, err := rand.Read(dek); err != nil {
 		return Sealed{}, err
 	}
-	resp, err := s.Encrypt(ctx, &kmspb.EncryptRequest{Name: key, Plaintext: dek, AdditionalAuthenticatedData: aad})
+	// Cloud KMS judges the agent's own use of the key (#3413), as on
+	// Google; checkAgent has given Google's message for an agent without
+	// the role.
+	resp, err := s.Encrypt(apiauth.AsAgent(ctx, agent), &kmspb.EncryptRequest{Name: key, Plaintext: dek, AdditionalAuthenticatedData: aad})
 	if err != nil {
 		return Sealed{}, kmsError(key, err)
 	}
@@ -301,7 +304,7 @@ func (k Keys) Open(ctx context.Context, project, agent string, sealed Sealed, aa
 	if err := k.checkAgent(ctx, s, project, agent, key, "cloudkms.cryptoKeyVersions.useToDecrypt"); err != nil {
 		return nil, err
 	}
-	resp, err := s.Decrypt(ctx, &kmspb.DecryptRequest{Name: key, Ciphertext: sealed.Wrapped, AdditionalAuthenticatedData: aad})
+	resp, err := s.Decrypt(apiauth.AsAgent(ctx, agent), &kmspb.DecryptRequest{Name: key, Ciphertext: sealed.Wrapped, AdditionalAuthenticatedData: aad})
 	if err != nil {
 		e := kmsError(key, err).(*Error)
 		if e.Kind == Unusable {
@@ -409,9 +412,10 @@ func (r remote) GetIamPolicy(ctx context.Context, in *iampb.GetIamPolicyRequest)
 // Dial is the Cloud KMS at addr (host:port, plaintext gRPC, as the instance
 // serves it to the cluster through cloudburrow-host).
 func Dial(addr string) (KMS, io.Closer, error) {
-	// Every call presents the pod's credential (#3413), as a service
-	// agent's call of Cloud KMS does on Google.
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()), apiauth.PodDial())
+	// Every call presents the instance's credential (#3413); Encrypt and
+	// Decrypt, made as the service agent (apiauth.AsAgent), present the
+	// agent's, as a service agent's call of Cloud KMS does on Google.
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()), apiauth.InstanceDial())
 	if err != nil {
 		return nil, nil, err
 	}

@@ -81,6 +81,28 @@ func (o *otlpServer) Export(ctx context.Context, req *coltracepb.ExportTraceServ
 // ExportOTLP writes an OTLP request's spans; quota is the request's
 // x-goog-user-project.
 func (s *Server) ExportOTLP(req *coltracepb.ExportTraceServiceRequest, quota string) (*coltracepb.ExportTraceServiceResponse, error) {
+	return s.exportOTLP(req, quota, nil)
+}
+
+// SpanRouter places a span by its attributes (its own and its resource's):
+// the project it is written to, or keep false to drop it.
+type SpanRouter func(attrs map[string]string) (project string, keep bool)
+
+// RoutedOTLP is OTLP/HTTP's POST /v1/traces for a caller that names no
+// project of its own and is trusted with none: every span goes where route
+// says, whatever its gcp.project_id or the request's x-goog-user-project,
+// or is dropped. The caller of this handler has established who is asking
+// (Cloud Run's request traces, #3413, through the metadata server's pod
+// channel): it is on no port by itself.
+func (s *Server) RoutedOTLP(w http.ResponseWriter, r *http.Request, route SpanRouter) {
+	if !s.otlpHTTP(w, r, func(req *coltracepb.ExportTraceServiceRequest) (*coltracepb.ExportTraceServiceResponse, error) {
+		return s.exportOTLP(req, "", route)
+	}) {
+		http.NotFound(w, r)
+	}
+}
+
+func (s *Server) exportOTLP(req *coltracepb.ExportTraceServiceRequest, quota string, route SpanRouter) (*coltracepb.ExportTraceServiceResponse, error) {
 	var spans []*Span
 	var rejected int64
 	var reasons []string
@@ -92,7 +114,6 @@ func (s *Server) ExportOTLP(req *coltracepb.ExportTraceServiceRequest, quota str
 				project = kv.GetValue().GetStringValue()
 			}
 		}
-		named := project != ""
 		if project == "" {
 			project = quota
 		}
@@ -110,16 +131,16 @@ func (s *Server) ExportOTLP(req *coltracepb.ExportTraceServiceRequest, quota str
 					reasons = append(reasons, apierror.From(err).Message)
 					continue
 				}
-				if !named && s.router != nil {
+				if route != nil {
 					attrs := map[string]string{}
 					for k, v := range sp.V2.GetAttributes().GetAttributeMap() {
 						attrs[k] = AttrString(v)
 					}
-					p, keep := s.router(attrs)
-					if !keep {
+					p, keep := route(attrs)
+					if !keep || p == "" {
 						continue
 					}
-					if p != "" && p != sp.Project {
+					if p != sp.Project {
 						sp.Project = p
 						sp.V2.Name = "projects/" + p + "/traces/" + sp.TraceID + "/spans/" + sp.SpanID
 					}
@@ -263,6 +284,12 @@ func (s *Server) fromOTLP(project string, res []*commonpb.KeyValue, scope *commo
 // OTLPHandler serves POST /v1/traces, OTLP/HTTP, and reports false for
 // any other request.
 func (s *Server) OTLPHandler(w http.ResponseWriter, r *http.Request) bool {
+	return s.otlpHTTP(w, r, func(req *coltracepb.ExportTraceServiceRequest) (*coltracepb.ExportTraceServiceResponse, error) {
+		return s.ExportOTLP(req, r.Header.Get("X-Goog-User-Project"))
+	})
+}
+
+func (s *Server) otlpHTTP(w http.ResponseWriter, r *http.Request, export func(*coltracepb.ExportTraceServiceRequest) (*coltracepb.ExportTraceServiceResponse, error)) bool {
 	if r.URL.Path != OTLPPath {
 		return false
 	}
@@ -321,7 +348,7 @@ func (s *Server) OTLPHandler(w http.ResponseWriter, r *http.Request) bool {
 		fail(apierror.InvalidArgument("decoding the ExportTraceServiceRequest: %v", err))
 		return true
 	}
-	resp, err := s.ExportOTLP(req, r.Header.Get("X-Goog-User-Project"))
+	resp, err := export(req)
 	if err != nil {
 		fail(err)
 		return true

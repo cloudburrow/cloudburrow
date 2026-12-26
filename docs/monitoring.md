@@ -58,7 +58,7 @@ Operations > Monitoring adds **Alerting**, **Incidents**, **Notification channel
 
 ## PromQL and MQL (#1966)
 
-PromQL runs on the Prometheus engine over the local series, named as Google names them: `{"custom.googleapis.com/app/latency"}` or `custom_googleapis_com:app_latency`, `kubernetes_io:container_cpu_limit_cores`, with the metric and resource labels and `monitored_resource`. The Prometheus HTTP API Google serves is on the Monitoring port, so Grafana or `client_golang` can point at it:
+PromQL runs on the Prometheus engine over the local series, named as Google names them: `{"custom.googleapis.com/app/latency"}` or `custom_googleapis_com:app_latency`, `kubernetes_io:container_cpu_limit_cores`, with the metric and resource labels and `monitored_resource`. The Prometheus HTTP API Google serves is on the Monitoring port, so Grafana or `client_golang` can point at it, each presenting a token the instance issued as `Authorization: Bearer` (#3413; in `client_golang`, a `RoundTripper` in `api.Config` such as `oauth2.Transport` with the credentials file's token source):
 
 ```
 http://localhost:9033/v1/projects/PROJECT/location/global/prometheus/api/v1/query?query=sum(custom_googleapis_com:app_latency)

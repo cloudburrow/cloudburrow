@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -59,16 +61,27 @@ type Credentials struct {
 // Accepts reports whether the host accepts bearer. Anything that keeps
 // the host from answering is a refusal: the check fails closed.
 func (c *Credentials) Accepts(ctx context.Context, bearer string) bool {
-	if c == nil || c.Base == "" || strings.TrimSpace(bearer) == "" {
-		return false
+	ok, err := c.Ask(ctx, bearer)
+	return err == nil && ok
+}
+
+// Ask is the host's verdict on bearer. An error is the host not answering
+// (it has not started, or cannot be reached): nothing is known of bearer
+// then, so a caller refuses it but must not remember the refusal (#3413).
+func (c *Credentials) Ask(ctx context.Context, bearer string) (bool, error) {
+	if c == nil || c.Base == "" {
+		return false, errors.New("credential check: no host to ask")
+	}
+	if strings.TrimSpace(bearer) == "" {
+		return false, nil
 	}
 	body, err := json.Marshal(credentialQuestion{Bearer: bearer})
 	if err != nil {
-		return false
+		return false, err
 	}
 	hr, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(c.Base, "/")+CredentialPath, bytes.NewReader(body))
 	if err != nil {
-		return false
+		return false, err
 	}
 	hr.Header.Set("Content-Type", "application/json")
 	hc := c.Client
@@ -77,17 +90,17 @@ func (c *Credentials) Accepts(ctx context.Context, bearer string) bool {
 	}
 	resp, err := hc.Do(hr)
 	if err != nil {
-		return false
+		return false, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return false
+		return false, fmt.Errorf("credential check: %s", resp.Status)
 	}
 	var a credentialAnswer
-	if json.NewDecoder(io.LimitReader(resp.Body, 4<<10)).Decode(&a) != nil {
-		return false
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<10)).Decode(&a); err != nil {
+		return false, fmt.Errorf("credential check: %w", err)
 	}
-	return a.Accepted
+	return a.Accepted, nil
 }
 
 // ActAsPath is the host's check of whether a caller may name a service

@@ -10,7 +10,7 @@ connector's DnsResolver). It runs the query and prints each row as
 ROW=VALUE, then OK, or FAIL with the error.
 
 It talks only to the Admin API at --admin (CloudBurrow's, in the cluster)
-with a static token, and to the endpoint the name resolves to.
+with the access token in --token-file, and to the endpoint the name resolves to.
 """
 
 import argparse
@@ -24,12 +24,14 @@ from google.oauth2.credentials import Credentials
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    for f in ("admin", "instance", "engine", "user", "password", "db", "query"):
+    for f in ("admin", "token-file", "instance", "engine", "user", "password", "db", "query"):
         ap.add_argument("--" + f, required=True)
     ap.add_argument("--dns", action="store_true")
     a = ap.parse_args()
+    with open(a.token_file, encoding="utf-8") as f:
+        token = f.read().strip()
     creds = Credentials(
-        token="cloudburrow",
+        token=token,
         expiry=datetime.datetime.utcnow() + datetime.timedelta(hours=1),
     )
     try:

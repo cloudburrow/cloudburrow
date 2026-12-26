@@ -28,13 +28,17 @@ func alloyDBConnErr(ctx context.Context, d *alloydbconn.Dialer, instance, user, 
 	return pgx.ConnectConfig(ctx, cfg)
 }
 
-// alloyDBIAMDialerOptions are alloyDBDialer's options without its token:
-// the Admin API, telemetry off, and the listener's dial redirected.
-func alloyDBIAMDialerOptions(h *Harness) []alloydbconn.Option {
+// alloyDBIAMDialerOptions are alloyDBDialer's options for a dialer that
+// signs in as ts's principal (WithIAMAuthN): the Admin API, telemetry off,
+// and the listener's dial redirected. The connector uses the HTTP client
+// it is given as it is for the Admin API's calls, without the token
+// source, so the client presents admin's token (#3413).
+func alloyDBIAMDialerOptions(h *Harness, ts, admin oauth2.TokenSource) []alloydbconn.Option {
 	opts := []alloydbconn.Option{
 		alloydbconn.WithAdminAPIEndpoint("http://" + h.Endpoint(EnvAlloyDB)),
 		alloydbconn.WithOptOutOfBuiltInTelemetry(),
-		alloydbconn.WithHTTPClient(&http.Client{Transport: &http.Transport{}}),
+		alloydbconn.WithHTTPClient(&http.Client{Transport: &oauth2.Transport{Source: admin, Base: &http.Transport{}}}),
+		alloydbconn.WithIAMAuthN(), alloydbconn.WithTokenSource(ts), alloydbconn.WithIAMAuthNTokenSource(ts),
 		// The host reaches an instance at its public IP (#2455).
 		alloydbconn.WithDefaultDialOptions(alloydbconn.WithPublicIP()),
 	}
@@ -108,17 +112,20 @@ func TestAlloyDBPasswordAuthentication(t *testing.T) {
 			User: &alloydbpb.User{UserType: alloydbpb.User_ALLOYDB_IAM_USER}}); err != nil {
 			t.Fatal(err)
 		}
-		iamDialer := func(token string) *alloydbconn.Dialer {
+		// admin is whom the connector's Admin API calls are made as.
+		iamDialer := func(token string, admin oauth2.TokenSource) *alloydbconn.Dialer {
 			ts := oauth2.StaticTokenSource(&oauth2.Token{AccessToken: token, Expiry: time.Now().Add(time.Hour)})
-			dd, err := alloydbconn.NewDialer(ctx, append(alloyDBIAMDialerOptions(h), alloydbconn.WithIAMAuthN(),
-				alloydbconn.WithTokenSource(ts), alloydbconn.WithIAMAuthNTokenSource(ts))...)
+			if admin == nil {
+				admin = ts
+			}
+			dd, err := alloydbconn.NewDialer(ctx, alloyDBIAMDialerOptions(h, ts, admin)...)
 			if err != nil {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = dd.Close() })
 			return dd
 		}
-		iamConn, err := alloyDBConnErr(ctx, iamDialer(p.token), primary.GetName(), role, "")
+		iamConn, err := alloyDBConnErr(ctx, iamDialer(p.token, nil), primary.GetName(), role, "")
 		if err != nil {
 			t.Fatalf("WithIAMAuthN as %s: %v", role, err)
 		}
@@ -134,8 +141,9 @@ func TestAlloyDBPasswordAuthentication(t *testing.T) {
 		} else if !strings.Contains(err.Error(), "authentication failed") {
 			t.Errorf("%s with a password guess: %v", role, err)
 		}
-		// A token this instance never minted.
-		if _, err := alloyDBConnErr(ctx, iamDialer("ya29.not-a-token"), primary.GetName(), role, ""); err == nil {
+		// A token this instance never minted, refused by the server-side
+		// proxy: the Admin API calls before it are the instance's own.
+		if _, err := alloyDBConnErr(ctx, iamDialer("ya29.not-a-token", instanceOAuth2{}), primary.GetName(), role, ""); err == nil {
 			t.Error("a made-up token signed in")
 		}
 	})

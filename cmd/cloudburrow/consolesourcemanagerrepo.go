@@ -106,7 +106,7 @@ func (p sourceManagerProvider) codeSection(ctx context.Context, in *ssmpb.Instan
 		NameColumn: "Name", Noun: "files"}, Note: "At " + ref + ". Clone it with: git clone " + r.GetUris().GetGitHttps()}
 	branches, _ := runadapter.SourceManagerBranches(ctx, r.GetName())
 	if len(branches) == 0 {
-		return console.Section{ID: "code", Label: "Code", Kind: console.KindText, Text: pushHelp(r)}
+		return console.Section{ID: "code", Label: "Code", Kind: console.KindText, Text: pushHelp(r, p.b.tlsDir)}
 	}
 	sec.Refs = p.refPicker(ctx, in, r, ref, dir)
 	entries, err := p.tree(ctx, r.GetName(), ref)

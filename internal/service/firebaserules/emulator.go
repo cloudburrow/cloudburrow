@@ -19,9 +19,20 @@ type Emulator interface {
 
 // HTTPEmulator is the Firestore emulator at Base (http://host:port), read
 // at each call, since the Firestore tunnel binds after this API starts.
+//
+// A call made as the instance (ownerHeader: setting rules, writing a
+// case's resource) goes through Client, which presents the instance's
+// credential (#3413); the Firestore front's port checks it and sends the
+// emulator its owner. A test case's own request, a Firebase client SDK's,
+// goes through Plain with only the credential the case names (a Firebase ID
+// token, or none for request.auth == null), so Security Rules decide it as
+// they decide a client's.
 type HTTPEmulator struct {
 	Base   func() string
 	Client *http.Client
+	// Plain makes the case requests; nil: a client with Client's timeout
+	// and no credential of its own.
+	Plain *http.Client
 }
 
 // Do makes one call.
@@ -41,7 +52,11 @@ func (e HTTPEmulator) Do(ctx context.Context, method, path string, header http.H
 	if err != nil {
 		return 0, nil, err
 	}
+	asInstance := header.Get(asInstanceHeader) != ""
 	for k, vs := range header {
+		if http.CanonicalHeaderKey(k) == asInstanceHeader {
+			continue
+		}
 		for _, v := range vs {
 			req.Header.Add(k, v)
 		}
@@ -50,6 +65,15 @@ func (e HTTPEmulator) Do(ctx context.Context, method, path string, header http.H
 		req.Header.Set("Content-Type", "application/json")
 	}
 	c := e.Client
+	if !asInstance {
+		c = e.Plain
+		if c == nil {
+			c = &http.Client{Timeout: 30 * time.Second}
+			if e.Client != nil && e.Client.Timeout != 0 {
+				c.Timeout = e.Client.Timeout
+			}
+		}
+	}
 	if c == nil {
 		c = &http.Client{Timeout: 30 * time.Second}
 	}
@@ -99,10 +123,21 @@ func googleError(b []byte) string {
 	return string(b)
 }
 
-// ownerHeader is the emulator's owner credential, which bypasses rules.
-func ownerHeader() http.Header {
-	return http.Header{"Authorization": {"Bearer owner"}}
-}
+// ownerHeader is the header of a call that bypasses rules, made as the
+// instance with no credential of its own: HTTPEmulator's Client presents
+// the instance's (#3413), which the Firestore front's port checks and
+// sends to the emulator as its owner (firestoreadmin.EmulatorAuth). The
+// emulator's own "Bearer owner" is a credential the instance never issued,
+// which the port refuses.
+func ownerHeader() http.Header { return http.Header{asInstanceHeader: {"1"}} }
+
+// asInstanceHeader marks a call Emulator.Do makes as the instance; it is
+// never sent.
+const asInstanceHeader = "X-Cloudburrow-As-Instance"
+
+// AsInstance reports whether h is a call made as the instance
+// (ownerHeader): an Emulator other than HTTPEmulator reads it.
+func AsInstance(h http.Header) bool { return h.Get(asInstanceHeader) != "" }
 
 // setRules sets project's rules in the emulator
 // (PUT /emulator/v1/projects/P:securityRules).

@@ -442,6 +442,8 @@
 # TestHAVPNOverInterconnectWizardMeetsWCAG2465 4 s (given 10).
 # TestBqSchemalessTable2368 (45) and TestTerraformBigQuerySchemalessTable2368 (35) are estimates
 # (#2368): 20 s and 25 s on a Mac, scaled as the other bq and Terraform BigQuery tests' rows.
+# TestBqAfterGcloudSetup (emulators, 20) and TestGcloudSetupConfiguration (storage, 20, was 3 before it ran bq)
+# are estimates, as TestBqPlainThroughTheExportedEnvironment's row.
 # The spark rows (2026-12-02) are each test's longest passing time in nightly runs
 # 46295556857, 46316992350 and 46804332705 (the shard in 26 parts) where that is over
 # the row: 32 rows were low, the browser tests' most (TestBigQueryStudioConnectToARuntimeThroughThePage
@@ -474,6 +476,10 @@
 # Likewise TestServedClientsSendNothingOffTheMachine (served 9/28 there: 79.6 s, 34 s
 # of it the egress image's build) is given 65, and TestEnvResolvesNoGoogleName
 # (storage 2/13: 136.1 s, 34 s for the egress image and 46 s for envdns's) 100.
+# iam's TestIAMEnforcementAlloyDBServiceAgent (240), TestIAMEnforcementCloudSQLMLServiceAccount
+# (150) and TestIAMEnforcementPipelineTemplateAccount (60) are estimates (#3432): a database
+# server each for the first two, and a deployed model's image, push and start.
+# On a Mac, with the images built, they took 55, 40 and 13 s (2026-12-26).
 # iam x alone (240) is an estimate (#2393): the step starts a Spanner-only and then a
 # Bigtable-only instance with --iam-enforcement=on and runs one test on each (under 1 s each,
 # and 12 to 44 s to start on a Mac), against spark's dockeroff step's 90 s for one start,
@@ -836,7 +842,8 @@ crossservice	c	TestCloudAsset2366BigQuerySources	49
 crossservice	c	TestCloudAsset2366MoreSources	3
 crossservice	c	TestCloudAsset2366QueryAssets	88
 crossservice	c	TestCloudAsset2366MoreVerified	161
-crossservice	c	TestCloudAsset2366Packages	480
+# Landing 345 (2026-12-26): TestCloudAsset2366Packages (crossservice) 360, from the 480 estimated before CI had run it: 82 to 236 s, its image build included, in 18 passing runs of 2026-12-21 to 26. It is a part of its own, and 480 s left the part's start 300 s, which it takes (302 to 329 s), so the part was refused, retry included (runs 51949765279, 51990952359).
+crossservice	c	TestCloudAsset2366Packages	360
 crossservice	c	TestCloudAsset2366Round5	76
 crossservice	c	TestCloudAsset2366Round6	289
 crossservice	c	TestCloudAsset2366Sources	134
@@ -1343,10 +1350,11 @@ emulators	c	TestBigtableCallsReachMetricsAndTheRequestLog	2
 emulators	c	TestBigtableChangeLogSurvivesAFrontRestart	7
 emulators	c	TestBigtableChangeStreamGarbageCollectionAndDropRowRange	7
 emulators	c	TestBigtableFrontRestartKeepsItsState	3
+emulators	c	TestBqAfterGcloudSetup	20
 emulators	c	TestBqCopyFromADatasetWithoutLocation	45
 emulators	c	TestBqCopySnapshotCloneAndRestore	57
 emulators	c	TestBqIcebergNestedTypesAndRefusedTypes	11
-emulators	c	TestBqIgnoresTheOverrideWithoutNouseGoogleAuth	15
+emulators	c	TestBqPlainThroughTheExportedEnvironment	20
 emulators	c	TestBqRunsAScriptWithControlFlow	45
 emulators	c	TestBqSchemalessTable2368	45
 emulators	c	TestBqTableFunctionTableParameter	56
@@ -1570,6 +1578,9 @@ gkeupgrade	c	TestGcloudContainerNodePoolsRollback	174
 gkeupgrade	c	TestGcloudContainerRotationLocationsAndUpgradeInfo	148
 iam	c	TestCloudAssetAnalyzeIamPolicyEveryAssetType	9
 iam	c	TestIAMEnforcementActAs	2
+iam	c	TestIAMEnforcementAlloyDBServiceAgent	240
+iam	c	TestIAMEnforcementCloudSQLMLServiceAccount	150
+iam	c	TestIAMEnforcementPipelineTemplateAccount	60
 iam	c	TestIAMEnforcementArtifactRegistryDocker	54
 iam	c	TestIAMEnforcementArtifactRegistryOCIClients	83
 iam	c	TestIAMEnforcementBigQueryMLRemote	11
@@ -1685,6 +1696,7 @@ localai	c	TestGenerateContentResponseLogprobsThroughTheOfficialSDK	5
 localai	c	TestGenerateContentThinkingConfigThroughTheOfficialSDK	12
 localai	c	TestGenerateContentThroughTheOfficialSDK	9
 localai	c	TestGenerationNeverUsesApplicationDefaultCredentials	4
+localai	c	TestGenerationWithTheExportedCredentials	9
 localai	c	TestModelGardenDeploysAGGUFModelOnLlamaCpp	83
 localai	c	TestModelGardenDeploysAHubModelOnTheCluster	57
 localai	c	TestMultimodalEmbeddingPredictThroughThePredictionClient	339
@@ -2999,7 +3011,7 @@ storage	c	TestGcloudSecrets	9
 storage	c	TestGcloudServices	5
 storage	c	TestGcloudServicesAPIKeys	58
 storage	c	TestGcloudServicesDisableEnforced	56
-storage	c	TestGcloudSetupConfiguration	3
+storage	c	TestGcloudSetupConfiguration	20
 storage	c	TestGcloudStorageACL	6
 storage	c	TestGcloudStorageAnywhereCachesRelocate	19
 storage	c	TestGcloudStorageBatchOperations	4

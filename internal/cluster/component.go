@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"sync"
 	"time"
 )
 
@@ -31,6 +32,10 @@ type Component struct {
 	// in the background from the create; nil when Start found the cluster
 	// rather than creating it (#1588).
 	nodes *nodesWait
+
+	// settled is closed once Start is done with the API server (Settled).
+	settled     chan struct{}
+	settledOnce sync.Once
 }
 
 // nodesWait is WaitNodesReady running in the background.
@@ -42,7 +47,7 @@ type nodesWait struct {
 
 // NewComponent returns a lifecycle component for the given cluster.
 func NewComponent(c *Cluster, configPath string, readyTimeout time.Duration, out io.Writer) *Component {
-	return &Component{cluster: c, configPath: configPath, readyTimeout: readyTimeout, out: out}
+	return &Component{cluster: c, configPath: configPath, readyTimeout: readyTimeout, out: out, settled: make(chan struct{})}
 }
 
 func (c *Component) Name() string { return "cluster" }
@@ -54,6 +59,14 @@ func (c *Component) ServerVersion() string { return c.serverVersion }
 // key kept in stateDir (#3385), on a new cluster and on one that already
 // exists alike.
 func (c *Component) EncryptSecrets(stateDir string) { c.secretsKeyDir = stateDir }
+
+// Settled is closed once Start has succeeded: the API server answers and
+// Start restarts it no more. It may answer well before that and then go
+// away: Start restarts it when its Secret encryption changes, as on the
+// first `up` after an upgrade from a release before #3385. Work in the
+// background that began before the cluster did waits for this rather than
+// for the API server's first answer (#3430).
+func (c *Component) Settled() <-chan struct{} { return c.settled }
 
 // Cluster exposes the underlying cluster for callers that need it.
 func (c *Component) Cluster() *Cluster { return c.cluster }
@@ -136,6 +149,7 @@ func (c *Component) Start(ctx context.Context) error {
 		}
 	}
 	c.serverVersion = version
+	c.settledOnce.Do(func() { close(c.settled) })
 	return nil
 }
 

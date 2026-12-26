@@ -110,7 +110,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		defer func() { http.DefaultTransport = prev }()
 	}
 	if *kmsAddr != "" {
-		keys, conn, err := storage.DialKMS(*kmsAddr, apiauth.PodDial())
+		keys, conn, err := storage.DialKMS(*kmsAddr, apiauth.InstanceDial())
 		if err != nil {
 			return fmt.Errorf("--kms %s: %w", *kmsAddr, err)
 		}

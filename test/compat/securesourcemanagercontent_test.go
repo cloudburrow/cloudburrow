@@ -29,8 +29,10 @@ func ssmPushed(t *testing.T, h *Harness, suffix string) (*ssmpb.Repository, func
 	c := ssmClient(t, h)
 	_, repo := ssmInstanceAndRepo(t, h, c, suffix)
 	work := t.TempDir()
+	gitAs := gitEnv(t, "")
 	git := func(args ...string) (string, error) {
-		cmd := exec.Command("git", append([]string{"-C", work, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+		cmd := exec.Command("git", append([]string{"-C", work}, args...)...)
+		cmd.Env = gitAs
 		out, err := cmd.CombinedOutput()
 		return strings.TrimSpace(string(out)), err
 	}

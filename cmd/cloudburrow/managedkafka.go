@@ -38,11 +38,14 @@ import (
 // SASL_SSL front on another. Each cluster's three brokers run in the
 // instance's cluster, reached through a tunnel each.
 type managedKafkaService struct {
-	cfg       config.Config
-	tracing   *telemetry.Tracing
-	calls     grpctransport.Observer
-	interpose []grpc.UnaryServerInterceptor
-	requests  func(rest.Request)
+	cfg config.Config
+	// clusterSettled is closed once up's cluster component has started
+	// (cluster.Component.Settled); set by up.
+	clusterSettled <-chan struct{}
+	tracing        *telemetry.Tracing
+	calls          grpctransport.Observer
+	interpose      []grpc.UnaryServerInterceptor
+	requests       func(rest.Request)
 	// wrapJSON wraps the JSON API (IAM enforcement); nil is none.
 	wrapJSON func(http.Handler) http.Handler
 	// jsonNames name a refused JSON call's guarded method (#3413,
@@ -207,6 +210,7 @@ func (s *managedKafkaService) Start(ctx context.Context) error {
 	bg, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
 	s.prov = newManagedKafkaProvisioner(s.cfg, bg)
+	s.prov.settled = s.clusterSettled
 	s.prov.host = s.host
 	managedkafka.InternalNamespace = s.cfg.Cluster.Namespace
 	// A public cluster's external address is the front's (#2358 round 4).

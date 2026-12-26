@@ -75,7 +75,7 @@ func TestBackupDRManagementServersAndInitialize1524(t *testing.T) {
 		}
 		_, err = l.ManagementServers.Create("projects/"+project+"/locations/us-east1", &backupdr.ManagementServer{}).ManagementServerId(id + "b").Do()
 		wantBackupDRCode(t, "a second management server", err, http.StatusConflict, "single management console")
-		resp, err := http.Get(ms.ManagementUri.WebUi)
+		resp, err := instanceHTTP.Get(ms.ManagementUri.WebUi)
 		if err != nil {
 			t.Errorf("the console: %v", err)
 		} else {

@@ -333,6 +333,21 @@ Scripts in the hooks directory run on the host when the instance becomes ready a
   `PUBSUB_EMULATOR_HOST`, `GOOGLE_CLOUD_PROJECT` and `GOOGLE_APPLICATION_CREDENTIALS` point at
   this instance whatever the shell or `--hook-env` had. The working directory is the stage
   directory.
+- **Credentials.** Every API needs a credential the instance issued (#3413), and a hook gets the
+  same ones `env` exports. Client libraries use `GOOGLE_APPLICATION_CREDENTIALS`. gcloud uses
+  `CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE`, and bq uses it with `BIGQUERYRC`, so they work in a
+  hook unchanged. A hook that calls the REST API with curl must send a token itself. With gcloud
+  installed, use `-H "Authorization: Bearer $(gcloud auth print-access-token)"`. Without it,
+  refresh the gcloud credential at the instance's token endpoint, as gcloud does:
+
+  ```sh
+  refresh=$(sed -n 's/.*"refresh_token": *"\([^"]*\)".*/\1/p' "$CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE")
+  token=$(curl -fsS "$CLOUDSDK_AUTH_TOKEN_HOST" --data-urlencode grant_type=refresh_token \
+    --data-urlencode "refresh_token=$refresh" | sed -n 's/.*"access_token": *"\([^"]*\)".*/\1/p')
+  curl -fsS -H "Authorization: Bearer $token" "$STORAGE_EMULATOR_HOST/storage/v1/b?project=$GOOGLE_CLOUD_PROJECT"
+  ```
+
+  A request with no token is answered 401, as Google answers it.
 - **Trust.** Hooks in a directory you named, with `--hooks-dir`, `CLOUDBURROW_HOOKS_DIR` or
   `hooksDir` in a file you named with `--config`, run as given. The default `.cloudburrow/hooks`,
   or a `hooksDir` from a discovered `./cloudburrow.json`, comes with the checkout, so `up`
@@ -457,14 +472,39 @@ exports `CLOUDBURROW_RESOURCEMANAGER_ENDPOINT`, to pass to `option.WithEndpoint`
 
 **BigQuery has no emulator variable in any official client library**, so `env` exports
 CloudBurrow's own: `CLOUDBURROW_BIGQUERY_ENDPOINT` for REST and
-`CLOUDBURROW_BIGQUERY_STORAGE_ENDPOINT` for the gRPC Storage Read API. It also exports
-`CLOUDSDK_API_ENDPOINT_OVERRIDES_BIGQUERY`, which the client libraries ignore and `bq` reads
-only when run as `bq --nouse_google_auth --oauth_access_token="$(gcloud auth print-access-token)" …`
-after `cloudburrow gcloud-setup`. The token must be one the instance minted (#3413): a placeholder
-such as `unused` is 401 `UNAUTHENTICATED`. Without `--nouse_google_auth`, bq ignores the override
-and calls `bigquery.googleapis.com`. `bq --api "$CLOUDBURROW_BIGQUERY_ENDPOINT" --project_id
-"$GOOGLE_CLOUD_PROJECT" --oauth_access_token="$(gcloud auth print-access-token)" …` works too
+`CLOUDBURROW_BIGQUERY_STORAGE_ENDPOINT` for the gRPC Storage Read API.
+
+For `bq`, `env` and `gcloud-setup` export `BIGQUERYRC`, the path of a flags file in the instance
+directory, `bigqueryrc`, holding `--api` (this instance's BigQuery) and `--project_id` (#3441).
+Plain `bq ls`, `bq mk`, `bq query` and the rest then reach this instance with no flags. bq
+authenticates with the gcloud credential `env` exports (`CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE`)
+or `gcloud-setup` writes, refreshed at this instance's token endpoint, so the file holds no token.
+When BigQuery is not served, `--api` names the instance's local refusal, so bq fails on this
+machine and never calls Google. The flags file is needed because bq's gcloud wrapper reads no
+gcloud property, `CLOUDSDK_API_ENDPOINT_OVERRIDES_BIGQUERY` among them, while gcloud has no
+account selected. Without the file, bq would send the gcloud credential's token to
+`bigquery.googleapis.com`. A flag on bq's command line still wins over the file. `BIGQUERYRC`
+replaces `~/.bigqueryrc` while it is set. `env --format docker-compose` leaves it out, as it
+leaves out the other host paths.
+
+`gcloud-setup` also prints `export` lines for `GCE_METADATA_ROOT`, `GCE_METADATA_HOST` and
+`GCE_METADATA_IP`, with the values `env` exports, taken from the same function. bq's launcher
+(`bin/bootstrapping/bq.py`) calls `gce.Metadata()` to check whether the account is a Compute
+Engine service account. That asks the metadata server at `GCE_METADATA_ROOT`, which defaults to
+`metadata.google.internal`, and ignores `core/check_gce_metadata`. gcloud's own commands skip the
+check because the configuration sets `metrics/environment`, but bq's launcher does not. No gcloud
+configuration can set these variables, so apply the lines with `eval "$(cloudburrow gcloud-setup
+…)"`. If you only activate the configuration (for example with `gcloud config configurations
+activate`) and skip the lines, bq looks up `metadata.google.internal` and calls
+`bigquery.googleapis.com` with the instance's token. No configuration setting can stop it, and
+`gcloud-setup` says so on stderr. `gcloud-teardown` unsets each variable only while it still has
+the value `gcloud-setup` exported, which `gcloud-setup` records in `gcloud-setup.env` in the
+instance directory.
+
+`env` also exports `CLOUDSDK_API_ENDPOINT_OVERRIDES_BIGQUERY`, which the client libraries ignore
+and bq reads only with `--nouse_google_auth --oauth_access_token=…`
 ([compatibility.md](compatibility.md#bigquery-is-a-community-emulator)).
+
 Application code passes the endpoint explicitly, **with the instance's project**, since the
 emulator serves no other:
 

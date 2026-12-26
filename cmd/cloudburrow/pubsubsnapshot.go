@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"sort"
 	"strings"
 
@@ -26,6 +27,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/structpb"
 
+	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
 	"github.com/cloudburrow/cloudburrow/internal/admin"
 	"github.com/cloudburrow/cloudburrow/internal/netfwd"
 	"github.com/cloudburrow/cloudburrow/internal/pubsubfront"
@@ -49,7 +51,8 @@ import (
 // expire time is new. A schema revision gets a new revision ID, and a
 // topic's schema settings are pointed at the new IDs. A subscription whose
 // topic was deleted (its topic reads _deleted-topic_) cannot be created
-// again, and is left out. The time between a save and a load does not count
+// again, and is left out. A trigger's subscription saved by a release before
+// #3413 is loaded with the OIDC token this one's have (signTriggerPush). The time between a save and a load does not count
 // towards a subscription's expiration.
 type pubsubSnapshotter struct {
 	tunnel   *netfwd.Forwarder
@@ -368,6 +371,7 @@ func (p *pubsubSnapshotter) Import(ctx context.Context, r admin.EntryReader) err
 			// push config is not sent as one.
 			s.PushConfig = nil
 		}
+		signTriggerPush(s)
 		// Marked as a state load, so an export subscription whose table or
 		// bucket is gone comes back as saved, as GCP keeps it (#1874).
 		loadCtx := metadata.AppendToOutgoingContext(ctx, pubsubfront.StateLoadHeader, "1")
@@ -414,6 +418,24 @@ func (p *pubsubSnapshotter) Import(ctx context.Context, r admin.EntryReader) err
 		}
 	}
 	return nil
+}
+
+// signTriggerPush gives s the OIDC token of a trigger's push subscription
+// made now (eventTransport.CreatePushSubscription) when s is one the
+// instance made for an Eventarc or Cloud Build trigger, pushing to the
+// instance's own endpoint, and has none, as before #3413. Every other
+// subscription, a user's own, is loaded as saved.
+func signTriggerPush(s *pubsubpb.Subscription) {
+	pc := s.GetPushConfig()
+	if pc.GetPushEndpoint() == "" || pc.GetAuthenticationMethod() != nil {
+		return
+	}
+	u, err := url.Parse(pc.GetPushEndpoint())
+	if err != nil || !strings.HasPrefix(u.Hostname(), ClusterHostService+".") || !strings.HasSuffix(u.Hostname(), ".svc.cluster.local") ||
+		!runadapter.IsTriggerSubscription(s.GetName(), s.GetLabels()["goog-managed-by"], u.Path) {
+		return
+	}
+	pc.AuthenticationMethod = triggerPushToken("")
 }
 
 func randomHex(n int) string {

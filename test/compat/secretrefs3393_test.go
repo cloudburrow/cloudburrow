@@ -230,6 +230,7 @@ func TestRunSecretRefsNeedCredential3393(t *testing.T) {
 // or secretEnv, a trigger whose build has them, and a run or update of one.
 func TestCloudBuildSecretRefsNeedCredential3393(t *testing.T) {
 	h := New(t)
+	runShardEndpoint(h, "CLOUDBURROW_TEST_RUN_STORAGE", EnvStorage) // for uploadSource
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	suffix := uuid.NewString()[:8]

@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -26,6 +27,7 @@ import (
 
 	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
 	"github.com/cloudburrow/cloudburrow/internal/console"
+	"github.com/cloudburrow/cloudburrow/internal/localtls"
 )
 
 // sourceManagerProvider is the Secure Source Manager page.
@@ -432,14 +434,17 @@ func ssmInitialConfig(v map[string]string) *ssmpb.Repository_InitialConfig {
 }
 
 // pushHelp is how to push to a repository: an empty repository's Code tab.
-func pushHelp(r *ssmpb.Repository) string {
+func pushHelp(r *ssmpb.Repository, tlsDir string) string {
 	clone := r.GetUris().GetGitHttps()
+	host := strings.TrimPrefix(clone, "http://")
+	host, _, _ = strings.Cut(host, "/")
 	branch := ssmDefaultBranch(r)
 	return "This repository is empty. Clone it, or add it as a remote of a repository you have, and push:\n\n" +
 		"  git clone " + clone + "\n\n" +
 		"  git remote add google " + clone + "\n" +
 		"  git push google " + branch + "\n\n" +
-		"No credential is asked for: this instance authenticates nothing.\n" +
+		"git needs a credential, as on Google Cloud. Once, with gcloud configured by `cloudburrow gcloud-setup`:\n\n" +
+		"  " + strings.Join(gitSetup(host, filepath.Join(tlsDir, localtls.CAFile)), "\n  ") + "\n\n" +
 		"A push runs the push triggers in " + runadapter.SourceManagerTriggersFile + " on " + branch + ", the default branch,\n" +
 		"each as a Cloud Build of its configFilePath at the pushed commit."
 }

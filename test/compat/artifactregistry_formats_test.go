@@ -184,7 +184,7 @@ func TestArtifactRegistryPythonRepository(t *testing.T) {
 		target := t.TempDir()
 		cmd := exec.Command(pip, "install", "--disable-pip-version-check", "--no-cache-dir", "--no-deps", "--no-input",
 			"--target", target, "--index-url", base+"/simple/", "demo-pkg==0.1.0")
-		cmd.Env = append(os.Environ(), "PIP_CONFIG_FILE="+os.DevNull)
+		cmd.Env = pkgEnv(t, pipNetrc(t))
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("pip install --index-url: %v\n%s", err, out)
 		}
@@ -295,14 +295,12 @@ func TestArtifactRegistryNpmRepository(t *testing.T) {
 		dir, cache := t.TempDir(), t.TempDir()
 		_ = os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"name":"cb-demo","version":"1.0.0","main":"index.js"}`), 0o644)
 		_ = os.WriteFile(filepath.Join(dir, "index.js"), []byte("module.exports = \"1.0.0\";\n"), 0o644)
-		rc := filepath.Join(t.TempDir(), ".npmrc")
-		hostPath := strings.TrimPrefix(base, "http:")
-		_ = os.WriteFile(rc, []byte(hostPath+"/:_authToken=local-test\n"), 0o600)
+		rc := npmrc(t, base)
 		run := func(dir string, args ...string) {
 			t.Helper()
 			cmd := exec.Command(npm, append(args, "--registry", base+"/", "--userconfig", rc, "--cache", cache, "--no-audit", "--no-fund")...)
 			cmd.Dir = dir
-			cmd.Env = append(os.Environ(), "NPM_CONFIG_UPDATE_NOTIFIER=false")
+			cmd.Env = pkgEnv(t)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("npm %s: %v\n%s", strings.Join(args, " "), err, out)
 			}

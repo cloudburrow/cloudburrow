@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
 )
@@ -29,6 +30,27 @@ func TestAlloyDBMLGatewayGuarded2285(t *testing.T) {
 	gw, err := url.Parse(s.engine.mlGateway)
 	if err != nil || !strings.HasPrefix(gw.Host, "cloudburrow-host.cb-mlguard.svc.cluster.local:") {
 		t.Fatalf("gateway URL %q: %v", s.engine.mlGateway, err)
+	}
+	// The URL a server is given (components.WithAlloyDBML) is one the
+	// gateway answers, naming the server (#3432).
+	for _, a := range components.WithAlloyDBML(components.Backend{}, "img", s.engine.mlGateway, "alloydb-abc", "p", "us-central1", 2).Args {
+		v, ok := strings.CutPrefix(a, "cloudburrow.ml_gateway=")
+		if !ok {
+			continue
+		}
+		u, err := url.Parse(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp, err := http.Post("http://"+s.MLAddr()+u.Path+"/models", "application/json",
+			strings.NewReader(`{"server":"alloydb-abc","database":"postgres","models":[]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || !strings.HasSuffix(u.Path, "/servers/alloydb-abc") {
+			t.Errorf("the server's gateway URL %s: %s", v, resp.Status)
+		}
 	}
 	post := func(host, origin string) int {
 		t.Helper()

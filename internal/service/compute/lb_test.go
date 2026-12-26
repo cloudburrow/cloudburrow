@@ -49,6 +49,9 @@ func (f *fakeLB) LocalAPI(api string) string {
 // headers the load balancer added.
 func named(t *testing.T, name string) *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			t.Errorf("%s was sent the instance's credential", name)
+		}
 		if r.URL.Path == "/healthz" {
 			_, _ = io.WriteString(w, "ok")
 			return
@@ -112,6 +115,11 @@ func lbFixture(t *testing.T) (*Server, *fakeLB, string) {
 	ingress := named(t, "ingress")
 	f.ingress = ingress.Listener.Addr().String()
 	runAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Every service API wants a credential the instance issued (#3413).
+		if r.Header.Get("Authorization") != "Bearer instance" {
+			http.Error(w, "no credential", http.StatusUnauthorized)
+			return
+		}
 		if r.URL.Path != "/v2/projects/p/locations/us-central1/services/api" {
 			http.NotFound(w, r)
 			return
@@ -120,7 +128,7 @@ func lbFixture(t *testing.T) (*Server, *fakeLB, string) {
 	}))
 	t.Cleanup(runAPI.Close)
 	f.run = runAPI.URL
-	s, err := New(Options{VMs: fakeVMs{}, LB: f})
+	s, err := New(Options{VMs: fakeVMs{}, LB: f, LocalAPIAuth: func(r *http.Request) { r.Header.Set("Authorization", "Bearer instance") }})
 	if err != nil {
 		t.Fatal(err)
 	}

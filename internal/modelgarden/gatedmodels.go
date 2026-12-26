@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -365,6 +366,12 @@ type GatedService struct {
 	// and the fixture headers are answered. Never Hugging Face.
 	Fixture    bool
 	FakeHubURL string
+	// FakeHubKey is the path segment after the fake hub's prefix that a
+	// fixture pod's download must name (#3413): Hugging Face's client has
+	// no credential of this instance's to present, so the key, which only
+	// the pod is given (in FakeHubURL), stands for one. Empty serves the
+	// fake hub to nobody.
+	FakeHubKey string
 
 	start  sync.Mutex
 	mu     sync.Mutex
@@ -655,6 +662,17 @@ func (s *GatedService) Handles(path string) bool {
 	return path == GatedTermsPath || path == TimesFM3ForecastPath || path == TabFMPredictPath || strings.HasPrefix(path, gatedFakeHubPrefix)
 }
 
+// FakeHubRequest reports whether r is a fixture pod's download from the
+// fake hub, by the key in its path.
+func (s *GatedService) FakeHubRequest(r *http.Request) bool {
+	rest, ok := strings.CutPrefix(r.URL.Path, gatedFakeHubPrefix)
+	if !s.Fixture || s.FakeHubKey == "" || !ok || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
+		return false
+	}
+	key, _, _ := strings.Cut(rest, "/")
+	return subtle.ConstantTimeCompare([]byte(key), []byte(s.FakeHubKey)) == 1
+}
+
 // ServeHTTP serves the routes.
 func (s *GatedService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
@@ -737,11 +755,11 @@ func (s *GatedService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // serveFakeHub is the fixture's hub: Hugging Face's resolve route,
 // answering every file with bytes that are no checkpoint.
 func (s *GatedService) serveFakeHub(w http.ResponseWriter, r *http.Request) {
-	if !s.Fixture {
+	if !s.FakeHubRequest(r) {
 		http.NotFound(w, r)
 		return
 	}
-	p := strings.TrimPrefix(r.URL.Path, gatedFakeHubPrefix)
+	p := strings.TrimPrefix(r.URL.Path, gatedFakeHubPrefix+s.FakeHubKey+"/")
 	s.mu.Lock()
 	s.hubLog = append(s.hubLog, r.Method+" /"+p)
 	s.mu.Unlock()

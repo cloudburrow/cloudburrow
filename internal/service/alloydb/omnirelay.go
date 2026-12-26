@@ -558,8 +558,12 @@ func (r *OmniRelay) vertex(w http.ResponseWriter, req *http.Request, server stri
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Scheme, pr.Out.URL.Host, pr.Out.Host = "http", local, local
-			// The local endpoint takes any token; the agent's is the relay's.
+			// The ML agent's token is the relay's, which the local endpoint
+			// does not know: the call is the AlloyDB service agent's.
 			pr.Out.Header.Del("Authorization")
+			if a := b.agentAuth(server); a != "" {
+				pr.Out.Header.Set("Authorization", a)
+			}
 			if !grpcCall && (strings.HasSuffix(pr.Out.URL.Path, ":generateContent") || strings.HasSuffix(pr.Out.URL.Path, ":streamGenerateContent")) {
 				// Generation is served under v1beta1 (vertexai.APIVersion).
 				pr.Out.URL.Path = strings.Replace(pr.Out.URL.Path, "/v1/", "/v1beta1/", 1)

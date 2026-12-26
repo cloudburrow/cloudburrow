@@ -61,7 +61,9 @@ func TestSecureSourceManagerInitialConfig(t *testing.T) {
 		t.Errorf("FetchTree's first entry = %v, %v", tree, err)
 	}
 	work := t.TempDir()
-	if out, err := exec.Command("git", "clone", "--quiet", repo.GetUris().GetGitHttps(), work).CombinedOutput(); err != nil {
+	clone := exec.Command("git", "clone", "--quiet", repo.GetUris().GetGitHttps(), work)
+	clone.Env = gitEnv(t, "")
+	if out, err := clone.CombinedOutput(); err != nil {
 		t.Fatalf("git clone: %v\n%s", err, out)
 	}
 	read := func(name string) string {

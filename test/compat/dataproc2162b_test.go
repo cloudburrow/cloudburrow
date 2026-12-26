@@ -273,6 +273,13 @@ func jupyterRun(ctx context.Context, base, kernelName, code string) (string, err
 	if err != nil {
 		return "", err
 	}
+	// The handshake is a call of the Dataproc port like any other: it needs
+	// the instance's credential (#3413), as the kernel's POST had.
+	tok, err := theInstanceToken(context.Background())
+	if err != nil {
+		return "", err
+	}
+	cfg.Header.Set("Authorization", "Bearer "+tok)
 	ws, err := websocket.DialConfig(cfg)
 	if err != nil {
 		return "", err

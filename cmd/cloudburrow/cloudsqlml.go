@@ -52,6 +52,9 @@ type cloudSQLML struct {
 	// cloudsql.enable_google_ml_integration is on: the gateway answers
 	// those alone.
 	servers map[string]bool
+	// accounts are those servers' instances' service accounts, which Cloud
+	// SQL calls the Agent Platform as (#3413).
+	accounts map[string]string
 	// localAI is the local Agent Platform endpoint's address; secrets the
 	// instance's Secret Manager (secret_manager authentication). Set by up
 	// after the gateway starts; nil serves neither.
@@ -91,7 +94,7 @@ func cloudSQLMLToken(cfg config.Config) string {
 // had before when it is free, so a server's arguments do not change from
 // one `up` to the next.
 func startCloudSQLML(cfg config.Config, logw io.Writer) (*cloudSQLML, error) {
-	g := &cloudSQLML{cfg: cfg, logw: logw, servers: map[string]bool{}, images: map[string]string{}, prebuilt: cloudSQLMLPrebuiltFromEnv()}
+	g := &cloudSQLML{cfg: cfg, logw: logw, servers: map[string]bool{}, accounts: map[string]string{}, images: map[string]string{}, prebuilt: cloudSQLMLPrebuiltFromEnv()}
 	portFile := filepath.Join(cfg.InstanceDir(), "cloudsql-ml-port")
 	var lis net.Listener
 	if b, err := os.ReadFile(portFile); err == nil {
@@ -128,6 +131,7 @@ func startCloudSQLML(cfg config.Config, logw io.Writer) (*cloudSQLML, error) {
 			}
 			return buildSecretAccessor{svc: svc}.AccessSecretVersion(ctx, name)
 		},
+		AgentToken: func(server string) string { return serviceAgents.token(g.account(server)) },
 	}
 	gw := alloydb.NewModelGateway("/"+token, b, g.known)
 	// MySQL's functions' route (#2428), over the gateway's own calls.
@@ -166,6 +170,17 @@ func (g *cloudSQLML) Close() {
 	if g != nil && g.srv != nil {
 		_ = g.srv.Close()
 	}
+}
+
+// account is the service account of server's instance, "" for a server the
+// gateway does not answer.
+func (g *cloudSQLML) account(server string) string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.servers[server] {
+		return ""
+	}
+	return g.accounts[server]
 }
 
 func (g *cloudSQLML) known(server string) bool {
@@ -341,6 +356,10 @@ func (g *cloudSQLML) with(b components.Backend, spec sqladmin.Spec) components.B
 	// The gateway answers a server only while its flag is on, so a
 	// session that sets the placeholder itself is still refused.
 	g.servers[spec.ServerName()] = img != "" && spec.MLIntegrationOn()
+	if g.accounts == nil {
+		g.accounts = map[string]string{}
+	}
+	g.accounts[spec.ServerName()] = sqladmin.InstanceServiceAccount(spec.Project, spec.Name)
 	g.mu.Unlock()
 	if img == "" {
 		return b

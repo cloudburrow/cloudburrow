@@ -44,10 +44,11 @@ func ssmClient(t *testing.T) *securesourcemanager.Client {
 	return c
 }
 
-// ssmGit runs git in dir as a fixed author.
+// ssmGit runs git in dir as a fixed author, signed in to the instance.
 func ssmGit(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=browser", "-c", "user.email=browser@example.com"}, args...)...)
+	cmd.Env = gitEnv(t, "")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}

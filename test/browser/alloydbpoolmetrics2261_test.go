@@ -147,14 +147,17 @@ func TestAlloyDBPoolMetricsThroughThePage2261(t *testing.T) {
 // official AlloyDB Go connector, closed when the test ends.
 func alloyDBPoolClient(t *testing.T, instance string) *pgx.Conn {
 	t.Helper()
+	// The Admin API calls present a token the instance issued (#3413).
+	ts := oauth2.StaticTokenSource(&oauth2.Token{AccessToken: instanceBearer(t), Expiry: time.Now().Add(25 * time.Minute)})
 	opts := []alloydbconn.Option{
 		alloydbconn.WithAdminAPIEndpoint("http://" + endpoint(t, envAlloyDBBrowser)),
-		alloydbconn.WithTokenSource(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "cloudburrow", Expiry: time.Now().Add(time.Hour)})),
+		alloydbconn.WithTokenSource(ts),
 		alloydbconn.WithOptOutOfBuiltInTelemetry(),
 		// An HTTP client keeps the connector's own Cloud Monitoring
 		// client from starting, so nothing leaves the machine (the compat
-		// suite's alloyDBDialer).
-		alloydbconn.WithHTTPClient(&http.Client{Transport: &http.Transport{}}),
+		// suite's alloyDBDialer). The connector uses it as it is, without
+		// the token source, so it presents the token itself.
+		alloydbconn.WithHTTPClient(&http.Client{Transport: &oauth2.Transport{Source: ts, Base: &http.Transport{}}}),
 		// The host is outside the cluster's VPC network: the instance's
 		// public IP (the compat suite's alloyDBDialer, #2455).
 		alloydbconn.WithDefaultDialOptions(alloydbconn.WithPublicIP()),

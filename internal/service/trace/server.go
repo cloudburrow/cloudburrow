@@ -79,9 +79,6 @@ type Server struct {
 	// onWrite is told of every span written, after it is stored: the
 	// Observability API's _Trace bucket and its linked datasets (#2117).
 	onWrite func([]*Span)
-	// router places OTLP spans whose resource names no gcp.project_id: the
-	// project, "" to keep the one chosen, or keep false to drop the span.
-	router func(attrs map[string]string) (project string, keep bool)
 
 	mu sync.Mutex
 	// traces by project, then trace ID; each trace's spans in write order.
@@ -111,13 +108,6 @@ func (s *Server) SetDefaultProject(p string) { s.defaultProject = p }
 // OnWrite sets what is told of the spans each write stores, outside the
 // server's lock.
 func (s *Server) OnWrite(f func([]*Span)) { s.onWrite = f }
-
-// SetRouter sets what places OTLP spans that name no project: Cloud Run's
-// request spans, exported by Knative, go to the service's project, and
-// Knative's own control-plane spans are not Cloud Trace's (#2118).
-func (s *Server) SetRouter(f func(attrs map[string]string) (project string, keep bool)) {
-	s.router = f
-}
 
 // written tells onWrite of stored spans.
 func (s *Server) written(spans []*Span) {

@@ -63,7 +63,7 @@ func TestCloudRunArtifactRegistrySetupPanelBrowseAndCreatedThroughThePage(t *tes
 	if img, err = mutate.CreatedAt(img, v1.Time{Time: built}); err != nil {
 		t.Fatal(err)
 	}
-	if err := crane.Push(img, "us-central1-docker.pkg.localhost:"+port+"/"+project+"/"+id+"/web:v1", crane.Insecure, crane.WithTransport(tr)); err != nil {
+	if err := crane.Push(img, "us-central1-docker.pkg.localhost:"+port+"/"+project+"/"+id+"/web:v1", crane.Insecure, crane.WithTransport(tr), crane.WithAuth(instanceRegistryAuth{})); err != nil {
 		t.Fatal(err)
 	}
 

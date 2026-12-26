@@ -46,6 +46,7 @@ import (
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 
+	"github.com/cloudburrow/cloudburrow/internal/apienable"
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 )
 
@@ -249,6 +250,13 @@ func Wrap(next http.Handler, o Options) http.Handler {
 				}
 			}
 		}
+		// The key first, as Google's front end judges it before the
+		// caller: a key restricted to another API is refused for that,
+		// credential or not.
+		r, refused := apienable.CheckKeyFirst(w, r, service)
+		if refused {
+			return
+		}
 		err := Check(r.Context(), service, method, Authorization(r))
 		if err == nil {
 			next.ServeHTTP(w, r)
@@ -307,6 +315,12 @@ func v1Reason(err error) apierror.V1Detail {
 func UnaryInterceptor(service string, open func(fullMethod string) bool) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		if open == nil || !open(info.FullMethod) {
+			// The key first, as Wrap checks it.
+			sv := serviceOr(service, info.FullMethod)
+			if err := apienable.KeyUnaryCheck(ctx, sv, info.FullMethod); err != nil {
+				return nil, err
+			}
+			ctx = apienable.KeyChecked(ctx, sv)
 			md, _ := grpcmd.FromIncomingContext(ctx)
 			if err := Check(ctx, serviceOr(service, info.FullMethod), GRPCMethod(info.FullMethod), md.Get("authorization")); err != nil {
 				return nil, err
@@ -320,6 +334,11 @@ func UnaryInterceptor(service string, open func(fullMethod string) bool) grpc.Un
 func StreamInterceptor(service string, open func(fullMethod string) bool) grpc.StreamServerInterceptor {
 	return func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
 		if open == nil || !open(info.FullMethod) {
+			sv := serviceOr(service, info.FullMethod)
+			if err := apienable.KeyUnaryCheck(ss.Context(), sv, info.FullMethod); err != nil {
+				return err
+			}
+			ss = keyCheckedStream{ss, apienable.KeyChecked(ss.Context(), sv)}
 			md, _ := grpcmd.FromIncomingContext(ss.Context())
 			if err := Check(ss.Context(), serviceOr(service, info.FullMethod), GRPCMethod(info.FullMethod), md.Get("authorization")); err != nil {
 				return err
@@ -328,6 +347,14 @@ func StreamInterceptor(service string, open func(fullMethod string) bool) grpc.S
 		return handler(srv, ss)
 	}
 }
+
+// keyCheckedStream is a stream whose key is marked checked.
+type keyCheckedStream struct {
+	grpc.ServerStream
+	ctx context.Context
+}
+
+func (s keyCheckedStream) Context() context.Context { return s.ctx }
 
 func serviceOr(service, fullMethod string) string {
 	if service != "" {

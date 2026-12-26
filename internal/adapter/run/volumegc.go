@@ -98,6 +98,21 @@ func (p podVolumes) addRefs(into map[string]bool) {
 	}
 }
 
+// holderPodSpec is a pod spec as far as its shared volumes, and the
+// account its containers' metadata host names, are read.
+type holderPodSpec struct {
+	Volumes        podVolumes        `json:"volumes"`
+	InitContainers []holderContainer `json:"initContainers"`
+	Containers     []holderContainer `json:"containers"`
+}
+
+type holderContainer struct {
+	Env []struct {
+		Name  string `json:"name"`
+		Value string `json:"value"`
+	} `json:"env"`
+}
+
 // volumeHolder is any object read for the volumes it uses: a Knative
 // Service, Deployment or batch Job (spec.template.spec.volumes), a Knative
 // revision (spec.volumes) or a spec ConfigMap (data).
@@ -105,14 +120,13 @@ type volumeHolder struct {
 	Metadata struct {
 		Name              string            `json:"name"`
 		Labels            map[string]string `json:"labels"`
+		Annotations       map[string]string `json:"annotations"`
 		DeletionTimestamp string            `json:"deletionTimestamp"`
 	} `json:"metadata"`
 	Spec struct {
-		Volumes  podVolumes `json:"volumes"`
+		holderPodSpec
 		Template struct {
-			Spec struct {
-				Volumes podVolumes `json:"volumes"`
-			} `json:"spec"`
+			Spec holderPodSpec `json:"spec"`
 		} `json:"template"`
 	} `json:"spec"`
 	Status struct {
@@ -186,14 +200,14 @@ func (s *Server) listAll(ctx context.Context, resource, selector string) ([]volu
 	return list.Items, nil
 }
 
-// volumeRefs is the set of shared volume objects some workload uses. Any
-// read that fails fails the whole count: an object is never removed on a
-// partial one.
-func (s *Server) volumeRefs(ctx context.Context) (map[string]bool, error) {
-	refs := map[string]bool{}
+// eachVolumeHolder calls f with every deployed object whose pods may mount
+// a shared volume object, and that object's pod spec: the live services,
+// their revisions, the Deployments (worker pools, instances) and the
+// running executions.
+func (s *Server) eachVolumeHolder(ctx context.Context, f func(volumeHolder, holderPodSpec)) error {
 	services, err := s.listAll(ctx, resKService, "")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	live := map[string]bool{}
 	for _, k := range services {
@@ -201,37 +215,48 @@ func (s *Server) volumeRefs(ctx context.Context) (map[string]bool, error) {
 			continue
 		}
 		live[k.Metadata.Name] = true
-		k.Spec.Template.Spec.Volumes.addRefs(refs)
+		f(k, k.Spec.Template.Spec)
 	}
 	// A live service's revisions, which traffic may still route to; a
 	// deleted service's linger until Knative collects them.
 	revisions, err := s.listAll(ctx, resKRevision, "")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, r := range revisions {
 		if live[r.Metadata.Labels[labelKService]] {
-			r.Spec.Volumes.addRefs(refs)
+			f(r, r.Spec.holderPodSpec)
 		}
 	}
 	deployments, err := s.listAll(ctx, resDeployments, "")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, d := range deployments {
 		if d.Metadata.DeletionTimestamp == "" {
-			d.Spec.Template.Spec.Volumes.addRefs(refs)
+			f(d, d.Spec.Template.Spec)
 		}
 	}
 	// A running execution, whose job may since have dropped the volume.
 	jobs, err := s.listAll(ctx, resBatchJob, "")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for _, j := range jobs {
 		if j.Metadata.DeletionTimestamp == "" && j.Status.Active > 0 {
-			j.Spec.Template.Spec.Volumes.addRefs(refs)
+			f(j, j.Spec.Template.Spec)
 		}
+	}
+	return nil
+}
+
+// volumeRefs is the set of shared volume objects some workload uses. Any
+// read that fails fails the whole count: an object is never removed on a
+// partial one.
+func (s *Server) volumeRefs(ctx context.Context) (map[string]bool, error) {
+	refs := map[string]bool{}
+	if err := s.eachVolumeHolder(ctx, func(_ volumeHolder, spec holderPodSpec) { spec.Volumes.addRefs(refs) }); err != nil {
+		return nil, err
 	}
 	specs, err := s.listAll(ctx, resConfigMap, labelOwned+"=true,"+labelKind)
 	if err != nil {

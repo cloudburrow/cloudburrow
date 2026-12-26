@@ -38,6 +38,12 @@ func runIdentity(e *iameval.Enforcer, svc *iameval.Service, creds *metadata.Cred
 		},
 		Caller: func(ctx context.Context) string { return callerEmail(e, ctx) },
 		Mint:   func(account string) (string, error) { return mintRunToken(creds, reg, account) },
+		Default: func(project string) string {
+			if e == nil || e.On == nil || !e.On() {
+				return ""
+			}
+			return metadata.DefaultComputeAccount(project)
+		},
 		MintID: func(account string, claims map[string]any) (string, error) {
 			return mintRunIDToken(creds, reg, account, claims)
 		},

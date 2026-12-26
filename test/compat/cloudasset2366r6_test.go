@@ -536,12 +536,13 @@ func invPackages(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMa
 	dir := t.TempDir()
 	write := func(name, body string) string {
 		p := filepath.Join(dir, name)
-		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		return p
 	}
-	settings := write("settings.xml", `<settings><servers><server><id>ar</id><username>oauth2accesstoken</username><password>local</password></server></servers>`+
+	tok := instanceToken(t, h)
+	settings := write("settings.xml", `<settings><servers><server><id>ar</id><username>oauth2accesstoken</username><password>`+tok+`</password></server></servers>`+
 		`<mirrors><mirror><id>ar</id><mirrorOf>*</mirrorOf><url>`+mvnURL+`</url></mirror></mirrors></settings>`)
 	jar := write("inv-lib-1.0.0.jar", "PK-inventory")
 	run(dir, nil, "mvn", "-B", "-s", settings, "-Dmaven.repo.local=/opt/m2",
@@ -554,7 +555,7 @@ func invPackages(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMa
 	_ = os.WriteFile(filepath.Join(ndir, "package.json"), []byte(`{"name":"inv-pkg","version":"1.0.0","main":"index.js"}`), 0o644)
 	_ = os.WriteFile(filepath.Join(ndir, "index.js"), []byte("module.exports = 1;\n"), 0o644)
 	rc := filepath.Join(ndir, ".npmrc")
-	_ = os.WriteFile(rc, []byte("registry="+npmURL+"\n"+strings.TrimPrefix(npmURL, "http:")+":_authToken=local\n"), 0o600)
+	_ = os.WriteFile(rc, []byte("registry="+npmURL+"\n"+strings.TrimPrefix(npmURL, "http:")+":_authToken="+tok+"\n"), 0o600)
 	run(ndir, []string{"NPM_CONFIG_USERCONFIG=" + rc, "NPM_CONFIG_CACHE=" + filepath.Join(ndir, ".cache")}, "npm", "publish", "--registry", npmURL)
 
 	// Python: twine's upload of a wheel.
@@ -563,8 +564,12 @@ func invPackages(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMa
 	if err := os.WriteFile(filepath.Join(pdir, whl), body, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	run(pdir, nil, "twine", "upload", "--non-interactive", "--repository-url", pkgBase(h, "python", e.project, "inv-py")+"/",
-		"-u", "oauth2accesstoken", "-p", "local", filepath.Join(pdir, whl))
+	pypirc := filepath.Join(pdir, ".pypirc")
+	if err := os.WriteFile(pypirc, []byte("[distutils]\nindex-servers = ar\n\n[ar]\nrepository = "+pkgBase(h, "python", e.project, "inv-py")+
+		"/\nusername = oauth2accesstoken\npassword = "+tok+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run(pdir, nil, "twine", "upload", "--non-interactive", "--config-file", pypirc, "--repository", "ar", filepath.Join(pdir, whl))
 
 	first := func(what string, it interface{ Next() (string, error) }) string {
 		n, err := it.Next()

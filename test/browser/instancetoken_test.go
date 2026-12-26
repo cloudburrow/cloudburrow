@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-containerregistry/pkg/authn"
 	"golang.org/x/oauth2/google"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
@@ -150,3 +151,15 @@ var instanceHTTP = &http.Client{Transport: &instanceTransport{}}
 // instanceREST is the option giving a REST client the instance's token, in
 // place of option.WithoutAuthentication.
 func instanceREST() option.ClientOption { return option.WithHTTPClient(instanceHTTP) }
+
+// instanceRegistryAuth signs a registry client in with the instance's
+// token, as gcloud's Docker credential helper does.
+type instanceRegistryAuth struct{}
+
+func (instanceRegistryAuth) Authorization() (*authn.AuthConfig, error) {
+	tok, err := ownerToken(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	return &authn.AuthConfig{Username: "oauth2accesstoken", Password: tok}, nil
+}

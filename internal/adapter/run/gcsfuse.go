@@ -61,14 +61,11 @@ import (
 // reads it as "no authentication", and --custom-endpoint names the server.
 //
 // Migration. A mounter made before #3413 is named without the account
-// (gcsLegacyMountName) and runs anonymously. The revisions, Deployments and
+// (gcsLegacyMountName) and ran anonymously. The revisions, Deployments and
 // running executions made then name its node directory, or its claim, and
 // keep it: volumegc.go counts them, so it stays while one does and is
-// removed once none does, and RefreshGCSFuse re-makes it as it was
-// (anonymous) when its spec is replaced. Since Cloud Storage now refuses a
-// tokenless call, those workloads' mounts of a bucket that is not public
-// get 401 until they are deployed again, which mounts the bucket under
-// their account's mounter.
+// removed once none does. RefreshGCSFuse gives it its users' account when
+// the adapter starts, with no deployment (gcsfusemigrate.go).
 
 // GCSFuseImage is the Cloud Storage FUSE CSI driver's sidecar mounter
 // v1.24.9-gke.2, Google's image, pinned by the index digest (linux/amd64 and
@@ -286,8 +283,8 @@ func gcsMountName(project, serviceAccount string, g *runpb.GCSVolumeSource) stri
 }
 
 // gcsLegacyMountName is a mount's name from #2677 until #3413: shared by
-// every account of the project. Its pod runs anonymously; nothing new is
-// mounted under it, and it stays only while a workload made then names it.
+// every account of the project. Nothing new is mounted under it, and it
+// stays only while a workload made then names it (gcsfusemigrate.go).
 func gcsLegacyMountName(project string, g *runpb.GCSVolumeSource) string {
 	h := sha256.Sum256([]byte(project + "\x00" + g.GetBucket() + "\x00" + fmt.Sprint(g.GetReadOnly()) + "\x00" +
 		strings.Join(g.GetMountOptions(), "\x00")))
@@ -306,8 +303,9 @@ func gcsHostPath(project, serviceAccount string, g *runpb.GCSVolumeSource) strin
 // or stdout's. Version 3 (#2798) is the first whose metrics exporter reaches
 // the instance's Cloud Monitoring in the workload's project. annTraceRelay is the relay's address the pod was given ("",
 // stdout's exporter), annGCSProject the project its spans are in,
-// annGCSAccount the service account it reads the bucket as ("": a mounter
-// of before #3413, anonymous). #3413 keeps version 3: a mounter of an
+// annGCSAccount the service account it reads the bucket as ("": none,
+// anonymous), annGCSShared "true" on one re-made for the users of a mounter
+// of before #3413 (gcsfusemigrate.go). #3413 keeps version 3: a mounter of an
 // account is a new pod, under a new name, and one of before keeps its
 // layout (gcsFuseState.mount reads both).
 const (
@@ -315,6 +313,7 @@ const (
 	gcsFuseSpec      = "3"
 	annGCSProject    = "cloudburrow.dev/gcs-project"
 	annGCSAccount    = "cloudburrow.dev/gcs-service-account"
+	annGCSShared     = "cloudburrow.dev/gcs-shared-mount"
 	annTraceRelay    = "cloudburrow.dev/trace-relay"
 )
 
@@ -357,14 +356,15 @@ func gcsFusePod(namespace, instance, endpoint, project, serviceAccount string, g
 		return "", err
 	}
 	return gcsFuseManifest(namespace, instance, endpoint, project, workloadAccount(project, serviceAccount),
-		gcsMountName(project, serviceAccount, g), g.GetBucket(), opts, relay), nil
+		gcsMountName(project, serviceAccount, g), g.GetBucket(), opts, false, relay), nil
 }
 
 // gcsFuseManifest renders the pod of the mount name, of bucket, with opts,
 // gcsfuse's flags from the volume's options (gcsFuseArgs), reading the
-// bucket as account (an email). account "" renders a mounter of before
-// #3413, anonymous, as RefreshGCSFuse re-makes one: nothing else does.
-func gcsFuseManifest(namespace, instance, endpoint, project, account, name, bucket string, opts []string, relay *TraceRelayConfig) string {
+// bucket as account (an email). shared marks a mounter RefreshGCSFuse
+// re-makes for the users of one of before #3413; only such a one may have
+// account "", which is anonymous (gcsSharedIdentity).
+func gcsFuseManifest(namespace, instance, endpoint, project, account, name, bucket string, opts []string, shared bool, relay *TraceRelayConfig) string {
 	args := []string{"--foreground", "--custom-endpoint=" + endpoint + "/storage/v1/",
 		"--implicit-dirs", "-o", "allow_other"}
 	if account == "" {
@@ -387,6 +387,10 @@ func gcsFuseManifest(namespace, instance, endpoint, project, account, name, buck
 	}
 	args = append(args, opts...)
 	args = append(args, bucket, "/mnt/gcsfuse/"+name)
+	sharedNote := ""
+	if shared {
+		sharedNote = fmt.Sprintf("    %s: \"true\"\n", annGCSShared)
+	}
 	relayIP := ""
 	if relay != nil {
 		relayIP = relay.IP
@@ -421,7 +425,7 @@ metadata:
     %[16]s: %[17]q
     %[18]s: %[19]q
     %[20]s: %[21]q
-spec:
+%[22]sspec:
   restartPolicy: Always
   terminationGracePeriodSeconds: 10
 %[10]s  containers:
@@ -450,7 +454,7 @@ spec:
 %[13]s---
 `, name, namespace, instance, bucket, GCSFuseImage, quote(args), storageEnv(account, endpoint), GCSFuseHostRoot, GCSFuseHostRoot+"/"+name,
 		traceAliases(relay, project), podEnv(relay, namespace, project, account), traceMount(relay), traceVolume(relay),
-		labelGCSFuseSpec, gcsFuseSpec, annGCSProject, project, annTraceRelay, relayIP, annGCSAccount, account)
+		labelGCSFuseSpec, gcsFuseSpec, annGCSProject, project, annTraceRelay, relayIP, annGCSAccount, account, sharedNote)
 	return b.String()
 }
 

@@ -86,7 +86,7 @@ func TestCloudRunArtifactRegistryVulnerabilitiesTabThroughThePage(t *testing.T) 
 		return (&net.Dialer{}).DialContext(ctx, network, addr)
 	}}
 	t.Cleanup(tr.CloseIdleConnections)
-	if err := crane.Push(img, "us-central1-docker.pkg.localhost:"+port+"/"+project+"/"+id+"/zlib-app:v1", crane.Insecure, crane.WithTransport(tr)); err != nil {
+	if err := crane.Push(img, "us-central1-docker.pkg.localhost:"+port+"/"+project+"/"+id+"/zlib-app:v1", crane.Insecure, crane.WithTransport(tr), crane.WithAuth(instanceRegistryAuth{})); err != nil {
 		t.Fatal(err)
 	}
 	d, _ := img.Digest()

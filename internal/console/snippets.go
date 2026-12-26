@@ -47,7 +47,7 @@ var snippets = []Snippet{
 		Language: "Python", Title: "Cloud Storage",
 		Needs:  []string{"STORAGE_EMULATOR_HOST"},
 		Source: "docs/examples/python.md",
-		Note:   "STORAGE_EMULATOR_HOST and the instance's credentials (application default credentials after cloudburrow env) are all the client needs; Python needs the scheme in it, which env includes.",
+		Note:   "STORAGE_EMULATOR_HOST and the instance's credentials (application default credentials after cloudburrow env) are all the client needs; Python needs the scheme in it, which env includes. Pass the credentials: under STORAGE_EMULATOR_HOST the client otherwise sends none.",
 		Code: `import uuid
 import google.auth
 from google.cloud import storage
@@ -80,7 +80,8 @@ client = tasks_v2.CloudTasksClient(transport=CloudTasksGrpcTransport(channel=cha
 		Needs:  []string{"STORAGE_EMULATOR_HOST", "GOOGLE_CLOUD_PROJECT"},
 		Source: "docs/credentials.md",
 		Note: "@google-cloud/storage cannot use STORAGE_EMULATOR_HOST as exported: pass it as apiEndpoint and take it out of the environment. " +
-			"Since @google-cloud/storage 9 the client authenticates a custom endpoint too: give it an OAuth2Client holding the instance's token, which it sends as is.",
+			"Since @google-cloud/storage 9 the client authenticates a custom endpoint too: give it an OAuth2Client holding the instance's token, which it sends as is. " +
+			"useAuthWithCustomEndpoint: true is needed as well: without it a resumable upload to a custom endpoint sends no credential and is refused.",
 		Code: `import { Storage } from '@google-cloud/storage';
 import { GoogleAuth, OAuth2Client } from 'google-auth-library';
 
@@ -92,7 +93,7 @@ authClient.setCredentials({ access_token: authorization.slice('Bearer '.length) 
 
 const apiEndpoint = process.env.STORAGE_EMULATOR_HOST;
 delete process.env.STORAGE_EMULATOR_HOST;
-const storage = new Storage({ apiEndpoint, projectId: process.env.GOOGLE_CLOUD_PROJECT, authClient });`,
+const storage = new Storage({ apiEndpoint, projectId: process.env.GOOGLE_CLOUD_PROJECT, authClient, useAuthWithCustomEndpoint: true });`,
 	},
 	{
 		Language: "Node.js", Title: "Cloud Tasks",

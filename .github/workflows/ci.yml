@@ -2724,7 +2724,7 @@ jobs:
       # minutes. TestAlloyDBImagesFailLoudly holds this list to
       # scripts/compat-shards.sh's SERVICES.
       - name: Require AlloyDB's server images
-        if: (startsWith(matrix.shard, 'alloydb') || matrix.shard == 'sql' || matrix.shard == 'sqlreplicas') && needs.alloydb-images.result != 'success'
+        if: (startsWith(matrix.shard, 'alloydb') || matrix.shard == 'sql' || matrix.shard == 'sqlreplicas' || matrix.shard == 'iam') && needs.alloydb-images.result != 'success'
         env:
           RESULT: ${{ needs.alloydb-images.result }}
         run: |

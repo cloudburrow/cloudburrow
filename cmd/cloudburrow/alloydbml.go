@@ -79,7 +79,8 @@ func (s *alloyDBService) serveML(api *alloydb.Server) error {
 	s.mlServer, s.mlAddr = srv, lis.Addr().String()
 	s.engine.mlGateway = fmt.Sprintf("http://%s.%s.svc.cluster.local:%d/%s", ClusterHostService, s.cfg.Cluster.Namespace,
 		servicePort(alloyDBMLService, port), token)
-	b := alloydb.MLBackends{LocalAI: s.localAI, BigQuery: s.bigquery}
+	b := alloydb.MLBackends{LocalAI: s.localAI, BigQuery: s.bigquery,
+		AgentToken: func(server string) string { return serviceAgents.token(alloyDBAgent(api.ServerProject(server))) }}
 	if s.secrets != nil {
 		b.Secret = func(ctx context.Context, name string) ([]byte, error) {
 			return buildSecretAccessor{svc: s.secrets}.AccessSecretVersion(ctx, name)

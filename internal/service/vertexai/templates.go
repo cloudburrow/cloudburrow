@@ -44,8 +44,14 @@ type TemplateFetcher interface {
 var kfpTemplateRE = regexp.MustCompile(`^https://([a-z0-9-]+)-kfp\.pkg\.dev/([^/]+)/([^/]+)/([^/]+)/([^/]+)$`)
 
 // loadTemplate fills j's pipeline_spec (and its runtime defaults) from
-// its template_uri.
-func (s *Server) loadTemplate(j *aiplatformpb.PipelineJob) error {
+// its template_uri, read as account, the one the job runs as: Google asks
+// for roles/artifactregistry.reader on "a service account associated with"
+// the pipelines "to create a pipeline run from a template"
+// (create-pipeline-template, read 2026-12-26). Which account reads a
+// Cloud Storage template no page says; it is taken to be the same one
+// (UNVERIFIED, re-read 2026-12-26:
+// https://docs.cloud.google.com/vertex-ai/docs/pipelines/create-pipeline-template).
+func (s *Server) loadTemplate(j *aiplatformpb.PipelineJob, account string) error {
 	uri := j.GetTemplateUri()
 	if uri == "" {
 		return nil
@@ -68,7 +74,11 @@ func (s *Server) loadTemplate(j *aiplatformpb.PipelineJob) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	b, err := f.FetchTemplate(ctx, uri)
+	tok, err := s.runAsToken(account)
+	if err != nil {
+		return apierror.FailedPrecondition("the pipeline job's service account %s: %v", account, err)
+	}
+	b, err := f.FetchTemplate(WithRunAsToken(ctx, tok), uri)
 	if err != nil {
 		return apierror.InvalidArgument("pipeline_job.template_uri: %v", err)
 	}

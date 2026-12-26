@@ -204,7 +204,14 @@ func TestIdentityMappedGroups2103(t *testing.T) {
 // wipe, cancel, client states, lookup.
 func TestDevices2103(t *testing.T) {
 	r, c, a, url := ci2103(t)
-	r.SetCallerResolver(func(b string) (string, bool) { return "ann@" + OrganizationDomain, b == "ann-token" })
+	r.SetCallerResolver(func(b string) (string, bool) {
+		if b == "sa-token" {
+			// The instance's own account, which every caller presents
+			// since #3413: not end-user credentials.
+			return "cloudburrow@demo.iam.gserviceaccount.com", true
+		}
+		return "ann@" + OrganizationDomain, b == "ann-token"
+	})
 	if _, err := a.Users.Insert(&admin.User{PrimaryEmail: "ann@" + OrganizationDomain, Name: &admin.UserName{GivenName: "A", FamilyName: "L"}, Password: "password-1"}).Do(); err != nil {
 		t.Fatal(err)
 	}
@@ -299,6 +306,16 @@ func TestDevices2103(t *testing.T) {
 	resp.Body.Close()
 	if len(lr.Names) != 1 || lr.Names[0] != du.Name {
 		t.Errorf("lookup = %+v", lr)
+	}
+	// "This method must be called with end-user credentials": a service
+	// account's are not.
+	req, _ = http.NewRequest("GET", url+"/v1/devices/-/deviceUsers:lookup?userId=me&androidId=aid-1", nil)
+	req.Header.Set("Authorization", "Bearer sa-token")
+	if resp, err = apiauthtest.Client().Do(req); err != nil || resp.StatusCode != http.StatusForbidden {
+		t.Errorf("lookup with a service account's credentials: %v %v; want 403", resp, err)
+	}
+	if resp != nil {
+		resp.Body.Close()
 	}
 	// Device wipe: pending until the device syncs.
 	if _, err := c.Devices.Wipe(d.Name, &ci.GoogleAppsCloudidentityDevicesV1WipeDeviceRequest{}).Do(); err != nil {

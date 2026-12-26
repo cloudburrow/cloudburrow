@@ -286,8 +286,8 @@ tests run, runs in the **tools container** (`toolscontainer_test.go`), never on 
   relay. Now every attempt meets the network and is counted. The one proxy a tool sees is the
   one the command under test sets itself: `cloudburrow terraform --intercept-hardcoded`'s
   loopback intercept, which refuses all but the hosts it serves locally.
-- **A test that measures a known attempt** (a provider's or bq's hard-coded Google host:
-  `TestTerraformBigQueryTableDropColumnHardCoded`, `TestBqIgnoresTheOverrideWithoutNouseGoogleAuth`)
+- **A test that measures a known attempt** (a provider's hard-coded Google host:
+  `TestTerraformBigQueryTableDropColumnHardCoded`)
   calls `expectEscapes` with the host and port, and asserts that the lookup and the
   connection were logged. Those lines alone fail neither the test nor the run; any other
   escape does. `toolEscapes` gives a test every escape since a point, to assert none.

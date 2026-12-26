@@ -53,7 +53,7 @@ func writeFiles(t *testing.T, dir string, files map[string]string) {
 // upload (goModules:create); a second upload of the same version is
 // refused. The go command, with GOPROXY pointed at
 // {location}-go.pkg.dev/{project}/{repository} on the Run port and nothing
-// else, lists the module's versions and builds and runs a program that
+// else, and a netrc file with an access token (goProxyEnv), lists the module's versions and builds and runs a program that
 // requires it. The official client lists the module as a package and its
 // version.
 func TestArtifactRegistryGoRepository(t *testing.T) {
@@ -101,9 +101,12 @@ func TestArtifactRegistryGoRepository(t *testing.T) {
 			return nil
 		})
 	})
-	env := append(os.Environ(),
-		"GOPROXY=http://"+h.Endpoint(EnvRun)+"/us-central1-go.pkg.dev/"+h.Project()+"/go-local",
-		"GOSUMDB=off", "GOFLAGS=-mod=mod", "GOTOOLCHAIN=local", "GOWORK=off", "GOMODCACHE="+modcache, "GOPATH="+t.TempDir())
+	cache, err := exec.Command(goBin, "env", "GOCACHE").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := append(pkgEnv(t, goProxyEnv(t, h, "us-central1-go.pkg.dev/"+h.Project()+"/go-local")...),
+		"GOCACHE="+strings.TrimSpace(string(cache)), "GOSUMDB=off", "GOFLAGS=-mod=mod", "GOTOOLCHAIN=local", "GOWORK=off", "GOMODCACHE="+modcache, "GOPATH="+t.TempDir())
 	run := func(args ...string) string {
 		t.Helper()
 		cmd := exec.CommandContext(ctx, goBin, args...)

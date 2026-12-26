@@ -73,7 +73,9 @@ func alloyDBDialer(t *testing.T, h *Harness) *alloydbconn.Dialer {
 	t.Helper()
 	opts := []alloydbconn.Option{
 		alloydbconn.WithAdminAPIEndpoint("http://" + h.Endpoint(EnvAlloyDB)),
-		// The Admin API calls need a credential the instance issued (#3413).
+		// The Admin API calls need a credential the instance issued
+		// (#3413); with WithHTTPClient below, that client presents it and
+		// the token source is read only for the connector's own handshake.
 		alloydbconn.WithTokenSource(instanceOAuth2{}),
 		alloydbconn.WithOptOutOfBuiltInTelemetry(),
 		// The opt-out alone still leaves NewDialer opening a Cloud
@@ -81,7 +83,7 @@ func alloyDBDialer(t *testing.T, h *Harness) *alloydbconn.Dialer {
 		// monitoring.googleapis.com; an HTTP client makes that client fail
 		// to start (gRPC refuses one), so nothing leaves the machine
 		// (TestAlloyDBConnectorsSendRealSQL's go client proves it).
-		alloydbconn.WithHTTPClient(&http.Client{Transport: &http.Transport{}}),
+		alloydbconn.WithHTTPClient(instanceHTTPOver(&http.Transport{})),
 		// The host is outside the cluster's VPC network: it reaches an
 		// instance at its public IP (#2455), unless a dial asks for its
 		// PSC DNS name (WithPSC).

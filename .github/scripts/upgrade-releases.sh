@@ -14,7 +14,7 @@
 #
 # With no argument the list is the newest published release, then each of
 # test/upgrade's CIReleases (the latest published release and the two
-# before it, today v1.0.3, v1.0.2 and v1.0.1), once each. A CIReleases
+# before it, today v1.0.4, v1.0.3 and v1.0.2), once each. A CIReleases
 # entry newer than the newest
 # published release is one not published yet: it is left out with a
 # ::warning, and joins the list by itself when its release is published.

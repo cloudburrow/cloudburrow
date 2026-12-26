@@ -51,6 +51,7 @@ import (
 // deleted without force, and is with it.
 func TestDeveloperConnectAccountConnectors(t *testing.T) {
 	h := New(t)
+	h.Endpoint(EnvControl) // for signInBrowser
 	runAddr := h.Endpoint(EnvRun)
 	meta := h.Endpoint(EnvMetadata)
 	if _, err := exec.LookPath("git"); err != nil {
@@ -235,8 +236,8 @@ func TestDeveloperConnectAccountConnectors(t *testing.T) {
 		t.Fatalf("CreateRepository: %v", err)
 	}
 	gitURL := local(repo.GetUris().GetGitHttps(), runAddr).String()
-	cmd := exec.CommandContext(ctx, "git", "-c", "http.extraHeader=Authorization: Bearer "+tok.GetToken(), "ls-remote", gitURL)
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd := exec.CommandContext(ctx, "git", "ls-remote", gitURL)
+	cmd.Env = gitEnv(t, tok.GetToken())
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git ls-remote with the connector's token: %v\n%s", err, out)
 	} else if !strings.Contains(string(out), "refs/heads/") {

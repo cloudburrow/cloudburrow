@@ -12,8 +12,9 @@ import (
 // TestReadyHooksRanAndCreatedABucket.
 //
 // The compat instance is started with --hooks-dir test/compat/testdata/hooks
-// (#285): two ready.d scripts, the second creating a bucket from the
-// STORAGE_EMULATOR_HOST it was given. Both are reported with exit status 0
+// (#285): two ready.d scripts, the second creating a bucket with curl at the
+// STORAGE_EMULATOR_HOST it was given, with a token refreshed from the gcloud
+// credential the instance exports to hooks, as to `env` (#3413). Both are reported with exit status 0
 // by `status --format json`, and the bucket exists.
 func TestReadyHooksRanAndCreatedABucket(t *testing.T) {
 	h := New(t)

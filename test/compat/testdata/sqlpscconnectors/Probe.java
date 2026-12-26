@@ -10,11 +10,13 @@
 // each row as ROW=VALUE, then OK, or FAIL with the error.
 //
 // It talks only to the Admin API at -admin (CloudBurrow's, in the cluster)
-// with a static token, and to the endpoint the name resolves to.
+// with the access token in -token-file, and to the endpoint the name resolves to.
 import com.google.auth.oauth2.AccessToken;
 import com.google.auth.oauth2.GoogleCredentials;
 import com.google.cloud.sql.ConnectorConfig;
 import com.google.cloud.sql.ConnectorRegistry;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
@@ -52,7 +54,8 @@ public class Probe {
   static void run(Map<String, String> a) throws Exception {
     GoogleCredentials creds =
         GoogleCredentials.create(
-            new AccessToken("cloudburrow", new Date(System.currentTimeMillis() + 3600_000L)));
+            new AccessToken(
+                Files.readString(Path.of(a.get("token-file"))).trim(), new Date(System.currentTimeMillis() + 3600_000L)));
     ConnectorRegistry.register(
         "cloudburrow",
         new ConnectorConfig.Builder()

@@ -42,16 +42,17 @@ func mlPost(t *testing.T, h http.Handler, path string, v any) mlReply {
 
 // TestMLGatewayVertexAIIsTheLocalEndpoint2285: a Vertex AI URL, regional
 // or global, is sent to the local Agent Platform endpoint (generation
-// under v1beta1, which it serves it under) without the service agent's
-// token; with no local endpoint it is refused and nothing is counted as
+// under v1beta1, which it serves it under) as the AlloyDB service agent
+// of the server's project (#3413), never with the Authorization the
+// extension sent; with no local endpoint it is refused and nothing is counted as
 // sent; any other Google host is refused.
 func TestMLGatewayVertexAIIsTheLocalEndpoint2285(t *testing.T) {
 	s, server := mlTestServer(t)
 	var paths []string
 	local := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.URL.Path)
-		if r.Header.Get("Authorization") != "" {
-			t.Errorf("the local endpoint was sent %q", r.Header.Get("Authorization"))
+		if got := r.Header.Get("Authorization"); got != "Bearer agent-of-"+server {
+			t.Errorf("the local endpoint was sent %q", got)
 		}
 		_, _ = io.WriteString(w, `{"ok":true}`)
 	}))
@@ -67,7 +68,14 @@ func TestMLGatewayVertexAIIsTheLocalEndpoint2285(t *testing.T) {
 	if st := s.MLTelemetry(server); len(st.Calls) != 0 || st.Functions["text_embedding"] != 1 {
 		t.Errorf("a refused call: %+v", st)
 	}
-	s.SetMLBackends(MLBackends{LocalAI: func() string { return strings.TrimPrefix(local.URL, "http://") }})
+	s.SetMLBackends(MLBackends{LocalAI: func() string { return strings.TrimPrefix(local.URL, "http://") },
+		AgentToken: func(server string) string { return "agent-of-" + server }})
+	if p := s.ServerProject(server); p != "p" {
+		t.Errorf("the server's project = %q", p)
+	}
+	if p := s.ServerProject("other"); p != "" {
+		t.Errorf("another server's project = %q", p)
+	}
 	if r := mlPost(t, h, "/tok/call", call); r.Status != 200 || r.Body != `{"ok":true}` || r.Error != "" {
 		t.Errorf("embedding: %+v", r)
 	}
@@ -111,7 +119,11 @@ func TestMLGatewayPrivateEndpointsOnly2285(t *testing.T) {
 		_, _ = io.WriteString(w, `{}`)
 	}))
 	defer ep.Close()
-	s.SetMLBackends(MLBackends{Secret: func(_ context.Context, v string) ([]byte, error) {
+	// The agent's token goes to no endpoint but the instance's own.
+	s.SetMLBackends(MLBackends{AgentToken: func(string) string {
+		t.Error("a private endpoint's call asked for the service agent's token")
+		return "agent"
+	}, Secret: func(_ context.Context, v string) ([]byte, error) {
 		if v != "projects/p/secrets/k/versions/1" {
 			return nil, errors.New("no such version")
 		}

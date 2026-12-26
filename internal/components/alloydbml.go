@@ -176,10 +176,17 @@ func AlloyDBMLBuild(version, base string) (tag string, args []string, ok bool) {
 	return tag, args, true
 }
 
+// MLServerPath precedes a server's name in the model gateway's URL that
+// server is given: {gateway}/servers/{server}, under which the gateway
+// answers all it answers at {gateway} (alloydb.Server.MLHandler).
+const MLServerPath = "/servers/"
+
 // WithAlloyDBML runs b from image, a build of AlloyDBMLBuild's, with the
 // settings its google_ml_integration reads: gateway, the model gateway's
-// URL for this server, server, its name there, and the instance's project
-// and location, which the URLs of Vertex AI's models name. The library is
+// URL, given with the server's name in its path (MLServerPath), as
+// bigquery_fdw's requests name their server nowhere else (#3432), server,
+// its name there, and the instance's project and location, which the URLs
+// of Vertex AI's models name. The library is
 // preloaded after whatever b preloads, as Google's is
 // (accelerate-queries-optimized-functions: google_ml_integration in
 // shared_preload_libraries), for its optimized ai.if rewrite and its
@@ -225,6 +232,9 @@ func WithAlloyDBML(b Backend, image, gateway, server, project, location string, 
 	}
 	if len(args) == 0 {
 		args = []string{"postgres"}
+	}
+	if gateway != "" {
+		gateway += MLServerPath + server
 	}
 	b.Args = append(args, "-c", "shared_preload_libraries="+strings.Join(preload, ","), "-c", "cloudburrow.ml_gateway="+gateway,
 		"-c", "cloudburrow.ml_server="+server, "-c", "cloudburrow.ml_project="+project, "-c", "cloudburrow.ml_location="+location,

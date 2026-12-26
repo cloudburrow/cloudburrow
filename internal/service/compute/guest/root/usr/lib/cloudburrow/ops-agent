@@ -7,9 +7,12 @@
 #
 #   fence             (cloudburrow-ops-agent-fence.service, before the
 #                     agent) resolves the instance's local Cloud Logging
-#                     and Cloud Monitoring endpoints (CLOUDBURROW_LOGGING_HOST,
-#                     CLOUDBURROW_MONITORING_HOST, host:port) to addresses
-#                     and installs the nftables table inet
+#                     endpoint and its Google API relay, which serves Cloud
+#                     Monitoring over TLS (CLOUDBURROW_LOGGING_HOST,
+#                     CLOUDBURROW_MONITORING_HOST, host:port), to addresses,
+#                     names the relay's monitoring.googleapis.com and
+#                     logging.googleapis.com in /etc/hosts, as the
+#                     cluster's DNS does, and installs the nftables table inet
 #                     cloudburrow_opsagent: every packet a process of the
 #                     group sends is dropped unless it goes to the loopback
 #                     interface (not DNS) or to one of those two addresses
@@ -25,11 +28,14 @@
 #                     HTTP, tls Off) and the in-guest metadata relay as
 #                     metadata_server; the Collector's googlecloud and
 #                     googlemanagedprometheus exporters get metric (and log)
-#                     endpoint with use_insecure and the project. Any other
+#                     endpoint and the project. Theirs are Google's own
+#                     names over TLS, at the relay: the exporter sends the
+#                     VM's service account's token on such a connection
+#                     alone, none with use_insecure (#3435). Any other
 #                     output or exporter (an OTLP exporter to
-#                     telemetry.googleapis.com, for one), or a Google host
-#                     left in the configuration, fails the unit: the agent
-#                     does not start.
+#                     telemetry.googleapis.com, for one), or another Google
+#                     host left in the configuration, fails the unit: the
+#                     agent does not start.
 #
 # The metadata server relay (metadata-server, 127.0.0.1:8169) answers the
 # agent's metadata reads for this instance, its service account's tokens
@@ -50,6 +56,21 @@ resolve() {
   ip=$(getent ahostsv4 "$h" | awk 'NR == 1 { print $1 }')
   [ -n "$ip" ] || return 1
   echo "$ip:$p"
+}
+
+# names has the exporters' two host names lead to the relay, by a line of
+# /etc/hosts: no DNS query leaves the agent. The vpc unit rewrites the file
+# and keeps the line; it is put back here if a write of its raced this one.
+MARK="# cloudburrow-ops-agent"
+names() {
+  [ -s "$RUN/monitoring" ] || return 0
+  a=$(cat "$RUN/monitoring")
+  line="${a%:*} monitoring.googleapis.com logging.googleapis.com $MARK"
+  grep -qxF "$line" /etc/hosts && return 0
+  grep -vF "$MARK" /etc/hosts > "$RUN/hosts"
+  echo "$line" >> "$RUN/hosts"
+  cat "$RUN/hosts" > /etc/hosts
+  grep -qxF "$line" /etc/hosts
 }
 
 fence() {
@@ -87,6 +108,7 @@ fence() {
     log "cannot install the Ops Agent's egress fence: the agent is not started"
     exit 1
   fi
+  names || { log "cannot name Cloud Monitoring's relay in /etc/hosts"; rm -f "$RUN/monitoring"; }
   touch "$RUN/fenced"
   log "Ops Agent egress fenced to: $(cat "$RUN/logging" 2>/dev/null) $(cat "$RUN/monitoring" 2>/dev/null)"
 }
@@ -103,6 +125,10 @@ condition() {
   esac
   if [ ! -s "$RUN/$need" ]; then
     log "$1: Cloud ${need} is not served by this instance, not started"
+    exit 1
+  fi
+  if [ "$1" = otel ] && ! names; then
+    log "$1: cannot name Cloud Monitoring's relay in /etc/hosts, not started"
     exit 1
   fi
   exit 0
@@ -159,15 +185,14 @@ localize_fluentbit() {
 # localize_otel rewrites and checks otel.yaml.
 localize_otel() {
   conf="$RUNTIME_DIRECTORY/otel.yaml"
-  ep=$(cat "$RUN/monitoring")
-  # Without Cloud Logging, the Collector's log exporter (unused by the
-  # default pipelines) is pointed at the discard port of the loopback.
-  lep=$(cat "$RUN/logging" 2>/dev/null || echo 127.0.0.1:9)
+  # Google's names, at the relay (names). Without Cloud Logging the relay
+  # refuses the log exporter, which the default pipelines do not use.
+  ep="monitoring.googleapis.com:443"
+  lep="logging.googleapis.com:443"
   awk -v ep="$ep" -v lep="$lep" -v proj="${GOOGLE_CLOUD_PROJECT:-}" '
     function emit(key, addr) {
       print "    " key ":"
       print "      endpoint: " addr
-      print "      use_insecure: true"
     }
     function flush(   i, hasm, hasl) {
       if (n == 0) return
@@ -177,8 +202,8 @@ localize_otel() {
         for (i = 2; i <= n; i++) {
           if (buf[i] ~ /^    project:/) continue
           print buf[i]
-          if (buf[i] == "    metric:") { hasm = 1; print "      endpoint: " ep; print "      use_insecure: true" }
-          if (typ == "googlecloud" && buf[i] == "    log:") { hasl = 1; print "      endpoint: " lep; print "      use_insecure: true" }
+          if (buf[i] == "    metric:") { hasm = 1; print "      endpoint: " ep }
+          if (typ == "googlecloud" && buf[i] == "    log:") { hasl = 1; print "      endpoint: " lep }
         }
         if (!hasm) emit("metric", ep)
         if (typ == "googlecloud" && !hasl) emit("log", lep)
@@ -198,7 +223,9 @@ localize_otel() {
     { print }
     END { flush(); exit bad }
   ' "$conf" > "$conf.local" || return 1
-  if grep -qE 'endpoint: *[^ ]*(googleapis|google)\.com' "$conf.local" || grep -q 'googleclientauth' "$conf.local"; then
+  if grep -E 'endpoint: *[^ ]*(googleapis|google)\.com' "$conf.local" |
+      grep -qvE "endpoint: (monitoring|logging)\.googleapis\.com:443\$" ||
+      grep -qE 'googleclientauth|use_insecure' "$conf.local"; then
     return 1
   fi
   mv "$conf.local" "$conf"

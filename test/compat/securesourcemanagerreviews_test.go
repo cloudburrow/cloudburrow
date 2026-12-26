@@ -651,7 +651,8 @@ func TestGcloudSourceManagerHooks(t *testing.T) {
 		work := t.TempDir()
 		for _, args := range [][]string{{"clone", "--quiet", repo.GetUris().GetGitHttps(), "."}, {"checkout", "--quiet", "-b", "main"},
 			{"commit", "--quiet", "--allow-empty", "-m", "first"}, {"push", "--quiet", "origin", "main"}} {
-			cmd := exec.Command("git", append([]string{"-C", work, "-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+			cmd := exec.Command("git", append([]string{"-C", work}, args...)...)
+			cmd.Env = gitEnv(t, "")
 			if b, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("git %v: %v\n%s", args, err, b)
 			}

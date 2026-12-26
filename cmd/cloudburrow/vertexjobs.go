@@ -158,6 +158,30 @@ func dockerLoad(ctx context.Context, bin, ref, local string, write func(io.Write
 	return nil
 }
 
+// asRun presents the run's account's token on req, a call of this
+// instance's own endpoint, or with no such account the instance's own
+// credentials (#3413).
+func asRun(ctx context.Context, req *http.Request) *http.Request {
+	if tok := vertexai.RunAsToken(ctx); tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	return withOwner(req)
+}
+
+// asRunGoogle is asRun for a request internal/egress sends, whose URL may
+// be anyone's: only an https googleapis.com URL, which egress sends to
+// this instance's own endpoint of the API or refuses, carries a
+// credential. A signed URL carries its own.
+func asRunGoogle(ctx context.Context, req *http.Request) {
+	if _, ok := egress.API(req.URL.Hostname(), req.URL.Path, egress.Local()); !ok || req.URL.Scheme != "https" {
+		return
+	}
+	if q := req.URL.Query(); q.Has("X-Goog-Signature") || q.Has("Signature") {
+		return
+	}
+	asRun(ctx, req)
+}
+
 // FetchTemplate is vertexai.TemplateFetcher: a pipeline template's YAML.
 func (p colabPipelines) FetchTemplate(ctx context.Context, uri string) ([]byte, error) {
 	u, err := url.Parse(uri)
@@ -181,15 +205,13 @@ func (p colabPipelines) FetchTemplate(ctx context.Context, uri string) ([]byte, 
 	if err != nil {
 		return nil, err
 	}
-	// The instance's own Artifact Registry is read as the run's account,
-	// else as the instance's own credentials (#3413); a URL elsewhere,
-	// which the template_uri's author chose, gets neither.
+	// The instance's own Artifact Registry and Cloud Storage are read as
+	// the run's account, else as the instance's own credentials (#3413); a
+	// URL elsewhere, which the template_uri's author chose, gets neither.
 	if req.URL.Host == p.addr("run") {
-		if tok := vertexai.RunAsToken(ctx); tok != "" {
-			req.Header.Set("Authorization", "Bearer "+tok)
-		} else {
-			withOwner(req)
-		}
+		asRun(ctx, req)
+	} else {
+		asRunGoogle(ctx, req)
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -225,11 +247,7 @@ func (p colabPipelines) BigQueryREST(ctx context.Context, method, path string, b
 		return 0, nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if tok := vertexai.RunAsToken(ctx); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
-	}
-	// No run-as account is the instance's own credentials (#3413).
-	resp, err := http.DefaultClient.Do(withOwner(req))
+	resp, err := http.DefaultClient.Do(asRun(ctx, req))
 	if err != nil {
 		return 0, nil, err
 	}
@@ -255,11 +273,7 @@ func (p colabPipelines) DataflowREST(ctx context.Context, method, path string, b
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "google-cloud-pipeline-components")
-	if tok := vertexai.RunAsToken(ctx); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
-	}
-	// No run-as account is the instance's own credentials (#3413).
-	resp, err := http.DefaultClient.Do(withOwner(req))
+	resp, err := http.DefaultClient.Do(asRun(ctx, req))
 	if err != nil {
 		return 0, nil, err
 	}
@@ -283,9 +297,7 @@ func (p colabPipelines) GoogleREST(ctx context.Context, method, rawURL string, b
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "google-cloud-pipeline-components")
-	if tok := vertexai.RunAsToken(ctx); tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
-	}
+	asRunGoogle(ctx, req)
 	resp, err := egress.Client(&http.Client{}).Do(req)
 	if err != nil {
 		return 0, nil, err

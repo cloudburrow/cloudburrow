@@ -4,7 +4,6 @@ package browser
 
 import (
 	"encoding/json"
-	"net/http"
 	"os"
 	"regexp"
 	"strings"
@@ -63,7 +62,7 @@ func TestDataprocKernelGatewayThroughThePage(t *testing.T) {
 	if m == "" {
 		t.Fatalf("the session's page gives no kernel gateway: %s", got)
 	}
-	resp, err := http.Get(m + "api/kernelspecs")
+	resp, err := instanceHTTP.Get(m + "api/kernelspecs")
 	if err != nil {
 		t.Fatal(err)
 	}
