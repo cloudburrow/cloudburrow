@@ -204,13 +204,14 @@ func bigqueryFromRevision(t *testing.T, id, datasetPrefix string, extra url.Valu
 		_ = bq.Dataset(dataset).DeleteWithContents(cctx)
 	})
 
-	// The revision has no account of its own, so it runs as the project's
-	// Compute Engine default service account. With IAM enforcement off
-	// BigQuery serves that account as the instance (#3436); with it on the
-	// account holds no role until one is granted.
+	// The revision has no account of its own, so it runs as the Compute
+	// Engine default service account of its own project, the harness's,
+	// not the BigQuery project's. With IAM enforcement off BigQuery serves
+	// that account as the instance (#3436); with it on the account holds no
+	// role on the BigQuery project until one is granted there.
 	if v := os.Getenv(envIAMEnforcement); v != "" && v == "on" {
 		grantProject(t, h, remoteProjectsClient(t, h), project, "roles/bigquery.admin",
-			"serviceAccount:"+strconv.FormatInt(resource.ProjectNumber(project), 10)+"-compute@developer.gserviceaccount.com")
+			"serviceAccount:"+strconv.FormatInt(resource.ProjectNumber(h.Project()), 10)+"-compute@developer.gserviceaccount.com")
 	}
 
 	name := runParent(h) + "/services/" + id
