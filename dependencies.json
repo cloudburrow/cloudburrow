@@ -6055,7 +6055,7 @@
         "notes": "SHA-256s are the release's osv-scanner_SHA256SUMS entries, which match the assets' GitHub digests. Run as `scan image --archive --offline --all-packages` with OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY at the prefetched snapshot and every proxy variable at 127.0.0.1:9."
       },
       "osvDatabase": {
-        "version": "2026-12-20",
+        "version": "2026-12-26",
         "source": "https://google.github.io/osv.dev/data/#data-dumps",
         "license": "mixed: each OSV record keeps its source database's licence (for example CC-BY-4.0 for the GitHub Advisory Database, the Go vulnerability database and PyPA's advisory database); the distributions' trackers (Alpine secdb, Debian security tracker, Ubuntu CVE tracker) set their own terms",
         "redistribution": "Alpine, Debian, Go, Maven, npm and PyPI are mirrored unmodified as release assets osv-db-<ecosystem>-<sha256 prefix>.zip (#1917), with osv-mirror-NOTICE.txt naming the sources and their licences; Ubuntu (820 MB) is fetched from OSV's bucket only. Prefetch tries the CloudBurrow release first and OSV's bucket after",
@@ -6065,39 +6065,39 @@
         "digest": null,
         "snapshots": {
           "Alpine": {
-            "url": "https://osv-vulnerabilities.storage.googleapis.com/Alpine/all.zip?generation=1797698037103372",
-            "sha256": "sha256:60afc91e7745dfa4466106d30b01d3f8d880d3a6d97e65ba5f5ea427e596d6b1",
-            "size": 10478428
+            "url": "https://osv-vulnerabilities.storage.googleapis.com/Alpine/all.zip?generation=1798104815333868",
+            "sha256": "sha256:67df6f5e878e5cd3dc48a16185ea40dfac52b4f708baa8ead19d2da2d46abd00",
+            "size": 10492847
           },
           "Debian": {
-            "url": "https://osv-vulnerabilities.storage.googleapis.com/Debian/all.zip?generation=1797764611528195",
-            "sha256": "sha256:8bd91e716bb90e21f9d5862df51abaef63065b09a5770772a4ee23ae2dd76ffe",
-            "size": 93522365
+            "url": "https://osv-vulnerabilities.storage.googleapis.com/Debian/all.zip?generation=1798279425853495",
+            "sha256": "sha256:383ce393190a535d22b969053c1a410bdb43936886f5781c5b2952eb3255c4e7",
+            "size": 95202322
           },
           "Go": {
-            "url": "https://osv-vulnerabilities.storage.googleapis.com/Go/all.zip?generation=1797751130308672",
-            "sha256": "sha256:764198809c86dd333718d075fb8ff4d2e7dd1044e3c24ef5fe08d13fe5aa881e",
-            "size": 13400956
+            "url": "https://osv-vulnerabilities.storage.googleapis.com/Go/all.zip?generation=1798208328687490",
+            "sha256": "sha256:7cd27486852bdf1a29e3e5685e4631fac4bf18ab92d12cd234bc094cc63e1e6e",
+            "size": 13419234
           },
           "Maven": {
-            "url": "https://osv-vulnerabilities.storage.googleapis.com/Maven/all.zip?generation=1797637710853092",
-            "sha256": "sha256:3dddd13ecb810c70933860dd74ce927a34143ec26b1d2276de12a9cf5b9cccae",
-            "size": 10787085
+            "url": "https://osv-vulnerabilities.storage.googleapis.com/Maven/all.zip?generation=1798236252308890",
+            "sha256": "sha256:0080c510e80a17d663dc990a553f9de436f150209f856df776015c986c93bbb0",
+            "size": 10908562
           },
           "PyPI": {
-            "url": "https://osv-vulnerabilities.storage.googleapis.com/PyPI/all.zip?generation=1797752038629389",
-            "sha256": "sha256:ff72288e329d9f6b9a75a7a65811553aa479732ac6b42a5373df49e3870fddaa",
-            "size": 38882939
+            "url": "https://osv-vulnerabilities.storage.googleapis.com/PyPI/all.zip?generation=1798218242869971",
+            "sha256": "sha256:fa9bf338aacf3a4612e29535867bf10f7284cabf6f146f4754947d4aa96df9f8",
+            "size": 39097838
           },
           "npm": {
-            "url": "https://osv-vulnerabilities.storage.googleapis.com/npm/all.zip?generation=1797752042068198",
-            "sha256": "sha256:98b44120064cb3f74a04ae1487934ae15b13233161595ccb9660b32c8b48f32f",
-            "size": 224698905
+            "url": "https://osv-vulnerabilities.storage.googleapis.com/npm/all.zip?generation=1798252429183646",
+            "sha256": "sha256:f4a0f33484f92dfd89d05108991ee267fe2848b12a13fef3775f276cb3c7e8c1",
+            "size": 225883885
           },
           "Ubuntu": {
-            "url": "https://osv-vulnerabilities.storage.googleapis.com/Ubuntu/all.zip?generation=1797750231108370",
-            "sha256": "sha256:8468dc70bd69c53f84db467af462fc2142f315c0403200bf875c7a0ca20b1525",
-            "size": 971641401
+            "url": "https://osv-vulnerabilities.storage.googleapis.com/Ubuntu/all.zip?generation=1798249747863401",
+            "sha256": "sha256:7cc6c846a9699e9e90fdac7890b23af17b8d5f38af70ee210570a12a0b489b4c",
+            "size": 1003383989
           }
         }
       }
