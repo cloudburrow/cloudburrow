@@ -477,6 +477,7 @@
 # iam's TestIAMEnforcementAlloyDBServiceAgent (240), TestIAMEnforcementCloudSQLMLServiceAccount
 # (150) and TestIAMEnforcementPipelineTemplateAccount (60) are estimates (#3432): a database
 # server each for the first two, and a deployed model's image, push and start.
+# On a Mac, with the images built, they took 55, 40 and 13 s (2026-12-26).
 # iam x alone (240) is an estimate (#2393): the step starts a Spanner-only and then a
 # Bigtable-only instance with --iam-enforcement=on and runs one test on each (under 1 s each,
 # and 12 to 44 s to start on a Mac), against spark's dockeroff step's 90 s for one start,

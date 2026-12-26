@@ -66,7 +66,7 @@ func TestGcloudSQLConnectInContainer(t *testing.T) {
 		t.Skip("docker is not available")
 	}
 	vars := envVarsFromCLI(t)
-	for _, k := range []string{"CLOUDSDK_API_ENDPOINT_OVERRIDES_SQL", "GOOGLE_APPLICATION_CREDENTIALS"} {
+	for _, k := range []string{"CLOUDSDK_API_ENDPOINT_OVERRIDES_SQL", "GOOGLE_APPLICATION_CREDENTIALS", "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"} {
 		if vars[k] == "" {
 			t.Fatalf("cloudburrow env exported no %s", k)
 		}
@@ -78,6 +78,12 @@ func TestGcloudSQLConnectInContainer(t *testing.T) {
 	adc, err := os.ReadFile(fixture)
 	if err != nil {
 		t.Fatalf("the exported fixture: %v", err)
+	}
+	// gcloud's own credential, which every call needs (#3413).
+	gcloudCred := vars["CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"]
+	gc, err := os.ReadFile(gcloudCred)
+	if err != nil {
+		t.Fatalf("the exported gcloud credential: %v", err)
 	}
 
 	// Every instance port the variables and the fixture name.
@@ -100,7 +106,7 @@ func TestGcloudSQLConnectInContainer(t *testing.T) {
 			portSet[m[1]] = true
 		}
 	}
-	for _, m := range portRE.FindAllStringSubmatch(string(adc), -1) {
+	for _, m := range portRE.FindAllStringSubmatch(string(adc)+string(gc), -1) {
 		portSet[m[1]] = true
 	}
 	ports := make([]string, 0, len(portSet))
@@ -184,6 +190,7 @@ func TestGcloudSQLConnectInContainer(t *testing.T) {
 	run := func(t *testing.T, e engine, stdin string, extra []string, script ...string) (string, error) {
 		t.Helper()
 		a := []string{"run", "--pull=never", "--rm", "-i", "--network", network, "-v", dir + ":/egress:ro", "-v", fixture + ":" + fixture + ":ro",
+			"-v", gcloudCred + ":" + gcloudCred + ":ro",
 			"--env-file", filepath.Join(dir, "env"), "-e", "SQLCONNECT_PORTS=" + strings.Join(ports, " "),
 			"-e", "SQLCONNECT_CONNECTOR_PORT=" + connectorRelayPort}
 		a = append(a, extra...)
