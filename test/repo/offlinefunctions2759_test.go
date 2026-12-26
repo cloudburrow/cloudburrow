@@ -3,6 +3,8 @@ package repo
 import (
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -31,8 +33,9 @@ func TestOfflineWorkflowDeploysFunctionsOnAMD64_2759(t *testing.T) {
 		`grep -vqx amd64 arch.txt`,
 		// The test, gated, and every language required to pass deployed.
 		`CLOUDBURROW_TEST_FUNCTIONS=1 test_bin "$COMPAT_TEST" test/compat`,
-		`-run '^TestFunctionsSubmitBuildRuntimes2696$/^(go|nodejs|python)$'`,
-		"TestFunctionsSubmitBuildRuntimes2696/go TestFunctionsSubmitBuildRuntimes2696/nodejs TestFunctionsSubmitBuildRuntimes2696/python",
+		"FN_LANGS: ${{ matrix.langs }}",
+		`-run "^TestFunctionsSubmitBuildRuntimes2696\$/^(${FN_LANGS// /|})\$"`,
+		"for t in \"\" $FN_LANGS; do\n            t=TestFunctionsSubmitBuildRuntimes2696${t:+/$t}\n",
 		`grep -q 'built; not deployed' functions.log`,
 		// Docker pulled nothing from off the machine.
 		`docker events --filter type=image`,
@@ -44,6 +47,15 @@ func TestOfflineWorkflowDeploysFunctionsOnAMD64_2759(t *testing.T) {
 		if !strings.Contains(body, w) {
 			t.Errorf("offline.yml's functions job does not contain %q", w)
 		}
+	}
+	// The parts name every language between them, each once.
+	var langs []string
+	for _, m := range regexp.MustCompile(`(?m)^ +langs: (.+)$`).FindAllStringSubmatch(body, -1) {
+		langs = append(langs, strings.Fields(m[1])...)
+	}
+	slices.Sort(langs)
+	if want := []string{"go", "nodejs", "python"}; !slices.Equal(langs, want) {
+		t.Errorf("the functions job's parts build %q, want %q between them", langs, want)
 	}
 	// No image cache handed to the block: everything comes from up's own
 	// offline cache.

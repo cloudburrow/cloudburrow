@@ -921,8 +921,9 @@ does (`TestNightlyJobsTimeOutWithin15Minutes`):
   (Google's builder makes linux/amd64 images only). It runs `compat-binary`'s `compat.test` and
   `cli`'s CLI: `prefetch --on-demand=buildpacks` for storage and Cloud Run, then `up --offline`
   behind `scripts/kind-egress-block.sh` with no image cache of the block's own, then
-  `TestFunctionsSubmitBuildRuntimes2696`'s `go`, `nodejs` and `python` subtests. It fails unless all
-  three pass deployed, the block's check has no GOOGLE, BLOCKED, LOCALNAME or UNPREFETCHED line
+  `TestFunctionsSubmitBuildRuntimes2696`'s `go`, `nodejs` and `python` subtests, in two parts (`go`;
+  `nodejs` and `python`), each with its own prefetch and `up`: in one job a slow runner ran out of
+  time in the last build (run 51990955318). It fails unless all three pass deployed, the block's check has no GOOGLE, BLOCKED, LOCALNAME or UNPREFETCHED line
   and no registry.k8s.io, and Docker's image events from `up` on show no pull but the built images' from the build's
   registry on `127.0.0.1` (`TestOfflineWorkflowDeploysFunctionsOnAMD64_2759`). The `nodejs` source has no start
   script, so Google's Node.js buildpack starts it with `node index.js`. With a start script the

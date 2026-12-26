@@ -470,8 +470,22 @@ jobs:
   # cover the host: #2904 found an offline `up` that pulled from Docker
   # Hub there).
   functions:
-    name: Go, Node.js and Python functions, up --offline on amd64
+    name: Go, Node.js and Python functions, up --offline on amd64 (${{ matrix.part }})
     runs-on: ubuntu-latest
+    # Two parts, each with its own prefetch and `up`: in one job a slow
+    # runner had 46 s left for the last build (run 51990955318). Between them
+    # the parts name all three languages
+    # (TestOfflineWorkflowDeploysFunctionsOnAMD64_2759).
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: go
+            langs: go
+          - part: nodejs-python
+            langs: nodejs python
+    env:
+      FN_LANGS: ${{ matrix.langs }}
     # As functions.yml's parts: the deadlines from the job's start
     # (.github/scripts/watchdog.sh, #2620).
     timeout-minutes: 15
@@ -583,13 +597,15 @@ jobs:
 
           set -o pipefail
           rc=0
-          CLOUDBURROW_TEST_FUNCTIONS=1 test_bin "$COMPAT_TEST" test/compat -count=1 -timeout "$(left)" -v -run '^TestFunctionsSubmitBuildRuntimes2696$/^(go|nodejs|python)$' | tee functions.log || rc=1
+          CLOUDBURROW_TEST_FUNCTIONS=1 test_bin "$COMPAT_TEST" test/compat -count=1 -timeout "$(left)" -v -run "^TestFunctionsSubmitBuildRuntimes2696\$/^(${FN_LANGS// /|})\$" | tee functions.log || rc=1
           kill "$events" 2>/dev/null || true
           # go test exits 0 when a test skips, and on nodes that are not
-          # amd64 the test only builds: every language must have passed,
+          # amd64 the test only builds: every language of the part must have passed,
           # deployed.
           bad=
-          for t in TestFunctionsSubmitBuildRuntimes2696 TestFunctionsSubmitBuildRuntimes2696/go TestFunctionsSubmitBuildRuntimes2696/nodejs TestFunctionsSubmitBuildRuntimes2696/python; do
+          [ -n "$FN_LANGS" ] || { echo "the part names no language"; exit 1; }
+          for t in "" $FN_LANGS; do
+            t=TestFunctionsSubmitBuildRuntimes2696${t:+/$t}
             grep -qE -- "^ *--- PASS: $t \(" functions.log ||
               { echo "$t did not pass: $(grep -E -- "^ *--- [A-Z]+: $t \(" functions.log || echo 'no result')"; bad=1; }
           done
@@ -628,7 +644,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: offline-functions-logs
+          name: offline-functions-logs-${{ matrix.part }}
           path: |
             functions.log
             prefetch.log
@@ -654,7 +670,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: offline-functions-diagnostics
+          name: offline-functions-diagnostics-${{ matrix.part }}
           path: diagnostics
           retention-days: 7
           if-no-files-found: ignore
