@@ -15,6 +15,8 @@ import (
 	"cloud.google.com/go/alloydb/apiv1/alloydbpb"
 	"cloud.google.com/go/bigquery"
 	"cloud.google.com/go/cloudsqlconn/postgres/pgxv5"
+	"cloud.google.com/go/iam/apiv1/iampb"
+	"cloud.google.com/go/run/apiv2/runpb"
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -126,6 +128,26 @@ func deployedEcho(ctx context.Context, t *testing.T, h *Harness) string {
 	}
 	if _, err := dop.Wait(ctx); err != nil {
 		t.Fatalf("DeployModel operation: %v", err)
+	}
+	// The endpoint's relay calls the container, a Cloud Run service here,
+	// with no identity, which its invoke check refuses whoever predicts
+	// (#3445, older than #3413), so the container is made public as a user must
+	// today. The endpoint is not: aiplatform.endpoints.predict, which these
+	// tests are about, is checked before the relay.
+	rc := runClient(t, h)
+	granted := 0
+	for svc, err := range rc.ListServices(ctx, &runpb.ListServicesRequest{Parent: parent}).All() {
+		if err != nil {
+			t.Fatalf("list the containers' services: %v", err)
+		}
+		if _, err := rc.SetIamPolicy(ctx, &iampb.SetIamPolicyRequest{Resource: svc.GetName(), Policy: &iampb.Policy{
+			Bindings: []*iampb.Binding{{Role: "roles/run.invoker", Members: []string{"allUsers"}}}}}); err != nil {
+			t.Fatalf("let anyone call the container %s: %v", svc.GetName(), err)
+		}
+		granted++
+	}
+	if granted != 1 {
+		t.Fatalf("the test's project has %d Cloud Run services, want the deployed model's container alone", granted)
 	}
 	return ep.GetName()
 }
