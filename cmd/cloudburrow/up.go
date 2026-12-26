@@ -920,7 +920,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if serviceEnabled(cfg, config.ServiceBigQuery) {
 		// BigQuery's per-project IAM of a caller with a minted token
 		// (#1767, bigqueryfront/iamcheck.go).
-		bqIAM := &bigqueryIAM{creds: creds, client: &http.Client{Timeout: 5 * time.Second},
+		bqIAM := &bigqueryIAM{creds: creds, client: &http.Client{Timeout: 5 * time.Second}, enforced: cfg.IAMEnforced(),
 			registry: func() *resourcemanager.Registry { return projectRegistry },
 			addr:     func() string { return forwardedAddr(forwarders, "bigquery") }}
 		bqIAM.start(ctx)

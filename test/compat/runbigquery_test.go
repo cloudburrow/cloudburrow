@@ -118,13 +118,17 @@ func TestAPodDialingTheBigQueryServiceGetsTheFrontWithoutCloudRun(t *testing.T) 
 	})
 
 	// The pod presents its token from the metadata server (#3413): a pod
-	// with no account of its own acts as the project's Compute Engine
-	// default service account, as a GKE node's pod does, which holds no
-	// role until one is granted (Google's secure-by-default organizations
-	// enforce iam.automaticIamGrantsForDefaultServiceAccounts). Before
-	// #3413 the pod sent nothing and was served as the instance's own.
-	grantProject(t, h, remoteProjectsClient(t, h), project, "roles/bigquery.admin",
-		"serviceAccount:"+strconv.FormatInt(resource.ProjectNumber(project), 10)+"-compute@developer.gserviceaccount.com")
+	// with no account of its own runs as the project's Compute Engine
+	// default service account, as a GKE node's pod does. With IAM
+	// enforcement off that account is served as the instance, as every
+	// service serves it (docs/credentials.md), and needs no role. With
+	// enforcement on it holds none until one is granted, as in Google's
+	// secure-by-default organizations
+	// (iam.automaticIamGrantsForDefaultServiceAccounts).
+	if os.Getenv(envIAMEnforcement) == "on" {
+		grantProject(t, h, remoteProjectsClient(t, h), project, "roles/bigquery.admin",
+			"serviceAccount:"+strconv.FormatInt(resource.ProjectNumber(project), 10)+"-compute@developer.gserviceaccount.com")
+	}
 
 	svc := "bigquery." + ns + ".svc.cluster.local"
 	q := url.Values{"project": {project}, "dataset": {dataset},
