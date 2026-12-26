@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha1"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
@@ -100,6 +101,32 @@ func TestStorageXMLServiceAndBucketPutInProcess(t *testing.T) {
 	if resp, body := xmlDo(t, "GET", h.URL+"/", "", forged); resp.StatusCode != 403 || xmlCode(body) != "SignatureDoesNotMatch" {
 		t.Errorf("GET service with a forged HMAC header = %d %s; want 403 SignatureDoesNotMatch", resp.StatusCode, body)
 	}
+	// A V2 header, as gsutil's boto signs it: GOOG1, HMAC-SHA1, with a
+	// subresource kept and other parameters left out of the resource.
+	resp, body = xmlDo(t, "GET", h.URL+"/raw?acl&max-keys=5", "", signHMACHeaderV2("GET", "/raw?acl", id, secret, time.Now()))
+	if resp.StatusCode != 200 {
+		t.Errorf("GET bucket ACL with a V2 HMAC header = %d %s", resp.StatusCode, body)
+	}
+	resp, body = xmlDo(t, "GET", h.URL+"/", "", signHMACHeaderV2("GET", "/", id, secret, time.Now()))
+	if resp.StatusCode != 200 || !strings.Contains(body, "<Name>raw</Name>") {
+		t.Errorf("GET service with a V2 HMAC header = %d %s", resp.StatusCode, body)
+	}
+	if resp, body := xmlDo(t, "GET", h.URL+"/", "", signHMACHeaderV2("GET", "/", id, "not-the-secret", time.Now())); resp.StatusCode != 403 || xmlCode(body) != "SignatureDoesNotMatch" {
+		t.Errorf("a forged V2 header = %d %s; want 403 SignatureDoesNotMatch", resp.StatusCode, body)
+	}
+	if resp, body := xmlDo(t, "GET", h.URL+"/", "", signHMACHeaderV2("GET", "/", id, secret, time.Now().Add(-time.Hour))); resp.StatusCode != 403 {
+		t.Errorf("a V2 header an hour old = %d %s; want 403", resp.StatusCode, body)
+	}
+}
+
+// signHMACHeaderV2 is boto's HmacAuthV1Handler: the Date header, and
+// Base64(HMAC-SHA1) of the verb, empty Content-MD5 and Content-Type, the
+// date and the canonical resource.
+func signHMACHeaderV2(method, resource, accessID, secret string, at time.Time) map[string]string {
+	date := at.UTC().Format(http.TimeFormat)
+	m := hmac.New(sha1.New, []byte(secret))
+	m.Write([]byte(method + "\n\n\n" + date + "\n" + resource))
+	return map[string]string{"Date": date, "Authorization": "GOOG1 " + accessID + ":" + base64.StdEncoding.EncodeToString(m.Sum(nil))}
 }
 
 // A form POST with the official client's V4 policy stores the file under
