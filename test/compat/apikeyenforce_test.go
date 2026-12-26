@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -85,8 +86,14 @@ func TestAPIKeysEnforced(t *testing.T) {
 	sites := newAPIKey(t, h, c, h.Project(), "ws-", &ak.V2Restrictions{
 		BrowserKeyRestrictions: &ak.V2BrowserKeyRestrictions{AllowedReferrers: []string{"https://app.example.com/*"}}})
 
-	// Cloud Storage over REST, the key as option.WithAPIKey sends it.
-	sc, err := storage.NewClient(h.Context(), storage.WithDisabledClientMetrics(), option.WithEndpoint(h.Endpoint(EnvStorage)+"/storage/v1/"), option.WithAPIKey(storageOnly))
+	// Cloud Storage over REST: the key, in the header option.WithAPIKey
+	// sends it in, with the instance's credential. A key identifies a
+	// project, not a principal ("API keys ... don't identify a principal",
+	// https://docs.cloud.google.com/docs/authentication/api-keys), so
+	// buckets.list with the key alone is the anonymous caller's 401 on
+	// Google as here; the key passes, and the credential is judged.
+	sc, err := storage.NewClient(h.Context(), storage.WithDisabledClientMetrics(), option.WithEndpoint(h.Endpoint(EnvStorage)+"/storage/v1/"),
+		option.WithHTTPClient(instanceHTTPOver(apiKeyTransport{key: storageOnly, base: http.DefaultTransport})))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +119,12 @@ func TestAPIKeysEnforced(t *testing.T) {
 		t.Errorf("Secret Manager with a Cloud Storage key: %v", err)
 	}
 
-	// Pub/Sub, in the cluster.
+	// Pub/Sub, in the cluster, with the key alone: Google's front end
+	// judges the key before the caller, so a key restricted to another API
+	// is API_KEY_SERVICE_BLOCKED whether the call has a credential or not
+	// (as Secret Manager's answer above, with one, and the unknown key's
+	// API_KEY_INVALID, with none). Every front checks it first
+	// (apiauth, #3413).
 	t.Setenv("PUBSUB_EMULATOR_HOST", h.Endpoint(EnvPubSub))
 	pc, err := pubsub.NewClient(h.Context(), h.Project(), withKey(storageOnly))
 	if err != nil {
@@ -134,6 +146,19 @@ func TestAPIKeysEnforced(t *testing.T) {
 	if err := keyRefusal(err, "API_KEY_HTTP_REFERRER_BLOCKED", "storage.googleapis.com"); err != nil {
 		t.Errorf("a websites key with no referrer: %v", err)
 	}
+}
+
+// apiKeyTransport adds key to every request in x-goog-api-key, as
+// option.WithAPIKey does, over base.
+type apiKeyTransport struct {
+	key  string
+	base http.RoundTripper
+}
+
+func (t apiKeyTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("X-Goog-Api-Key", t.key)
+	return t.base.RoundTrip(r)
 }
 
 // secretsClientWith is secretsClient with extra options.

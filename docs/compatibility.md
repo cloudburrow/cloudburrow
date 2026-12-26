@@ -1747,9 +1747,11 @@ exported.** The Node client uses the variable verbatim as the JSON API's base UR
 `/storage/v1`. It also uses it as the upload endpoint, which must not have that path. So unset the
 variable and pass its value as `apiEndpoint`, as the client's own source advises, with an
 `OAuth2Client` holding the JWT as its `authClient` (before #3413, google-auth-library's
-`PassThroughClient`, which sends nothing). Version 9 authenticates a custom endpoint too and
-ignores `useAuthWithCustomEndpoint` (googleapis/google-cloud-node#9873), so with application
-default credentials as they are the client would fetch a token from `oauth2.googleapis.com`.
+`PassThroughClient`, which sends nothing). Version 9 authenticates the JSON API at a custom
+endpoint too (googleapis/google-cloud-node#9873), so with application default credentials as they
+are the client would fetch a token from `oauth2.googleapis.com`. Its resumable uploads do not:
+for an endpoint outside `googleapis.com` they send no credential unless `useAuthWithCustomEndpoint`
+is `true` (`resumable-upload.js`), so the suite sets it, and so must every user.
 Cloud Tasks and Secret Manager read no emulator variable. Pass the endpoint from
 `CLOUDBURROW_TASKS_ENDPOINT` or `CLOUDBURROW_SECRETMANAGER_ENDPOINT` as `apiEndpoint` and `port`,
 with `sslCreds: grpc.credentials.createInsecure()` (`grpc` from `google-gax`) and the JWT through

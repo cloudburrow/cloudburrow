@@ -19,10 +19,12 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/apiauth/apiauthtest"
+	"github.com/cloudburrow/cloudburrow/internal/apienable"
 	"github.com/cloudburrow/cloudburrow/internal/iamcheck"
 )
 
@@ -304,5 +306,86 @@ func TestNoVerifierRefuses(t *testing.T) {
 	defer apiauth.Use(func(_ context.Context, tok string) bool { return tok == good })
 	if apiauth.Accepts(context.Background(), good) {
 		t.Fatal("accepted with no verifier")
+	}
+}
+
+type keyFunc func(apienable.KeyCall) *apienable.Refusal
+
+func (f keyFunc) CheckKey(_ context.Context, c apienable.KeyCall) *apienable.Refusal { return f(c) }
+
+// A key is judged before the credential, as Google's front end judges it
+// (#3413): a key restricted to another API is API_KEY_SERVICE_BLOCKED with
+// no credential too, and a key that passes is not asked about again by
+// the Gate inside.
+func TestWrapChecksTheKeyFirst(t *testing.T) {
+	var asked atomic.Int32
+	apienable.UseKeys(keyFunc(func(c apienable.KeyCall) *apienable.Refusal {
+		asked.Add(1)
+		if c.Key == "storage-only" && c.Service != "storage.googleapis.com" {
+			return &apienable.Refusal{HTTP: 403, Status: "PERMISSION_DENIED", Reason: "API_KEY_SERVICE_BLOCKED",
+				Message: "Requests to this API " + c.Service + " are blocked."}
+		}
+		return nil
+	}))
+	t.Cleanup(func() { apienable.UseKeys(nil) })
+	h := apiauth.Wrap(apienable.Gate(nil, "pubsub.googleapis.com", ok()), apiauth.Options{Service: "pubsub.googleapis.com"})
+	for _, tc := range []struct {
+		name, key, auth string
+		want            int
+		reason          string
+		asks            int32
+	}{
+		{"blocked key, no credential", "storage-only", "", 403, "API_KEY_SERVICE_BLOCKED", 1},
+		{"blocked key, credential", "storage-only", "Bearer " + good, 403, "API_KEY_SERVICE_BLOCKED", 1},
+		{"allowed key, no credential", "any", "", 401, "CREDENTIALS_MISSING", 1},
+		{"allowed key, credential", "any", "Bearer " + good, 200, "", 1},
+		{"no key, credential", "", "Bearer " + good, 200, "", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			asked.Store(0)
+			r := httptest.NewRequest(http.MethodGet, "/v1/projects/p/topics", nil)
+			if tc.key != "" {
+				r.Header.Set("X-Goog-Api-Key", tc.key)
+			}
+			if tc.auth != "" {
+				r.Header.Set("Authorization", tc.auth)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != tc.want {
+				t.Fatalf("code = %d; want %d (%s)", w.Code, tc.want, w.Body)
+			}
+			if tc.reason != "" && !strings.Contains(w.Body.String(), tc.reason) {
+				t.Errorf("body = %s; want %s", w.Body, tc.reason)
+			}
+			if got := asked.Load(); got != tc.asks {
+				t.Errorf("key checked %d times; want %d", got, tc.asks)
+			}
+		})
+	}
+}
+
+// The interceptors judge the key first too.
+func TestInterceptorsCheckTheKeyFirst(t *testing.T) {
+	apienable.UseKeys(keyFunc(func(c apienable.KeyCall) *apienable.Refusal {
+		return &apienable.Refusal{HTTP: 403, Status: "PERMISSION_DENIED", Reason: "API_KEY_SERVICE_BLOCKED", Message: "blocked"}
+	}))
+	t.Cleanup(func() { apienable.UseKeys(nil) })
+	g := grpc.NewServer(grpc.ChainUnaryInterceptor(apiauth.UnaryInterceptor("example.googleapis.com", nil)))
+	healthpb.RegisterHealthServer(g, health.NewServer())
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = g.Serve(ln) }()
+	t.Cleanup(g.Stop)
+	c, err := grpc.NewClient(ln.Addr().String(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	ctx := metadata.AppendToOutgoingContext(context.Background(), "x-goog-api-key", "k")
+	if _, err := healthpb.NewHealthClient(c).Check(ctx, &healthpb.HealthCheckRequest{}); status.Code(err) != codes.PermissionDenied {
+		t.Errorf("blocked key with no credential: %v; want PERMISSION_DENIED", err)
 	}
 }

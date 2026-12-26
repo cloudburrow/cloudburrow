@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"github.com/cloudburrow/cloudburrow/internal/metadata"
 	"io"
 	"math/big"
 	"net"
@@ -348,8 +349,31 @@ func newTLSFront(t *testing.T, target string) *tlsFront {
 	return f
 }
 
-// TestGsutilJSONAndHMACXML: gsutil cp, ls and rm over the JSON API with no
-// credentials, then over the XML API with HMAC-only credentials (which
+// gsutilCredential is gcloud's credential for the instance under test, the
+// authorized_user file `cloudburrow env` writes beside the ADC fixture.
+func gsutilCredential(t *testing.T) (c struct {
+	ClientID     string `json:"client_id"`
+	ClientSecret string `json:"client_secret"`
+	RefreshToken string `json:"refresh_token"`
+	TokenURI     string `json:"token_uri"`
+}) {
+	t.Helper()
+	adc := strings.TrimSpace(os.Getenv(EnvCredentials))
+	if adc == "" {
+		t.Skipf("%s is not set: every API call needs the instance's credential (#3413)", EnvCredentials)
+	}
+	b, err := os.ReadFile(filepath.Join(filepath.Dir(adc), metadata.GcloudCredentialFileName))
+	if err != nil {
+		t.Fatalf("gcloud's credential, which cloudburrow env writes: %v", err)
+	}
+	if err := json.Unmarshal(b, &c); err != nil || c.RefreshToken == "" || c.TokenURI == "" {
+		t.Fatalf("gcloud's credential: %v", err)
+	}
+	return c
+}
+
+// TestGsutilJSONAndHMACXML: gsutil cp, ls and rm over the JSON API with the
+// instance's credential in its boto file, then over the XML API with HMAC-only credentials (which
 // cloud_api_delegator.py selects XML for), both through a test TLS front.
 // A 10 MiB upload is over gsutil's 8 MiB resumable threshold. Records
 // whether apitools sends X-GUploader-No-308.
@@ -421,7 +445,15 @@ func TestGsutilJSONAndHMACXML(t *testing.T) {
 	}
 	common := fmt.Sprintf("[Boto]\nca_certificates_file = %s\n[GSUtil]\ndefault_project_id = %s\nsoftware_update_check_period = 0\n", front.ca, h.Project())
 
-	jsonCfg := common + fmt.Sprintf("prefer_api = json\n[Credentials]\ngs_json_host = %s\ngs_json_port = %s\n", host, fu.Port())
+	// The instance's credential, as a user gives gsutil one in a boto file:
+	// gcloud's credential, which `cloudburrow env` and gcloud-setup write,
+	// as an OAuth2 refresh token refreshed at the instance's token endpoint
+	// (provider_token_uri). Every call needs a credential the instance
+	// issued (#3413); gsutil's JSON calls were anonymous.
+	cred := gsutilCredential(t)
+	jsonCfg := common + fmt.Sprintf("prefer_api = json\n[Credentials]\ngs_json_host = %s\ngs_json_port = %s\ngs_oauth2_refresh_token = %s\n"+
+		"[OAuth2]\nclient_id = %s\nclient_secret = %s\nprovider_token_uri = %s\n",
+		host, fu.Port(), cred.RefreshToken, cred.ClientID, cred.ClientSecret, cred.TokenURI)
 	gs(jsonCfg, "cp", src, "gs://"+name+"/json.bin")
 	if got := gs(jsonCfg, "ls", "gs://"+name); !strings.Contains(got, "gs://"+name+"/json.bin") {
 		t.Errorf("gsutil ls (JSON) does not show json.bin:\n%s", got)

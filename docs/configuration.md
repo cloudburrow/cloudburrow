@@ -333,6 +333,21 @@ Scripts in the hooks directory run on the host when the instance becomes ready a
   `PUBSUB_EMULATOR_HOST`, `GOOGLE_CLOUD_PROJECT` and `GOOGLE_APPLICATION_CREDENTIALS` point at
   this instance whatever the shell or `--hook-env` had. The working directory is the stage
   directory.
+- **Credentials.** Every API needs a credential the instance issued (#3413), and a hook gets the
+  same ones `env` exports. Client libraries use `GOOGLE_APPLICATION_CREDENTIALS`. gcloud uses
+  `CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE`, and bq uses it with `BIGQUERYRC`, so they work in a
+  hook unchanged. A hook that calls the REST API with curl must send a token itself. With gcloud
+  installed, use `-H "Authorization: Bearer $(gcloud auth print-access-token)"`. Without it,
+  refresh the gcloud credential at the instance's token endpoint, as gcloud does:
+
+  ```sh
+  refresh=$(sed -n 's/.*"refresh_token": *"\([^"]*\)".*/\1/p' "$CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE")
+  token=$(curl -fsS "$CLOUDSDK_AUTH_TOKEN_HOST" --data-urlencode grant_type=refresh_token \
+    --data-urlencode "refresh_token=$refresh" | sed -n 's/.*"access_token": *"\([^"]*\)".*/\1/p')
+  curl -fsS -H "Authorization: Bearer $token" "$STORAGE_EMULATOR_HOST/storage/v1/b?project=$GOOGLE_CLOUD_PROJECT"
+  ```
+
+  A request with no token is answered 401, as Google answers it.
 - **Trust.** Hooks in a directory you named, with `--hooks-dir`, `CLOUDBURROW_HOOKS_DIR` or
   `hooksDir` in a file you named with `--config`, run as given. The default `.cloudburrow/hooks`,
   or a `hooksDir` from a discovered `./cloudburrow.json`, comes with the checkout, so `up`

@@ -143,6 +143,21 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   `env` does. Without them, bq's launcher looks up `metadata.google.internal`. Apply its output
   with `eval`: activating the configuration alone leaves bq calling Google.
 
+- Storage clients, hooks and API keys after #3413's credential on every API:
+  - Ready and stop hooks get the variables `cloudburrow env` exports, gcloud's credential and
+    `BIGQUERYRC` among them, so gcloud and the client libraries work in a hook unchanged. A hook
+    that uses curl gets a token as the [hooks docs](docs/configuration.md) show.
+  - Every front checks an API key before the credential, as Google does. A key restricted to
+    another API is now `API_KEY_SERVICE_BLOCKED` on Pub/Sub, BigQuery and Bigtable too, whether
+    or not the call carries a credential. Before, those fronts answered `UNAUTHENTICATED` first.
+  - Cloud Identity's `deviceUsers.lookup` refuses a service account's credentials again (403),
+    the instance's own among them, as it "must be called with end-user credentials".
+  - The docs, the console's snippets and the Node example set `useAuthWithCustomEndpoint: true`
+    for `@google-cloud/storage`, without which a resumable upload to the instance sends no
+    credential. The docs say which other languages' Cloud Storage clients drop it, and when: Go's
+    ignores `option.WithCredentials` while `STORAGE_EMULATOR_HOST` is set. They also say how to give
+    `gsutil` the instance's credential.
+
 - With IAM enforcement off, BigQuery serves the project's Compute Engine default service account
   as the instance again (#3436). A Cloud Run service or pod using ordinary credentials, with no
   account of its own, no longer gets 403 without a BigQuery grant. A service account or user you
