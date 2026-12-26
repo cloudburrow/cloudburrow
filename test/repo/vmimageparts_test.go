@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -36,46 +37,14 @@ var sideCompute = regexp.MustCompile(`envMemorystoreCompute|envSQLCompute|CLOUDB
 // the package it calls by name (transitively), matches re.
 func testsUsing(t *testing.T, dir string, re *regexp.Regexp) map[string]bool {
 	t.Helper()
-	fset := token.NewFileSet()
-	files, err := filepath.Glob(filepath.Join(dir, "*.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	d := testDirFuncs(t, dir)
 	uses := map[string]bool{}
-	calls := map[string][]string{}
-	var tests []string
-	for _, f := range files {
-		src, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		af, err := parser.ParseFile(fset, f, src, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, d := range af.Decls {
-			fd, ok := d.(*ast.FuncDecl)
-			if !ok || fd.Body == nil || fd.Recv != nil {
-				continue
-			}
-			name := fd.Name.Name
-			body := string(src[fset.Position(fd.Body.Pos()).Offset:fset.Position(fd.Body.End()).Offset])
-			if re.MatchString(body) {
-				uses[name] = true
-			}
-			ast.Inspect(fd.Body, func(n ast.Node) bool {
-				if c, ok := n.(*ast.CallExpr); ok {
-					if id, ok := c.Fun.(*ast.Ident); ok {
-						calls[name] = append(calls[name], id.Name)
-					}
-				}
-				return true
-			})
-			if strings.HasPrefix(name, "Test") {
-				tests = append(tests, name)
-			}
+	for _, b := range d.bodies {
+		if re.MatchString(b.src) {
+			uses[b.name] = true
 		}
 	}
+	calls, tests := d.calls, d.tests
 	for changed := true; changed; {
 		changed = false
 		for f, ids := range calls {
@@ -193,4 +162,71 @@ done`
 			t.Errorf("compat_part_vm %s /dev/null = %q, %v; want true for a shard outside COMPAT_VM_SIDE_SHARDS", s, out, err)
 		}
 	}
+}
+
+// dirFuncs is a directory's functions: their bodies' text, the functions
+// each calls, and the tests among them. It is read alone once made.
+type dirFuncs struct {
+	bodies []struct{ name, src string }
+	calls  map[string][]string
+	tests  []string
+}
+
+var dirFuncsOf sync.Map // directory to func() (dirFuncs, error)
+
+// testDirFuncs parses dir's Go files once a run: testsUsing asks for
+// test/compat's and test/browser's once an image, and parsing them each time
+// was most of a test that timed out on a busy macOS runner (run 51976378119).
+func testDirFuncs(t *testing.T, dir string) dirFuncs {
+	t.Helper()
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parse, _ := dirFuncsOf.LoadOrStore(dir, sync.OnceValues(func() (dirFuncs, error) { return parseDirFuncs(dir) }))
+	d, err := parse.(func() (dirFuncs, error))()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+func parseDirFuncs(dir string) (dirFuncs, error) {
+	d := dirFuncs{calls: map[string][]string{}}
+	fset := token.NewFileSet()
+	files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil {
+		return d, err
+	}
+	for _, f := range files {
+		src, err := os.ReadFile(f)
+		if err != nil {
+			return d, err
+		}
+		af, err := parser.ParseFile(fset, f, src, 0)
+		if err != nil {
+			return d, err
+		}
+		for _, decl := range af.Decls {
+			fd, ok := decl.(*ast.FuncDecl)
+			if !ok || fd.Body == nil || fd.Recv != nil {
+				continue
+			}
+			name := fd.Name.Name
+			d.bodies = append(d.bodies, struct{ name, src string }{name,
+				string(src[fset.Position(fd.Body.Pos()).Offset:fset.Position(fd.Body.End()).Offset])})
+			ast.Inspect(fd.Body, func(n ast.Node) bool {
+				if c, ok := n.(*ast.CallExpr); ok {
+					if id, ok := c.Fun.(*ast.Ident); ok {
+						d.calls[name] = append(d.calls[name], id.Name)
+					}
+				}
+				return true
+			})
+			if strings.HasPrefix(name, "Test") {
+				d.tests = append(d.tests, name)
+			}
+		}
+	}
+	return d, nil
 }
