@@ -112,6 +112,25 @@ ns=$(kubectl get pods -A -l app=bigquery,cloudburrow.dev/owned=true -o jsonpath=
 pod=pod/$(kubectl get pods -n "$ns" -l app=bigquery,cloudburrow.dev/owned=true -o jsonpath='{.items[0].metadata.name}')
 node=$(kubectl get -n "$ns" "$pod" -o jsonpath='{.spec.nodeName}')
 
+# bq_curl <curl args>...: curl with the instance's credential, which every
+# API needs (#3413). The token, from the instance's token endpoint as gcloud
+# gets it, lasts an hour and a soak can run longer, so it is renewed every 30
+# minutes; it lives in a file because some calls run in a subshell. curl reads
+# the header from a pipe, so the token is in no command line.
+gcloudcred=$(jq -r '.CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE // empty' <<<"$envjson")
+tokenhost=$(jq -r '.CLOUDSDK_AUTH_TOKEN_HOST // empty' <<<"$envjson")
+[ -n "$gcloudcred" ] && [ -n "$tokenhost" ] || { echo "cloudburrow env gives no gcloud credential for $name" >&2; exit 1; }
+tokenfile=$(umask 077; mktemp)
+trap 'rm -f "$tokenfile"' EXIT
+bq_curl() {
+  if [ ! -s "$tokenfile" ] || [ -n "$(find "$tokenfile" -mmin +30)" ]; then
+    jq -r '.refresh_token' "$gcloudcred" | tr -d '\n' |
+      curl -fsS "$tokenhost" --data-urlencode grant_type=refresh_token --data-urlencode refresh_token@- |
+      jq -er '.access_token' >"$tokenfile" || { echo "no access token from $tokenhost" >&2; return 1; }
+  fi
+  curl -H @<(printf 'Authorization: Bearer %s\n' "$(cat "$tokenfile")") "$@"
+}
+
 restarts() {
   # The container's restarts, and those of the emulator's process by the
   # supervisor inside it (#1091), which logs each start.
@@ -130,19 +149,19 @@ memory() {
     jq -r '.stats[0].memory.workingSetBytes.value // empty | tonumber / 1048576 | floor | tostring + " MiB"' || echo "?"
 }
 post() { # path body -> prints status, body in $out
-  out=$(curl -sS -o - -w '\n%{http_code}' -X POST -H 'Content-Type: application/json' \
+  out=$(bq_curl -sS -o - -w '\n%{http_code}' -X POST -H 'Content-Type: application/json' \
     --data "$2" "$endpoint/bigquery/v2/projects/$project$1")
   code=${out##*$'\n'}
   out=${out%$'\n'*}
 }
 post_method() { # method path body -> status in $code, body in $out
-  out=$(curl -sS -o - -w '\n%{http_code}' -X "$1" -H 'Content-Type: application/json' \
+  out=$(bq_curl -sS -o - -w '\n%{http_code}' -X "$1" -H 'Content-Type: application/json' \
     --data "$3" "$endpoint/bigquery/v2/projects/$project$2")
   code=${out##*$'\n'}
   out=${out%$'\n'*}
 }
 call() { # method path -> status in $code, body in $out
-  out=$(curl -sS -o - -w '\n%{http_code}' -X "$1" "$endpoint/bigquery/v2/projects/$project$2")
+  out=$(bq_curl -sS -o - -w '\n%{http_code}' -X "$1" "$endpoint/bigquery/v2/projects/$project$2")
   code=${out##*$'\n'}
   out=${out%$'\n'*}
 }
@@ -153,7 +172,7 @@ upload() { # config-json csv -> a multipart load job
   local b=soak$RANDOM$RANDOM
   out=$(printf -- '--%s\r\nContent-Type: application/json\r\n\r\n%s\r\n--%s\r\nContent-Type: text/csv\r\n\r\n%s\r\n--%s--\r\n' \
       "$b" "$1" "$b" "$2" "$b" |
-    curl -sS -o - -w '\n%{http_code}' -X POST -H "Content-Type: multipart/related; boundary=$b" \
+    bq_curl -sS -o - -w '\n%{http_code}' -X POST -H "Content-Type: multipart/related; boundary=$b" \
       --data-binary @- "$endpoint/upload/bigquery/v2/projects/$project/jobs?uploadType=multipart")
   code=${out##*$'\n'}
   out=${out%$'\n'*}
@@ -164,7 +183,7 @@ upload_parquet() { # config-json parquet-file -> a multipart load job
   f=$(mktemp)
   { printf -- '--%s\r\nContent-Type: application/json\r\n\r\n%s\r\n--%s\r\nContent-Type: application/octet-stream\r\n\r\n' "$b" "$1" "$b"
     cat "$2"; printf -- '\r\n--%s--\r\n' "$b"; } >"$f"
-  out=$(curl -sS -o - -w '\n%{http_code}' -X POST -H "Content-Type: multipart/related; boundary=$b" \
+  out=$(bq_curl -sS -o - -w '\n%{http_code}' -X POST -H "Content-Type: multipart/related; boundary=$b" \
       --data-binary @"$f" "$endpoint/upload/bigquery/v2/projects/$project/jobs?uploadType=multipart")
   rm -f "$f"
   code=${out##*$'\n'}
@@ -257,13 +276,13 @@ op() {
       post_method PATCH "/datasets/$ds/tables/su" "$(jq -c --arg c "c$i" '{schema: {fields: (.schema.fields + [{name: $c, type: "STRING", mode: "NULLABLE"}])}}' <<<"$out")"
       ok || { fail "schema update $i"; return 1; } ;;
     restart)
-      out=$(curl -sS -o - -w '\n%{http_code}' -X POST "$endpoint/cloudburrow/bigquery-restart-emulator")
+      out=$(bq_curl -sS -o - -w '\n%{http_code}' -X POST "$endpoint/cloudburrow/bigquery-restart-emulator")
       code=${out##*$'\n'}
       [ "$code" = 202 ] || { fail "restart $i"; return 1; }
       local t1 seen="" c
       t1=$(fnow)
       while :; do
-        c=$(curl -sS -o /dev/null -w '%{http_code}' "$endpoint/bigquery/v2/projects/$project/datasets" || true)
+        c=$(bq_curl -sS -o /dev/null -w '%{http_code}' "$endpoint/bigquery/v2/projects/$project/datasets" || true)
         case " $seen " in *" $c "*) ;; *) seen="$seen $c" ;; esac
         [ "$c" = 200 ] && [ "$seen" != " 200" ] && break
         case "$c" in 200|503) ;; *) code=$c; out=""; fail "restart $i: datasets.list while restarting"; return 1 ;; esac
