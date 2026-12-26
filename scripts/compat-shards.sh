@@ -1132,7 +1132,7 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # row, so its part planned it at nothing. With the rows raised to those
 # times, 27 parts plan up to 370 s; 28 plan at most 361 s, within the 365,
 # but for TestCloudSQLPasswordAuthentication's part (379 s, alone).
-COMPAT_SHARD_PARTS="storage:13 served:30 gke:39 gkeupgrade:8 computevms:14 vpcvms:21 run:31 crossservice:38 scale:9 emulators:14 memorystore:22 sql:48 sqlreplicas:28 alloydb:24 alloydbmetrics:8 acceptance:1 iam:3 localai:13 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
+COMPAT_SHARD_PARTS="storage:13 served:30 gke:39 gkeupgrade:8 computevms:14 vpcvms:21 run:31 crossservice:38 scale:9 emulators:14 memorystore:22 sql:48 sqlreplicas:28 alloydb:24 alloydbmetrics:8 acceptance:1 iam:5 localai:13 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
 # COMPAT_PART_SECONDS: the most seconds of tests (compat_part_seconds) a
 # part may plan, unless one test alone plans more (it cannot be split):
 # 480 s, which with a median setup (about 110 s) and `up` (about 60 s)
@@ -2130,9 +2130,11 @@ compat_shard() {
       # (#2110); Dataform, whose strict act-as mode checks actAs on a
       # repository's service account (#2173); Managed Service for Apache
       # Kafka, whose methods and schema registry are checked (#2358 round
-      # 6; no cluster is made).
-      SERVICES=storage,pubsub,tasks,secretmanager,kms,run,bigquery,scheduler,workflows,logging,monitoring,memorystore,cloudsql,privateca,gke,compute,firestore,datastore,spanner,bigtable,backupdr,parametermanager,apphub,dataform,managedkafka
-      TEST_VARS+=,MANAGEDKAFKA,STORAGE,PUBSUB,TASKS,SECRETS,KMS,RUN,RESOURCEMANAGER,ANALYTICSHUB,BIGQUERY,BIGQUERY_PROJECT,SCHEDULER,WORKFLOWS,LOGGING,MONITORING,MEMORYSTORE_ADMIN,SQLADMIN,PRIVATECA,GKE,COMPUTE,SERVICEDIRECTORY,APIKEYS,SERVICEUSAGE,LOCALAI,FIRESTORE,DATASTORE,SPANNER,BIGTABLE,DATATRANSFER,BACKUPDR,STORAGE_BATCH,STORAGE_INSIGHTS,STORAGE_TRANSFER,IAM_ENFORCEMENT,PARAMETERMANAGER,FIREBASERULES,APPHUB,DATAFORM,PREDICTION,CLOUDSQL_CONNECTOR
+      # 6; no cluster is made); AlloyDB, whose service agent calls the
+      # Agent Platform and BigQuery (#3432; its PostgreSQL 18 images are the
+      # alloydb-images job's).
+      SERVICES=storage,pubsub,tasks,secretmanager,kms,run,bigquery,scheduler,workflows,logging,monitoring,memorystore,cloudsql,privateca,gke,compute,firestore,datastore,spanner,bigtable,backupdr,parametermanager,apphub,dataform,managedkafka,alloydb
+      TEST_VARS+=,MANAGEDKAFKA,STORAGE,PUBSUB,TASKS,SECRETS,KMS,RUN,RESOURCEMANAGER,ANALYTICSHUB,BIGQUERY,BIGQUERY_PROJECT,SCHEDULER,WORKFLOWS,LOGGING,MONITORING,MEMORYSTORE_ADMIN,SQLADMIN,PRIVATECA,GKE,COMPUTE,SERVICEDIRECTORY,APIKEYS,SERVICEUSAGE,LOCALAI,FIRESTORE,DATASTORE,SPANNER,BIGTABLE,DATATRANSFER,BACKUPDR,STORAGE_BATCH,STORAGE_INSIGHTS,STORAGE_TRANSFER,IAM_ENFORCEMENT,PARAMETERMANAGER,FIREBASERULES,APPHUB,DATAFORM,PREDICTION,CLOUDSQL_CONNECTOR,ALLOYDB,ALLOYDB_CONNECTOR
       UP_FLAGS=(--iam-enforcement=on)
       # And Workload Identity Federation's federated principal reading a
       # bucket, refused until it is granted (#1941), and Workforce Identity

@@ -474,6 +474,9 @@
 # Likewise TestServedClientsSendNothingOffTheMachine (served 9/28 there: 79.6 s, 34 s
 # of it the egress image's build) is given 65, and TestEnvResolvesNoGoogleName
 # (storage 2/13: 136.1 s, 34 s for the egress image and 46 s for envdns's) 100.
+# iam's TestIAMEnforcementAlloyDBServiceAgent (240), TestIAMEnforcementCloudSQLMLServiceAccount
+# (150) and TestIAMEnforcementPipelineTemplateAccount (60) are estimates (#3432): a database
+# server each for the first two, and a deployed model's image, push and start.
 # iam x alone (240) is an estimate (#2393): the step starts a Spanner-only and then a
 # Bigtable-only instance with --iam-enforcement=on and runs one test on each (under 1 s each,
 # and 12 to 44 s to start on a Mac), against spark's dockeroff step's 90 s for one start,
@@ -1570,6 +1573,9 @@ gkeupgrade	c	TestGcloudContainerNodePoolsRollback	174
 gkeupgrade	c	TestGcloudContainerRotationLocationsAndUpgradeInfo	148
 iam	c	TestCloudAssetAnalyzeIamPolicyEveryAssetType	9
 iam	c	TestIAMEnforcementActAs	2
+iam	c	TestIAMEnforcementAlloyDBServiceAgent	240
+iam	c	TestIAMEnforcementCloudSQLMLServiceAccount	150
+iam	c	TestIAMEnforcementPipelineTemplateAccount	60
 iam	c	TestIAMEnforcementArtifactRegistryDocker	54
 iam	c	TestIAMEnforcementArtifactRegistryOCIClients	83
 iam	c	TestIAMEnforcementBigQueryMLRemote	11
