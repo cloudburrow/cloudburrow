@@ -619,12 +619,12 @@ func (h *lbHTTP) serveBucket(w http.ResponseWriter, r *http.Request, bb obj, pat
 		return
 	}
 	bucket := str(bb, "bucketName")
-	meta, err := h.s.lb.cache.json(r.Context(), base+"/storage/v1/b/"+url.PathEscape(bucket))
+	meta, err := h.s.localJSON(r.Context(), base+"/storage/v1/b/"+url.PathEscape(bucket))
 	if err != nil {
 		writeXMLError(w, http.StatusNotFound, "NoSuchBucket", "The specified bucket does not exist.")
 		return
 	}
-	pol, _ := h.s.lb.cache.json(r.Context(), base+"/storage/v1/b/"+url.PathEscape(bucket)+"/iam")
+	pol, _ := h.s.localJSON(r.Context(), base+"/storage/v1/b/"+url.PathEscape(bucket)+"/iam")
 	if !publicBucket(pol) {
 		writeXMLError(w, http.StatusForbidden, "AccessDenied", "Access denied.")
 		return
@@ -721,6 +721,12 @@ func (s *Server) localAPI(api string) string {
 	return ""
 }
 
+// localJSON GETs a JSON document of a local API as the instance itself
+// (Options.LocalAPIAuth), cached for 3 seconds.
+func (s *Server) localJSON(ctx context.Context, u string) (obj, error) {
+	return s.lb.cache.json(ctx, u, s.opts.LocalAPIAuth)
+}
+
 // lbCache keeps what the data plane reads from other APIs for a few
 // seconds.
 type lbCache struct {
@@ -735,7 +741,7 @@ type lbCached struct {
 }
 
 // json GETs a JSON document, cached for 3 seconds.
-func (c *lbCache) json(ctx context.Context, u string) (obj, error) {
+func (c *lbCache) json(ctx context.Context, u string, auth func(*http.Request)) (obj, error) {
 	c.mu.Lock()
 	if c.m == nil {
 		c.m = map[string]lbCached{}
@@ -745,17 +751,20 @@ func (c *lbCache) json(ctx context.Context, u string) (obj, error) {
 		return e.v, e.err
 	}
 	c.mu.Unlock()
-	v, err := getJSON(ctx, u)
+	v, err := getJSON(ctx, u, auth)
 	c.mu.Lock()
 	c.m[u] = lbCached{at: time.Now(), v: v, err: err}
 	c.mu.Unlock()
 	return v, err
 }
 
-func getJSON(ctx context.Context, u string) (obj, error) {
+func getJSON(ctx context.Context, u string, auth func(*http.Request)) (obj, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
+	}
+	if auth != nil {
+		auth(req)
 	}
 	resp, err := plainTransport.RoundTrip(req)
 	if err != nil {
@@ -794,7 +803,7 @@ func (s *Server) serverlessTarget(ctx context.Context, neg obj, host, path strin
 			fn, _ = urlMaskMatch(str(cf, "urlMask"), host, path, "function")
 		}
 		base := s.localAPI("cloudfunctions")
-		f, err := s.lb.cache.json(ctx, base+"/v2/projects/"+project+"/locations/"+region+"/functions/"+url.PathEscape(fn))
+		f, err := s.localJSON(ctx, base+"/v2/projects/"+project+"/locations/"+region+"/functions/"+url.PathEscape(fn))
 		if err != nil {
 			return "", "", fmt.Errorf("function %s: %w", fn, err)
 		}
@@ -816,7 +825,7 @@ func (s *Server) serverlessTarget(ctx context.Context, neg obj, host, path strin
 		return "", "", errors.New("the request matches no Cloud Run service of the URL mask")
 	}
 	base := s.localAPI("run")
-	o, err := s.lb.cache.json(ctx, base+"/v2/projects/"+project+"/locations/"+region+"/services/"+url.PathEscape(svc))
+	o, err := s.localJSON(ctx, base+"/v2/projects/"+project+"/locations/"+region+"/services/"+url.PathEscape(svc))
 	if err != nil {
 		return "", "", fmt.Errorf("Cloud Run service %s: %w", svc, err)
 	}

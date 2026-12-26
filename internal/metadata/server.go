@@ -129,6 +129,8 @@ type Server struct {
 	pods PodResolver
 	// servicePods tells the instance's own service pods (#3413).
 	servicePods ServicePodResolver
+	// podPaths are the paths served to relayed pods alone (WithPodPath).
+	podPaths map[string]PodHandler
 	// agentTokens mints a service agent's token for the instance's own
 	// service pods (WithAgentTokens).
 	agentTokens func(email string) string
@@ -407,7 +409,9 @@ func (s *Server) Handler() http.Handler {
 		// an earlier release dial their account's host of then
 		// (legacyhost.go).
 		if _, ok := podOf(r); ok {
-			inner.ServeHTTP(w, r)
+			if !s.servePodPath(w, r) {
+				inner.ServeHTTP(w, r)
+			}
 			return
 		}
 		if _, ok := s.workloadAccount(r); ok {

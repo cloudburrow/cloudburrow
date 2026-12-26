@@ -351,7 +351,8 @@ func (s *computeService) Start(ctx context.Context) error {
 			}
 			return s.storage()
 		}), LB: &computeLB{cfg: s.cfg, vms: s.vms, gke: s.gkeLB},
-		CertMaps: cm, IAP: computeIAPGate{svc: s}, NetSec: computeNetSec{ns: ns, cm: cm, endpoints: xdsEndpointPolicies(nsv)}, XDSCredentialDir: xdsCredDir, SourceTags: s.sourceTags,
+		LocalAPIAuth: func(r *http.Request) { withOwner(r) },
+		CertMaps:     cm, IAP: computeIAPGate{svc: s}, NetSec: computeNetSec{ns: ns, cm: cm, endpoints: xdsEndpointPolicies(nsv)}, XDSCredentialDir: xdsCredDir, SourceTags: s.sourceTags,
 		CheckParent: s.checkFirewallPolicyParent, NodeAncestry: s.nodeAncestry, FirewallTag: s.firewallTag,
 		RelayBind: s.cfg.BindAddress, FirewallLog: func(e compute.FirewallLogEntry) {
 			if s.firewallLog != nil {

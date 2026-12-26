@@ -113,6 +113,15 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
 - The nightly Upgrade test covers state written by v1.0.4 (#3428): it upgrades from v1.0.4, v1.0.3
   and v1.0.2. From v1.0.1, which answered a Cloud Run service's `latestReadyRevision` with the
   revision's ID alone, it no longer mistakes the full name for a new revision.
+- Cloud Run, builds, Artifact Registry, Secure Source Manager and Compute Engine after #3413's
+  credential on every API (#3435). **git, docker, npm, pip and the go command now need one of the
+  instance's**, as on Google: [how each gets it](docs/credentials.md#git-docker-and-the-package-tools-3435).
+  The Run port speaks https beside http, so gcloud's git credential helper (which `gcloud-setup` and
+  `env` have answer for the instance) and the go command, which send a credential to an https URL
+  alone, work. The console's Setup instructions, `gcloud-setup` and the docs no longer say that none
+  is asked for. A Cloud Run request's spans reach Cloud Trace again; an Application Load Balancer
+  finds its Cloud Run service, function or backend bucket again; and the Ops Agent's metrics reach
+  Cloud Monitoring from a VM with a service account again, over TLS.
 - CloudBurrow's own calls of its own service ports present the right credential again after
   #3413 (#3436). Before this fix, Firebase Rules rulesets and tests, Firestore and Datastore
   exports, imports and database deletes, and Firestore with MongoDB compatibility `$text` could
@@ -153,7 +162,6 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
     file, so its `gcloud compute` commands are not refused.
   - The docs give the credential the Cloud SQL Auth Proxy, the Google Gen AI SDK, the AlloyDB Go connector's
     `WithHTTPClient`, `client_golang` and proxyless gRPC clients must present.
-
 - Security: a create, update or run that has the instance read a Secret Manager secret for the
   caller now needs authentication (#3393), with the same check as Secret Manager's payloads (#3385).
   **These tokenless calls are now 401 `UNAUTHENTICATED`** (`CREDENTIALS_MISSING`), over gRPC and
