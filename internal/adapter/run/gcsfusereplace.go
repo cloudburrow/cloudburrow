@@ -76,6 +76,19 @@ func (p *gcsFuseState) stale(relay *TraceRelayConfig) bool {
 	return relay != nil && p.Metadata.Annotations[annTraceRelay] != relay.IP
 }
 
+// shared reports whether the pod is a mounter of before #3413, or one
+// RefreshGCSFuse re-made for that one's users: its account is not in its
+// name, and is worked out at each start (gcsfusemigrate.go).
+func (p *gcsFuseState) shared() bool {
+	return p.Metadata.Annotations[annGCSAccount] == "" || p.Metadata.Annotations[annGCSShared] == "true"
+}
+
+// serves reports whether the pod is of the current spec, for relay, and
+// reads the bucket as account.
+func (p *gcsFuseState) serves(relay *TraceRelayConfig, account string) bool {
+	return !p.stale(relay) && strings.EqualFold(p.Metadata.Annotations[annGCSAccount], account)
+}
+
 // gcsfuse is the pod's gcsfuse container's args and the storage server's
 // URL: its STORAGE_EMULATOR_HOST, which an anonymous mounter has, or else
 // what its --custom-endpoint names (an account's mounter, #3413).
@@ -199,8 +212,9 @@ func (s *Server) replaceGCSFuse(ctx context.Context, name, manifest string, exis
 }
 
 // RefreshGCSFuse replaces every mounter's pod of this instance whose spec
-// is older than the current one, or whose relay is not the relay now, and
-// waits for each to mount its bucket again; then the workloads' pods on
+// is older than the current one, whose relay is not the relay now, or
+// which is shared (before #3413) and whose identity is not the one its
+// users need now (gcsfusemigrate.go), and waits for each to mount its bucket again; then the workloads' pods on
 // those mounts are started again. It returns how many it replaced.
 //
 // It runs as the adapter starts, before the cluster's API may answer
@@ -215,8 +229,8 @@ func (s *Server) replaceGCSFuse(ctx context.Context, name, manifest string, exis
 // mounts the bucket makes it again; it is never left running.
 func (s *Server) RefreshGCSFuse(ctx context.Context) (int, error) {
 	type mount struct {
-		name, bucket string
-		apply        func(*TraceRelayConfig) string
+		name, bucket, account string
+		apply                 func(*TraceRelayConfig) string
 	}
 	owned := labelOwned + "=true," + labelInstance + "=" + s.instance + "," + labelGCSFuse
 	if err := s.awaitGCSFuseList(ctx, owned); err != nil {
@@ -238,6 +252,8 @@ func (s *Server) RefreshGCSFuse(ctx context.Context) (int, error) {
 		if err := json.Unmarshal([]byte(out), &list); err != nil {
 			return apierror.Internal(err, "decode Cloud Storage FUSE pods")
 		}
+		// Read once, and only for a shared mounter.
+		var users map[string]*gcsMountUsers
 		early := relay == nil && s.traceRelay != nil
 		for i := range list.Items {
 			p := &list.Items[i]
@@ -245,31 +261,45 @@ func (s *Server) RefreshGCSFuse(ctx context.Context) (int, error) {
 			// A current pod made without the relay (stdout's exporter) is
 			// replaced too once the relay is published.
 			late := early && p.Metadata.Annotations[annTraceRelay] == ""
-			if !volumeObject(name) || p.Metadata.DeletionTimestamp != "" || !(p.stale(relay) || late) {
+			if !volumeObject(name) || p.Metadata.DeletionTimestamp != "" {
 				continue
 			}
-			// A mounter of before #3413 (no account) is re-made as it
-			// was, anonymous, under its own name, for the workloads made
-			// then that still name it (gcsfuse.go's migration).
 			bucket, opts, account, ok := p.mount()
 			_, endpoint := p.gcsfuse()
 			project := p.Metadata.Annotations[annGCSProject]
+			had, shared := account, p.shared()
+			if ok && shared {
+				if users == nil {
+					if users, err = s.gcsUsersByMount(ctx); err != nil {
+						return err
+					}
+				}
+				account = s.gcsSharedIdentity(name, bucket, project, users[name])
+				if err := s.useSharedIdentity(ctx, project, account); err != nil {
+					return err
+				}
+			}
+			moved := !strings.EqualFold(had, account)
+			if !(p.stale(relay) || late || moved) {
+				continue
+			}
 			if !ok || endpoint == "" {
 				slog.Warn("Cloud Run: a Cloud Storage FUSE pod of an older spec, whose mount cannot be read back, is removed; the next workload that mounts its bucket makes it again", "pod", name)
-				if _, err := s.refreshGCSFuse(ctx, name, "", relay); err != nil {
+				if err := s.removeGCSFuse(ctx, name, had, relay); err != nil {
 					return err
 				}
 				continue
 			}
-			if early && p.stale(nil) {
+			if early && (p.stale(nil) || (moved && had != "")) {
 				// The relay is not published yet: an older pod, whose
-				// gcsfuse may be dialing Google, goes now.
-				if _, err := s.refreshGCSFuse(ctx, name, "", relay); err != nil {
+				// gcsfuse may be dialing Google, goes now, and so does
+				// one with an account its users no longer all have.
+				if err := s.removeGCSFuse(ctx, name, account, relay); err != nil {
 					return err
 				}
 			}
-			pending = append(pending, mount{name: name, bucket: bucket, apply: func(r *TraceRelayConfig) string {
-				return gcsFuseManifest(s.kn.namespace(), s.instance, endpoint, project, account, name, bucket, opts, r)
+			pending = append(pending, mount{name: name, bucket: bucket, account: account, apply: func(r *TraceRelayConfig) string {
+				return gcsFuseManifest(s.kn.namespace(), s.instance, endpoint, project, account, name, bucket, opts, shared, r)
 			}})
 		}
 		return nil
@@ -286,7 +316,7 @@ func (s *Server) RefreshGCSFuse(ctx context.Context) (int, error) {
 	defer s.volumeMu.RUnlock()
 	var names []string
 	for _, m := range pending {
-		done, err := s.applyGCSFuse(ctx, m.name, m.apply(relay), relay)
+		done, err := s.applyGCSFuse(ctx, m.name, m.account, m.apply(relay), relay)
 		if err != nil {
 			return len(names), err
 		}
@@ -337,14 +367,14 @@ func (s *Server) awaitGCSFuseList(ctx context.Context, owned string) error {
 	}
 }
 
-// applyGCSFuse makes the mounter name the manifest's, unless a workload
+// applyGCSFuse makes the mounter name the manifest's, of account, unless a workload
 // written meanwhile already made a current one; it reports whether it
 // applied it.
-func (s *Server) applyGCSFuse(ctx context.Context, name, manifest string, relay *TraceRelayConfig) (bool, error) {
+func (s *Server) applyGCSFuse(ctx context.Context, name, account, manifest string, relay *TraceRelayConfig) (bool, error) {
 	s.gcsMu.Lock()
 	defer s.gcsMu.Unlock()
 	cur, err := s.getGCSFuse(ctx, name)
-	if err != nil || (cur != nil && !cur.stale(relay)) {
+	if err != nil || (cur != nil && cur.serves(relay, account)) {
 		return false, err
 	}
 	return true, s.replaceGCSFuse(ctx, name, manifest, cur != nil)
@@ -412,23 +442,21 @@ func (s *Server) restartMountUsers(ctx context.Context, names []string) error {
 	return nil
 }
 
-// refreshGCSFuse replaces the pod name with manifest ("": removes it),
-// unless a workload written meanwhile already did, or it is gone.
-func (s *Server) refreshGCSFuse(ctx context.Context, name, manifest string, relay *TraceRelayConfig) (bool, error) {
+// removeGCSFuse removes the pod name and what it mounted on the node,
+// unless a workload written meanwhile already replaced it with a current
+// one that reads the bucket as account, or it is gone.
+func (s *Server) removeGCSFuse(ctx context.Context, name, account string, relay *TraceRelayConfig) error {
 	s.gcsMu.Lock()
 	defer s.gcsMu.Unlock()
 	cur, err := s.getGCSFuse(ctx, name)
-	if err != nil || cur == nil || !cur.stale(relay) {
-		return false, err
-	}
-	if manifest != "" {
-		return true, s.replaceGCSFuse(ctx, name, manifest, true)
+	if err != nil || cur == nil || cur.serves(relay, account) {
+		return err
 	}
 	if _, err := s.kn.Kube.Do(ctx, "", "delete", resPod, name, "--ignore-not-found", "--wait=true", "--timeout=2m"); err != nil {
-		return false, apierror.Internal(err, "remove Cloud Storage FUSE pod %s", name)
+		return apierror.Internal(err, "remove Cloud Storage FUSE pod %s", name)
 	}
 	if s.nodeUnmount != nil {
-		return true, s.nodeUnmount(ctx, GCSFuseHostRoot+"/"+name)
+		return s.nodeUnmount(ctx, GCSFuseHostRoot+"/"+name)
 	}
-	return true, nil
+	return nil
 }

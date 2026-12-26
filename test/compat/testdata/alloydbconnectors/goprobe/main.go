@@ -40,11 +40,14 @@ func main() {
 }
 
 func run(ctx context.Context, inst, api, tok string) (int, error) {
+	ts := oauth2.StaticTokenSource(&oauth2.Token{AccessToken: tok, Expiry: time.Now().Add(time.Hour)})
 	d, err := alloydbconn.NewDialer(ctx,
 		alloydbconn.WithAdminAPIEndpoint("http://"+api),
-		alloydbconn.WithTokenSource(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: tok, Expiry: time.Now().Add(time.Hour)})),
+		alloydbconn.WithTokenSource(ts),
 		alloydbconn.WithOptOutOfBuiltInTelemetry(),
-		alloydbconn.WithHTTPClient(&http.Client{Transport: &http.Transport{}}))
+		// The connector calls the Admin API with this client as it is,
+		// so it presents the token itself (#3413).
+		alloydbconn.WithHTTPClient(&http.Client{Transport: &oauth2.Transport{Source: ts, Base: &http.Transport{}}}))
 	if err != nil {
 		return 0, err
 	}

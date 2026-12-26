@@ -95,13 +95,19 @@ func (e eventTransport) CreatePushSubscription(ctx context.Context, s runadapter
 	defer c.Close()
 	_, err = c.SubscriptionAdminClient.CreateSubscription(ctx, &pubsubpb.Subscription{
 		Name: s.Name, Topic: s.Topic, Labels: s.Labels,
-		PushConfig: &pubsubpb.PushConfig{PushEndpoint: s.Endpoint, AuthenticationMethod: &pubsubpb.PushConfig_OidcToken_{
-			OidcToken: &pubsubpb.PushConfig_OidcToken{ServiceAccountEmail: s.ServiceAccount}}},
+		PushConfig:               &pubsubpb.PushConfig{PushEndpoint: s.Endpoint, AuthenticationMethod: triggerPushToken(s.ServiceAccount)},
 		AckDeadlineSeconds:       600,
 		MessageRetentionDuration: durationpb.New(24 * time.Hour),
 		RetryPolicy:              &pubsubpb.RetryPolicy{MinimumBackoff: durationpb.New(10 * time.Second), MaximumBackoff: durationpb.New(600 * time.Second)},
 	})
 	return err
+}
+
+// triggerPushToken is the OIDC token setting of a trigger's push
+// subscription: of account ("" the Pub/Sub service agent), for the
+// endpoint, the default audience.
+func triggerPushToken(account string) *pubsubpb.PushConfig_OidcToken_ {
+	return &pubsubpb.PushConfig_OidcToken_{OidcToken: &pubsubpb.PushConfig_OidcToken{ServiceAccountEmail: account}}
 }
 
 func (e eventTransport) DeleteSubscription(ctx context.Context, name string) error {

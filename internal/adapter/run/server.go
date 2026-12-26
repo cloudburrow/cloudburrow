@@ -54,6 +54,8 @@ type Server struct {
 	// nodeUnmount clears a replaced mounter's dead mount from the node
 	// (gcsfusereplace.go); nil leaves it.
 	nodeUnmount NodeUnmount
+	// iamEnforced says IAM enforcement is on (gcsfusemigrate.go).
+	iamEnforced bool
 	// nodeRuntime ends a drained revision pod's containers on its node
 	// 10 s after their SIGTERM (instanceshutdown.go); nil leaves them to
 	// Knative's grace. stopping holds the UIDs of the pods whose stop is

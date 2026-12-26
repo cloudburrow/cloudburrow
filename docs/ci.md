@@ -1772,7 +1772,7 @@ and a tag pushed by hand needs a passing full run of it on the tagged commit ([R
 #3373). A called run is in its caller's run's own concurrency group, so the nightly and a release's
 gate never cancel each other. It upgrades
 from the newest published release and each release the test's `CIReleases` names (the latest
-release and the two before it, today `v1.0.3`, `v1.0.2` and `v1.0.1`), and runs each part its
+release and the two before it, today `v1.0.4`, `v1.0.3` and `v1.0.2`), and runs each part its
 `CIParts` names (`core`, `infra`, `alloydb`), one job a release and part, side by side (`upgrade
 from v1.0.2 (core)`, `upgrade from v1.0.2 (alloydb)`, ...; `fail-fast` off, so one job's failure does not hide
 the others' results). The build job reads the parts from the test and makes the release list with
@@ -1800,7 +1800,8 @@ Cloud KMS, Resource Manager and Logging; `infra`, the default services with a Ku
 cluster running a Deployment and its ConfigMap, and a Compute Engine VM that wrote a file to its
 boot disk on its first boot, which must still be there when it boots under the new release;
 `alloydb`, the default services with a PostgreSQL 18 AlloyDB cluster's primary and a table's
-row), saved with `state save` and stopped, then brought up from the same
+row, and a Cloud Run service with a Cloud Storage volume and an Eventarc trigger to it, which must
+work after the upgrade with the same revision and no step of the user's, #3443), saved with `state save` and stopped, then brought up from the same
 state directory with the new CLI and read back: every service the older release keeps across a
 `stop`, resource by resource and row by row. The test then checks that the directory is in this
 release's state format (`state-format.json`: migrated from format 0 to 1 from a release before the
@@ -1845,7 +1846,9 @@ CLI's dependencies outside this module are compiled cold in three `build-warm` j
 (`scripts/race-warm.sh`'s groups, `go build -trimpath` as `make build` compiles them), as
 `ci.yml`'s `build-warm-macos` does for `build-macos`; the build job sets up the Go patch release
 they recorded, merges their build caches and compiles only this module's packages and links. Every
-job's timeout is 12 minutes, and go test's `-timeout 10m` fires first. That is twenty-one runners
+job's timeout is 12 minutes, and go test's `-timeout 10m` fires first. The test ends its own waits
+2.5 minutes before that, so a stuck one fails with what it last saw (a VM's status and the system
+operations on it) and leaves the bundle, taken while the instance still runs (#3430). That is twenty-one runners
 per run at most (emulator, the embedded binaries, the three build-warm jobs, build, the AlloyDB
 image jobs, three releases times three parts), so it runs neither on pull
 requests nor on every push to main, and it is not a required check: it gates releases instead. A failed upgrade job uploads

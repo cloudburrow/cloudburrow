@@ -76,8 +76,13 @@ func testGcloudSetup(t *testing.T, gdir, stateDir string) string {
 	if err := runGcloudSetup(args, &out, &errOut); err != nil {
 		t.Fatalf("gcloud-setup: %v\n%s", err, errOut.String())
 	}
-	if got := out.String(); got != "export CLOUDSDK_ACTIVE_CONFIG_NAME=cloudburrow-gcs\n" {
+	// And bq's flags file (#3441), which names this instance's endpoint.
+	rc := filepath.Join(stateDir, "gcs", bigqueryRCName)
+	if got := out.String(); got != "export CLOUDSDK_ACTIVE_CONFIG_NAME=cloudburrow-gcs\nexport BIGQUERYRC="+shellQuote(rc)+"\n" {
 		t.Errorf("stdout = %q", got)
+	}
+	if b, err := os.ReadFile(rc); err != nil || !strings.HasPrefix(string(b), "--api=http://") || !strings.Contains(string(b), "\n--project_id=") {
+		t.Errorf("bq's flags file = %q, %v", b, err)
 	}
 	b, err := os.ReadFile(filepath.Join(gdir, "configurations", "config_cloudburrow-gcs"))
 	if err != nil {
@@ -189,7 +194,8 @@ func testGcloudSetup(t *testing.T, gdir, stateDir string) string {
 		if err := runGcloudTeardown(args, &out, &errOut); err != nil {
 			t.Fatalf("teardown %d: %v", i+1, err)
 		}
-		if out.String() != "unset CLOUDSDK_ACTIVE_CONFIG_NAME\n" {
+		if want := "unset CLOUDSDK_ACTIVE_CONFIG_NAME\nif [ \"${BIGQUERYRC:-}\" = " + shellQuote(filepath.Join(stateDir, "gcs", bigqueryRCName)) +
+			" ]; then unset BIGQUERYRC; fi\n"; out.String() != want {
 			t.Errorf("teardown stdout = %q", out.String())
 		}
 	}

@@ -29,6 +29,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/hostdocker"
 	"github.com/cloudburrow/cloudburrow/internal/iameval"
 	"github.com/cloudburrow/cloudburrow/internal/lifecycle"
+	"github.com/cloudburrow/cloudburrow/internal/metadata"
 	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/datamigration"
@@ -1135,7 +1136,9 @@ func (b *dmsBackend) serviceAttachment(link string) (datamigration.PSCInstance, 
 // dmsScriptVars are the settings generateSshScript's script exports
 // (#2257), as `cloudburrow env` exports them: gcloud's Compute Engine
 // calls and credential refreshes go to this instance, and gcloud never
-// asks Google's metadata server, usage reporting or update check.
+// asks Google's metadata server, usage reporting or update check. Beside
+// them the script names gcloud's credential file, the instance's own
+// (scriptEnv): Compute Engine refuses a call without one (#3413).
 var dmsScriptVars = []string{"GCE_METADATA_ROOT", "CLOUDSDK_METRICS_ENVIRONMENT", "CLOUDSDK_CORE_CHECK_GCE_METADATA",
 	"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING", "CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK",
 	"GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED", "CLOUDSDK_API_ENDPOINT_OVERRIDES_IAMCREDENTIALS",
@@ -1158,5 +1161,13 @@ func (b *dmsBackend) scriptEnv() ([]string, error) {
 		}
 		out = append(out, n+"="+shellQuote(v))
 	}
-	return out, nil
+	creds, err := metadata.LoadOrCreate(b.cfg.InstanceDir(), b.cfg.DefaultProject(), tokenURI(b.cfg))
+	if err != nil {
+		return nil, err
+	}
+	file, err := creds.WriteGcloudCredential(b.cfg.InstanceDir())
+	if err != nil {
+		return nil, err
+	}
+	return append(out, "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE="+shellQuote(file)), nil
 }

@@ -227,8 +227,8 @@ func (p *containerProc) stop() error {
 
 // startCloudSQLProxy runs the proxy binary in the tools container for the
 // connection names, each at its port on the container's 127.0.0.1, against
-// the instance's Admin API, with a static token and Automatic IAM
-// Authentication off, and stops it at the end of the test, which fails if
+// the instance's Admin API, with the credentials file cloudburrow env
+// exports (#3413) and Automatic IAM Authentication off, and stops it at the end of the test, which fails if
 // it tried to leave the machine. It returns once the proxy reports it is
 // ready. A client reaches a port with proxyDial, in the container.
 //
@@ -250,7 +250,7 @@ func startCloudSQLProxy(t *testing.T, h *Harness, bin string, ports map[string]i
 		}
 	}
 	args := []string{"--sqladmin-api-endpoint", "http://" + h.Endpoint(EnvSQLAdmin) + "/",
-		"--token", "cloudburrow", "--auto-iam-authn=false", "--address", "127.0.0.1", "--exit-zero-on-sigterm"}
+		"--credentials-file", credentialsFixture(t), "--auto-iam-authn=false", "--address", "127.0.0.1", "--exit-zero-on-sigterm"}
 	for conn, port := range ports {
 		args = append(args, fmt.Sprintf("%s?port=%d", conn, port))
 	}
@@ -374,7 +374,7 @@ func TestCloudSQLAuthProxyEscapeIsCaught(t *testing.T) {
 // TestCloudSQLAuthProxyBinary (#1421): Google's own Cloud SQL Auth Proxy
 // binary, v2.19.0 as `make cloud-sql-proxy` fetches it (pinned by its
 // SHA-256), pointed at the instance with --sqladmin-api-endpoint and a
-// static --token, Automatic IAM Authentication off, serves each instance by
+// credentials file, Automatic IAM Authentication off, serves each instance by
 // connection name on a local port: pgx through it reads the rows a
 // parallel import restored on PostgreSQL, and go-sql-driver/mysql the rows
 // a parallel import restored on MySQL and those of a clone to binary log

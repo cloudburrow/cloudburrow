@@ -139,15 +139,23 @@ func TestAlloyDBConnectorsSendRealSQL(t *testing.T) {
 	_, tlsPort, _ := net.SplitHostPort(tlsAddr)
 	for _, client := range []string{"go", "python", "java", "proxy"} {
 		t.Run(client, func(t *testing.T) {
-			out, err := exec.CommandContext(ctx, "docker", "run", "--pull=never", "--rm", "--network", network, "--cap-add", "NET_ADMIN",
+			// The Admin API's token, one the instance issued (#3413), from
+			// docker's own environment: not on the command line.
+			tok, err := theInstanceToken(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.CommandContext(ctx, "docker", "run", "--pull=never", "--rm", "--network", network, "--cap-add", "NET_ADMIN",
 				"-v", dir+":/egress:ro",
 				"-e", "EGRESS_FORWARDS="+strings.Join(forwards, " "),
 				"-e", "ADB_INSTANCE="+primary.GetName(),
 				"-e", "ADB_API=127.0.0.1:"+apiPort,
 				"-e", "ADB_TLS=127.0.0.1:"+tlsPort,
-				"-e", "ADB_TOKEN=cloudburrow",
+				"-e", "ADB_TOKEN",
 				"-e", "ADB_PASSWORD=burrow-pw",
-				"--entrypoint", "bash", image, "/egress/run.sh", "self", client).CombinedOutput()
+				"--entrypoint", "bash", image, "/egress/run.sh", "self", client)
+			cmd.Env = append(os.Environ(), "ADB_TOKEN="+tok)
+			out, err := cmd.CombinedOutput()
 			if err != nil || !strings.Contains(string(out), "DONE") {
 				t.Fatalf("the %s probe: %v\n%s", client, err, out)
 			}

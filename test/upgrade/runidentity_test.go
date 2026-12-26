@@ -75,23 +75,23 @@ func (in runIdentityInstance) runClient(ctx context.Context, t *testing.T) *run.
 	return c
 }
 
-// loadRunIdentityImage builds testdata/envprobe's image and loads it into
+// loadProbeImage builds testdata/<probe>'s image as image and loads it into
 // the instance's cluster, and removes the image from this machine's Docker
 // when the test ends (by the ID it built, never by name alone).
-func (in runIdentityInstance) loadRunIdentityImage(ctx context.Context, t *testing.T) {
+func (in runIdentityInstance) loadProbeImage(ctx context.Context, t *testing.T, probe, image string) {
 	t.Helper()
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	build := exec.CommandContext(ctx, "go", "build", "-trimpath", "-o", filepath.Join(dir, "envprobe"), "./testdata/envprobe")
+	build := exec.CommandContext(ctx, "go", "build", "-trimpath", "-o", filepath.Join(dir, probe), "./testdata/"+probe)
 	build.Dir = root
 	build.Env = append(os.Environ(), "GOOS=linux", "CGO_ENABLED=0")
 	if b, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("compile the env probe: %v\n%s", err, b)
+		t.Fatalf("compile %s: %v\n%s", probe, err, b)
 	}
-	df, err := os.ReadFile(filepath.Join(root, "testdata", "envprobe", "Dockerfile"))
+	df, err := os.ReadFile(filepath.Join(root, "testdata", probe, "Dockerfile"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,27 +99,27 @@ func (in runIdentityInstance) loadRunIdentityImage(ctx context.Context, t *testi
 		t.Fatal(err)
 	}
 	iid := filepath.Join(dir, "iid")
-	if b, err := exec.CommandContext(ctx, "docker", "build", "--iidfile", iid, "-t", runIdentityImage, dir).CombinedOutput(); err != nil {
-		t.Fatalf("build the env probe image: %v\n%s", err, b)
+	if b, err := exec.CommandContext(ctx, "docker", "build", "--iidfile", iid, "-t", image, dir).CombinedOutput(); err != nil {
+		t.Fatalf("build %s's image: %v\n%s", probe, err, b)
 	}
 	id, _ := os.ReadFile(iid)
-	t.Logf("built %s %s", runIdentityImage, strings.TrimSpace(string(id)))
+	t.Logf("built %s %s", image, strings.TrimSpace(string(id)))
 	t.Cleanup(func() {
 		if id := strings.TrimSpace(string(id)); id != "" {
 			_ = exec.Command("docker", "rmi", id).Run()
 		}
 	})
-	if b, err := exec.CommandContext(ctx, "kind", "load", "docker-image", runIdentityImage, "--name", in.cluster).CombinedOutput(); err != nil {
-		t.Fatalf("load the env probe into %s: %v\n%s", in.cluster, err, b)
+	if b, err := exec.CommandContext(ctx, "kind", "load", "docker-image", image, "--name", in.cluster).CombinedOutput(); err != nil {
+		t.Fatalf("load %s into %s: %v\n%s", probe, in.cluster, err, b)
 	}
 }
 
 // seedRunIdentity deploys the probe as runIdentityAccount and returns its
-// ready revision's name, once the revision has answered /identity as that
-// account.
+// ready revision's full name, once the revision has answered /identity as
+// that account.
 func (in runIdentityInstance) seedRunIdentity(ctx context.Context, t *testing.T) (string, error) {
 	t.Helper()
-	in.loadRunIdentityImage(ctx, t)
+	in.loadProbeImage(ctx, t, "envprobe", runIdentityImage)
 	c := in.runClient(ctx, t)
 	defer c.Close()
 	parent := "projects/" + in.project + "/locations/" + runIdentityRegion
@@ -140,7 +140,32 @@ func (in runIdentityInstance) seedRunIdentity(ctx context.Context, t *testing.T)
 	if e := identityField(body, "email"); e != runIdentityAccount(in.project) {
 		return "", fmt.Errorf("before the upgrade, the revision was told %q, want %q: %s", e, runIdentityAccount(in.project), body)
 	}
-	return svc.GetLatestReadyRevision(), nil
+	return fullRevision(parent+"/services/"+runIdentityService, svc.GetLatestReadyRevision()), nil
+}
+
+// fullRevision is a revision's full resource name. A release before v1.0.2
+// answered latestReadyRevision with the revision's ID alone; this one, as
+// Google does, answers with the full name, which the check after the upgrade
+// still wants exactly.
+func fullRevision(service, revision string) string {
+	if revision == "" || strings.Contains(revision, "/") {
+		return revision
+	}
+	return service + "/revisions/" + revision
+}
+
+// sameRevision is the service name, whose revision must still be revision,
+// the older release's: the upgrade made none.
+func sameRevision(ctx context.Context, c *run.ServicesClient, name, revision string) (*runpb.Service, error) {
+	svc, err := c.GetService(ctx, &runpb.GetServiceRequest{Name: name})
+	if err != nil {
+		return nil, fmt.Errorf("GetService: %w", err)
+	}
+	if svc.GetLatestReadyRevision() != revision || svc.GetLatestCreatedRevision() != revision {
+		return nil, fmt.Errorf("the service's revisions are now %q (ready) and %q (created), want %q: the upgrade made a revision",
+			svc.GetLatestReadyRevision(), svc.GetLatestCreatedRevision(), revision)
+	}
+	return svc, nil
 }
 
 // verifyRunIdentity checks the seeded service after the upgrade: the same
@@ -152,13 +177,9 @@ func (in runIdentityInstance) verifyRunIdentity(ctx context.Context, t *testing.
 	c := in.runClient(ctx, t)
 	defer c.Close()
 	name := "projects/" + in.project + "/locations/" + runIdentityRegion + "/services/" + runIdentityService
-	svc, err := c.GetService(ctx, &runpb.GetServiceRequest{Name: name})
+	svc, err := sameRevision(ctx, c, name, revision)
 	if err != nil {
-		return fmt.Errorf("GetService: %w", err)
-	}
-	if svc.GetLatestReadyRevision() != revision || svc.GetLatestCreatedRevision() != revision {
-		return fmt.Errorf("the service's revisions are now %q (ready) and %q (created), want %q: the upgrade made a revision",
-			svc.GetLatestReadyRevision(), svc.GetLatestCreatedRevision(), revision)
+		return err
 	}
 	for _, tt := range svc.GetTrafficStatuses() {
 		if tt.GetPercent() != 0 && tt.GetPercent() != 100 {
@@ -206,10 +227,17 @@ func (in runIdentityInstance) verifyRunIdentity(ctx context.Context, t *testing.
 	return nil
 }
 
-// identity GETs uri's /identity through the Knative gateway until the
-// probe answers OK, or within.
+// identity GETs uri's /identity until the probe answers OK, or within.
 func (in runIdentityInstance) identity(ctx context.Context, t *testing.T, uri string, within time.Duration) (string, error) {
 	t.Helper()
+	return in.request(ctx, http.MethodGet, uri, "/identity", "", within, func(b string) bool {
+		return strings.Contains(b, "IDENTITY PROBE: OK")
+	})
+}
+
+// request sends uri's service method path, through the Knative gateway,
+// until it answers 200 with a body ok takes, or within.
+func (in runIdentityInstance) request(ctx context.Context, method, uri, path, body string, within time.Duration, ok func(string) bool) (string, error) {
 	base, stop, err := in.gateway(ctx)
 	if err != nil {
 		return "", err
@@ -222,7 +250,7 @@ func (in runIdentityInstance) identity(ctx context.Context, t *testing.T, uri st
 	deadline := time.Now().Add(within)
 	var last string
 	for {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/identity", nil)
+		req, err := http.NewRequestWithContext(ctx, method, base+path, strings.NewReader(body))
 		if err != nil {
 			return "", err
 		}
@@ -232,14 +260,14 @@ func (in runIdentityInstance) identity(ctx context.Context, t *testing.T, uri st
 			b, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
 			last = fmt.Sprintf("%d %s", resp.StatusCode, b)
-			if resp.StatusCode == http.StatusOK && bytes.Contains(b, []byte("IDENTITY PROBE: OK")) {
+			if resp.StatusCode == http.StatusOK && ok(string(b)) {
 				return string(b), nil
 			}
 		} else {
 			last = err.Error()
 		}
-		if time.Now().After(deadline) {
-			return "", fmt.Errorf("the revision's /identity never answered OK: %s", last)
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return "", fmt.Errorf("the revision's %s %s never answered as it must: %s", method, path, last)
 		}
 		time.Sleep(3 * time.Second)
 	}

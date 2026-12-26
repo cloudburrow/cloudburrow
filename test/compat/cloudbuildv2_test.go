@@ -270,8 +270,9 @@ func TestCloudBuildRepositories2ndGen(t *testing.T) {
 	}
 	work := t.TempDir()
 	git := func(bearer string, args ...string) (string, error) {
-		pre := []string{"-C", work, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "http.extraHeader=Authorization: Bearer " + bearer}
-		out, err := exec.CommandContext(ctx, "git", append(pre, args...)...).CombinedOutput()
+		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", work}, args...)...)
+		cmd.Env = gitEnv(t, bearer)
+		out, err := cmd.CombinedOutput()
 		return strings.TrimSpace(string(out)), err
 	}
 	must := func(bearer string, args ...string) string {

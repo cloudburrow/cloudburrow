@@ -23,7 +23,6 @@ import (
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -222,9 +221,10 @@ func TestFirestorePointInTimeReadsThroughEveryReadMethod(t *testing.T) {
 		t.Errorf("RunAggregationQuery before the earliest version time: %v, want FailedPrecondition", err)
 	}
 	// ListCollectionIds is a metadata call, which the emulator answers
-	// its owner alone: the bearer token the official clients send it
-	// (cloud.google.com/go/firestore's emulator credentials).
-	owner := metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer owner")
+	// its owner alone. A server library's call needs a credential the
+	// instance issued (#3413), as on Google; the front sends the emulator
+	// its owner for it. The emulator's own "Bearer owner" is refused.
+	owner := ctx
 	collections := func(parent string, rt *timestamppb.Timestamp) (string, error) {
 		it := g.ListCollectionIds(owner, &firestorepb.ListCollectionIdsRequest{Parent: parent,
 			ConsistencySelector: &firestorepb.ListCollectionIdsRequest_ReadTime{ReadTime: rt}})
@@ -307,7 +307,6 @@ func TestFirestorePointInTimeReadsThroughEveryReadMethod(t *testing.T) {
 		t.Errorf("REST list at t1 = %v, %v; want one document", l, err)
 	}
 	lc := d.ListCollectionIds(docs, &firestorerest.ListCollectionIdsRequest{ReadTime: r1})
-	lc.Header().Set("Authorization", "Bearer owner")
 	if ids, err := lc.Context(ctx).Do(); err != nil || strings.Join(ids.CollectionIds, ",") != "cities" {
 		t.Errorf("REST listCollectionIds at t1 = %v, %v; want cities", ids, err)
 	}

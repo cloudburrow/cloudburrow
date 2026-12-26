@@ -16,6 +16,7 @@ import (
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
@@ -238,5 +239,66 @@ func TestPubSubStateKeepsUpdatedLabels(t *testing.T) {
 	s, err := c.SubscriptionAdminClient.GetSubscription(ctx, &pubsubpb.GetSubscriptionRequest{Subscription: subName})
 	if err != nil || !maps.Equal(s.GetLabels(), want) {
 		t.Errorf("after the load the subscription reads %v, %v; want %v", s.GetLabels(), err, want)
+	}
+}
+
+// An archive saved before #3413 has trigger subscriptions without an OIDC
+// token, whose pushes the instance now refuses: a load gives each one the
+// token a trigger made now has, and leaves a user's own subscription, even
+// one labelled as a trigger's, as it was saved.
+func TestPubSubStateSignsOlderTriggerPushes3413(t *testing.T) {
+	_, addr := pubsubBehindFront(t)
+	ctx := context.Background()
+	c, err := pubsub.NewClient(ctx, "p", option.WithEndpoint(addr), option.WithoutAuthentication(), apiauthtest.GRPC(),
+		option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	const host = "http://cloudburrow-host.cloudburrow.svc.cluster.local:9005"
+	const eventarc = "/cloudburrow/eventarc/push/projects/p/locations/us-central1/triggers/on-order"
+	subs := map[string]struct {
+		managedBy, endpoint string
+		signed              bool
+	}{
+		"eventarc-us-central1-on-order-sub-042": {"eventarc", host + eventarc, true},
+		"gcb-9c1f":                              {"cloudbuild", host + "/cloudburrow/cloudbuild/push/projects/p/locations/global/triggers/9c1f", true},
+		"mine":                                  {"eventarc", host + eventarc, false},
+		"eventarc-us-central1-on-order-sub-043": {"eventarc", "http://elsewhere.example" + eventarc, false},
+		"plain":                                 {"", "http://worker.example/push", false},
+	}
+	var st pubsubState
+	raw := func(m proto.Message) json.RawMessage {
+		b, err := protojson.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	st.Topics = append(st.Topics, raw(&pubsubpb.Topic{Name: "projects/p/topics/orders"}))
+	for id, s := range subs {
+		sub := &pubsubpb.Subscription{Name: "projects/p/subscriptions/" + id, Topic: "projects/p/topics/orders",
+			PushConfig: &pubsubpb.PushConfig{PushEndpoint: s.endpoint}}
+		if s.managedBy != "" {
+			sub.Labels = map[string]string{"goog-managed-by": s.managedBy}
+		}
+		st.Subscriptions = append(st.Subscriptions, raw(sub))
+	}
+	b, err := json.Marshal(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &pubsubSnapshotter{tunnel: forwarderAt(t, addr), projects: func() []string { return nil }}
+	if err := p.Import(ctx, memEntries{pubsubEntry: b}); err != nil {
+		t.Fatal(err)
+	}
+	for id, s := range subs {
+		got, err := c.SubscriptionAdminClient.GetSubscription(ctx, &pubsubpb.GetSubscriptionRequest{Subscription: "projects/p/subscriptions/" + id})
+		if err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		if (got.GetPushConfig().GetOidcToken() != nil) != s.signed || got.GetPushConfig().GetPushEndpoint() != s.endpoint {
+			t.Errorf("%s: push config %v; want an OIDC token: %v", id, got.GetPushConfig(), s.signed)
+		}
 	}
 }

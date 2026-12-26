@@ -59,6 +59,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	grpcstatus "google.golang.org/grpc/status"
 
+	"github.com/cloudburrow/cloudburrow/internal/apiauth"
 	"github.com/cloudburrow/cloudburrow/internal/iamcheck"
 	"github.com/cloudburrow/cloudburrow/internal/iampolicy"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
@@ -211,7 +212,9 @@ func (s *Server) sealWrite(ctx context.Context, project, key string, r io.Reader
 	if _, err := rand.Read(dek); err != nil {
 		return Blob{}, sealedKey{}, err
 	}
-	resp, err := k.Encrypt(ctx, &kmspb.EncryptRequest{Name: key, Plaintext: dek})
+	// Cloud KMS judges the agent's own use of the key (#3413), as on
+	// Google; checkAgent has given Google's message for one without it.
+	resp, err := k.Encrypt(apiauth.AsAgent(ctx, serviceAgent(project)), &kmspb.EncryptRequest{Name: key, Plaintext: dek})
 	if err != nil {
 		return Blob{}, sealedKey{}, kmsError(key, err)
 	}
@@ -263,7 +266,7 @@ func (s *Server) openObject(ctx context.Context, o objectRecord) (io.ReadSeekClo
 	if err := s.checkAgent(ctx, k, project, key, "cloudkms.cryptoKeyVersions.useToDecrypt"); err != nil {
 		return nil, err
 	}
-	resp, err := k.Decrypt(ctx, &kmspb.DecryptRequest{Name: key, Ciphertext: o.WrappedKey})
+	resp, err := k.Decrypt(apiauth.AsAgent(ctx, serviceAgent(project)), &kmspb.DecryptRequest{Name: key, Ciphertext: o.WrappedKey})
 	if err != nil {
 		if grpcstatus.Code(err) == codes.FailedPrecondition {
 			return nil, badRequest("The Cloud KMS key version %s that encrypts this object cannot be used: %s", o.KMSKeyVersion, grpcstatus.Convert(err).Message())

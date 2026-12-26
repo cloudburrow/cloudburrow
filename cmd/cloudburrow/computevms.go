@@ -64,6 +64,9 @@ type computeVMs struct {
 	// on (computeseal.go), by claim.
 	cryptNodes map[string]string
 	build      sync.Mutex
+	// settled is closed once up has the cluster's API server as it stays
+	// (cluster.Component.Settled); nil is no wait.
+	settled <-chan struct{}
 }
 
 func newComputeVMs(cfg config.Config, bg context.Context) *computeVMs {
@@ -357,7 +360,7 @@ var rootDirs = []string{"etc", "home", "opt", "root", "srv", "usr", "var"}
 
 func (b *computeVMs) podManifest(vm compute.VMSpec, ref string) string {
 	seed := "if [ ! -e /disk/.cloudburrow-seeded ]; then for d in " + strings.Join(rootDirs, " ") +
-		"; do mkdir -p /disk/$d && cp -a /$d/. /disk/$d/; done; touch /disk/.cloudburrow-seeded; fi"
+		"; do mkdir -p /disk/$d && cp -a /$d/. /disk/$d/; done; touch /disk/.cloudburrow-seeded; fi" + renewOpsAgent
 	var mounts []any
 	for _, d := range rootDirs {
 		mounts = append(mounts, map[string]any{"name": "boot", "mountPath": "/" + d, "subPath": d})
@@ -552,22 +555,23 @@ func (b *computeVMs) Adopt(ctx context.Context, vm compute.VMSpec, suspended boo
 		return false, err
 	}
 	b.setTunnel(vm.Key, fw)
+	b.adoptOpsAgent(vm)
 	return true, nil
 }
 
 // waitGuest waits, for up to vmAdoptWait, for the instance's pod to run
 // with its guest's container ready, and answers its node; false when the
-// pod is gone or has ended, or is not ready by then.
+// pod is gone or has ended, or is not ready by then. A read that fails says
+// nothing of the guest (the API server restarting, #3430), so it is tried
+// again; its error is the answer only when the time runs out on it.
 func (b *computeVMs) waitGuest(ctx context.Context, vm compute.VMSpec) (string, bool, error) {
 	deadline := time.Now().Add(vmAdoptWait)
 	for {
 		out, err := b.kubectl(ctx, "get", "pod", vm.Key, "--ignore-not-found", "-o",
 			`jsonpath={.spec.nodeName} {.status.phase} {.status.containerStatuses[?(@.name=="vm")].ready}`)
-		if err != nil {
-			return "", false, err
-		}
 		f := strings.Fields(out)
 		switch {
+		case err != nil:
 		case len(f) == 0:
 			return "", false, nil
 		case len(f) == 3 && f[1] == "Running" && f[2] == "true":
@@ -576,7 +580,7 @@ func (b *computeVMs) waitGuest(ctx context.Context, vm compute.VMSpec) (string, 
 			return "", false, nil
 		}
 		if time.Now().After(deadline) {
-			return "", false, nil
+			return "", false, err
 		}
 		select {
 		case <-ctx.Done():
@@ -772,6 +776,7 @@ func (b *computeVMs) Resume(ctx context.Context, vm compute.VMSpec) error {
 	if err := b.freeze(ctx, vm, false); err != nil {
 		return err
 	}
+	b.adoptOpsAgent(vm)
 	b.mu.Lock()
 	f := b.tunnel[vm.Key]
 	b.mu.Unlock()

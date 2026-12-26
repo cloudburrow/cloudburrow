@@ -283,6 +283,7 @@ func (r *runService) Start(ctx context.Context) error {
 	if r.nodeUnmount != nil {
 		adapter = adapter.WithNodeUnmount(r.nodeUnmount)
 	}
+	adapter = adapter.WithIAMEnforced(r.cfg.IAMEnforced())
 	r.adapter.Store(adapter)
 	// Artifact Registry's Docker registry (#1383): content-addressed in
 	// the instance's state directory, so pushed images and the
@@ -312,6 +313,14 @@ func (r *runService) Start(ctx context.Context) error {
 
 	addr := net.JoinHostPort(r.cfg.BindAddress, strconv.Itoa(r.cfg.Endpoints.Run))
 	r.server = grpctransport.New(addr)
+	// The port speaks TLS too, for the clients that send a credential to
+	// an https URL alone: gcloud's git credential helper and the go
+	// command (#3435).
+	localCA, err := loadLocalTLS(r.cfg)
+	if err != nil {
+		return fmt.Errorf("the Run port's certificates: %w", err)
+	}
+	r.server.WrapListener(serveTLSToo(localCA))
 	for _, fn := range r.jsonNames {
 		r.server.NameJSON(fn)
 	}

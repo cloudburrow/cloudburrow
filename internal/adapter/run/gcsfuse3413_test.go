@@ -1,12 +1,17 @@
 package run
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"log/slog"
 	"strings"
 	"testing"
 
 	runpb "cloud.google.com/go/run/apiv2/runpb"
 	"google.golang.org/protobuf/encoding/protojson"
+
+	"github.com/cloudburrow/cloudburrow/internal/metadata"
 )
 
 // Cloud Storage FUSE mounters read the bucket as the workload's service
@@ -174,26 +179,212 @@ func legacyMounter3413(t *testing.T, g *runpb.GCSVolumeSource, relay *TraceRelay
 		t.Fatal(err)
 	}
 	name := gcsLegacyMountName("proj-a", g)
-	m := gcsFuseManifest("cloudburrow-run", "inst", "http://s:1", "proj-a", "", name, g.GetBucket(), opts, relay)
+	m := gcsFuseManifest("cloudburrow-run", "inst", "http://s:1", "proj-a", "", name, g.GetBucket(), opts, false, relay)
 	return name, strings.Replace(m, "    "+annGCSAccount+": \"\"\n", "", 1)
 }
 
-// A mounter of before #3413 is left as it is while its workloads run: a
-// start does not replace it, a new workload of the bucket gets its
-// account's mounter beside it, and when its relay changes it is re-made as
-// it was, anonymous, under its own name.
-func TestALegacyMounterIsKeptAsItWas3413(t *testing.T) {
-	t.Parallel()
+// legacyKube3413 is a cluster an earlier release left: a legacy mounter
+// of bucket data and, for each workload, its object naming the mounter
+// and its account's alias Service under that release's label.
+func legacyKube3413(t *testing.T, relay *TraceRelayConfig) (*fuseKube, string) {
+	t.Helper()
 	g := &runpb.GCSVolumeSource{Bucket: "data"}
-	legacy, m := legacyMounter3413(t, g, testRelay)
-	f := &fuseKube{pods: map[string]map[string]any{}}
+	name, m := legacyMounter3413(t, g, relay)
+	f := &fuseKube{pods: map[string]map[string]any{}, workloads: map[string]map[string]any{},
+		objects: map[string][]map[string]any{}, services: map[string]map[string]any{}}
 	if _, err := f.Run(context.Background(), m, "--kubeconfig", "k", "-n", "ns", "apply", "-f", "-"); err != nil {
 		t.Fatal(err)
 	}
 	f.calls = nil
-	if n, err := fuseServer3413(f, testRelay).RefreshGCSFuse(context.Background()); err != nil || n != 0 || len(f.calls) != 0 {
-		t.Fatalf("a start = %d, %v, %q; want the legacy mounter kept", n, err, f.calls)
+	return f, name
+}
+
+// legacySpec3413 is a pod spec that mounts mount and runs as account.
+func (f *fuseKube) legacySpec3413(mount, account string, claim bool) map[string]any {
+	label := metadata.LegacyAccountHostLabel(account)
+	f.services[label] = map[string]any{"metadata": map[string]any{"name": label,
+		"labels":      map[string]any{labelMetadataAlias: "true"},
+		"annotations": map[string]any{annMetadataAccount: account}}}
+	vol := map[string]any{"name": "v", "hostPath": map[string]any{"path": GCSFuseHostRoot + "/" + mount}}
+	if claim {
+		vol = map[string]any{"name": "v", "persistentVolumeClaim": map[string]any{"claimName": mount}}
 	}
+	return map[string]any{"volumes": []any{vol}, "containers": []any{map[string]any{"env": []any{
+		map[string]any{"name": "GCE_METADATA_HOST", "value": label + ".cloudburrow-run.svc.cluster.local:9004"}}}}}
+}
+
+// service3413 adds a service with one revision and its running pod.
+func (f *fuseKube) service3413(id, mount, account string) {
+	spec := f.legacySpec3413(mount, account, true)
+	f.objects[resKService] = append(f.objects[resKService], map[string]any{
+		"metadata": map[string]any{"name": id + "-0123abcd", "annotations": map[string]any{annRunName: "projects/proj-a/locations/l/services/" + id}},
+		"spec":     map[string]any{"template": map[string]any{"spec": spec}}})
+	f.objects[resKRevision] = append(f.objects[resKRevision], map[string]any{
+		"metadata": map[string]any{"name": id + "-0123abcd-00001", "labels": map[string]any{labelKService: id + "-0123abcd"}},
+		"spec":     spec})
+	f.workloads[id+"-pod"] = workloadPod(id+"-pod", true, map[string]any{"persistentVolumeClaim": map[string]any{"claimName": mount}})
+}
+
+// workerPool3413 adds a worker pool's Deployment and its running pod.
+func (f *fuseKube) workerPool3413(id, mount, account string) {
+	f.objects[resDeployments] = append(f.objects[resDeployments], map[string]any{
+		"metadata": map[string]any{"name": "worker-pool-" + id, "annotations": map[string]any{annRunName: "projects/proj-a/locations/l/workerPools/" + id}},
+		"spec":     map[string]any{"template": map[string]any{"spec": f.legacySpec3413(mount, account, false)}}})
+	f.workloads[id+"-pod"] = workloadPod(id+"-pod", true, map[string]any{"hostPath": map[string]any{"path": GCSFuseHostRoot + "/" + mount}})
+}
+
+// identity3413 is the account the mounter name reads the bucket as, once
+// it is checked that its pod says so in every place, and holds no token.
+func (f *fuseKube) identity3413(t *testing.T, name string) string {
+	t.Helper()
+	p := f.pod(t, name)
+	args, endpoint := p.gcsfuse()
+	account := p.Metadata.Annotations[annGCSAccount]
+	anonymous := strings.Contains(strings.Join(args, " "), "--anonymous-access")
+	host := ""
+	for _, e := range p.Spec.Containers[0].Env {
+		if e.Name == GCSFuseAccountHostEnv {
+			host = e.Value
+		}
+	}
+	want := ""
+	if account != "" {
+		want = gcsAccountHost("cloudburrow-run", account)
+	}
+	if anonymous != (account == "") || host != want || endpoint != "http://s:1" || args[len(args)-2] != "data" || !p.shared() {
+		t.Errorf("the re-made mounter: account %q, account host %q (want %q), args %q, endpoint %q, shared %v", account, host, want, args, endpoint, p.shared())
+	}
+	if raw, _ := json.Marshal(f.pods[name]); strings.Contains(string(raw), "ya29.") {
+		t.Error("the mounter's pod holds a token")
+	}
+	return account
+}
+
+// A mounter of before #3413 gets an identity at the first start of this
+// release, under its own name, so the workloads made then go on with no
+// deployment: their one account; with several and enforcement off, one of
+// theirs; with several and enforcement on, none, and each workload is
+// named in the log. Nothing is done again at the next start.
+func TestALegacyMounterGetsItsUsersAccount3413(t *testing.T) {
+	const pool = "projects/proj-a/locations/l/workerPools/pool"
+	const web = "projects/proj-a/locations/l/services/web"
+	for _, tc := range []struct {
+		name     string
+		enforced bool
+		users    func(f *fuseKube, mount string)
+		want     string
+		warned   bool
+	}{
+		{"one account", false, func(f *fuseKube, m string) {
+			f.service3413("web", m, acctB3413)
+			f.workerPool3413("pool", m, acctB3413)
+		}, acctB3413, false},
+		{"one account, enforced", true, func(f *fuseKube, m string) {
+			f.service3413("web", m, acctB3413)
+			f.workerPool3413("pool", m, acctB3413)
+		}, acctB3413, false},
+		{"two accounts", false, func(f *fuseKube, m string) {
+			f.service3413("web", m, acctB3413)
+			f.workerPool3413("pool", m, acctA3413)
+		}, acctA3413, false},
+		{"two accounts, enforced", true, func(f *fuseKube, m string) {
+			f.service3413("web", m, acctB3413)
+			f.workerPool3413("pool", m, acctA3413)
+		}, "", true},
+		{"an account not known", false, func(f *fuseKube, m string) {
+			f.service3413("web", m, acctB3413)
+			f.workerPool3413("pool", m, acctB3413)
+			clear(f.services)
+		}, DefaultComputeAccount("proj-a"), false},
+		{"an account not known, enforced", true, func(f *fuseKube, m string) {
+			f.service3413("web", m, acctB3413)
+			f.workerPool3413("pool", m, acctA3413)
+			delete(f.services, metadata.LegacyAccountHostLabel(acctA3413))
+		}, "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var log bytes.Buffer
+			old := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+			defer slog.SetDefault(old)
+			f, name := legacyKube3413(t, testRelay)
+			tc.users(f, name)
+			start := func() (int, error) {
+				f.calls = nil
+				return fuseServer3413(f, testRelay).WithIAMEnforced(tc.enforced).RefreshGCSFuse(context.Background())
+			}
+			n, err := start()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := f.identity3413(t, name); got != tc.want {
+				t.Errorf("the mounter reads the bucket as %q; want %q", got, tc.want)
+			}
+			calls := strings.Join(f.calls, "|")
+			if tc.want == "" {
+				if n != 0 || calls != "" {
+					t.Errorf("a mounter left anonymous: %d, %q; want it untouched", n, calls)
+				}
+			} else if n != 1 || !strings.Contains(calls, "delete "+name+"|") || !strings.Contains(calls, "apply "+name) ||
+				!strings.Contains(calls, "restart web-pod") || !strings.Contains(calls, "restart pool-pod") {
+				t.Errorf("a start = %d, %q; want the mounter re-made under its name, its users' pods started again", n, calls)
+			}
+			if w := log.String(); strings.Contains(w, pool) != tc.warned || strings.Contains(w, web) != tc.warned {
+				t.Errorf("log %q; want the workloads to deploy again named: %v", w, tc.warned)
+			}
+			if n, err := start(); err != nil || n != 0 || len(f.calls) != 0 {
+				t.Errorf("the next start = %d, %v, %q; want nothing done", n, err, f.calls)
+			}
+		})
+	}
+}
+
+// The identity is worked out at each start: once enforcement is turned on,
+// a mounter that had one of its users' accounts loses it at once, before
+// the relay is waited for, and gets it back once the others are gone.
+func TestALegacyMountersIdentityFollowsEnforcement3413(t *testing.T) {
+	t.Parallel()
+	f, name := legacyKube3413(t, testRelay)
+	f.service3413("web", name, acctB3413)
+	f.workerPool3413("pool", name, acctA3413)
+	ctx := context.Background()
+	if n, err := fuseServer3413(f, testRelay).RefreshGCSFuse(ctx); err != nil || n != 1 || f.identity3413(t, name) != acctA3413 {
+		t.Fatalf("enforcement off: %d, %v", n, err)
+	}
+	f.calls = nil
+	late := &lateRelay{after: 2}
+	s := fuseServer3413(f, nil).WithTraceRelay(late.get).WithIAMEnforced(true)
+	if n, err := s.RefreshGCSFuse(ctx); err != nil || n != 1 || f.identity3413(t, name) != "" {
+		t.Fatalf("enforcement on: %d, %v", n, err)
+	}
+	if len(f.calls) < 3 || f.calls[0] != "delete "+name || f.calls[2] != "unmount "+GCSFuseHostRoot+"/"+name {
+		t.Errorf("calls = %q; want the mounter removed first, then made again", f.calls)
+	}
+	f.objects[resDeployments] = nil
+	if n, err := fuseServer3413(f, testRelay).WithIAMEnforced(true).RefreshGCSFuse(ctx); err != nil || n != 1 || f.identity3413(t, name) != acctB3413 {
+		t.Fatalf("enforcement on, one account left: %d, %v", n, err)
+	}
+}
+
+// Without the mount's users read, nothing is changed: a guess could give
+// a workload another's access.
+func TestALegacyMounterWaitsForItsUsers3413(t *testing.T) {
+	t.Parallel()
+	f, name := legacyKube3413(t, testRelay)
+	f.service3413("web", name, acctB3413)
+	f.failList = resDeployments
+	if n, err := fuseServer3413(f, testRelay).RefreshGCSFuse(context.Background()); err == nil || n != 0 || len(f.calls) != 0 {
+		t.Errorf("a start = %d, %v, %q; want the failed read reported and nothing done", n, err, f.calls)
+	}
+}
+
+// A new workload of the bucket gets its account's mounter beside a legacy
+// one, which it does not touch; and a pod whose layout and annotation
+// disagree is not read back.
+func TestANewWorkloadLeavesTheLegacyMounter3413(t *testing.T) {
+	t.Parallel()
+	g := &runpb.GCSVolumeSource{Bucket: "data"}
+	f, legacy := legacyKube3413(t, testRelay)
 	vols := []*runpb.Volume{{Name: "v", VolumeType: &runpb.Volume_Gcs{Gcs: g}}}
 	if err := fuseServer3413(f, testRelay).ensureGCSFuse(context.Background(), "proj-a", acctA3413, vols); err != nil {
 		t.Fatal(err)
@@ -207,27 +398,10 @@ func TestALegacyMounterIsKeptAsItWas3413(t *testing.T) {
 			t.Errorf("a new workload touched the legacy mounter: %q", f.calls)
 		}
 	}
-	// The relay moves: the legacy mounter is re-made as it was.
-	moved := &TraceRelayConfig{IP: "10.96.0.43", Names: testRelay.Names, CAPEM: testRelay.CAPEM}
-	f.calls = nil
-	n, err := fuseServer3413(f, moved).RefreshGCSFuse(context.Background())
-	if err != nil || n != 2 {
-		t.Fatalf("a start with the relay moved = %d, %v, %q; want both re-made", n, err, f.calls)
+	p := f.pod(t, own)
+	if p.shared() || p.Metadata.Annotations[annGCSAccount] != acctA3413 {
+		t.Errorf("the new workload's mounter: %+v; want its account's alone", p.Metadata)
 	}
-	p := f.pod(t, legacy)
-	args, endpoint := p.gcsfuse()
-	if len(args) < 2 || args[1] != "--anonymous-access" || p.Metadata.Annotations[annGCSAccount] != "" ||
-		p.Metadata.Annotations[annTraceRelay] != moved.IP || endpoint != "http://s:1" {
-		t.Errorf("the re-made legacy mounter: args %q, account %q, relay %q, endpoint %q; want it anonymous as it was",
-			args, p.Metadata.Annotations[annGCSAccount], p.Metadata.Annotations[annTraceRelay], endpoint)
-	}
-	p = f.pod(t, own)
-	args, endpoint = p.gcsfuse()
-	if strings.Contains(strings.Join(args, " "), "--anonymous-access") || p.Metadata.Annotations[annGCSAccount] != acctA3413 ||
-		endpoint != "http://storage.cloudburrow.svc.cluster.local:4443" {
-		t.Errorf("the re-made account mounter: args %q, account %q, endpoint %q", args, p.Metadata.Annotations[annGCSAccount], endpoint)
-	}
-	// A pod whose layout and annotation disagree is not read back.
 	p.Metadata.Annotations[annGCSAccount] = ""
 	if _, _, _, ok := p.mount(); ok {
 		t.Error("an account's layout without its account was read back")

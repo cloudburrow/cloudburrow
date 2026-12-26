@@ -23,7 +23,7 @@ import (
 // release; move it forward with each release (docs/install.md,
 // "Upgrading"), adding it to olderReleases and CIReleases.
 // CLOUDBURROW_UPGRADE_OLDER picks another of olderReleases.
-const OlderRelease = "v1.0.3"
+const OlderRelease = "v1.0.4"
 
 // CIReleases are the releases the upgrade promise covers (#2624): the
 // latest published release, and the two before it. The Upgrade test
@@ -36,7 +36,7 @@ const OlderRelease = "v1.0.3"
 // release-notes job): it refuses while either of the two published
 // releases before its tag, the ones its notes promise, is missing here
 // (#3368), so move this forward after every release.
-const CIReleases = "v1.0.3 v1.0.2 v1.0.1"
+const CIReleases = "v1.0.4 v1.0.3 v1.0.2"
 
 // CIParts are the parts of the test the workflow runs, one job each per
 // release, so that no job runs over 12 minutes (docs/ci.md). The workflow
@@ -49,7 +49,8 @@ const CIParts = "core infra alloydb"
 // core is the data services; infra is the default services with
 // Kubernetes Engine and Compute Engine, whose clusters and VMs are kind
 // clusters and containers of their own; alloydb is the default services
-// with AlloyDB, whose servers run the images the workflow's alloydb-images
+// with AlloyDB, and a Cloud Run service with a Cloud Storage volume and an
+// Eventarc trigger (volumetrigger_test.go); AlloyDB's servers run the images the workflow's alloydb-images
 // job built and the part loads (#3368: in core, AlloyDB's first server
 // built them, about 7.5 minutes on a runner, and no core job finished
 // within 12). Every service is in one part. CLOUDBURROW_UPGRADE_PART picks
@@ -129,7 +130,7 @@ type olderRelease struct {
 
 // sinceV02 is what v0.2.0 and every release since keep and capture: the
 // restart probes of docs/install.md's "What survives a restart" still say
-// the same of v0.14.0, v0.15.0, v0.16.0 and v1.0.0 to v1.0.3, whose `state
+// the same of v0.14.0, v0.15.0, v0.16.0 and v1.0.0 to v1.0.4, whose `state
 // save` registers the same services as v0.2.0's (cmd/cloudburrow/adminapi.go). Pub/Sub,
 // Spanner, BigQuery, Bigtable and Logging's entries are held in memory, so
 // a stop loses them in the older release itself; Pub/Sub's resources come
@@ -164,6 +165,7 @@ func recordsFormat(f int) olderRelease {
 var olderReleases = map[string]olderRelease{
 	// The 1.0 releases write the state format this release writes (1),
 	// recorded in state-format.json, and serve every service of both parts.
+	"v1.0.4": recordsFormat(1),
 	"v1.0.3": recordsFormat(1),
 	"v1.0.2": recordsFormat(1),
 	"v1.0.1": recordsFormat(1),
@@ -264,7 +266,7 @@ func TestUpgradeFromOlderRelease(t *testing.T) {
 	if v := os.Getenv("CLOUDBURROW_UPGRADE_PORT_BASE"); v != "" {
 		fmt.Sscan(v, &base)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), testBudget(t, 80*time.Minute))
 	defer cancel()
 	tmp := t.TempDir()
 	tag, rel := older(t)
@@ -279,6 +281,20 @@ func TestUpgradeFromOlderRelease(t *testing.T) {
 	}
 	pt := part(t)
 	common := append([]string{"--name", name, "--state-dir", stateDir, "--services", parts[pt].services}, ports(base)...)
+	bundled := false
+	bundle := func() {
+		dir := os.Getenv("CLOUDBURROW_UPGRADE_LOGS")
+		if dir == "" || bundled {
+			return
+		}
+		bundled = true
+		dctx, cancel := context.WithTimeout(context.Background(), diagnoseTime)
+		defer cancel()
+		if out, err := exec.CommandContext(dctx, newBin, "diagnose", "-o", filepath.Join(dir, name+"-bundle.tar.gz"),
+			"--name", name, "--state-dir", stateDir).CombinedOutput(); err != nil {
+			t.Logf("no diagnostics bundle: %v\n%s", err, redact(out))
+		}
+	}
 	t.Cleanup(func() {
 		// CLOUDBURROW_UPGRADE_LOGS keeps the instance's up.log, which names
 		// the images up built, for removing them afterwards, and on a failure
@@ -288,8 +304,7 @@ func TestUpgradeFromOlderRelease(t *testing.T) {
 				_ = os.WriteFile(filepath.Join(dir, name+"-up.log"), b, 0o600)
 			}
 			if t.Failed() {
-				_ = exec.Command(newBin, "diagnose", "-o", filepath.Join(dir, name+"-bundle.tar.gz"),
-					"--name", name, "--state-dir", stateDir).Run()
+				bundle()
 			}
 		}
 		_ = exec.Command(newBin, "stop", "--name", name, "--state-dir", stateDir).Run()
@@ -327,6 +342,15 @@ func TestUpgradeFromOlderRelease(t *testing.T) {
 		}
 		runRevision = rev
 	}
+	// A service with a Cloud Storage volume and an Eventarc trigger, which
+	// must work after the upgrade with no step of the user's (#3443).
+	var volumeRevision, triggerSub string
+	if pt == "alloydb" {
+		var err error
+		if volumeRevision, triggerSub, err = newRunIdentityInstance(old, stateDir, name).seedVolumeTrigger(ctx, t); err != nil {
+			t.Errorf("seed a Cloud Storage volume and a trigger with %s: %v", tag, err)
+		}
+	}
 	archive := filepath.Join(tmp, "older.tar.gz")
 	cli(t, oldBin, append([]string{"state", "save", archive}, olderFlags...)...)
 	cli(t, oldBin, "stop", "--name", name, "--state-dir", stateDir)
@@ -338,9 +362,26 @@ func TestUpgradeFromOlderRelease(t *testing.T) {
 	up(t, newBin, append([]string{"--mode", "persistent"}, moved...))
 	cur := connect(t, newBin, name, stateDir, moved)
 	report(t, "state directory", verify(ctx, t, cur, rel.dirExpected(seeded)))
+	if t.Failed() {
+		// While the instance still runs: the test stops it below (#3430).
+		bundle()
+	}
+	if ctx.Err() != nil {
+		t.Fatal("the time for the upgrade ran out; the rest of the test is not run")
+	}
 	if runRevision != "" {
 		if err := newRunIdentityInstance(cur, stateDir, name).verifyRunIdentity(ctx, t, runRevision); err != nil {
 			t.Errorf("the older release's Cloud Run revision: %v", err)
+		}
+	}
+	if volumeRevision != "" {
+		in := newRunIdentityInstance(cur, stateDir, name)
+		if err := in.verifyVolume(ctx, t, volumeRevision); err != nil {
+			t.Errorf("the older release's Cloud Storage volume: %v", err)
+		}
+		// Lost by the older release's stop, as by any (volumetrigger_test.go).
+		if _, err := in.createTrigger(ctx, t); err != nil {
+			t.Errorf("make the trigger again: %v", err)
 		}
 	}
 	// The older release's Secrets, Secret Manager's payloads among them,
@@ -351,11 +392,38 @@ func TestUpgradeFromOlderRelease(t *testing.T) {
 	// The older archive, loaded into this release.
 	cli(t, newBin, append([]string{"state", "load", archive}, moved...)...)
 	report(t, "state load", verify(ctx, t, cur, expected(seeded, rel.inArchive)))
+	if volumeRevision != "" {
+		if err := newRunIdentityInstance(cur, stateDir, name).verifyTrigger(ctx, t, triggerSub); err != nil {
+			t.Errorf("the older release's trigger subscription: %v", err)
+		}
+	}
+	if t.Failed() {
+		bundle()
+	}
 
 	// And a directory a newer release wrote is refused, before anything
 	// is touched (#2624).
 	cli(t, newBin, "stop", "--name", name, "--state-dir", stateDir)
 	refusesNewerFormat(t, newBin, filepath.Join(stateDir, name), append([]string{"--mode", "persistent"}, moved...))
+}
+
+// diagnoseTime bounds `cloudburrow diagnose` after a failure, and
+// evidenceTime is what the test keeps of go test's -timeout for that and for
+// stopping and deleting the instance.
+const (
+	diagnoseTime = time.Minute
+	evidenceTime = 2*time.Minute + 30*time.Second
+)
+
+// testBudget is how long the test's own work may take: d, or less when go
+// test's -timeout comes sooner, less evidenceTime. That timeout ends the
+// process at once, with no cleanup, so a wait it cut short said neither what
+// it waited for nor left a bundle (#3430: 4 of 10 infra jobs).
+func testBudget(t *testing.T, d time.Duration) time.Duration {
+	if end, ok := t.Deadline(); ok {
+		d = min(d, time.Until(end)-evidenceTime)
+	}
+	return d
 }
 
 // secretsEncrypted fails the test if the instance's etcd holds a Secret
