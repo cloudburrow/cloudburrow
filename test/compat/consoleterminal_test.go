@@ -187,7 +187,11 @@ func TestConsoleTerminalReachesThisInstanceAndNotGoogle(t *testing.T) {
 	// With IAM enforcement on, the shell may do what the console's user may,
 	// and the pod's own account, which a process outside the session has,
 	// may not: list the project's topics.
-	if os.Getenv(envIAMEnforcement) == "on" {
+	enforcement := os.Getenv(envIAMEnforcement)
+	if enforcement == "" {
+		t.Log("IAM enforcement is off on this instance: the pod's own account's refusal is not checked")
+	}
+	if enforcement == "on" {
 		podAccount := `env -u GOOGLE_APPLICATION_CREDENTIALS -u CLOUDSDK_CONFIG -u CLOUDSDK_CORE_ACCOUNT ` +
 			`-u CLOUDSDK_AUTH_TOKEN_HOST -u CLOUDSDK_AUTH_MTLS_TOKEN_HOST CLOUDSDK_CORE_CHECK_GCE_METADATA=true `
 		if out, code := term.run(podAccount+"gcloud pubsub topics list --format='value(name)' 2>&1", 3*time.Minute); code == 0 || strings.Contains(out, topicName) ||
