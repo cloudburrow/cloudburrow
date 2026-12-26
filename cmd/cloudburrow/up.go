@@ -751,6 +751,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		traceSvc.logging = loggingSvc
 	}
 	traceSvc.register(coord)
+	requestTraces := newRunTracing(cfg, stdout, traceSvc)
+	requestTraces.takeSpans(metaSrv)
 	// Cloud Monitoring (#1939), in process: log-based metrics' values come
 	// from this instance's Cloud Logging, request metrics from its counters.
 	// The local mail sink (#2214): an SMTP server on the loopback interface
@@ -2572,7 +2574,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			// Each request to a revision a span in Cloud Trace, and a
 			// traceparent for the container (#2118), while Cloud Trace is
 			// served.
-			coord.Register(&runTracing{cfg: cfg, host: hostComp, out: stdout, trace: traceSvc})
+			coord.Register(requestTraces)
 		}
 	}
 	// Every revision and job task is given the in-cluster addresses (#576):

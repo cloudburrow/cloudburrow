@@ -129,8 +129,10 @@ type Server struct {
 	pods PodResolver
 	// servicePods tells the instance's own service pods (#3413).
 	servicePods ServicePodResolver
-	podMu       sync.Mutex
-	podCache    map[string]podEntry
+	// podPaths are the paths served to relayed pods alone (WithPodPath).
+	podPaths map[string]PodHandler
+	podMu    sync.Mutex
+	podCache map[string]podEntry
 
 	mu   sync.Mutex
 	ln   net.Listener
@@ -404,7 +406,9 @@ func (s *Server) Handler() http.Handler {
 		// an earlier release dial their account's host of then
 		// (legacyhost.go).
 		if _, ok := podOf(r); ok {
-			inner.ServeHTTP(w, r)
+			if !s.servePodPath(w, r) {
+				inner.ServeHTTP(w, r)
+			}
 			return
 		}
 		if _, ok := s.workloadAccount(r); ok {

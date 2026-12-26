@@ -259,3 +259,40 @@ func (s *Server) podAccount(r *http.Request, p podCaller) string {
 	}
 	return DefaultComputeAccount(s.projectOf(r))
 }
+
+// PodHandler answers a path that is not the metadata server's own, for the
+// pods of the instance's cluster alone (WithPodPath): cluster and ip are
+// the pod's, as its node's relay vouched for them.
+type PodHandler func(w http.ResponseWriter, r *http.Request, cluster string, ip netip.Addr)
+
+// WithPodPath serves path to a pod that reaches the server through its
+// node's relay, and answers 404, as for any path the server does not have,
+// to every other caller (#3413). It is for what Google's infrastructure
+// beside a workload does with no credential the workload could be given:
+// Knative's queue-proxy and activator export Cloud Run's request spans
+// with no way to be told a credential, and the node's relay says which
+// pod is asking, which is what a token would. The Metadata-Flavor rule
+// does not apply to it, as those callers send no such header; a relayed
+// connection cannot come from a web page. It is set before Start.
+func (s *Server) WithPodPath(path string, h PodHandler) *Server {
+	if s.podPaths == nil {
+		s.podPaths = map[string]PodHandler{}
+	}
+	s.podPaths[path] = h
+	return s
+}
+
+// servePodPath serves r when it is for a WithPodPath path, and reports
+// whether it was.
+func (s *Server) servePodPath(w http.ResponseWriter, r *http.Request) bool {
+	h, ok := s.podPaths[r.URL.Path]
+	if !ok {
+		return false
+	}
+	p, ok := podOf(r)
+	if !ok {
+		return false
+	}
+	h(w, r, p.Cluster, p.IP)
+	return true
+}
