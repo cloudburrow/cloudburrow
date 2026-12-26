@@ -27,13 +27,13 @@ import (
 	"time"
 )
 
-// BigQueryFDWQuery is a scan's request: the server scanning, as whose
-// cluster's service account BigQuery is called, the project its job runs
-// in, the
+// BigQueryFDWQuery is a scan's request: the project its job runs in, the
 // query, and its result's columns' PostgreSQL types, in order (a type name
-// as format_type gives it, "vector" for a vector).
+// as format_type gives it, "vector" for a vector). The server scanning, as
+// whose cluster's service account BigQuery is called, is in the request's
+// path (mlServerOf): the extension is part of the servers' image, whose tag
+// a field here would change (#3432).
 type BigQueryFDWQuery struct {
-	Server  string   `json:"server"`
 	Project string   `json:"project"`
 	Query   string   `json:"query"`
 	Types   []string `json:"types"`
@@ -60,8 +60,25 @@ type bqQueryResponse struct {
 	PageToken string           `json:"pageToken"`
 }
 
-// bigQueryFDW serves POST {prefix}/bigquery.
-func (g *mlGateway) bigQueryFDW(w http.ResponseWriter, r *http.Request) {
+// noFDWServer is the answer to a scan whose request names no server of this
+// instance.
+const noFDWServer = "bigquery_fdw: this request does not name the AlloyDB server it comes from, " +
+	"so there is no service account to query BigQuery as: a server started by an earlier CloudBurrow release " +
+	"names itself once `cloudburrow up` has started it again"
+
+// bigQueryFDW serves POST {prefix}/servers/{server}/bigquery. A request
+// that names no server of this instance, at {prefix}/bigquery or with
+// another name, is refused and nothing is sent (#3432): BigQuery answers no
+// call without a credential, and any the gateway could choose, another
+// cluster's agent's or the instance's owner's, would let the scan read what
+// its own cluster's account may not. Only a server an earlier release
+// started, before `up` starts it again with its new gateway URL, asks so.
+func (g *mlGateway) bigQueryFDW(s *Server, w http.ResponseWriter, r *http.Request) {
+	server := mlServerOf(r.Context())
+	if !s.knownServer(server) {
+		http.Error(w, noFDWServer, http.StatusForbidden)
+		return
+	}
 	var q BigQueryFDWQuery
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&q); err != nil || q.Project == "" || q.Query == "" {
 		http.Error(w, "malformed bigquery_fdw query", http.StatusBadRequest)
@@ -78,7 +95,7 @@ func (g *mlGateway) bigQueryFDW(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var out bytes.Buffer
-	if err := g.runBigQuery(r.Context(), base, b.agentAuth(q.Server), q, &out); err != nil {
+	if err := g.runBigQuery(r.Context(), base, b.agentAuth(server), q, &out); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}

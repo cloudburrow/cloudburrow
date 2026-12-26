@@ -46,7 +46,7 @@ func TestAlloyDBBackendML2285(t *testing.T) {
 	b := e.backend(spec)
 	tag, _, _ := components.AlloyDBMLBuild("POSTGRES_16", components.CloudSQLPostgres16Image)
 	args := strings.Join(b.Args, " ")
-	if b.Image != tag || b.PullPolicy != "Never" || !strings.Contains(args, "-c cloudburrow.ml_gateway="+e.mlGateway) ||
+	if b.Image != tag || b.PullPolicy != "Never" || !strings.Contains(args, "-c cloudburrow.ml_gateway="+e.mlGateway+"/servers/alloydb-abc ") ||
 		!strings.Contains(args, "-c cloudburrow.ml_server=alloydb-abc") || !strings.Contains(args, "-c cloudburrow.ml_project=p") ||
 		!strings.Contains(args, "-c cloudburrow.ml_location=us-central1") || !strings.Contains(args, "-c cloudburrow.ml_vcpus=32") || !strings.Contains(args, "pg_stat_statements") {
 		t.Errorf("POSTGRES_16: %s %q", b.Image, args)
