@@ -688,8 +688,8 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # at 20, 545, 520, 497, 477 at 24); sql from 17 to 19 (519, 490, 465);
 # sqlreplicas from 15 to 16 (495, 458); memorystore from 11 to 12 (484,
 # 443). TestCloudAsset2366Packages (#2366 round 6) builds the package
-# tools image (about 4 minutes on amd64) inside its part, so its row is
-# 480 s, its 240 s of test and the build: crossservice's 22 parts give it
+# tools image inside its part, so its row was
+# 480 s (360 since Landing 345), its 240 s of test and the build: crossservice's 22 parts give it
 # a part of its own (480 s), and the others plan at most 474 s. Four
 # shards' longest part is one item that no count splits (gkeupgrade
 # 600 s, emulators 493 s, localaispeech 513 s, remotehosts 700 s), as in
