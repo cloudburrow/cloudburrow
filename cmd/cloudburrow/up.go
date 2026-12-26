@@ -407,7 +407,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	})
 	// A pod, through its node's relay, is told its own account (#3388).
 	pods := newMetadataPods(cfg, metaSrv.LabelAccount)
-	metaSrv.WithPods(pods.resolve).WithServicePods(pods.service)
+	metaSrv.WithPods(pods.resolve).WithServicePods(pods.service).WithAgentTokens(serviceAgents.token)
 	if runSvc != nil { // nil without Cloud Run
 		// Each Cloud Run workload is told its own service account (#1388).
 		accountResolvers = append(accountResolvers, runSvc.metadataAccount)

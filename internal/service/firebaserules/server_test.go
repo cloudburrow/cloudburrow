@@ -48,7 +48,7 @@ func (f *fakeEmulator) Do(_ context.Context, method, path string, h http.Header,
 	if strings.HasPrefix(path, "/emulator/") {
 		return 200, []byte("{}"), nil
 	}
-	if h.Get("Authorization") == "Bearer owner" {
+	if AsInstance(h) {
 		return 200, []byte("{}"), nil
 	}
 	p := strings.TrimPrefix(path, "/v1/projects/")
