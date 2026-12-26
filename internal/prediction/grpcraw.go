@@ -69,12 +69,12 @@ const MaxGRPCMessageBytes = 32 << 20
 // DialModel returns a client connection to the gRPC server of the service
 // routed on host, through gateway, the cluster ingress: Knative routes on
 // the :authority, as it routes HTTP/1 on Host.
-func DialModel(gateway, host string) (*grpc.ClientConn, error) {
-	return grpc.NewClient(gateway,
+func DialModel(gateway, host string, opts ...grpc.DialOption) (*grpc.ClientConn, error) {
+	return grpc.NewClient(gateway, append([]grpc.DialOption{
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithAuthority(host),
 		grpc.WithDefaultCallOptions(
 			grpc.ForceCodec(RawCodec{}),
 			grpc.MaxCallRecvMsgSize(MaxGRPCMessageBytes),
-			grpc.MaxCallSendMsgSize(MaxGRPCMessageBytes)))
+			grpc.MaxCallSendMsgSize(MaxGRPCMessageBytes))}, opts...)...)
 }

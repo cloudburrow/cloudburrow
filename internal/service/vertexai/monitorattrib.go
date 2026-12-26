@@ -250,7 +250,7 @@ func (s *Server) batchExplainer(ctx context.Context, m *betapb.ModelMonitor, job
 		return nil, nil, apierror.FailedPrecondition("the model's container did not start: %v", err)
 	}
 	predict := func(body []byte) (json.RawMessage, error) {
-		a, err := s.forward(ctx, id, url+run.PredictRoute, body, "application/json")
+		a, err := s.forward(ctx, project, id, url+run.PredictRoute, body, "application/json")
 		if err != nil {
 			return nil, err
 		}

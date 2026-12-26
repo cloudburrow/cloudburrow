@@ -71,12 +71,26 @@ func (s *Server) modelConn(ctx context.Context, method string, t target) (*grpc.
 		return nil, &apierror.Error{Code: codes.Unavailable, Reason: "backendError", Message: "the cluster ingress is not published " +
 			"on a host port, so the endpoint cannot be reached; `cloudburrow delete` then `cloudburrow up` publishes it"}
 	}
-	conn, err := prediction.DialModel(gateway, host)
+	auth := s.invokerAuth(t.project, host)
+	conn, err := prediction.DialModel(gateway, host, grpc.WithPerRPCCredentials(modelCreds(auth)))
 	if err != nil {
 		return nil, apierror.Internal(err, "dialling endpoint %s: %v", t.endpoint, err)
 	}
 	return conn, nil
 }
+
+// modelCreds is the Authorization of each call to a model's gRPC server, ""
+// for none; the cluster ingress is plaintext on loopback.
+type modelCreds string
+
+func (c modelCreds) GetRequestMetadata(context.Context, ...string) (map[string]string, error) {
+	if c == "" {
+		return nil, nil
+	}
+	return map[string]string{"authorization": string(c)}, nil
+}
+
+func (modelCreds) RequireTransportSecurity() bool { return false }
 
 // modelError renders what a call to endpoint's gRPC server returned: the
 // container's own status keeps its code and words, naming the endpoint.
