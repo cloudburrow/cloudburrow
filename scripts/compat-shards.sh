@@ -283,7 +283,7 @@ COMPAT_GKE_UPGRADE_TESTS="^Test($(echo "$COMPAT_GKE_UPGRADE_TEST_NAMES" | tr -s 
 # the machine type's vCPUs and memory with Google's 9 GB Code OSS image,
 # on the instance's Compute Engine networks, with gcloud and Terraform.
 COMPAT_COMPUTE_VM_TEST_NAMES="WorkstationsResources WorkstationsRuntime WorkstationsStartWithoutCapacity
-  GcloudWorkstations TerraformWorkstations
+  GcloudWorkstations TerraformWorkstations WorkstationTokenNeedsCredential
   ComputeRegionalDisksThroughTheGoClient ComputeVMsThroughTheGoClient
   ComputeLabelsSchedulingAndExternalIPsThroughTheGoClient ComputeRollingUpdatesThroughTheGoClient2139
   TerraformComputeInstance ComputeRegionalGroupsThroughTheGoClient GcloudComputeInstances
@@ -1509,7 +1509,7 @@ COMPAT_BQ_FORECAST_TESTS='^TestBigQuery(AIForecast2293|GatedModels2295)$'
 # and the brokers' sized disks: seven parts (scripts/compat-durations.tsv).
 # Round 6 adds a full broker disk, Debezium against a private IP and the
 # schema registry (its serializer round trip on a cluster of its own).
-COMPAT_MANAGED_KAFKA_TESTS='^Test(ManagedKafka[A-Za-z]*|GcloudManagedKafka[A-Za-z]*|TerraformManagedKafka[A-Za-z]*)$'
+COMPAT_MANAGED_KAFKA_TESTS='^Test(ManagedKafka|GcloudManagedKafka|TerraformManagedKafka)[A-Za-z0-9]*$'
 # And mgtimesfm and mgtimesfm1 (#2292): Model Garden's TimesFM publisher
 # models deployed through the official ModelGardenClient, each pod
 # installing its timesfm runtime and downloading its checkpoint from

@@ -277,6 +277,8 @@ func TestColabEnterpriseRuntimeJupyterServer(t *testing.T) {
 	h := New(t)
 	_, clients := notebookClients(t, h)
 	runShardEndpoint(h, "CLOUDBURROW_TEST_RUN_BIGQUERY", EnvBigQuery)
+	// For grantBigQueryUser.
+	shardEndpoint(h, "CLOUDBURROW_TEST_RUN_RESOURCEMANAGER", EnvResourceManager)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	t.Cleanup(cancel)
 	c := clients["grpc"]

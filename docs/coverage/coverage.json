@@ -1675,7 +1675,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudbuildv2_test.go:49 TestCloudBuildRepositories2ndGen",
-          "test/compat/secretrefs3393_test.go:298 TestCloudBuildConnectionSecretsNeedCredential3393",
+          "test/compat/secretrefs3393_test.go:299 TestCloudBuildConnectionSecretsNeedCredential3393",
           "test/compat/terraform_cloudbuildv2_test.go:30 TestTerraformCloudBuildV2"
         ]
       },
@@ -2967,7 +2967,7 @@
           "test/compat/functionsevents_test.go:519 TestGcloudFunctionsEventTriggers",
           "test/compat/functionsfields_test.go:267 TestFunctionsSecretsBuildsAndMounts",
           "test/compat/functionsfields_test.go:62 TestFunctionsFields",
-          "test/compat/secretrefs3393_test.go:323 TestCloudFunctionsSecretRefsNeedCredential3393",
+          "test/compat/secretrefs3393_test.go:324 TestCloudFunctionsSecretRefsNeedCredential3393",
           "test/compat/terraform_batch9_test.go:125 TestTerraformCloudFunctions2FunctionIAM"
         ]
       },
@@ -3067,7 +3067,7 @@
           "test/compat/functionsv1_test.go:250 TestFunctionsV1BuildsAndServes",
           "test/compat/functionsv1_test.go:322 TestGcloudFunctionsV1",
           "test/compat/functionsv1_test.go:56 TestFunctionsV1API",
-          "test/compat/secretrefs3393_test.go:323 TestCloudFunctionsSecretRefsNeedCredential3393",
+          "test/compat/secretrefs3393_test.go:324 TestCloudFunctionsSecretRefsNeedCredential3393",
           "test/compat/terraformfunctionsv1_test.go:31 TestTerraformCloudFunctionsFunction"
         ]
       },
@@ -9427,7 +9427,7 @@
           "test/compat/terraform_colab1578_test.go:304 TestTerraformWorkbenchInstance",
           "test/compat/workbench2173_test.go:58 TestWorkbenchInstances",
           "test/compat/workbench2198_test.go:180 TestWorkbenchJupyterLab",
-          "test/compat/workbench2198b_test.go:375 TestIAMEnforcementWorkbenchProxyBearer",
+          "test/compat/workbench2198b_test.go:377 TestIAMEnforcementWorkbenchProxyBearer",
           "test/compat/workbench2198b_test.go:94 TestWorkbenchJupyterLabBearerAndIdentity"
         ]
       },
@@ -18348,7 +18348,7 @@
           "test/compat/cloudsqliam1944_test.go:48 TestCloudSQLIAMDatabaseAuthentication",
           "test/compat/cloudsqliamgroups1524_test.go:47 TestCloudSQLIAMGroupAuthentication",
           "test/compat/consolecloudsqldataapi_test.go:28 TestConsoleCloudSQLDataAPIAndProjectBackups",
-          "test/compat/secretrefs3393_test.go:533 TestExecuteSQLPasswordSecretNeedsCredential3393",
+          "test/compat/secretrefs3393_test.go:534 TestExecuteSQLPasswordSecretNeedsCredential3393",
           "test/compat/terraform_sql_provision_test.go:54 TestTerraformSQLProvisionScript"
         ]
       },
@@ -20324,7 +20324,7 @@
           "test/compat/gkeipv6nodes_2483_test.go:38 TestGKEDualStackCrossClusterIPv6_2483",
           "test/compat/gkelbfollowups2427_test.go:48 TestGKELoadBalancerFollowUps2427",
           "test/compat/gkeservicelb5_2365_test.go:453 TestGKEInternalServiceFromAnotherCluster2365",
-          "test/compat/iap2160_test.go:225 TestGcloudStartIAPTunnel",
+          "test/compat/iap2160_test.go:226 TestGcloudStartIAPTunnel",
           "test/compat/relayfirewall2180_test.go:43 TestRelayedConnectionsFollowTheEgressFirewall",
           "test/compat/terraform_vpc1578_test.go:77 TestTerraformComputeFirewallRouteAndPeering"
         ]
@@ -31100,7 +31100,7 @@
         "method": "google.cloud.dataform.v1.Dataform/ComputeRepositoryAccessTokenStatus",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:532 TestDataformSSHRemote",
+          "test/compat/dataform_pipelines_test.go:534 TestDataformSSHRemote",
           "test/compat/dataform_test.go:679 TestDataformSecureSourceManagerRemote"
         ]
       },
@@ -31108,8 +31108,8 @@
         "method": "google.cloud.dataform.v1.Dataform/CreateCompilationResult",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:323 TestDataformPipelineConfig",
-          "test/compat/dataform_pipelines_test.go:655 TestDataformDataPreparationMergeValidationAndYAML",
+          "test/compat/dataform_pipelines_test.go:325 TestDataformPipelineConfig",
+          "test/compat/dataform_pipelines_test.go:657 TestDataformDataPreparationMergeValidationAndYAML",
           "test/compat/dataform_pipelines_test.go:99 TestDataformNotebooksTestsAndDataPreparations",
           "test/compat/dataform_template_test.go:25 TestDataformNotebookOnRuntimeTemplate",
           "test/compat/dataform_test.go:372 TestDataformCompileAndInvoke"
@@ -31143,13 +31143,13 @@
         "method": "google.cloud.dataform.v1.Dataform/CreateRepository",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:532 TestDataformSSHRemote",
+          "test/compat/dataform_pipelines_test.go:534 TestDataformSSHRemote",
           "test/compat/dataform_terraform_test.go:22 TestTerraformDataformRepository",
           "test/compat/dataform_test.go:124 TestDataformWorkspaceFilesAndGit",
           "test/compat/dataform_test.go:372 TestDataformCompileAndInvoke",
           "test/compat/dataform_test.go:679 TestDataformSecureSourceManagerRemote",
           "test/compat/dataformremotebranches2299_test.go:80 TestDataformRemoteBranches2299",
-          "test/compat/secretrefs3393_test.go:427 TestDataformGitTokenNeedsCredential3393"
+          "test/compat/secretrefs3393_test.go:428 TestDataformGitTokenNeedsCredential3393"
         ]
       },
       {
@@ -31173,7 +31173,7 @@
         "method": "google.cloud.dataform.v1.Dataform/CreateWorkflowInvocation",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:655 TestDataformDataPreparationMergeValidationAndYAML",
+          "test/compat/dataform_pipelines_test.go:657 TestDataformDataPreparationMergeValidationAndYAML",
           "test/compat/dataform_pipelines_test.go:99 TestDataformNotebooksTestsAndDataPreparations",
           "test/compat/dataform_runoptions_test.go:27 TestDataformInvocationRunOptions",
           "test/compat/dataform_template_test.go:25 TestDataformNotebookOnRuntimeTemplate",
@@ -31300,11 +31300,11 @@
         "method": "google.cloud.dataform.v1.Dataform/FetchRemoteBranches",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:532 TestDataformSSHRemote",
+          "test/compat/dataform_pipelines_test.go:534 TestDataformSSHRemote",
           "test/compat/dataform_test.go:679 TestDataformSecureSourceManagerRemote",
           "test/compat/dataformbranchesnext2299_test.go:226 TestDataformDeveloperConnectBranchChoice2299",
           "test/compat/dataformremotebranches2299_test.go:80 TestDataformRemoteBranches2299",
-          "test/compat/secretrefs3393_test.go:427 TestDataformGitTokenNeedsCredential3393"
+          "test/compat/secretrefs3393_test.go:428 TestDataformGitTokenNeedsCredential3393"
         ]
       },
       {
@@ -31383,7 +31383,7 @@
         "method": "google.cloud.dataform.v1.Dataform/GetWorkflowInvocation",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:323 TestDataformPipelineConfig",
+          "test/compat/dataform_pipelines_test.go:325 TestDataformPipelineConfig",
           "test/compat/dataform_test.go:372 TestDataformCompileAndInvoke"
         ]
       },
@@ -31400,7 +31400,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataform_beta_test.go:865 TestDataformInstallNpmPackages",
-          "test/compat/dataform_pipelines_test.go:323 TestDataformPipelineConfig"
+          "test/compat/dataform_pipelines_test.go:325 TestDataformPipelineConfig"
         ]
       },
       {
@@ -31484,7 +31484,7 @@
         "method": "google.cloud.dataform.v1.Dataform/PullGitCommits",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:532 TestDataformSSHRemote",
+          "test/compat/dataform_pipelines_test.go:534 TestDataformSSHRemote",
           "test/compat/dataform_test.go:124 TestDataformWorkspaceFilesAndGit",
           "test/compat/dataform_test.go:679 TestDataformSecureSourceManagerRemote",
           "test/compat/dataformbranchesnext2299_test.go:51 TestDataformCommitPathsAndMergeConflicts2299",
@@ -31512,7 +31512,7 @@
         "method": "google.cloud.dataform.v1.Dataform/PushGitCommits",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:532 TestDataformSSHRemote",
+          "test/compat/dataform_pipelines_test.go:534 TestDataformSSHRemote",
           "test/compat/dataform_test.go:124 TestDataformWorkspaceFilesAndGit",
           "test/compat/dataform_test.go:372 TestDataformCompileAndInvoke",
           "test/compat/dataform_test.go:679 TestDataformSecureSourceManagerRemote",
@@ -31531,7 +31531,7 @@
         "method": "google.cloud.dataform.v1.Dataform/QueryCompilationResultActions",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:655 TestDataformDataPreparationMergeValidationAndYAML",
+          "test/compat/dataform_pipelines_test.go:657 TestDataformDataPreparationMergeValidationAndYAML",
           "test/compat/dataform_pipelines_test.go:99 TestDataformNotebooksTestsAndDataPreparations",
           "test/compat/dataform_test.go:372 TestDataformCompileAndInvoke"
         ]
@@ -31575,7 +31575,7 @@
         "method": "google.cloud.dataform.v1.Dataform/QueryWorkflowInvocationActions",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:655 TestDataformDataPreparationMergeValidationAndYAML",
+          "test/compat/dataform_pipelines_test.go:657 TestDataformDataPreparationMergeValidationAndYAML",
           "test/compat/dataform_pipelines_test.go:99 TestDataformNotebooksTestsAndDataPreparations",
           "test/compat/dataform_runoptions_test.go:27 TestDataformInvocationRunOptions",
           "test/compat/dataform_test.go:372 TestDataformCompileAndInvoke"
@@ -31747,7 +31747,7 @@
         "method": "google.cloud.dataform.v1beta1.Dataform/ComputeRepositoryAccessTokenStatus",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:423 TestDataformV1beta1RemoteBranchesAndTokenStatus"
+          "test/compat/dataform_pipelines_test.go:425 TestDataformV1beta1RemoteBranchesAndTokenStatus"
         ]
       },
       {
@@ -31931,7 +31931,7 @@
         "method": "google.cloud.dataform.v1beta1.Dataform/FetchRemoteBranches",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:423 TestDataformV1beta1RemoteBranchesAndTokenStatus"
+          "test/compat/dataform_pipelines_test.go:425 TestDataformV1beta1RemoteBranchesAndTokenStatus"
         ]
       },
       {
@@ -33409,7 +33409,7 @@
         "tests": [
           "test/compat/datastream3040_test.go:116 TestDatastreamResources",
           "test/compat/datastream3040_test.go:784 TestDatastreamCloudSQLMySQL",
-          "test/compat/secretrefs3393_test.go:484 TestDatastreamStoredPasswordNeedsCredential3393"
+          "test/compat/secretrefs3393_test.go:485 TestDatastreamStoredPasswordNeedsCredential3393"
         ]
       },
       {
@@ -34303,7 +34303,7 @@
           "test/compat/managedkafka2358f_test.go:222 TestManagedKafkaDebeziumPrivateIP",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect",
-          "test/compat/secretrefs3393_test.go:508 TestManagedKafkaConnectSecretsNeedCredential3393"
+          "test/compat/secretrefs3393_test.go:509 TestManagedKafkaConnectSecretsNeedCredential3393"
         ],
         "unverified": [
           {
@@ -37044,7 +37044,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/certmanageriap2160_test.go:289 TestIdentityAwareProxyThroughTheGoClient",
-          "test/compat/iap2160_test.go:225 TestGcloudStartIAPTunnel",
+          "test/compat/iap2160_test.go:226 TestGcloudStartIAPTunnel",
           "test/compat/iap2160_test.go:55 TestIAPBrowserSignInThroughAGoClient",
           "test/compat/iapattributes2298_test.go:106 TestIAPAttributePropagationThroughTheGoClient",
           "test/compat/iapworkforceoidc2301_test.go:63 TestIAPWorkforceOIDCSignInThroughTheGoClient",
@@ -37160,7 +37160,7 @@
         "method": "google.cloud.workflows.executions.v1.Executions/CreateExecution",
         "status": "Verified",
         "tests": [
-          "test/compat/secretrefs3393_test.go:354 TestWorkflowsSecretConnectorNeedsCredential3393",
+          "test/compat/secretrefs3393_test.go:355 TestWorkflowsSecretConnectorNeedsCredential3393",
           "test/compat/workflows_cli_test.go:144 TestConsoleWorkflows",
           "test/compat/workflows_test.go:153 TestWorkflowsLifecycleTryRetryParallelAndLimits",
           "test/compat/workflows_test.go:404 TestWorkflowsCallbackAndCancel",
@@ -37203,7 +37203,7 @@
         "method": "google.cloud.workflows.v1.Workflows/CreateWorkflow",
         "status": "Verified",
         "tests": [
-          "test/compat/secretrefs3393_test.go:354 TestWorkflowsSecretConnectorNeedsCredential3393",
+          "test/compat/secretrefs3393_test.go:355 TestWorkflowsSecretConnectorNeedsCredential3393",
           "test/compat/workflows_test.go:153 TestWorkflowsLifecycleTryRetryParallelAndLimits",
           "test/compat/workflows_test.go:479 TestWorkflowsCallRunStorageAndPubSub",
           "test/compat/workflowsmore_test.go:216 TestWorkflowsExperimentalExecutions",
