@@ -35,8 +35,11 @@ func gitEnv(t testing.TB, tok string) []string {
 // as a Developer Connect link's token.
 func gitEnvAs(t testing.TB, user, password string) []string {
 	t.Helper()
-	run := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(os.Getenv(EnvRun)), "http://"), "/")
-	_, port, err := net.SplitHostPort(run)
+	run := strings.TrimSpace(os.Getenv(EnvRun))
+	if run == "" {
+		t.Skipf("%s is not set: the git server is on the Run port", EnvRun)
+	}
+	_, port, err := net.SplitHostPort(strings.TrimSuffix(strings.TrimPrefix(run, "http://"), "/"))
 	if err != nil {
 		t.Fatalf("the Run port's address %q: %v", run, err)
 	}

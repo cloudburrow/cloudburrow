@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -17,8 +16,6 @@ import (
 	"cloud.google.com/go/bigquery"
 	runpb "cloud.google.com/go/run/apiv2/runpb"
 	"google.golang.org/api/option"
-
-	"github.com/cloudburrow/cloudburrow/internal/resource"
 )
 
 // TestCloudRunRevisionGetsBigQueryRefusalsThroughTheFront (#874, #902): a
@@ -177,14 +174,6 @@ func bigqueryFromRevision(t *testing.T, id, datasetPrefix string, extra url.Valu
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 	loadEnvProbe(ctx, t)
-	// The revision calls BigQuery as its own service account, its project's
-	// Compute Engine default one, never as the instance (#3413), and
-	// BigQuery checks an account's roles whether or not IAM is enforced
-	// (ADR-0006, #1767): it needs BigQuery User on the project it makes its
-	// dataset in, as on Google.
-	shardEndpoint(h, "CLOUDBURROW_TEST_RUN_RESOURCEMANAGER", EnvResourceManager)
-	grantBigQueryUser(t, h, project, "serviceAccount:"+
-		strconv.FormatInt(resource.ProjectNumber(h.Project()), 10)+"-compute@developer.gserviceaccount.com")
 
 	// The host's client, to clean up what the revision made.
 	bq, err := bigquery.NewClient(ctx, project, option.WithEndpoint(endpoint), instanceREST())

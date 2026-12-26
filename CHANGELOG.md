@@ -113,8 +113,7 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   alone, work. The console's Setup instructions, `gcloud-setup` and the docs no longer say that none
   is asked for. A Cloud Run request's spans reach Cloud Trace again; an Application Load Balancer
   finds its Cloud Run service, function or backend bucket again; and the Ops Agent's metrics reach
-  Cloud Monitoring from a VM with a service account again, over TLS. A workload that used BigQuery
-  with no credential now acts as its own service account and needs a BigQuery role, as on Google.
+  Cloud Monitoring from a VM with a service account again, over TLS.
 - Security: a create, update or run that has the instance read a Secret Manager secret for the
   caller now needs authentication (#3393), with the same check as Secret Manager's payloads (#3385).
   **These tokenless calls are now 401 `UNAUTHENTICATED`** (`CREDENTIALS_MISSING`), over gRPC and

@@ -7,11 +7,7 @@
 > ([ADR-0004](adr/0004-local-access-and-no-authentication.md), amended). What follows is how
 > `gcloud`, Terraform, the Google SDKs and `curl` get such a credential, offline, from the local
 > instance. `--iam-enforcement` is the authorization layer on top: with it off, every
-> authenticated caller is the project owner, with one exception: BigQuery checks the roles of a
-> service account's or a user's own token in both modes
-> ([ADR-0006](adr/0006-iam-policy-surface.md), #1767), so a Cloud Run service, a VM or a pod needs a
-> BigQuery role (`roles/bigquery.user` to run jobs and make datasets) on the project it uses, as
-> on Google. Before #3413 such a workload sent no credential and was served as the owner.
+> authenticated caller is the project owner.
 >
 > Served without a credential, because Google serves these anonymously too: objects, website
 > buckets and Artifact Registry repositories granted to `allUsers` (reads only); signed URLs and
