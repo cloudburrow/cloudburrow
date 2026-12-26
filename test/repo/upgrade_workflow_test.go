@@ -223,7 +223,7 @@ func TestUpgradeWorkflowDownloadsTheReleaseTheTestNames(t *testing.T) {
 			t.Errorf("CIReleases %q is not newest first", want[1])
 		}
 	}
-	for _, r := range []string{"v1.0.3", "v1.0.2", "v1.0.1"} {
+	for _, r := range []string{"v1.0.4", "v1.0.3", "v1.0.2", "v1.0.1"} {
 		if !strings.Contains(string(src), "\t\""+r+"\": ") {
 			t.Errorf("olderReleases has no expectations for %s, a published 1.0 release (#3368)", r)
 		}
@@ -320,13 +320,13 @@ func TestUpgradeReleasesAreOnlyPublishedOnes(t *testing.T) {
 	// Today: the 1.0 releases are published; v0.16.0 is tagged, and has a
 	// CHANGELOG section, but no release, and CIReleases no longer names it
 	// (#3368: scheduled runs failed on it from v1.0.0 on).
-	published := "v1.0.3 v1.0.2 v1.0.1 v1.0.0 v0.15.0 v0.14.0 v0.13.0 v0.2.0 v0.1.0"
-	if out, errs, ok := upgradeReleases(t, published, ""); !ok || out != `["v1.0.3","v1.0.2","v1.0.1"]` {
+	published := "v1.0.4 v1.0.3 v1.0.2 v1.0.1 v1.0.0 v0.15.0 v0.14.0 v0.13.0 v0.2.0 v0.1.0"
+	if out, errs, ok := upgradeReleases(t, published, ""); !ok || out != `["v1.0.4","v1.0.3","v1.0.2"]` {
 		t.Errorf("with test/upgrade's CIReleases and %s published: %s (ok %v)\n%s", published, out, ok, errs)
 	}
-	// Before v1.0.3 was published, it is left out with a warning.
-	if out, errs, ok := upgradeReleases(t, "v1.0.2 v1.0.1 v1.0.0", ""); !ok || out != `["v1.0.2","v1.0.1"]` || !strings.Contains(errs, "::warning::CIReleases names v1.0.3") {
-		t.Errorf("with test/upgrade's CIReleases and v1.0.2 the newest: %s (ok %v)\n%s", out, ok, errs)
+	// Before v1.0.4 was published, it is left out with a warning.
+	if out, errs, ok := upgradeReleases(t, "v1.0.3 v1.0.2 v1.0.1 v1.0.0", ""); !ok || out != `["v1.0.3","v1.0.2"]` || !strings.Contains(errs, "::warning::CIReleases names v1.0.4") {
+		t.Errorf("with test/upgrade's CIReleases and v1.0.3 the newest: %s (ok %v)\n%s", out, ok, errs)
 	}
 	published = "v0.15.0 v0.14.0 v0.13.0 v0.2.0 v0.1.0"
 	// A CIReleases naming the next release before it is published leaves
