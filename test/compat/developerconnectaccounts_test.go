@@ -51,6 +51,7 @@ import (
 // deleted without force, and is with it.
 func TestDeveloperConnectAccountConnectors(t *testing.T) {
 	h := New(t)
+	h.Endpoint(EnvControl) // for signInBrowser
 	runAddr := h.Endpoint(EnvRun)
 	meta := h.Endpoint(EnvMetadata)
 	if _, err := exec.LookPath("git"); err != nil {

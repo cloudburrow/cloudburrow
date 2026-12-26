@@ -76,7 +76,7 @@ Each answers `501 Not Implemented` (REST) or `UNIMPLEMENTED` (gRPC), with a mess
 | `google.cloud.managedkafka.v1.ManagedKafka/UpdateCluster` | call | TestManagedKafkaCMEK, TestManagedKafkaClusterTopicsAndGroups, TestManagedKafkaMTLS, TestManagedKafkaResize |
 | `google.cloud.managedkafka.v1.ManagedKafka/UpdateConsumerGroup` | call | TestManagedKafkaClusterTopicsAndGroups |
 | `google.cloud.managedkafka.v1.ManagedKafka/UpdateTopic` | call | TestManagedKafkaClusterTopicsAndGroups |
-| `google.cloud.managedkafka.v1.ManagedKafkaConnect/CreateConnectCluster` | call | TestManagedKafkaBigQuerySink, TestManagedKafkaConnect, TestManagedKafkaDebeziumPrivateIP, TestManagedKafkaFromVMs |
+| `google.cloud.managedkafka.v1.ManagedKafkaConnect/CreateConnectCluster` | call | TestManagedKafkaBigQuerySink, TestManagedKafkaConnect, TestManagedKafkaConnectSecretsNeedCredential3393, TestManagedKafkaDebeziumPrivateIP, TestManagedKafkaFromVMs |
 | `google.cloud.managedkafka.v1.ManagedKafkaConnect/CreateConnector` | call | TestManagedKafkaBigQuerySink, TestManagedKafkaConnect, TestManagedKafkaDebeziumCloudSQL, TestManagedKafkaDebeziumPrivateIP |
 | `google.cloud.managedkafka.v1.ManagedKafkaConnect/DeleteConnectCluster` | call | TestManagedKafkaConnect |
 | `google.cloud.managedkafka.v1.ManagedKafkaConnect/DeleteConnector` | call | TestManagedKafkaConnect, TestManagedKafkaDebeziumCloudSQL, TestManagedKafkaDebeziumPrivateIP |

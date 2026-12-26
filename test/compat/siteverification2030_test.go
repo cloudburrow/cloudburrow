@@ -201,6 +201,7 @@ func errorsAs(err error, target **googleapi.Error) bool {
 // token, a refresh token and an ID token, and a refresh.
 func TestOAuthClientSignsInTheInstanceUser(t *testing.T) {
 	h := New(t)
+	h.Endpoint(EnvControl) // for signInBrowser
 	addr := consoleAddr(t, h)
 	meta := h.Endpoint(EnvMetadata)
 	project := h.Project()

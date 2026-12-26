@@ -442,6 +442,8 @@
 # TestHAVPNOverInterconnectWizardMeetsWCAG2465 4 s (given 10).
 # TestBqSchemalessTable2368 (45) and TestTerraformBigQuerySchemalessTable2368 (35) are estimates
 # (#2368): 20 s and 25 s on a Mac, scaled as the other bq and Terraform BigQuery tests' rows.
+# TestBqAfterGcloudSetup (emulators, 20) and TestGcloudSetupConfiguration (storage, 20, was 3 before it ran bq)
+# are estimates, as TestBqPlainThroughTheExportedEnvironment's row.
 # The spark rows (2026-12-02) are each test's longest passing time in nightly runs
 # 46295556857, 46316992350 and 46804332705 (the shard in 26 parts) where that is over
 # the row: 32 rows were low, the browser tests' most (TestBigQueryStudioConnectToARuntimeThroughThePage
@@ -1347,6 +1349,7 @@ emulators	c	TestBigtableCallsReachMetricsAndTheRequestLog	2
 emulators	c	TestBigtableChangeLogSurvivesAFrontRestart	7
 emulators	c	TestBigtableChangeStreamGarbageCollectionAndDropRowRange	7
 emulators	c	TestBigtableFrontRestartKeepsItsState	3
+emulators	c	TestBqAfterGcloudSetup	20
 emulators	c	TestBqCopyFromADatasetWithoutLocation	45
 emulators	c	TestBqCopySnapshotCloneAndRestore	57
 emulators	c	TestBqIcebergNestedTypesAndRefusedTypes	11
@@ -3007,7 +3010,7 @@ storage	c	TestGcloudSecrets	9
 storage	c	TestGcloudServices	5
 storage	c	TestGcloudServicesAPIKeys	58
 storage	c	TestGcloudServicesDisableEnforced	56
-storage	c	TestGcloudSetupConfiguration	3
+storage	c	TestGcloudSetupConfiguration	20
 storage	c	TestGcloudStorageACL	6
 storage	c	TestGcloudStorageAnywhereCachesRelocate	19
 storage	c	TestGcloudStorageBatchOperations	4

@@ -227,6 +227,7 @@ func TestBqThroughTheAPIFlag(t *testing.T) {
 // --project_id of this instance.
 func TestBqPlainThroughTheExportedEnvironment(t *testing.T) {
 	h := New(t)
+	bigqueryClient(t, h) // skips without its project, which exerciseBq needs
 	vars := bqEnv(t, h)
 	rc := vars["BIGQUERYRC"]
 	if rc == "" {

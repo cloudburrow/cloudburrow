@@ -72,6 +72,7 @@ func browserPostForm(c *http.Client, target string, form url.Values) (*http.Resp
 // issues nothing; the signed-in browser's own Allow still issues the code.
 func TestOAuthConsentRefusesAProcessWithoutTheUser(t *testing.T) {
 	h := New(t)
+	h.Endpoint(EnvControl) // for signInBrowser
 	addr := consoleAddr(t, h)
 	meta := stripScheme(h.Endpoint(EnvMetadata))
 	project := h.Project()

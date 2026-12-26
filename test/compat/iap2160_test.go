@@ -54,6 +54,7 @@ func iapLocalOnly(req *http.Request, via []*http.Request) error {
 // CLEAR_LOGIN_COOKIE signs out.
 func TestIAPBrowserSignInThroughAGoClient(t *testing.T) {
 	h := New(t)
+	h.Endpoint(EnvControl)  // for signInBrowser
 	h.Endpoint(EnvMetadata) // skips without it
 	var seen sync.Map
 	l := newLB2160(t, h, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

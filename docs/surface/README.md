@@ -133,10 +133,8 @@ method they alone claim is not tested.
 | `TestCloudSQLServerPhysicalBackup2667` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |
 | `TestCloudSQLServerReadPool` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |
 | `TestCloudSQLServerReadReplica` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |
-| `TestColabEnterpriseRuntimeJupyterServer` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_PREDICTION |
 | `TestDataMigrationSQLServerMigration` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |
 | `TestDataMigrationSQLServerToPostgres` | CLOUDBURROW_ACCEPT_MSSQL_EULA is never set on CI: the end user accepts those terms, CloudBurrow never does |
-| `TestDataformNotebooksTestsAndDataPreparations` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_DATAFORM |
 | `TestFunctionsAPIBuildsAndServes` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_FUNCTIONS |
 | `TestFunctionsBuildBrokenModulePathFails` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_FUNCTIONS |
 | `TestFunctionsDotnetBuiltWithBuildpacks` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_FUNCTIONS |
@@ -156,9 +154,7 @@ method they alone claim is not tested.
 | `TestFunctionsV1BuildsAndServes` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_FUNCTIONS |
 | `TestGcloudFunctions` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_FUNCTIONS |
 | `TestGenerateContentOnTheAppleGPU` | skips on every CI shard that selects it: its guard on runtime.GOOS |
-| `TestManagedKafkaConnectSecretsNeedCredential3393` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_MANAGEDKAFKA |
 | `TestModelGardenDeploysAGGUFModelOnTheAppleGPU` | skips on every CI shard that selects it: its guard on runtime.GOOS |
 | `TestModelGardenDeploysAnMLXModelOnTheAppleGPU` | skips on every CI shard that selects it: its guard on runtime.GOOS |
 | `TestModelGardenDeploysHuggingFaceModels` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_HF_DEPLOY |
 | `TestTerraformCloudFunctions2Function` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_FUNCTIONS |
-| `TestWorkstationTokenNeedsCredential` | skips on every CI shard that selects it: its guard on CLOUDBURROW_TEST_WORKSTATIONS |
