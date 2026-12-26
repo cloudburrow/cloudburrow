@@ -118,7 +118,9 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   - Agent Platform Pipelines read a `template_uri` in Cloud Storage, and Google Cloud Pipeline
     Components call the APIs, as the job's service account; with `--iam-enforcement on` a job that
     names none runs as the Compute Engine default service account, as on Google.
-  - The docs give the credential the Google Gen AI SDK, the AlloyDB Go connector's
+  - Database Migration Service's generated SSH script points `gcloud` at the instance's credential
+    file, so its `gcloud compute` commands are not refused.
+  - The docs give the credential the Cloud SQL Auth Proxy, the Google Gen AI SDK, the AlloyDB Go connector's
     `WithHTTPClient`, `client_golang` and proxyless gRPC clients must present.
 
 - Security: a create, update or run that has the instance read a Secret Manager secret for the

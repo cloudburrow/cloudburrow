@@ -1692,7 +1692,7 @@ the compat tools container, on an internal Docker network whose one route is the
 pointed at it by its own flags:
 
 ```sh
-cloud-sql-proxy --sqladmin-api-endpoint "$CLOUDSDK_API_ENDPOINT_OVERRIDES_SQL" --token local \
+cloud-sql-proxy --sqladmin-api-endpoint "$CLOUDSDK_API_ENDPOINT_OVERRIDES_SQL" \
   "${GOOGLE_CLOUD_PROJECT}:us-central1:postgres?port=6432" "${GOOGLE_CLOUD_PROJECT}:us-central1:mysql?port=6306"
 psql "host=127.0.0.1 port=6432 user=cloudburrow dbname=cloudburrow sslmode=disable"
 ```
@@ -1701,8 +1701,10 @@ psql "host=127.0.0.1 port=6432 user=cloudburrow dbname=cloudburrow sslmode=disab
 `CLOUDSDK_API_ENDPOINT_OVERRIDES_SQL`, and the project is the `GOOGLE_CLOUD_PROJECT` it exports.
 Keep the braces: in zsh, macOS's default shell, an unbraced variable followed by `:us-central1`
 takes `:u` as its (uppercase) modifier, so a project `demo-a` gives `DEMO-As-central1:postgres`,
-which the proxy refuses as a connection name. Any `--token` will do, as tokens are not checked; pass one,
-so the proxy does not go looking for Google credentials. `--auto-iam-authn` signs in as an IAM user, with a token CloudBurrow minted, by the path the Go
+which the proxy refuses as a connection name. The proxy signs in to
+the Admin API with the instance's own credentials file, which `cloudburrow env` exports as
+`GOOGLE_APPLICATION_CREDENTIALS` (or name it with `--credentials-file`). Without either it uses whatever
+Google login it finds on this machine, and a credential the instance did not issue is a 401 (#3413). `--auto-iam-authn` signs in as an IAM user, with a token CloudBurrow minted, by the path the Go
 connector's `WithIAMAuthN` takes (see [IAM database authentication](#iam-database-authentication-1944);
 the proxy itself has not been run with it). The proxy then
 calls `connectSettings` and `generateEphemeralCert` and dials the reported address at 3307. It

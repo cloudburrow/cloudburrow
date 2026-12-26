@@ -4,9 +4,12 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/metadata"
 	"github.com/cloudburrow/cloudburrow/internal/modelgarden"
 	"github.com/cloudburrow/cloudburrow/internal/service/vertexai"
@@ -86,5 +89,27 @@ func TestFakeHubNeedsItsKey(t *testing.T) {
 	s.g.Fixture = false
 	if req(http.MethodGet, hub+"k/m") || (&timesFMService{}).fakeHubRequest(httptest.NewRequest(http.MethodGet, hub+"k/m", nil)) {
 		t.Error("open outside the fixture")
+	}
+}
+
+// TestDMSScriptNamesGcloudsCredential (#3413): generateSshScript's script
+// points gcloud at the instance's credential file, which exists, so its
+// Compute Engine calls are not refused; the script holds no secret itself.
+func TestDMSScriptNamesGcloudsCredential(t *testing.T) {
+	cfg := config.Default()
+	cfg.StateDir = t.TempDir()
+	cfg.Services = append(cfg.Services, config.ServiceCompute)
+	cfg.Endpoints.Compute = 9042
+	env, err := (&dmsBackend{cfg: cfg}).scriptEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	last := env[len(env)-1]
+	file, ok := strings.CutPrefix(last, "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=")
+	if !ok {
+		t.Fatalf("the script's settings: %v", env)
+	}
+	if fi, err := os.Stat(strings.Trim(file, "'")); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("gcloud's credential file %s: %v %v", file, fi, err)
 	}
 }
