@@ -154,7 +154,8 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
     `google_ml_integration` call the Agent Platform as the instance's service account, which
     `instances.get` now returns as `serviceAccountEmailAddress`. AlloyDB AI, the AlloyDB Omni model
     relay and `bigquery_fdw` call as the project's AlloyDB service agent. With `--iam-enforcement on`
-    these accounts need the roles Google's setup pages grant them.
+    these accounts need the roles Google's setup pages grant them. For `bigquery_fdw` the first `up`
+    of this release restarts each AlloyDB server an earlier one started, once; no image is rebuilt.
   - Agent Platform Pipelines read a `template_uri` in Cloud Storage, and Google Cloud Pipeline
     Components call the APIs, as the job's service account; with `--iam-enforcement on` a job that
     names none runs as the Compute Engine default service account, as on Google.
