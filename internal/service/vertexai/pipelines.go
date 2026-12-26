@@ -747,7 +747,7 @@ func (s *Server) createPipelineJob(parent, id string, in *aiplatformpb.PipelineJ
 		return nil, apierror.InvalidArgument("pipeline_job is required")
 	}
 	j := proto.Clone(in).(*aiplatformpb.PipelineJob)
-	if err := s.loadTemplate(j); err != nil {
+	if err := s.loadTemplate(j, s.pipelineAccount(project, runAs)); err != nil {
 		return nil, err
 	}
 	k, err := checkPipelineJob("pipeline_job.", j)

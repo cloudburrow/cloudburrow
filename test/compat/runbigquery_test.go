@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +17,8 @@ import (
 	"cloud.google.com/go/bigquery"
 	runpb "cloud.google.com/go/run/apiv2/runpb"
 	"google.golang.org/api/option"
+
+	"github.com/cloudburrow/cloudburrow/internal/resource"
 )
 
 // TestCloudRunRevisionGetsBigQueryRefusalsThroughTheFront (#874, #902): a
@@ -114,6 +117,19 @@ func TestAPodDialingTheBigQueryServiceGetsTheFrontWithoutCloudRun(t *testing.T) 
 		_ = bq.Dataset(dataset).DeleteWithContents(cctx)
 	})
 
+	// The pod presents its token from the metadata server (#3413): a pod
+	// with no account of its own runs as the project's Compute Engine
+	// default service account, as a GKE node's pod does. With IAM
+	// enforcement off that account is served as the instance, as every
+	// service serves it (docs/credentials.md), and needs no role. With
+	// enforcement on it holds none until one is granted, as in Google's
+	// secure-by-default organizations
+	// (iam.automaticIamGrantsForDefaultServiceAccounts).
+	if v := os.Getenv(envIAMEnforcement); v != "" && v == "on" {
+		grantProject(t, h, remoteProjectsClient(t, h), project, "roles/bigquery.admin",
+			"serviceAccount:"+strconv.FormatInt(resource.ProjectNumber(project), 10)+"-compute@developer.gserviceaccount.com")
+	}
+
 	svc := "bigquery." + ns + ".svc.cluster.local"
 	q := url.Values{"project": {project}, "dataset": {dataset},
 		"endpoint": {"http://" + svc + ":9050"}, "storage": {svc + ":9060"}}
@@ -187,6 +203,15 @@ func bigqueryFromRevision(t *testing.T, id, datasetPrefix string, extra url.Valu
 		defer cancel()
 		_ = bq.Dataset(dataset).DeleteWithContents(cctx)
 	})
+
+	// The revision has no account of its own, so it runs as the project's
+	// Compute Engine default service account. With IAM enforcement off
+	// BigQuery serves that account as the instance (#3436); with it on the
+	// account holds no role until one is granted.
+	if v := os.Getenv(envIAMEnforcement); v != "" && v == "on" {
+		grantProject(t, h, remoteProjectsClient(t, h), project, "roles/bigquery.admin",
+			"serviceAccount:"+strconv.FormatInt(resource.ProjectNumber(project), 10)+"-compute@developer.gserviceaccount.com")
+	}
 
 	name := runParent(h) + "/services/" + id
 	op, err := rc.CreateService(ctx, &runpb.CreateServiceRequest{

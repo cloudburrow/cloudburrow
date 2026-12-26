@@ -48,9 +48,10 @@ func TestBigQueryFDWRows2317(t *testing.T) {
 // instance's BigQuery (jobs.query, then getQueryResults' pages) and
 // answers BigQuery's error message for a bad one.
 func TestBigQueryFDWGateway2317(t *testing.T) {
-	s, _ := mlTestServer(t)
-	var calls []string
+	s, server := mlTestServer(t)
+	var calls, auths []string
 	bq := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auths = append(auths, r.Header.Get("Authorization"))
 		calls = append(calls, r.Method+" "+r.URL.Path+"?"+r.URL.Query().Get("pageToken"))
 		w.Header().Set("Content-Type", "application/json")
 		if r.Method == http.MethodPost {
@@ -81,12 +82,17 @@ func TestBigQueryFDWGateway2317(t *testing.T) {
 	if code, body := post(BigQueryFDWQuery{Project: "rp", Query: "SELECT 1", Types: []string{"bigint"}}); code != http.StatusServiceUnavailable {
 		t.Errorf("no BigQuery: %d %s", code, body)
 	}
-	s.SetMLBackends(MLBackends{BigQuery: func() string { return bq.URL }})
-	if code, body := post(BigQueryFDWQuery{Project: "rp", Query: "SELECT `id` FROM `p.d.t`", Types: []string{"bigint"}}); code != 200 || body != "1\n2\n" {
+	s.SetMLBackends(MLBackends{BigQuery: func() string { return bq.URL },
+		AgentToken: func(server string) string { return "agent-of-" + server }})
+	if code, body := post(BigQueryFDWQuery{Server: server, Project: "rp", Query: "SELECT `id` FROM `p.d.t`", Types: []string{"bigint"}}); code != 200 || body != "1\n2\n" {
 		t.Errorf("a query: %d %q", code, body)
 	}
 	if strings.Join(calls, ",") != "POST /bigquery/v2/projects/rp/queries?,GET /bigquery/v2/projects/rp/queries/j1?p2" {
 		t.Errorf("BigQuery's calls %v", calls)
+	}
+	// Each page as the cluster's service agent (#3413).
+	if want := "Bearer agent-of-" + server; len(auths) != 2 || auths[0] != want || auths[1] != want {
+		t.Errorf("BigQuery was called with %q", auths)
 	}
 	if code, body := post(BigQueryFDWQuery{Project: "rp", Query: "SELECT `a` FROM `p.d.missing`"}); code != 400 || !strings.HasPrefix(body, "Not found: Table p:d.missing") {
 		t.Errorf("a missing table: %d %q", code, body)

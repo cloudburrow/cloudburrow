@@ -60,7 +60,7 @@ func TestEveryServicePortNeedsTheInstanceCredential(t *testing.T) {
 		{EnvAPIKeys, false}, {EnvAppHub, true}, {EnvAnalyticsHub, true}, {EnvBackupDR, false},
 		{EnvBigQuery, false}, {EnvBigQueryStorage, true}, {EnvDataTransfer, true}, {EnvCompute, false},
 		{EnvDataflow, true}, {EnvDataLineage, true}, {EnvDataform, true}, {EnvDataMigration, true},
-		{EnvDataproc, true}, {EnvDatastream, true}, {EnvCloudDNS, false}, {EnvFilestore, true},
+		{EnvDataproc, true}, {EnvDatastream, true}, {EnvFilestore, true},
 		{EnvFirebaseRules, false}, {EnvFunctions, true}, {EnvLocalAI, true}, {EnvGKE, true},
 		{EnvStorage, false}, {EnvPubSub, true}, {EnvTasks, true}, {EnvRun, true}, {EnvKMS, true},
 		{EnvLogging, true}, {EnvManagedKafka, true}, {EnvMemorystoreAdmin, true}, {EnvMonitoring, true},
@@ -70,6 +70,10 @@ func TestEveryServicePortNeedsTheInstanceCredential(t *testing.T) {
 		{EnvServiceUsage, false}, {EnvSQLAdmin, false}, {EnvStorageBatch, false}, {EnvStorageInsights, false},
 		{EnvStorageTransfer, false}, {EnvTrace, true}, {EnvWorkflows, true}, {EnvWorkstations, true},
 	}
+	// EnvCloudDNS is not here: it is Cloud DNS's own name server (UDP and
+	// TCP DNS), which answers a public zone's queries without credentials,
+	// as Google's name servers do. Cloud DNS's API is the Compute Engine
+	// port's /dns/v1/, which EnvCompute covers.
 	project := h.Project()
 	for _, p := range ports {
 		p := p
