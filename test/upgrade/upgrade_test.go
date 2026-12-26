@@ -23,7 +23,7 @@ import (
 // release; move it forward with each release (docs/install.md,
 // "Upgrading"), adding it to olderReleases and CIReleases.
 // CLOUDBURROW_UPGRADE_OLDER picks another of olderReleases.
-const OlderRelease = "v1.0.3"
+const OlderRelease = "v1.0.4"
 
 // CIReleases are the releases the upgrade promise covers (#2624): the
 // latest published release, and the two before it. The Upgrade test
@@ -36,7 +36,7 @@ const OlderRelease = "v1.0.3"
 // release-notes job): it refuses while either of the two published
 // releases before its tag, the ones its notes promise, is missing here
 // (#3368), so move this forward after every release.
-const CIReleases = "v1.0.3 v1.0.2 v1.0.1"
+const CIReleases = "v1.0.4 v1.0.3 v1.0.2"
 
 // CIParts are the parts of the test the workflow runs, one job each per
 // release, so that no job runs over 12 minutes (docs/ci.md). The workflow
@@ -129,7 +129,7 @@ type olderRelease struct {
 
 // sinceV02 is what v0.2.0 and every release since keep and capture: the
 // restart probes of docs/install.md's "What survives a restart" still say
-// the same of v0.14.0, v0.15.0, v0.16.0 and v1.0.0 to v1.0.3, whose `state
+// the same of v0.14.0, v0.15.0, v0.16.0 and v1.0.0 to v1.0.4, whose `state
 // save` registers the same services as v0.2.0's (cmd/cloudburrow/adminapi.go). Pub/Sub,
 // Spanner, BigQuery, Bigtable and Logging's entries are held in memory, so
 // a stop loses them in the older release itself; Pub/Sub's resources come
@@ -164,6 +164,7 @@ func recordsFormat(f int) olderRelease {
 var olderReleases = map[string]olderRelease{
 	// The 1.0 releases write the state format this release writes (1),
 	// recorded in state-format.json, and serve every service of both parts.
+	"v1.0.4": recordsFormat(1),
 	"v1.0.3": recordsFormat(1),
 	"v1.0.2": recordsFormat(1),
 	"v1.0.1": recordsFormat(1),
