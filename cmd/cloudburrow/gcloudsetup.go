@@ -572,8 +572,19 @@ func runGcloudSetup(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	// And the metadata variables bq's launcher reads (gcloudSetupEnvNames):
+	// a configuration cannot set them.
+	exports := gcloudSetupEnv(cfg, rc)
+	if err := writeGcloudSetupRecord(cfg, exports); err != nil {
+		return err
+	}
+	fmt.Fprintf(stderr, "cloudburrow: apply the export lines too (eval \"$(cloudburrow gcloud-setup ...)\"): "+
+		"with the configuration alone, bq asks metadata.google.internal and calls bigquery.googleapis.com, "+
+		"as no gcloud configuration can point bq at this instance (docs/configuration.md)\n")
 	fmt.Fprintf(stdout, "export CLOUDSDK_ACTIVE_CONFIG_NAME=%s\n", gcloudConfigName(cfg))
-	fmt.Fprintf(stdout, "export BIGQUERYRC=%s\n", shellQuote(rc))
+	for _, v := range exports {
+		fmt.Fprintf(stdout, "export %s=%s\n", v.Name, shellQuote(v.Value))
+	}
 	return nil
 }
 
@@ -637,9 +648,11 @@ func runGcloudTeardown(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stderr, "cloudburrow: removed gcloud configuration %s\n", gcloudConfigName(cfg))
 	}
 	fmt.Fprintln(stdout, "unset CLOUDSDK_ACTIVE_CONFIG_NAME")
-	// Only the flags file setup named: a BIGQUERYRC of the user's own is
-	// kept.
-	rc := shellQuote(filepath.Join(cfg.InstanceDir(), bigqueryRCName))
-	fmt.Fprintf(stdout, "if [ \"${BIGQUERYRC:-}\" = %s ]; then unset BIGQUERYRC; fi\n", rc)
+	// Only what setup exported, and only while it still names this
+	// instance: a value of the user's own, or another instance's, is kept.
+	for _, v := range gcloudSetupRecorded(cfg) {
+		fmt.Fprintf(stdout, "if [ \"${%s:-}\" = %s ]; then unset %s; fi\n", v.Name, shellQuote(v.Value), v.Name)
+	}
+	_ = os.Remove(filepath.Join(cfg.InstanceDir(), gcloudSetupRecordName))
 	return nil
 }

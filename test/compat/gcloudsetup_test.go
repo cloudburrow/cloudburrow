@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -55,12 +56,20 @@ func TestGcloudSetupConfiguration(t *testing.T) {
 	if !ok {
 		t.Fatalf("gcloud-setup printed %q", export)
 	}
-	// bq's flags file (#3441).
-	bqrc, ok := strings.CutPrefix(rest, "export BIGQUERYRC=")
-	if !ok {
+	// The rest of the export lines: bq's flags file and the metadata
+	// variables bq's launcher reads (#3441), which no configuration can set.
+	var exported []string
+	for _, line := range strings.Split(rest, "\n") {
+		kv, ok := strings.CutPrefix(line, "export ")
+		if !ok {
+			t.Fatalf("gcloud-setup printed %q", line)
+		}
+		n, v, _ := strings.Cut(kv, "=")
+		exported = append(exported, n+"="+strings.Trim(v, "'"))
+	}
+	if !slices.ContainsFunc(exported, func(kv string) bool { return strings.HasPrefix(kv, "BIGQUERYRC=") }) {
 		t.Fatalf("gcloud-setup exported no BIGQUERYRC: %q", export)
 	}
-	bqrc = strings.Trim(bqrc, "'")
 	// The overrides must be the harness's endpoints, or gcloud would reach
 	// another instance (#927).
 	restrictGcloudConfig(t, gdir, name)
@@ -103,12 +112,14 @@ func TestGcloudSetupConfiguration(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(gdir, "active_config")); string(b) != "default" {
 		t.Errorf("active_config changed: %q", b)
 	}
-	// Plain bq, after setup: the configuration's credential, and the flags
-	// file naming this instance, so it reaches nothing else (#3441).
+	// Plain bq, after `eval "$(cloudburrow gcloud-setup)"`: the
+	// configuration's credential, the flags file naming this instance and
+	// the metadata variables, so it reaches nothing else (#3441). Without the
+	// last, bq's launcher asks metadata.google.internal (gce.Metadata()).
 	if h.Endpoint(EnvBigQuery) != "" {
 		escapes := toolEscapes(t)
 		cmd := exec.Command(bqBinary(t), "ls")
-		cmd.Env = append(gcloudTargetEnv(os.Environ()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+name, "BIGQUERYRC="+bqrc)
+		cmd.Env = append(append(gcloudTargetEnv(os.Environ()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+name), exported...)
 		if b, err := cmd.CombinedOutput(); err != nil {
 			t.Errorf("plain bq ls after gcloud-setup: %v\n%s", err, b)
 		}

@@ -1068,6 +1068,35 @@ credentials. ... service: pubsub.googleapis.com
 That request left the machine. `gcloud` needs `CLOUDSDK_API_ENDPOINT_OVERRIDES_*`, which is
 why `cloudburrow env` exports both sets rather than choosing one.
 
+### `gsutil` takes the credential from its boto file
+
+`gsutil` speaks HTTPS only, so it needs a TLS front before the storage port (its boto file's
+`gs_json_host`, `gs_json_port` and `ca_certificates_file`). It sends a credential only from its
+boto file, and without one its JSON API calls are anonymous, which every API refuses since #3413.
+Give it the instance's credential as you would give it any OAuth2 refresh token: the
+`refresh_token`, `client_id`, `client_secret` and `token_uri` of the file
+`CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE` names (`gcloud-credentials.json`, written by
+`cloudburrow env`), in a boto file of its own:
+
+```ini
+[Credentials]
+gs_oauth2_refresh_token = <refresh_token>
+gs_json_host = localhost
+gs_json_port = <the TLS front's port>
+[OAuth2]
+client_id = <client_id>
+client_secret = <client_secret>
+provider_token_uri = <token_uri>
+[Boto]
+ca_certificates_file = <the front's CA>
+```
+
+`gsutil` then refreshes the token at the instance's token endpoint, never at Google's. Run it
+with `CLOUDSDK_CORE_PASS_CREDENTIALS_TO_GSUTIL=false` so the gcloud wrapper does not add a boto
+file of its own, and with the `GCE_METADATA_*` variables `cloudburrow env` exports, so its
+metadata checks stay on this machine. For the XML API, an HMAC key in `gs_access_key_id` and
+`gs_secret_access_key` does instead. `TestGsutilJSONAndHMACXML` runs both.
+
 ## Python clients for Cloud Tasks and Secret Manager
 
 No Python client reads an emulator variable for Cloud Tasks or Secret Manager. Setting
@@ -1134,10 +1163,23 @@ options you pass are added after the client's own. Firestore's and Bigtable's di
 their own (Firestore's sends `Bearer owner`, the emulator's admin token, which is no credential
 here), so give them a connection that carries the token instead, with `option.WithGRPCConn` on a
 `grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()),
-grpc.WithPerRPCCredentials(adcToken{creds.TokenSource}))`. A REST client (Cloud Storage with
-`STORAGE_EMULATOR_HOST`) takes `option.WithCredentials(creds)` or an `http.Client` from
-`oauth2.NewClient(ctx, creds.TokenSource)`. The compat suite's clients do the same
-(`test/compat/instanceauth3413_test.go`).
+grpc.WithPerRPCCredentials(adcToken{creds.TokenSource}))`. Cloud Storage's client
+(`cloud.google.com/go/storage` 1.71.0) **ignores `option.WithCredentials` while
+`STORAGE_EMULATOR_HOST` is set**: `NewClient` then adds `option.WithoutAuthentication()` ahead of
+your options and skips the check that would report the conflict (`storage.go`, `http_client.go`),
+so every request, uploads included, goes without a credential and is refused with 401. Give it
+an `http.Client` that carries the token, `option.WithHTTPClient(oauth2.NewClient(ctx,
+creds.TokenSource))`, which it uses as is. Multipart and resumable uploads and downloads all go
+through that client. The compat suite's clients do the same (`test/compat/instanceauth3413_test.go`).
+
+The other languages' Cloud Storage clients (read in their sources, #3441):
+
+| Client | With `STORAGE_EMULATOR_HOST` | With a custom endpoint and your credentials |
+|---|---|---|
+| Python `google-cloud-storage` 3.14.1 | sends no credential (`AnonymousCredentials`) unless you pass `credentials=`, as [examples/python.md](examples/python.md) does | sends it on every call, uploads and downloads included |
+| Java `google-cloud-storage` 2.43.1 | does not read the variable: set the host | sends it on every call, uploads and downloads included, except the outer request of a batch, whose parts carry it |
+| Node `@google-cloud/storage` 9.0.0 | cannot use it as exported (below) | needs `useAuthWithCustomEndpoint: true`, or resumable uploads send none |
+| Go `cloud.google.com/go/storage` 1.71.0 | ignores `option.WithCredentials`: pass `option.WithHTTPClient` | sends it on every call, uploads and downloads included |
 
 ## Cloud Run v2 from code
 
@@ -1184,7 +1226,7 @@ const authorization = typeof headers.get === 'function' ? headers.get('authoriza
 |---|---|---|
 | Pub/Sub | `PUBSUB_EMULATOR_HOST`, read by the client | the `grpc.callInvocationTransformer` option below: the client's own channel is plaintext and carries none |
 | Firestore | `FIRESTORE_EMULATOR_HOST`, read by the client | `customHeaders: { Authorization: authorization }`, which takes precedence over the emulator's `Bearer owner`, which is no credential |
-| Cloud Storage | `apiEndpoint` set to the value of `STORAGE_EMULATOR_HOST`, **with the variable unset** | `authClient`: an `OAuth2Client` holding the JWT (`@google-cloud/storage` 9 authenticates a custom endpoint too) |
+| Cloud Storage | `apiEndpoint` set to the value of `STORAGE_EMULATOR_HOST`, **with the variable unset** | `authClient`: an `OAuth2Client` holding the JWT, and `useAuthWithCustomEndpoint: true`, without which a resumable upload to a custom endpoint sends no credential |
 | Cloud Tasks | `apiEndpoint` and `port` from `CLOUDBURROW_TASKS_ENDPOINT`, and `sslCreds: grpc.credentials.createInsecure()` | the `grpc.callInvocationTransformer` option below |
 | Secret Manager | the same, from `CLOUDBURROW_SECRETMANAGER_ENDPOINT` | the same ([examples/node.md](examples/node.md)) |
 
@@ -1193,11 +1235,15 @@ uses the variable verbatim as the JSON API's base URL, so `POST /b` reaches the 
 501; it would need `/storage/v1` appended. It also uses the same value as the upload URL, which
 must not have that path, so no single value works for both. Pass it as `apiEndpoint`, as the
 client's own source advises, and take it out of the environment, where the client would still
-read it. Since `@google-cloud/storage` 9 the client authenticates every request, custom endpoint
-or not, and ignores `useAuthWithCustomEndpoint`
+read it. Since `@google-cloud/storage` 9 the client authenticates every JSON API request, custom
+endpoint or not
 ([googleapis/google-cloud-node#9873](https://github.com/googleapis/google-cloud-node/issues/9873)):
 with application default credentials as they are it would fetch a token from
-`oauth2.googleapis.com`. Give it an `OAuth2Client` holding the JWT, which it sends as is:
+`oauth2.googleapis.com`. Give it an `OAuth2Client` holding the JWT, which it sends as is. Also set
+`useAuthWithCustomEndpoint: true`. Resumable uploads (the default for `save()` and
+`createWriteStream()`) go through a separate path, and for an endpoint outside `googleapis.com`
+that path sends no credential unless the option is `true` (`resumable-upload.js`, 9.0.0). They
+would then be refused with 401:
 
 ```js
 import { Storage } from '@google-cloud/storage';
@@ -1211,7 +1257,7 @@ authClient.setCredentials({ access_token: authorization.slice('Bearer '.length) 
 
 const apiEndpoint = process.env.STORAGE_EMULATOR_HOST;
 delete process.env.STORAGE_EMULATOR_HOST;
-const storage = new Storage({ apiEndpoint, projectId: process.env.GOOGLE_CLOUD_PROJECT, authClient });
+const storage = new Storage({ apiEndpoint, projectId: process.env.GOOGLE_CLOUD_PROJECT, authClient, useAuthWithCustomEndpoint: true });
 ```
 
 Setting `apiEndpoint` alone is not enough for Cloud Tasks and Secret Manager: the client still

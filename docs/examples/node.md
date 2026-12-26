@@ -33,10 +33,15 @@ environment, where the client would still read it.
 
 Give the client an `OAuth2Client` holding the credential, which it sends as
 is. `@google-cloud/storage` 9 authenticates every JSON API request, custom
-endpoint or not: it ignores `useAuthWithCustomEndpoint`, which 8.x honoured
+endpoint or not
 ([googleapis/google-cloud-node#9873](https://github.com/googleapis/google-cloud-node/issues/9873)),
 and with application default credentials as they are it would fetch a token
-from `oauth2.googleapis.com` first. A client that signs URLs still needs its
+from `oauth2.googleapis.com` first. **Set `useAuthWithCustomEndpoint: true`
+too.** A resumable upload does not go through that path: for an endpoint
+outside `googleapis.com` it sends its requests with plain gaxios, with no
+credential, unless the option is `true` (`resumable-upload.js`, 9.0.0).
+Every API here needs the instance's credential (#3413), so without it the
+upload is 401. A client that signs URLs still needs its
 `credentials`; signing makes no request.
 
 Pass `resumable: false` to `save()` (or give `createWriteStream()` a
@@ -59,7 +64,7 @@ authClient.setCredentials({ access_token: authorization.slice('Bearer '.length) 
 
 const apiEndpoint = process.env.STORAGE_EMULATOR_HOST;
 delete process.env.STORAGE_EMULATOR_HOST;
-const storage = new Storage({ apiEndpoint, projectId: process.env.GOOGLE_CLOUD_PROJECT, authClient });
+const storage = new Storage({ apiEndpoint, projectId: process.env.GOOGLE_CLOUD_PROJECT, authClient, useAuthWithCustomEndpoint: true });
 
 const [bucket] = await storage.createBucket(`example-${randomUUID()}`);
 await bucket.file('hello.txt').save('hello', { resumable: false });

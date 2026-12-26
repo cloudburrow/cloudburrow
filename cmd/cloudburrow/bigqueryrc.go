@@ -62,3 +62,64 @@ func writeBigqueryRC(cfg config.Config, project string) (string, error) {
 	}
 	return path, nil
 }
+
+// gcloudSetupEnvNames are the variables of `env`'s that gcloud-setup
+// exports beside the configuration's name, because no gcloud configuration
+// can set them and bq needs them (#3441):
+//
+//   - BIGQUERYRC: bq reads no gcloud property without an account, so only
+//     its flags file can name this instance's BigQuery.
+//   - GCE_METADATA_ROOT, and GCE_METADATA_HOST and GCE_METADATA_IP, which
+//     the libraries that read those instead consult: bq's launcher
+//     (bin/bootstrapping/bq.py) calls gce.Metadata() to ask whether the
+//     account is a GCE service account, and gce_cache asks the metadata
+//     server at GCE_METADATA_ROOT, metadata.google.internal by default,
+//     whatever core/check_gce_metadata says. gcloud's own commands skip that
+//     probe because metrics/environment is set; bq's launcher does not.
+var gcloudSetupEnvNames = []string{"BIGQUERYRC", "GCE_METADATA_ROOT", "GCE_METADATA_HOST", "GCE_METADATA_IP"}
+
+// gcloudSetupEnv is what gcloud-setup exports for cfg, taken from envVars,
+// the function `env` exports from, so the two cannot drift, with bq's flags
+// file at rc.
+func gcloudSetupEnv(cfg config.Config, rc string) []envVar {
+	have := map[string]envVar{"BIGQUERYRC": {Name: "BIGQUERYRC", Value: rc}}
+	for _, v := range envVars(cfg, cfg.DefaultProject(), "") {
+		have[v.Name] = v
+	}
+	var out []envVar
+	for _, n := range gcloudSetupEnvNames {
+		if v, ok := have[n]; ok && v.Value != "" {
+			out = append(out, envVar{Name: n, Value: v.Value})
+		}
+	}
+	return out
+}
+
+// gcloudSetupRecordName is the file in the instance directory where
+// gcloud-setup records what it exported, for gcloud-teardown to unset
+// exactly those values even if the instance's ports have changed since.
+const gcloudSetupRecordName = "gcloud-setup.env"
+
+func writeGcloudSetupRecord(cfg config.Config, vars []envVar) error {
+	var b strings.Builder
+	for _, v := range vars {
+		fmt.Fprintf(&b, "%s=%s\n", v.Name, v.Value)
+	}
+	return os.WriteFile(filepath.Join(cfg.InstanceDir(), gcloudSetupRecordName), []byte(b.String()), 0o644)
+}
+
+// gcloudSetupRecorded is what gcloud-setup last exported for cfg, or, with
+// no record, what it would export now.
+func gcloudSetupRecorded(cfg config.Config) []envVar {
+	b, err := os.ReadFile(filepath.Join(cfg.InstanceDir(), gcloudSetupRecordName))
+	if err != nil {
+		return gcloudSetupEnv(cfg, filepath.Join(cfg.InstanceDir(), bigqueryRCName))
+	}
+	var out []envVar
+	for _, line := range strings.Split(string(b), "\n") {
+		if n, v, ok := strings.Cut(line, "="); ok && n != "" {
+			out = append(out, envVar{Name: n, Value: v})
+		}
+	}
+	return out
+}

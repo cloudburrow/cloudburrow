@@ -78,8 +78,17 @@ func testGcloudSetup(t *testing.T, gdir, stateDir string) string {
 	}
 	// And bq's flags file (#3441), which names this instance's endpoint.
 	rc := filepath.Join(stateDir, "gcs", bigqueryRCName)
-	if got := out.String(); got != "export CLOUDSDK_ACTIVE_CONFIG_NAME=cloudburrow-gcs\nexport BIGQUERYRC="+shellQuote(rc)+"\n" {
-		t.Errorf("stdout = %q", got)
+	// And the metadata variables bq's launcher reads, as `env` exports
+	// them (TestGcloudSetupExportsEnvsBqVariables compares the values).
+	want := "export CLOUDSDK_ACTIVE_CONFIG_NAME=cloudburrow-gcs\nexport BIGQUERYRC=" + shellQuote(rc) + "\n"
+	for _, n := range []string{"GCE_METADATA_ROOT", "GCE_METADATA_HOST", "GCE_METADATA_IP"} {
+		want += "export " + n + "=127.0.0.1:9005\n"
+	}
+	if got := out.String(); got != want {
+		t.Errorf("stdout = %q, want %q", got, want)
+	}
+	if !strings.Contains(errOut.String(), "with the configuration alone, bq asks metadata.google.internal and calls bigquery.googleapis.com") {
+		t.Errorf("gcloud-setup does not say what bq does without the export lines:\n%s", errOut.String())
 	}
 	if b, err := os.ReadFile(rc); err != nil || !strings.HasPrefix(string(b), "--api=http://") || !strings.Contains(string(b), "\n--project_id=") {
 		t.Errorf("bq's flags file = %q, %v", b, err)
@@ -194,8 +203,12 @@ func testGcloudSetup(t *testing.T, gdir, stateDir string) string {
 		if err := runGcloudTeardown(args, &out, &errOut); err != nil {
 			t.Fatalf("teardown %d: %v", i+1, err)
 		}
-		if want := "unset CLOUDSDK_ACTIVE_CONFIG_NAME\nif [ \"${BIGQUERYRC:-}\" = " + shellQuote(filepath.Join(stateDir, "gcs", bigqueryRCName)) +
-			" ]; then unset BIGQUERYRC; fi\n"; out.String() != want {
+		want := "unset CLOUDSDK_ACTIVE_CONFIG_NAME\nif [ \"${BIGQUERYRC:-}\" = " + shellQuote(filepath.Join(stateDir, "gcs", bigqueryRCName)) +
+			" ]; then unset BIGQUERYRC; fi\n"
+		for _, n := range []string{"GCE_METADATA_ROOT", "GCE_METADATA_HOST", "GCE_METADATA_IP"} {
+			want += "if [ \"${" + n + ":-}\" = 127.0.0.1:9005 ]; then unset " + n + "; fi\n"
+		}
+		if out.String() != want {
 			t.Errorf("teardown stdout = %q", out.String())
 		}
 	}
@@ -226,5 +239,66 @@ func TestGcloudSetupLeavesAForeignConfigurationAlone(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(p); string(b) != "[core]\nproject = hand-made\n" {
 		t.Errorf("the hand-made configuration changed: %q", b)
+	}
+}
+
+// TestGcloudSetupExportsEnvsBqVariables (#3441): every variable gcloud-setup
+// exports beside the configuration's name is one `env` exports, with the
+// same value, and every one of `env`'s that bq or gcloud needs and no gcloud
+// configuration can set (gcloudSetupEnvNames) is among them, so the two
+// commands cannot drift. Teardown unsets exactly what setup exported, and
+// only while it still has that value.
+func TestGcloudSetupExportsEnvsBqVariables(t *testing.T) {
+	stateDir := t.TempDir()
+	t.Setenv("CLOUDSDK_CONFIG", t.TempDir())
+	args := []string{"--name", "cmp", "--state-dir", stateDir, "--services", "storage,bigquery", "--port-base", "26000"}
+	var out, errOut bytes.Buffer
+	if err := runGcloudSetup(args, &out, &errOut); err != nil {
+		t.Fatalf("gcloud-setup: %v\n%s", err, errOut.String())
+	}
+	setup := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		kv, ok := strings.CutPrefix(line, "export ")
+		if !ok {
+			t.Fatalf("gcloud-setup printed %q", line)
+		}
+		n, v, _ := strings.Cut(kv, "=")
+		setup[n] = strings.Trim(v, "'")
+	}
+	var env map[string]string
+	if err := json.Unmarshal([]byte(runEnvFormat(t, append([]string{"--offline"}, args...), "json")), &env); err != nil {
+		t.Fatal(err)
+	}
+	for n, v := range setup {
+		if n == "CLOUDSDK_ACTIVE_CONFIG_NAME" {
+			continue
+		}
+		if env[n] != v {
+			t.Errorf("gcloud-setup exports %s=%q, env %q", n, v, env[n])
+		}
+	}
+	for _, n := range gcloudSetupEnvNames {
+		if env[n] == "" {
+			t.Errorf("env does not export %s", n)
+		}
+		if _, ok := setup[n]; !ok {
+			t.Errorf("gcloud-setup does not export %s, which env does", n)
+		}
+	}
+	if !strings.HasPrefix(setup["GCE_METADATA_ROOT"], "127.0.0.1:26") {
+		t.Errorf("GCE_METADATA_ROOT = %q, not this instance's metadata port", setup["GCE_METADATA_ROOT"])
+	}
+
+	out.Reset()
+	if err := runGcloudTeardown(args, &out, &errOut); err != nil {
+		t.Fatal(err)
+	}
+	for n, v := range setup {
+		if n == "CLOUDSDK_ACTIVE_CONFIG_NAME" {
+			continue
+		}
+		if line := "if [ \"${" + n + ":-}\" = " + shellQuote(v) + " ]; then unset " + n + "; fi\n"; !strings.Contains(out.String(), line) {
+			t.Errorf("teardown does not unset %s only while it is %q:\n%s", n, v, out.String())
+		}
 	}
 }

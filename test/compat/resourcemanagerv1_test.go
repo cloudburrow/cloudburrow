@@ -139,9 +139,15 @@ func TestGcloudProjectsList(t *testing.T) {
 	}
 	t.Cleanup(func() { _, _ = c.Projects.Delete(id).Do() })
 
+	// The instance's token: every API needs a credential it issued (#3413),
+	// and a made-up one is 401.
+	tok, err := theInstanceToken(h.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	cfgDir := t.TempDir()
 	token := filepath.Join(cfgDir, "token")
-	if err := os.WriteFile(token, []byte("cloudburrow-local-not-a-credential"), 0o600); err != nil {
+	if err := os.WriteFile(token, []byte(tok), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(gcloud, "projects", "list", "--format=value(projectId)", "--access-token-file="+token)

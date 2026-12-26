@@ -80,6 +80,7 @@ func TestHooksRunAfterStartupAndBeforeShutdown(t *testing.T) {
 	hookScript(t, dir, "shutdown.d", "10-bye.sh", `echo "shutdown hook ran" >> `+log.file)
 
 	cfg := config.Default()
+	cfg.StateDir = t.TempDir()
 	cfg.Services = []config.Service{config.ServiceStorage}
 	cfg.HooksDir = dir
 	cfg.HookTimeout = config.Duration(10 * time.Second)
@@ -132,7 +133,8 @@ func TestHookEnvironmentIsAllowListed(t *testing.T) {
 	t.Setenv("STORAGE_EMULATOR_HOST", "http://elsewhere:1")
 
 	cfg := config.Default()
-	cfg.Services = []config.Service{config.ServiceStorage}
+	cfg.StateDir = t.TempDir()
+	cfg.Services = []config.Service{config.ServiceStorage, config.ServiceBigQuery}
 	cfg.HookEnv = []string{"RUNNER_TEMP"}
 	live := func() map[string]string { return map[string]string{"storage": "127.0.0.1:43210"} }
 	env := hookEnvironment(cfg, live, "/adc.json")()
@@ -141,7 +143,12 @@ func TestHookEnvironmentIsAllowListed(t *testing.T) {
 	for _, k := range hookEnvBase {
 		allowed[k] = true
 	}
-	vars := envVars(withLivePorts(cfg, live()), cfg.DefaultProject(), "/adc.json")
+	// What `env` exports (#3413, #3441): the gcloud credential and bq's
+	// flags file too, so gcloud, bq and curl have the instance's credential.
+	_, vars, err := exportedEnv(withLivePorts(cfg, live()), runtimeInfo{}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
 	// And the gcloud refusals `env` exports (#1977).
 	for _, v := range append(vars, gcloudRefusalVars(withLivePorts(cfg, live()), vars)...) {
 		allowed[v.Name] = true
@@ -159,6 +166,16 @@ func TestHookEnvironmentIsAllowListed(t *testing.T) {
 	}
 	if !strings.Contains(got["CLOUDSDK_API_ENDPOINT_OVERRIDES_WORKFLOWS"], "/_cloudburrow/unserved/workflows/") {
 		t.Errorf("a hook's gcloud would send workflows to Google: CLOUDSDK_API_ENDPOINT_OVERRIDES_WORKFLOWS = %q", got["CLOUDSDK_API_ENDPOINT_OVERRIDES_WORKFLOWS"])
+	}
+	for _, v := range vars {
+		if got[v.Name] != v.Value {
+			t.Errorf("a hook gets %s=%q, env exports %q", v.Name, got[v.Name], v.Value)
+		}
+	}
+	for _, n := range []string{"CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE", "CLOUDSDK_AUTH_TOKEN_HOST", "BIGQUERYRC", "GOOGLE_APPLICATION_CREDENTIALS"} {
+		if got[n] == "" {
+			t.Errorf("a hook gets no %s: gcloud, bq or a library in it would have no credential of the instance's", n)
+		}
 	}
 	if got["STORAGE_EMULATOR_HOST"] != "http://127.0.0.1:43210" {
 		t.Errorf("STORAGE_EMULATOR_HOST = %q, want the instance's", got["STORAGE_EMULATOR_HOST"])

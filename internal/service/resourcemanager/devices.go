@@ -1014,7 +1014,12 @@ func (r *Registry) lookupDeviceUsers(w http.ResponseWriter, req *http.Request) e
 	}
 	bearer, _ := strings.CutPrefix(req.Header.Get("Authorization"), "Bearer ")
 	caller, ok := r.Caller(strings.TrimSpace(bearer))
-	if !ok {
+	// "This method must be called with end-user credentials"
+	// (https://docs.cloud.google.com/identity/docs/reference/rest/v1/devices.deviceUsers/lookup):
+	// a service account, the instance's own among them, is not one. Since
+	// #3413 every caller presents a token the instance issued, so the
+	// instance's account resolves here too, and was served.
+	if !ok || strings.HasSuffix(caller, ".gserviceaccount.com") {
 		return &apierror.Error{Code: codes.PermissionDenied, Message: "The caller does not have permission: lookup needs end-user credentials."}
 	}
 	size, err := listSize(req, 20, 20)
