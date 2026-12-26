@@ -2,8 +2,12 @@ package storage
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha1"
+	"encoding/base64"
 	"errors"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -249,8 +253,8 @@ const hmacHeaderSkew = 15 * time.Minute
 // verifyHMACHeader verifies an XML API request signed in its
 // Authorization header with an HMAC key (V4: GOOG4-HMAC-SHA256 or
 // AWS4-HMAC-SHA256, with x-goog-date or x-amz-date), as a V4 signed URL
-// is, and returns the key's service account. A V2 header (GOOG1, AWS) is
-// not verified here, and so is refused.
+// is, and returns the key's service account. A V2 header (GOOG1, AWS),
+// which gsutil and boto send, is verifyHMACHeaderV2's.
 func (s *Server) verifyHMACHeader(r *http.Request) (string, error) {
 	alg, rest, _ := strings.Cut(r.Header.Get("Authorization"), " ")
 	p := "X-Goog-"
@@ -258,8 +262,10 @@ func (s *Server) verifyHMACHeader(r *http.Request) (string, error) {
 	case "GOOG4-HMAC-SHA256":
 	case "AWS4-HMAC-SHA256":
 		p = "X-Amz-"
+	case "GOOG1", "AWS":
+		return s.verifyHMACHeaderV2(r, alg, rest)
 	default:
-		return "", errors.New("a V2 HMAC Authorization header is not verified")
+		return "", errors.New("not an HMAC Authorization header")
 	}
 	fields := map[string]string{}
 	for _, part := range strings.Split(rest, ",") {
@@ -293,6 +299,100 @@ func (s *Server) verifyHMACHeader(r *http.Request) (string, error) {
 		}
 		if ok {
 			return s.hmacAccount(parts[0]), nil
+		}
+	}
+	return "", mismatch()
+}
+
+// v2SubResources are the query parameters a V2 signature's canonical
+// resource keeps, as boto (gsutil's) signs them; any other is left out.
+var v2SubResources = map[string]bool{"acl": true, "cors": true, "defaultObjectAcl": true, "location": true, "logging": true,
+	"partNumber": true, "policy": true, "requestPayment": true, "torrent": true, "versioning": true, "versionId": true,
+	"versions": true, "website": true, "uploads": true, "uploadId": true, "response-content-type": true,
+	"response-content-language": true, "response-expires": true, "response-cache-control": true,
+	"response-content-disposition": true, "response-content-encoding": true, "delete": true, "lifecycle": true,
+	"tagging": true, "restore": true, "storageClass": true, "websiteConfig": true, "compose": true, "billing": true,
+	"userProject": true, "encryptionConfig": true}
+
+// verifyHMACHeaderV2 verifies "GOOG1 ACCESS_ID:SIGNATURE" (or "AWS"):
+// Base64(HMAC-SHA1(secret, StringToSign)), StringToSign being the verb,
+// Content-MD5, Content-Type, Date (empty when x-goog-date or x-amz-date is
+// sent), the extension headers and the canonical resource, as the XML API's
+// interoperable access takes it
+// (https://docs.cloud.google.com/storage/docs/interoperability, re-read
+// 2026-12-26) and gsutil 5.38's boto signs it (boto/utils.py
+// canonical_string). The request time must be within the same 15 minutes.
+func (s *Server) verifyHMACHeaderV2(r *http.Request, alg, rest string) (string, error) {
+	id, sig, ok := strings.Cut(strings.TrimSpace(rest), ":")
+	if !ok || id == "" || sig == "" {
+		return "", &signatureError{http.StatusBadRequest, "InvalidArgument", "The Authorization header is not ACCESS_ID:SIGNATURE."}
+	}
+	prefix := "x-goog-"
+	if alg == "AWS" {
+		prefix = "x-amz-"
+	}
+	dateLine, when := r.Header.Get("Date"), r.Header.Get(prefix+"date")
+	if when != "" {
+		dateLine = ""
+	} else {
+		when = r.Header.Get("Date")
+	}
+	t, err := http.ParseTime(when)
+	if err != nil {
+		return "", denied("The request has no valid Date or %sdate header.", prefix)
+	}
+	if d := s.now().Sub(t); d > hmacHeaderSkew || d < -hmacHeaderSkew {
+		return "", denied("The request time %s is too far from the server's.", when)
+	}
+	var ext []string
+	for k, v := range r.Header {
+		if lk := strings.ToLower(k); strings.HasPrefix(lk, prefix) && len(v) > 0 {
+			ext = append(ext, lk+":"+strings.TrimSpace(strings.Join(v, ",")))
+		}
+	}
+	sort.Strings(ext)
+	head := r.Method + "\n" + strings.TrimSpace(r.Header.Get("Content-MD5")) + "\n" + strings.TrimSpace(r.Header.Get("Content-Type")) + "\n" + dateLine + "\n"
+	for _, e := range ext {
+		head += e + "\n"
+	}
+	var sub []string
+	for k, vs := range r.URL.Query() {
+		if !v2SubResources[k] {
+			continue
+		}
+		for _, v := range vs {
+			if v == "" && !strings.Contains(r.URL.RawQuery, k+"=") {
+				sub = append(sub, k)
+			} else {
+				sub = append(sub, k+"="+v)
+			}
+		}
+	}
+	sort.Strings(sub)
+	query := ""
+	if len(sub) > 0 {
+		query = "?" + strings.Join(sub, "&")
+	}
+	secret, err := s.activeHMACSecret(id)
+	if err != nil {
+		return "", err
+	}
+	got, err := base64.StdEncoding.DecodeString(sig)
+	if err != nil {
+		return "", mismatch()
+	}
+	// The resource is the path as sent, with the bucket first when the
+	// bucket is the host's (virtual-hosted style).
+	path := r.URL.EscapedPath()
+	resources := []string{path}
+	if bucket, _ := s.xmlTarget(r); bucket != "" && !strings.HasPrefix(path, "/"+bucket+"/") && path != "/"+bucket {
+		resources = append(resources, "/"+bucket+path)
+	}
+	for _, res := range resources {
+		m := hmac.New(sha1.New, []byte(secret))
+		m.Write([]byte(head + res + query))
+		if hmac.Equal(m.Sum(nil), got) {
+			return s.hmacAccount(id), nil
 		}
 	}
 	return "", mismatch()
