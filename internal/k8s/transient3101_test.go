@@ -24,19 +24,31 @@ func TestIsTransient3101(t *testing.T) {
 		"Error from server (Timeout): the server was unable to return a response in the time allotted":           true,
 		"Error from server (TooManyRequests): the server has received too many requests and has asked us to try": true,
 		"Unable to connect to the server: net/http: TLS handshake timeout":                                       true,
-		// Upgrade run 52018300185: the API server stopped mid-request (#3450).
-		`from server for: "STDIN": Get "https://127.0.0.1:29400/api/v1/namespaces/default/pods/p": EOF`: true,
-		"Unable to connect to the server: EOF":                                              true,
-		"error: error parsing STDIN: unexpected end":                                        false,
-		"Error from server (NotFound): deployments.apps \"coredns\" not found":              false,
-		"Error from server (Forbidden): configmaps is forbidden":                            false,
-		"Error from server (Invalid): Deployment.apps \"coredns\" is invalid":               false,
-		"error: timed out waiting for the condition":                                        false,
-		`Error from server (InternalError): failed calling webhook "x": connection refused`: false,
+		"Error from server (NotFound): deployments.apps \"coredns\" not found":                                   false,
+		"Error from server (Forbidden): configmaps is forbidden":                                                 false,
+		"Error from server (Invalid): Deployment.apps \"coredns\" is invalid":                                    false,
+		"error: timed out waiting for the condition":                                                             false,
+		`Error from server (InternalError): failed calling webhook "x": connection refused`:                      false,
 	} {
 		if got := IsTransient(msg); got != want {
 			t.Errorf("IsTransient(%q) = %v, want %v", msg, got, want)
 		}
+	}
+}
+
+// The API server stopped before it answered (Upgrade run 52018300185).
+func TestIsTransientWhenTheConnectionEnds3450(t *testing.T) {
+	t.Parallel()
+	for _, msg := range []string{
+		`from server for: "STDIN": Get "https://127.0.0.1:29400/api/v1/namespaces/default/pods/p": EOF`,
+		"Unable to connect to the server: EOF",
+	} {
+		if !IsTransient(msg) {
+			t.Errorf("IsTransient(%q) = false", msg)
+		}
+	}
+	if msg := "error: error parsing STDIN: unexpected end"; IsTransient(msg) {
+		t.Errorf("IsTransient(%q) = true", msg)
 	}
 }
 
