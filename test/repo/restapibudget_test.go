@@ -260,6 +260,18 @@ type fakeResultsService struct {
 	listCalls int
 	urlCalls  int
 	restCalls []string
+
+	// earlier is whether every artifact is an earlier attempt's, which a
+	// re-run lists under that attempt's run ID (#3463).
+	earlier bool
+}
+
+// run is the backend ID of the run (attempt) that uploaded the artifacts.
+func (f *fakeResultsService) run() string {
+	if f.earlier {
+		return "earlier-attempt"
+	}
+	return "run-backend"
 }
 
 func (f *fakeResultsService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -286,7 +298,7 @@ func (f *fakeResultsService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"code":"malformed"}`, http.StatusBadRequest)
 		return
 	}
-	if req["workflow_run_backend_id"] != "run-backend" {
+	if strings.HasSuffix(r.URL.Path, "/ListArtifacts") && req["workflow_run_backend_id"] != "run-backend" {
 		f.t.Errorf("%s: workflow_run_backend_id %q", r.URL.Path, req["workflow_run_backend_id"])
 	}
 	f.api.mu.Lock()
@@ -312,13 +324,13 @@ func (f *fakeResultsService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if n, ok := req["name_filter"]; ok && n != a.name {
 				continue
 			}
-			arts = append(arts, art{"run-backend", fmt.Sprintf("uploader-%d", a.id), strconv.FormatInt(a.id, 10), a.name, strconv.Itoa(len(a.zip)), a.digest})
+			arts = append(arts, art{f.run(), fmt.Sprintf("uploader-%d", a.id), strconv.FormatInt(a.id, 10), a.name, strconv.Itoa(len(a.zip)), a.digest})
 		}
 		json.NewEncoder(w).Encode(map[string]any{"artifacts": arts})
 	case "GetSignedArtifactURL":
 		f.urlCalls++
 		for _, a := range f.api.arts {
-			if a.name == req["name"] && req["workflow_job_run_backend_id"] == fmt.Sprintf("uploader-%d", a.id) {
+			if a.name == req["name"] && req["workflow_run_backend_id"] == f.run() && req["workflow_job_run_backend_id"] == fmt.Sprintf("uploader-%d", a.id) {
 				json.NewEncoder(w).Encode(map[string]string{"signed_url": fmt.Sprintf("http://%s/blob/%d", r.Host, a.id)})
 				return
 			}
@@ -433,6 +445,15 @@ func TestFetchArtifactThroughTheResultsService(t *testing.T) {
 	if f.listCalls != 1 || f.urlCalls != 5 || len(f.restCalls) != 0 || f.api.fetchedBlob[5] != 0 {
 		t.Errorf("a glob: %d ListArtifacts, %d GetSignedArtifactURL, REST calls %q, the older copy's blob fetched %d times; want 1, 5, none and 0\n%s",
 			f.listCalls, f.urlCalls, f.restCalls, f.api.fetchedBlob[5], out)
+	}
+
+	// A re-run of failed jobs downloads what the first attempt built (#3463).
+	f = newFake()
+	f.earlier = true
+	if err, out, dest := runResultsScript(t, f, "fetch-artifact.sh", true, "test-binaries", "alloydb-images-*"); err != nil {
+		t.Errorf("an earlier attempt's artifacts: %v\n%s", err, out)
+	} else if _, err := os.Stat(filepath.Join(dest, "alloydb-images-18.tar")); err != nil {
+		t.Errorf("an earlier attempt's artifacts were not extracted: %v\n%s", err, out)
 	}
 
 	f = newFake()

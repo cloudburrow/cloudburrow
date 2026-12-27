@@ -1687,7 +1687,8 @@ What the block costs a part, measured on main run 47766943133 (bffe38b85, 317 co
 24 shards; remotehosts' did not run in it): restoring the shard's `instance-images` copy takes a
 median of 21 s (90th percentile 35 s, longest 50 s, crossservice's), the suite's own `prefetch`
 then 1 s (longest 86 s, an sqlreplicas part that found an image missing), and starting the block
-29 s (longest 42 s, most of it building `test/tools/kindblock`). That is about 50 s of the part's
+29 s (longest 42 s, most of it building `test/tools/kindblock`, which the `test-binaries` job has
+built once for every part since #3462). That is about 50 s of the part's
 setup, none of it in its 12 minutes, which start after the block is up. The run's 24
 `instance-images` jobs took a median of 144 s each (longest 282 s) and its 7 `node-images` jobs
 72 s (longest 116 s), once a run, in parallel with the other jobs the parts wait for.

@@ -2008,6 +2008,12 @@ jobs:
           # The local AWS and Azure fakes each remotehosts walk-through
           # phase starts (scripts/remote-compute-shard.sh, BYOCFAKES).
           go build -o "$RUNNER_TEMP/test-binaries/byocfakes" ./test/tools/byocfakes
+          # The egress block's watch (test/tools/kindblock), which
+          # scripts/kind-egress-block.sh otherwise compiles, with no build
+          # cache, in every part (KINDBLOCK_PREBUILT): most of the 29 s
+          # the block took a part, and of the 33 to 45 s a walk-through's
+          # took (#3462). Stripped: 7 MB of the artifact.
+          go build -ldflags='-s -w' -o "$RUNNER_TEMP/test-binaries/kindblock" ./test/tools/kindblock
           # The tools container's shim and sink, which compat.test's
           # TestMain otherwise compiles in every part, the standard library
           # under them included, with no build cache, before the first test
@@ -2792,6 +2798,7 @@ jobs:
             # (test/tools/gocage, #2389): a cgroup whose sockets reach the
             # loopback and the private ranges and nothing else.
             echo "GOCAGE=$RUNNER_TEMP/test-binaries/gocage"
+            echo "KINDBLOCK_PREBUILT=$RUNNER_TEMP/test-binaries/kindblock"
             echo "BROWSER_TEST=$RUNNER_TEMP/test-binaries/browser.test"
             echo "CLOUDBURROW_TEST_TOOLS_PREBUILT=$RUNNER_TEMP/test-binaries"
             # The Python and Node.js suites' box (#2174): `make
