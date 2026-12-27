@@ -205,7 +205,8 @@ type Runner struct {
 	context    string
 	namespace  string
 	// retry, when its Attempts is above one, runs a call again that
-	// failed transiently (RetryTransient); WithRetry sets it.
+	// failed transiently (RetryTransient); WithRetry sets it, and an
+	// UntilAnswered context overrides it.
 	retry Backoff
 }
 
@@ -251,7 +252,7 @@ func (r *Runner) global(args ...string) []string {
 // run runs kubectl after the global flags and classifies a failure.
 func (r *Runner) run(ctx context.Context, stdin string, args ...string) (string, error) {
 	full := r.global(args...)
-	out, err := RetryTransient(ctx, r.retry, full, func() (string, error) { return r.inv.Run(ctx, stdin, full...) })
+	out, err := RetryTransient(ctx, backoffFor(ctx, r.retry), full, func() (string, error) { return r.inv.Run(ctx, stdin, full...) })
 	if err != nil {
 		return out, &Error{Reason: reasonOf(err.Error()), err: err}
 	}

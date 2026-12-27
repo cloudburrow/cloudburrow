@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -34,17 +36,44 @@ type fuseKube struct {
 	// down is how many lists of the mounters fail as a kind node's API
 	// server does while it starts again.
 	down int
+	// away makes the API server go away at the awayAt'th kubectl call, for
+	// three calls (awayLeft counts them down); with lost, the first of them
+	// does its work and only its answer is lost.
+	awayAt, awayLeft, n int
+	lost                bool
+}
+
+// errsAway are what kubectl printed in Upgrade runs 52018300185 and
+// 52022897184, as the API server went down and came up.
+var errsAway = []error{
+	errors.New(`error when retrieving current configuration of: from server for: "STDIN": Get "https://127.0.0.1:29400/api/v1/namespaces/default/pods/p": EOF`),
+	errors.New(`error: error validating "STDIN": error validating data: failed to download openapi: unknown; if you choose to ignore these errors, turn validation off with --validate=false`),
+	errors.New(`Error from server (Forbidden): persistentvolumeclaims is forbidden: User "kubernetes-admin" cannot list resource "persistentvolumeclaims" in API group "" in the namespace "default"`),
 }
 
 func (f *fuseKube) Run(_ context.Context, stdin string, args ...string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.n++; f.awayAt != 0 && f.n == f.awayAt {
+		f.awayLeft = len(errsAway)
+	}
+	if f.awayLeft > 0 {
+		f.awayLeft--
+		if f.lost && f.n == f.awayAt {
+			_, _ = f.answer(stdin, args)
+		}
+		return "", errsAway[len(errsAway)-1-f.awayLeft]
+	}
+	return f.answer(stdin, args)
+}
+
+func (f *fuseKube) answer(stdin string, args []string) (string, error) {
 	args = args[4:] // --kubeconfig k -n ns
 	switch {
 	case args[0] == "get" && args[1] == "service":
 		o, ok := f.services[args[2]]
 		if !ok {
-			return "", errors.New("services \"" + args[2] + "\" not found")
+			return "", errors.New("Error from server (NotFound): services \"" + args[2] + "\" not found")
 		}
 		b, err := json.Marshal(o)
 		return string(b), err
@@ -99,7 +128,9 @@ func (f *fuseKube) Run(_ context.Context, stdin string, args ...string) (string,
 				continue
 			}
 			name := obj["metadata"].(map[string]any)["name"].(string)
-			if _, ok := f.pods[name]; ok {
+			if cur, ok := f.pods[name]; ok && reflect.DeepEqual(cur, obj) {
+				continue // unchanged
+			} else if ok {
 				return "", errors.New(`The Pod "` + name + `" is invalid: spec: Forbidden: pod updates may not change fields`)
 			}
 			f.calls = append(f.calls, "apply "+name)
@@ -443,5 +474,115 @@ func TestAtStartTheMountersAreListedOnceTheClusterAnswers(t *testing.T) {
 	defer cancel()
 	if n, err := fuseServer(f, testRelay).RefreshGCSFuse(ctx); err == nil || n != 0 || !strings.Contains(err.Error(), "refused") {
 		t.Errorf("RefreshGCSFuse with the API down = %d, %v; want the refusal once its context ends", n, err)
+	}
+}
+
+// The API server goes away under the start's pass, at any one of its calls:
+// `up` restarts it to encrypt an earlier release's Secrets (#3385). The pass
+// goes on when it is back: the mounter is replaced, and the workload is
+// started again on the new mount. It used to end at the refused call; at the
+// apply, with the old mounter deleted and none in its place, so the workload
+// read an empty directory for good (#3450).
+func TestTheStartsPassOutlivesAnAPIServerRestart3450(t *testing.T) {
+	t.Parallel()
+	g := &runpb.GCSVolumeSource{Bucket: "data", MountOptions: []string{"trace-sampling-ratio=1"}}
+	name := gcsMountName("proj-a", "", g)
+	kube := func(at int, lost bool) *fuseKube {
+		return &fuseKube{pods: map[string]map[string]any{name: olderMounter(g)}, workloads: map[string]map[string]any{
+			"rev-1": workloadPod("rev-1", true, map[string]any{"persistentVolumeClaim": map[string]any{"claimName": name}}),
+		}, awayAt: at, lost: lost}
+	}
+	whole := kube(0, false)
+	if n, err := fuseServer(whole, testRelay).RefreshGCSFuse(context.Background()); err != nil || n != 1 {
+		t.Fatalf("RefreshGCSFuse = %d, %v; want 1 pod replaced", n, err)
+	}
+	if whole.n < 6 {
+		t.Fatalf("the pass made %d kubectl calls; want its lists, read, delete, apply, log and restart", whole.n)
+	}
+	for at := 1; at <= whole.n; at++ {
+		for _, lost := range []bool{false, true} {
+			t.Run(fmt.Sprintf("call %d lost=%v", at, lost), func(t *testing.T) {
+				t.Parallel()
+				f := kube(at, lost)
+				n, err := fuseServer(f, testRelay).RefreshGCSFuse(context.Background())
+				if err != nil || n != 1 {
+					t.Fatalf("RefreshGCSFuse = %d, %v; want 1 pod replaced", n, err)
+				}
+				if f.pods[name] == nil || f.pod(t, name).stale(testRelay) {
+					t.Errorf("no current mounter is in the old one's place; calls %q", f.calls)
+				}
+				unmounted, applied, restarted := slices.Index(f.calls, "unmount "+GCSFuseHostRoot+"/"+name), slices.Index(f.calls, "apply "+name), slices.Index(f.calls, "restart rev-1")
+				if unmounted < 0 || applied < unmounted || restarted < applied {
+					t.Errorf("calls = %q; want the dead mount unmounted, then the new mounter, then the workload restarted", f.calls)
+				}
+			})
+		}
+	}
+}
+
+// A mounter whose gcsfuse asks the metadata server starts it only once the
+// server answers, at every start of its pod: gcsfuse keeps a first failure
+// for good, and the kubelet starts the pod seconds before `up` serves the
+// metadata server when an instance starts again (main run 52018186947,
+// #3452). An anonymous one, which never asks, does not wait.
+func TestAMounterWaitsForTheMetadataServer3452(t *testing.T) {
+	t.Parallel()
+	g := &runpb.GCSVolumeSource{Bucket: "data"}
+	asked := 0
+	s := fuseServer(&fuseKube{}, nil).WithMounterImage(func(context.Context) (string, error) {
+		if asked++; asked == 1 {
+			return "", errors.New("the cluster is starting")
+		}
+		return "dev.local/cloudburrow-storage:1", nil
+	})
+	for _, relay := range []*TraceRelayConfig{nil, testRelay} {
+		m, err := gcsFusePod("ns", "inst", "http://s:1", "proj-a", "", g, relay)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if relay == nil {
+			if _, err := s.gateMounter(context.Background(), m); err == nil {
+				t.Error("a deployment went on without the init container's image")
+			}
+			asked = 0 // The start's pass asks again.
+		}
+		if m, err = s.gateMounter(k8s.UntilAnswered(context.Background()), m); err != nil {
+			t.Fatal(err)
+		}
+		var pod struct {
+			Spec struct {
+				InitContainers []struct {
+					Image string
+					Args  []string
+				} `json:"initContainers"`
+				Containers []struct {
+					Name string
+					Env  []struct{ Name, Value string }
+				}
+			}
+		}
+		for _, doc := range strings.Split(m, "\n---\n") {
+			if strings.Contains(doc, "kind: Pod") {
+				if err := yaml.Unmarshal([]byte(doc), &pod); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if len(pod.Spec.InitContainers) != 1 || len(pod.Spec.Containers) != 1 {
+			t.Fatalf("the pod has %d init containers and %d containers; want one of each:\n%s", len(pod.Spec.InitContainers), len(pod.Spec.Containers), m)
+		}
+		host := ""
+		for _, e := range pod.Spec.Containers[0].Env {
+			if e.Name == "GCE_METADATA_HOST" {
+				host = e.Value
+			}
+		}
+		if c := pod.Spec.InitContainers[0]; host == "" || c.Image != "dev.local/cloudburrow-storage:1" || !slices.Equal(c.Args, []string{"wait-metadata", host}) {
+			t.Errorf("init container %+v; want it to wait for gcsfuse's metadata server %q", c, host)
+		}
+	}
+	anonymous := gcsFuseManifest("ns", "inst", "http://s:1", "proj-a", "", "run-gcsfuse-0123456789ab", "data", nil, true, nil)
+	if m, err := s.gateMounter(context.Background(), anonymous); err != nil || m != anonymous {
+		t.Errorf("an anonymous mounter that never asks the metadata server is made to wait: %v\n%s", err, m)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
@@ -35,6 +36,8 @@ type LifecycleComponent struct {
 	// its validating front (#902) and the Pub/Sub pod its front (#873) from
 	// the same image.
 	storageImage string
+	// storageImageMu guards it: Cloud Run's start asks in the background.
+	storageImageMu sync.Mutex
 	// bigQueryImage is the BigQuery emulator's locally built image
 	// (#1061), from the patched build this CLI embeds.
 	bigQueryImage string
@@ -196,12 +199,20 @@ func (c *LifecycleComponent) SetStorageSigningKeys(keys map[string][]byte) { c.s
 // SetBuiltinStorageImage records the locally built image of the builtin
 // Cloud Storage server, which `up` builds and loads before installing. The
 // Pub/Sub front runs from it too (#873).
-func (c *LifecycleComponent) SetBuiltinStorageImage(ref string) { c.storageImage = ref }
+func (c *LifecycleComponent) SetBuiltinStorageImage(ref string) {
+	c.storageImageMu.Lock()
+	defer c.storageImageMu.Unlock()
+	c.storageImage = ref
+}
 
 // BuiltinStorageImage is the storage image's reference, "" before it is
 // built: the TLS front of a Memorystore for Redis server before 6.0 runs
 // from it (#1768).
-func (c *LifecycleComponent) BuiltinStorageImage() string { return c.storageImage }
+func (c *LifecycleComponent) BuiltinStorageImage() string {
+	c.storageImageMu.Lock()
+	defer c.storageImageMu.Unlock()
+	return c.storageImage
+}
 
 // SetBigQueryImage records the locally built image of the BigQuery emulator
 // (#1061), which `up` builds and loads before installing.
@@ -268,7 +279,7 @@ func (c *LifecycleComponent) Backends() []Backend {
 	for _, s := range c.services {
 		switch s {
 		case config.ServicePubSub:
-			b := PubSubBackend("cloudburrow", c.storageImage)
+			b := PubSubBackend("cloudburrow", c.BuiltinStorageImage())
 			// Export subscriptions write to the instance's BigQuery and
 			// Cloud Storage, and CMEK topics' keys are the instance's
 			// Cloud KMS's, through cloudburrow-host (#1874).
@@ -325,7 +336,7 @@ func (c *LifecycleComponent) Backends() []Backend {
 				// Datastore (#1288).
 				if s == config.ServiceBigtable || s == config.ServiceSpanner ||
 					s == config.ServiceFirestore || s == config.ServiceDatastore {
-					b.Front.Image = c.storageImage
+					b.Front.Image = c.BuiltinStorageImage()
 				}
 				// Firestore's exports and imports go through the
 				// instance's Cloud Storage (#1500).
@@ -390,7 +401,7 @@ func (c *LifecycleComponent) Backends() []Backend {
 				// BigQuery's front runs from the storage image (#902).
 				if s == config.ServiceBigQuery {
 					b.Image = c.bigQueryImage
-					b.Front.Image = c.storageImage
+					b.Front.Image = c.BuiltinStorageImage()
 					// A load or extract with gs:// URIs reads or
 					// writes the instance's Cloud Storage (#919). The
 					// emulator dials the host STORAGE_EMULATOR_HOST
@@ -459,7 +470,7 @@ func (c *LifecycleComponent) Backends() []Backend {
 			}
 		case config.ServiceStorage:
 			// One Deployment serves the host and the cluster (#514).
-			b := BuiltinStorageBackend(c.installer.Namespace, c.storageImage, persistent, c.enabled(config.ServicePubSub), c.signingKeys, c.corsOrigins)
+			b := BuiltinStorageBackend(c.installer.Namespace, c.BuiltinStorageImage(), persistent, c.enabled(config.ServicePubSub), c.signingKeys, c.corsOrigins)
 			// The BigQuery front holds its connections' service agents'
 			// keys and serves their certificates, which signed URLs
 			// signed as them verify against (#1786).

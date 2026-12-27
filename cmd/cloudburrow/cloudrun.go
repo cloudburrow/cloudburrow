@@ -92,6 +92,9 @@ type runService struct {
 	// nodeUnmount clears a replaced Cloud Storage FUSE mounter's dead
 	// mount from the kind node (#2620).
 	nodeUnmount runadapter.NodeUnmount
+	// mounterImage is the storage image, for the init container of a
+	// Cloud Storage FUSE mounter (#3452).
+	mounterImage runadapter.MounterImage
 	// nodeRuntime reads and ends a stopping revision pod's containers on
 	// its kind node, 10 s after its drain (#2955).
 	nodeRuntime *runadapter.NodeRuntime
@@ -282,6 +285,9 @@ func (r *runService) Start(ctx context.Context) error {
 	}
 	if r.nodeUnmount != nil {
 		adapter = adapter.WithNodeUnmount(r.nodeUnmount)
+	}
+	if r.mounterImage != nil {
+		adapter = adapter.WithMounterImage(r.mounterImage)
 	}
 	adapter = adapter.WithIAMEnforced(r.cfg.IAMEnforced())
 	r.adapter.Store(adapter)
@@ -547,7 +553,9 @@ func startVolumeUpkeep(kubeconfig string, u volumeUpkeeper) {
 		}
 		cctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
-		if _, err := u.CollectVolumes(cctx); err != nil {
+		// The API server may still be starting, or be restarted by `up`
+		// under this (#3450); RefreshGCSFuse asks again by itself.
+		if _, err := u.CollectVolumes(k8s.UntilAnswered(cctx)); err != nil {
 			slog.Warn("Cloud Run could not remove unused volume objects", "err", err)
 		}
 		rctx, rcancel := context.WithTimeout(context.Background(), 8*time.Minute)

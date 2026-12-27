@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
+	"github.com/cloudburrow/cloudburrow/internal/k8s"
 )
 
 // Replacing a mounter's pod (#2620).
@@ -227,7 +228,16 @@ func (s *Server) replaceGCSFuse(ctx context.Context, name, manifest string, exis
 // whose mount cannot be read back is deleted, and its node directory
 // unmounted, without one in its place: the next workload written that
 // mounts the bucket makes it again; it is never left running.
+//
+// Each of its calls is made again until the API server answers it
+// (k8s.UntilAnswered): the first `up` after an upgrade restarts the API
+// server to encrypt the Secrets (#3385), under this pass. One refused call
+// used to end the pass where it was, with the old mounter deleted, none in
+// its place for a later pass to find, and its workloads on a dead mount
+// (#3450). It does not wait for that restart to be over instead
+// (cluster.Component.Settled), as an older mounter must not run that long.
 func (s *Server) RefreshGCSFuse(ctx context.Context) (int, error) {
+	ctx = k8s.UntilAnswered(ctx)
 	type mount struct {
 		name, bucket, account string
 		apply                 func(*TraceRelayConfig) string
@@ -316,7 +326,11 @@ func (s *Server) RefreshGCSFuse(ctx context.Context) (int, error) {
 	defer s.volumeMu.RUnlock()
 	var names []string
 	for _, m := range pending {
-		done, err := s.applyGCSFuse(ctx, m.name, m.account, m.apply(relay), relay)
+		manifest, err := s.gateMounter(ctx, m.apply(relay))
+		if err != nil {
+			return len(names), err
+		}
+		done, err := s.applyGCSFuse(ctx, m.name, m.account, manifest, relay)
 		if err != nil {
 			return len(names), err
 		}

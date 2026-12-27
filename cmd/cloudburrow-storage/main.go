@@ -26,6 +26,9 @@
 // front fails it (internal/supervisor, #1091), and `cloudburrow-storage
 // install-self <path>` copies the binary to path, for the init container
 // that puts the supervisor in the backend's container.
+//
+// `cloudburrow-storage wait-metadata <host>` is the init container of a
+// Cloud Storage FUSE mounter (internal/metadatawait, #3452).
 package main
 
 import (
@@ -42,6 +45,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/debugpprof"
 	"github.com/cloudburrow/cloudburrow/internal/dmstunnel"
 	"github.com/cloudburrow/cloudburrow/internal/filestorecsi"
+	"github.com/cloudburrow/cloudburrow/internal/metadatawait"
 	"github.com/cloudburrow/cloudburrow/internal/mysqlpool"
 	"github.com/cloudburrow/cloudburrow/internal/mysqlvector"
 	"github.com/cloudburrow/cloudburrow/internal/pubsubfront"
@@ -99,6 +103,15 @@ func main() {
 		if err := supervisor.InstallSelf(os.Args[2]); err != nil {
 			fmt.Fprintln(os.Stderr, "cloudburrow-storage install-self:", err)
 			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "wait-metadata" {
+		if err := metadatawait.Run(ctx, os.Args[2:], os.Stdout, os.Stderr); err != nil {
+			if !errors.Is(err, metadatawait.ErrUsage) {
+				fmt.Fprintln(os.Stderr, "cloudburrow-storage wait-metadata:", err)
+			}
+			os.Exit(2)
 		}
 		return
 	}

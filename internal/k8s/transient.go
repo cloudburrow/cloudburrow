@@ -3,6 +3,7 @@ package k8s
 import (
 	"context"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -39,6 +40,11 @@ var transientMarks = []string{
 	"http2: client connection lost",
 	"http2: server sent goaway",
 	"unexpected eof",
+	// The connection ended before the API server answered, as it stops:
+	// `Get "https://127.0.0.1:29400/api/v1/...": EOF`, or kubectl's own
+	// `Unable to connect to the server: EOF` (#3450).
+	"\": eof",
+	"unable to connect to the server: eof",
 	"client.timeout exceeded while awaiting headers",
 }
 
@@ -138,9 +144,52 @@ type Backoff struct {
 // API server restart on a loaded machine, short against up's own budget.
 var UpBackoff = Backoff{Attempts: 6, First: time.Second, Max: 8 * time.Second}
 
+// untilAnswered marks a context UntilAnswered made.
+type untilAnswered struct{}
+
+// UntilAnswered returns a context in which a Runner's RetrySafe calls run
+// again, for as long as the context lasts, until the API server gives a
+// verdict on them (IsVerdict), rather than as the Runner's WithRetry says.
+// It is for work in the background that takes several calls and must not
+// stop between two of them, as when `up` restarts the API server under it
+// (#3450); give it a deadline.
+func UntilAnswered(ctx context.Context) context.Context {
+	return context.WithValue(ctx, untilAnswered{}, true)
+}
+
+// untilAnsweredBackoff is the retry of a call in an UntilAnswered context.
+var untilAnsweredBackoff = Backoff{Attempts: math.MaxInt, First: time.Second, Max: 5 * time.Second}
+
+// verdictMarks are the reasons of an API server that read a request and
+// answered it, lower-cased.
+var verdictMarks = []string{"(notfound)", "(alreadyexists)", "(conflict)", "(invalid)", "(badrequest)", " is invalid", "denied the request"}
+
+// IsVerdict reports whether a kubectl failure is the API server's answer to
+// the request, which asking again would not change. Everything else can be
+// an API server on its way down or up, whose failures are too many to list
+// as IsTransient does: "failed to download openapi: unknown" while it
+// stops, and even Forbidden for the cluster's own admin, before its RBAC
+// rules are loaded (Upgrade run 52022897184, #3450).
+func IsVerdict(msg string) bool {
+	m := strings.ToLower(msg)
+	return slices.ContainsFunc(verdictMarks, func(t string) bool { return strings.Contains(m, t) })
+}
+
+// IsUntilAnswered reports whether ctx is one UntilAnswered made, for a
+// caller with a wait of its own.
+func IsUntilAnswered(ctx context.Context) bool { return ctx.Value(untilAnswered{}) != nil }
+
+// backoffFor is the retry of a call in ctx through a Runner whose own is b.
+func backoffFor(ctx context.Context, b Backoff) Backoff {
+	if IsUntilAnswered(ctx) {
+		return untilAnsweredBackoff
+	}
+	return b
+}
+
 // RetryTransient runs run, the kubectl call with args, and runs it again
 // while it fails transiently (IsTransient of the error and what it
-// printed) and the call is RetrySafe, waiting b's backoff between runs, up
+// printed; in an UntilAnswered context, anything but IsVerdict) and the call is RetrySafe, waiting b's backoff between runs, up
 // to b.Attempts runs or ctx's end. Any other failure, and every failure of
 // a call that is not RetrySafe, is returned at once. The last failure is
 // returned, saying how many runs it took when there was more than one.
@@ -154,7 +203,9 @@ func RetryTransient(ctx context.Context, b Backoff, args []string, run func() (s
 		if err == nil {
 			return out, nil
 		}
-		if !IsTransient(err.Error()+" "+out) || ctx.Err() != nil {
+		msg := err.Error() + " " + out
+		again := IsTransient(msg) || IsUntilAnswered(ctx) && !IsVerdict(msg)
+		if !again || ctx.Err() != nil {
 			return out, err
 		}
 		if n >= b.Attempts {

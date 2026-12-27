@@ -14,6 +14,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
+	"github.com/cloudburrow/cloudburrow/internal/k8s"
 	"github.com/cloudburrow/cloudburrow/internal/metadata"
 )
 
@@ -87,6 +88,58 @@ const gcsFuseMounted = "successfully mounted"
 // gcsFuseWait bounds how long a workload waits for its buckets to mount,
 // within the deadline a client gives the call that deploys it.
 var gcsFuseWait = 45 * time.Second
+
+// gcsFuseStartWait bounds it for the start's pass over older mounters,
+// whose new ones wait for `up` to serve the metadata server (gateMounter).
+var gcsFuseStartWait = 3 * time.Minute
+
+// MounterImage is the image, in the cluster, whose wait-metadata command
+// (internal/metadatawait) a mounter's init container runs: the storage
+// image, which an instance that serves Cloud Storage has.
+type MounterImage func(ctx context.Context) (string, error)
+
+// WithMounterImage has the mounters that use the metadata server wait for
+// it before gcsfuse starts (gateMounter).
+func (s *Server) WithMounterImage(f MounterImage) *Server {
+	s.mounterImage = f
+	return s
+}
+
+// gateMounter gives the mounter's pod in manifest, when its gcsfuse uses
+// the metadata server (podEnv), an init container that waits until the
+// server answers. The kubelet runs it at every start of the pod, so also
+// when the instance starts again, seconds before `up` serves the metadata
+// server on the node: gcsfuse, asking then, fails for good (#3452).
+func (s *Server) gateMounter(ctx context.Context, manifest string) (string, error) {
+	const env = "        - name: GCE_METADATA_HOST\n          value: "
+	_, rest, ok := strings.Cut(manifest, env)
+	if !ok || s.mounterImage == nil {
+		return manifest, nil
+	}
+	host, _, _ := strings.Cut(rest, "\n")
+	image, err := s.mounterImage(ctx)
+	for err != nil && k8s.IsUntilAnswered(ctx) && ctx.Err() == nil {
+		// At the start, the image may not be in the cluster yet.
+		select {
+		case <-ctx.Done():
+		case <-time.After(gcsKubePoll):
+			image, err = s.mounterImage(ctx)
+		}
+	}
+	if err != nil {
+		return "", apierror.Internal(err, "the image of a Cloud Storage FUSE mounter's init container")
+	}
+	return strings.Replace(manifest, "  containers:\n    - name: gcsfuse\n", fmt.Sprintf(`  initContainers:
+    - name: wait-metadata
+      image: %s
+      imagePullPolicy: IfNotPresent
+      args: ["wait-metadata", %s]
+      resources:
+        requests:
+          cpu: 10m
+          memory: 16Mi
+`, image, host)+"  containers:\n    - name: gcsfuse\n", 1), nil
+}
 
 // Cloud Trace (#2620). gcsfuse sets up its trace exporter at every start,
 // whatever its sampling ratio (trace-sampling-ratio, 0 by default, which
@@ -579,6 +632,9 @@ func (s *Server) ensureGCSFuse(ctx context.Context, project, serviceAccount stri
 		if err != nil {
 			return apierror.InvalidArgument("%v", err)
 		}
+		if manifest, err = s.gateMounter(ctx, manifest); err != nil {
+			return err
+		}
 		name := gcsMountName(project, serviceAccount, g)
 		replaced, err := s.ensureGCSFusePod(ctx, name, manifest, relay)
 		if err != nil {
@@ -598,7 +654,11 @@ func (s *Server) ensureGCSFuse(ctx context.Context, project, serviceAccount stri
 
 // awaitGCSMount waits for the gcsfuse pod name to report bucket mounted.
 func (s *Server) awaitGCSMount(ctx context.Context, name, bucket string) error {
-	deadline := time.Now().Add(gcsFuseWait)
+	wait := gcsFuseWait
+	if k8s.IsUntilAnswered(ctx) {
+		wait = gcsFuseStartWait
+	}
+	deadline := time.Now().Add(wait)
 	var last string
 	for {
 		out, err := s.kn.Kube.Do(ctx, "", "logs", "-n", s.kn.namespace(), "pod/"+name, "-c", "gcsfuse", "--tail=200")
@@ -607,13 +667,16 @@ func (s *Server) awaitGCSMount(ctx context.Context, name, bucket string) error {
 		}
 		if err == nil {
 			last = strings.TrimSpace(out)
+		} else if k8s.IsUntilAnswered(ctx) && !k8s.IsVerdict(err.Error()) {
+			// The API server is away, which says nothing of the mount.
+			deadline = time.Now().Add(wait)
 		}
 		if time.Now().After(deadline) {
 			if i := strings.LastIndex(last, "\n"); i >= 0 && len(last)-i > 0 {
 				last = last[i+1:]
 			}
 			return apierror.FailedPrecondition("bucket %q was not mounted by Cloud Storage FUSE within %s: %s",
-				bucket, gcsFuseWait, last)
+				bucket, wait, last)
 		}
 		select {
 		case <-ctx.Done():
