@@ -96,22 +96,13 @@ func (g *GKE) AddNode(ctx context.Context, kind, image, pool string) (string, er
 // registry; a kind node has only what was loaded onto it, so a replacement
 // node gets its predecessor's, or the pods moved to it could not start.
 func (g *GKE) carryImages(ctx context.Context, kind, from, to string) error {
-	r := g.runner()
-	list := func(node string) (map[string]bool, error) {
-		out, err := r.Run(ctx, "docker", "exec", node, "ctr", "-n", "k8s.io", "images", "ls", "-q")
-		set := map[string]bool{}
-		for _, ref := range strings.Fields(out) {
-			set[ref] = true
-		}
-		return set, err
-	}
-	src, err := list(from)
+	src, err := g.nodeImages(ctx, from)
 	if err != nil {
-		return fmt.Errorf("list node %s's images: %w", from, err)
+		return err
 	}
-	dst, err := list(to)
+	dst, err := g.nodeImages(ctx, to)
 	if err != nil {
-		return fmt.Errorf("list node %s's images: %w", to, err)
+		return err
 	}
 	var refs []string
 	for ref := range src {
@@ -121,9 +112,68 @@ func (g *GKE) carryImages(ctx context.Context, kind, from, to string) error {
 		}
 		refs = append(refs, ref)
 	}
+	return g.copyImages(ctx, kind, from, to, refs)
+}
+
+// nodeImages are the references of the images node has.
+func (g *GKE) nodeImages(ctx context.Context, node string) (map[string]bool, error) {
+	out, err := g.runner().Run(ctx, "docker", "exec", node, "ctr", "-n", "k8s.io", "images", "ls", "-q")
+	if err != nil {
+		return nil, fmt.Errorf("list node %s's images: %w", node, err)
+	}
+	set := map[string]bool{}
+	for _, ref := range strings.Fields(out) {
+		set[ref] = true
+	}
+	return set, nil
+}
+
+// carrySystemImages copies to the joining node to the images of
+// kube-system's DaemonSets that it lacks and the control plane has. A node
+// image has only its own version's: after a control plane's upgrade the
+// node DNS server still runs the earlier CoreDNS, which a new version's node
+// does not have, and an earlier version's node lacks the new kube-proxy.
+// The kubelet cannot pull them in every case: the node's resolver becomes
+// the node DNS server (configureNodeDNS), a pod that is waiting for that
+// very image, so a surge upgrade from 1.35 to 1.36 failed ("NodeLocal
+// DNSCache pod is not Ready") wherever no image cache had it (#3458).
+func (g *GKE) carrySystemImages(ctx context.Context, kind, to string) error {
+	out, err := g.runner().Run(ctx, "kubectl", "--kubeconfig", g.kubeconfig(kind), "-n", "kube-system", "get", "daemonsets",
+		"-o", "jsonpath={.items[*].spec.template.spec.containers[*].image}")
+	if err != nil {
+		return fmt.Errorf("read kube-system's images: %w", err)
+	}
+	want := map[string]bool{}
+	for _, ref := range strings.Fields(out) {
+		want[ref] = true
+	}
+	if len(want) == 0 {
+		return nil
+	}
+	cp := kind + "-control-plane"
+	src, err := g.nodeImages(ctx, cp)
+	if err != nil {
+		return err
+	}
+	dst, err := g.nodeImages(ctx, to)
+	if err != nil {
+		return err
+	}
+	var refs []string
+	for ref := range want {
+		if src[ref] && !dst[ref] {
+			refs = append(refs, ref)
+		}
+	}
+	return g.copyImages(ctx, kind, cp, to, refs)
+}
+
+// copyImages copies the images refs from node from to node to.
+func (g *GKE) copyImages(ctx context.Context, kind, from, to string, refs []string) error {
 	if len(refs) == 0 {
 		return nil
 	}
+	r := g.runner()
 	sort.Strings(refs)
 	stage := filepath.Join(g.Dir, kind, "carry-"+to)
 	if err := os.MkdirAll(stage, 0o700); err != nil {
