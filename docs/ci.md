@@ -2190,8 +2190,16 @@ hours old and a newer commit has passed `main`'s full CI run. To check a tree by
 ./tools/osvmirror check` (this tree's pins, upstream only) or `GITHUB_REPOSITORY=cloudburrow/cloudburrow
 sh scripts/osv-mirror.sh check <next tag> internal/osvscan/pins.go`.
 
+**Notes go from job to job as a file** (#3459): the plan job's `scheduled-release-notes` artifact,
+never a job output, which GitHub drops whole, with only a warning, when it looks as if it holds a
+secret. v1.0.5's notes describe credentials, so its tag was pushed without them and `release.yml`
+refused it. The `promise` job, which a dry run runs too, fails unless the notes arrived, and the tag
+job tags nothing without them. A tag that has no notes can never be released: it is not retried but
+skipped, whatever its age, once a newer commit has passed `main`'s full CI run, and the next
+version's notes hold every entry since the last published release.
+
 **Notes that do not fit.** A GitHub release body holds at most 125,000 characters, and the tag job
-passes the notes in one environment variable, which Linux caps at 128 KiB. Notes over 115,000 bytes
+passes the notes in one command argument, which Linux caps at 128 KiB. Notes over 115,000 bytes
 (`NOTES_MAX`) keep as many of the new entries, in order, as fit, and then say how many more there
 are and link `CHANGELOG.md` at the release's commit; a skipped tag's entries are always kept. The
 entries added after v0.16.0 came to 152 KB.

@@ -250,13 +250,29 @@ retry_last() {
 #    the changes since the last tag that has a published release.
 # 4. With no such commit, the tag is released again, as before.
 #
+# A tag with no notes to publish (publishable) can never be released: its
+# release.yml refuses it every time. It is not retried, and rules 2 and 4 do
+# not apply to it: once no release run is going, whatever its age, it is
+# skipped as in rule 3 as soon as there is a newer green commit, whose notes
+# are then the entries since the last published release. v1.0.5 was tagged
+# without its notes (#3459).
+#
 # A failure to read a release other than "not found" stops the run.
 retry_after="${RETRY_AFTER:-14400}"
 stale_after="${STALE_AFTER:-86400}"
 age=$((now - last_time))
 skipped=""
 sha=""
-if [ "${age}" -ge "${retry_after}" ] && ! has_release "${last_tag}"; then
+# Whether release.yml would find notes for the tag $1 at its commit $2.
+publishable() {
+	git show "$2:CHANGELOG.md" > "${notes}.tagged" 2>/dev/null || : > "${notes}.tagged"
+	if sh "${here}/release-notes.sh" "$1" "${notes}.tagged" >/dev/null 2>&1; then found=0; else found=1; fi
+	rm -f "${notes}.tagged"
+	return "${found}"
+}
+retriable=true
+publishable "${last_tag}" "${last_commit}" || retriable=""
+if { [ "${age}" -ge "${retry_after}" ] || [ -z "${retriable}" ]; } && ! has_release "${last_tag}"; then
 	if ! running="$(release_runs)"; then
 		echo "scheduled-release.sh: could not list the release runs, so cannot tell whether ${last_tag}'s release is still going" >&2
 		exit 1
@@ -265,15 +281,21 @@ if [ "${age}" -ge "${retry_after}" ] && ! has_release "${last_tag}"; then
 		printf '%s\n' "${running}"
 		skip "${last_tag} has no published release yet, and a release run has not finished ($(printf '%s\n' "${running}" | sed -n 1p)); waiting for it"
 	fi
-	if [ "${age}" -lt "${stale_after}" ]; then
+	if [ -n "${retriable}" ] && [ "${age}" -lt "${stale_after}" ]; then
 		retry_last "${last_tag} was tagged $((age / 3600)) hours ago and has no published release"
 	fi
 	newest_green
+	if [ -z "${sha}" ] && [ -z "${retriable}" ]; then
+		skip "${last_tag} was tagged without release notes and can never be released, and no newer commit on main has passed main's full CI run"
+	fi
 	if [ -z "${sha}" ]; then
 		retry_last "${last_tag} was tagged $((age / 3600)) hours ago and has no published release, and no newer commit on main has passed main's full CI run"
 	fi
 	skipped="${last_tag}"
 	why="${skipped} at ${last_commit} was tagged $((age / 3600)) hours ago and never released (no release run is going; at least $((stale_after / 3600)) hours old); ${sha} on main has passed main's full CI run since, so it is released as the next version instead and ${skipped} is left in place"
+	if [ -z "${retriable}" ]; then
+		why="${skipped} at ${last_commit} was tagged without release notes and never released; ${sha} on main has passed main's full CI run"
+	fi
 	echo "::notice title=skipping ${skipped}::${why}"
 	echo "skipping ${why}"
 	out skipped "${skipped}"
@@ -355,7 +377,10 @@ url="https://github.com/${repo}"
 changelog_at="${notes}.changelog"
 git show "${sha}:CHANGELOG.md" > "${changelog_at}" 2>/dev/null || : > "${changelog_at}"
 carried=""
-if [ -n "${skipped}" ]; then
+notes_from="${last_tag}"
+if [ -n "${skipped}" ] && [ -z "${retriable}" ]; then
+	notes_from="${since}"
+elif [ -n "${skipped}" ]; then
 	if carried="$(sh "${here}/release-notes.sh" "${skipped}" "${changelog_at}" 2>/dev/null)"; then
 		carried="$(printf '%s\n' "${carried}" | awk '!on && /^(### |- )/ { on = 1 } on' | sed 's/^### /#### /')"
 	else
@@ -366,7 +391,7 @@ if [ -n "${skipped}" ]; then
 	fi
 fi
 if ! news="$(sh "${here}/release-notes.sh" "${next}" "${changelog_at}" 2>/dev/null)" &&
-	! news="$(sh "${here}/release-notes.sh" --unreleased "${last_tag}" "${sha}" 2>/dev/null)"; then
+	! news="$(sh "${here}/release-notes.sh" --unreleased "${notes_from}" "${sha}" 2>/dev/null)"; then
 	news=""
 	if [ -z "${carried}" ]; then
 		rm -f "${changelog_at}"
