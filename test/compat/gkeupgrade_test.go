@@ -137,6 +137,41 @@ type probeErr struct{ body string }
 
 func (e *probeErr) Error() string { return "unexpected probe answer: " + e.body }
 
+// gkeDNSSettled waits for a new cluster's CoreDNS to have the Google names'
+// lines and to have finished the one restart that loads them (firstWriteRestarts),
+// which can end some 25 s after the cluster is RUNNING (#3457): until both
+// names have resolved from the probe's pods for 10 s on end, longer than a
+// replaced CoreDNS pod takes to go. What gkeResolveThroughout then finds
+// wrong is the upgrade's (main run 52036469504, where the restart was
+// still going on). An instance without the relay has no lines to wait for.
+func gkeDNSSettled(t *testing.T, kubeconfig string, corefile func() string) {
+	t.Helper()
+	for deadline := time.Now().Add(time.Minute); !strings.Contains(corefile(), "template IN A google.internal"); time.Sleep(time.Second) {
+		if time.Now().After(deadline) {
+			return
+		}
+	}
+	last, since := "", time.Now()
+	for deadline := time.Now().Add(90 * time.Second); time.Since(since) < 10*time.Second; time.Sleep(300 * time.Millisecond) {
+		for _, n := range []string{"storage.googleapis.com.", "metadata.google.internal."} {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			out, err := exec.CommandContext(ctx, "kubectl", "--kubeconfig", kubeconfig, "--request-timeout=8s",
+				"get", "--raw", "/api/v1/namespaces/upgrade/services/probe:80/proxy/lookup?name="+n).Output()
+			cancel()
+			var r struct {
+				Addrs []string `json:"addrs"`
+				Error string   `json:"error"`
+			}
+			if err != nil || json.Unmarshal(out, &r) != nil || r.Error != "" || len(r.Addrs) == 0 {
+				last, since = fmt.Sprintf("%s: %q (%v)", n, out, err), time.Now()
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the new cluster's Google names did not settle: %s", last)
+		}
+	}
+}
+
 // gkeResolveThroughout has the probe's pods resolve metadata.google.internal
 // and storage.googleapis.com, absolute, when metadata is set (the
 // cluster's CoreDNS answers them itself, #2689), through the API server's service
@@ -315,6 +350,7 @@ func TestGKEUpgradeMasterThenNodePool(t *testing.T) {
 	corefile := func() string {
 		return gkeKubectl(t, kc, "", "-n", "kube-system", "get", "configmap", "coredns", "-o", "jsonpath={.data.Corefile}")
 	}
+	gkeDNSSettled(t, kc, corefile)
 	dnsBefore, corefileBefore := coreDNSImage(), corefile()
 
 	// Nodes are never newer than the control plane.
