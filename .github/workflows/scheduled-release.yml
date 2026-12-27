@@ -86,7 +86,6 @@ jobs:
       tag: ${{ steps.plan.outputs.tag }}
       sha: ${{ steps.plan.outputs.sha }}
       retry: ${{ steps.plan.outputs.retry }}
-      notes: ${{ steps.notes.outputs.notes }}
     steps:
       # The scripts come from the ref the run is on (main, for the
       # schedule); the decision always reads origin/main.
@@ -121,8 +120,7 @@ jobs:
           FORCE: ${{ github.event_name == 'workflow_dispatch' && inputs.force }}
           VERSION: ${{ inputs.version }}
         run: sh scripts/scheduled-release.sh "${RUNNER_TEMP}/notes.md"
-      - name: Pass the notes on, and summarise
-        id: notes
+      - name: Summarise
         env:
           RELEASE: ${{ steps.plan.outputs.release }}
           BLOCKED: ${{ steps.plan.outputs.blocked }}
@@ -170,9 +168,17 @@ jobs:
             echo "::error::${REASON}"
             exit 1
           fi
-          [ "${RELEASE}" = true ] || exit 0
-          delimiter="NOTES_$(openssl rand -hex 16)"
-          { echo "notes<<${delimiter}"; cat "${RUNNER_TEMP}/notes.md"; echo "${delimiter}"; } >> "${GITHUB_OUTPUT}"
+      # As a file, never a job output (#3459): GitHub drops a whole output
+      # that looks as if it holds a secret, with only a warning. v1.0.5's
+      # notes describe credentials, so its tag was pushed without them.
+      - name: Pass the notes on
+        if: steps.plan.outputs.release == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scheduled-release-notes
+          path: ${{ runner.temp }}/notes.md
+          if-no-files-found: error
+          retention-days: 7
 
   # The upgrade promise the release's notes make (#3378): the two published
   # releases before the tag must be in test/upgrade's CIReleases at the
@@ -210,6 +216,19 @@ jobs:
             exit 1
           fi
           { echo "## The upgrade promise of ${TAG}"; echo; cat "${RUNNER_TEMP}/upgrade.md"; } >> "${GITHUB_STEP_SUMMARY}"
+      # The notes as the tag job will get them, in a dry run too (#3459).
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: scheduled-release-notes
+          path: ${{ runner.temp }}/release-notes
+      - name: The notes arrived
+        run: |
+          set -eu
+          notes="${RUNNER_TEMP}/release-notes/notes.md"
+          if [ "$(sed -n 1p "${notes}")" != '<!-- cloudburrow-release-notes: generated -->' ] || ! grep -q '^- ' "${notes}"; then
+            echo "::error::the release notes did not reach this job whole"
+            exit 1
+          fi
 
   # The Upgrade test for the commit being released (#3373): upgrade.yml as a
   # reusable workflow, every release it upgrades from (the newest published
@@ -244,6 +263,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: scheduled-release-notes
+          path: ${{ runner.temp }}/release-notes
       # No checkout: this job can write, so it runs nothing from the source
       # tree, not even .github/scripts/bounded.sh. Its two API calls wait out
       # GitHub's rate limit inline instead, as bounded.sh and gh-api.sh do
@@ -253,12 +276,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.plan.outputs.tag }}
           SHA: ${{ needs.plan.outputs.sha }}
-          NOTES: ${{ needs.plan.outputs.notes }}
         run: |
           set -eu
           printf '%s\n' "${TAG}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::bad tag '${TAG}'"; exit 1; }
           printf '%s\n' "${SHA}" | grep -Eq '^[0-9a-f]{40}$' || { echo "::error::bad SHA '${SHA}'"; exit 1; }
-          message="$(printf 'CloudBurrow %s\n\n%s\n' "${TAG}" "${NOTES}")"
+          notes="$(cat "${RUNNER_TEMP}/release-notes/notes.md")"
+          # Never a tag without notes: release.yml could not release it.
+          case "${notes}" in
+          '<!-- cloudburrow-release-notes: generated -->'?*) ;;
+          *) echo "::error::${TAG} has no release notes; nothing is tagged"; exit 1 ;;
+          esac
+          message="$(printf 'CloudBurrow %s\n\n%s\n' "${TAG}" "${notes}")"
           # No wait ends past 220 s, so the try after it (60 s, and 5 to
           # kill it) ends inside the job's 5 minutes.
           deadline=$(($(date +%s) + 220))
