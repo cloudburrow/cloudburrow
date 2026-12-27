@@ -603,6 +603,11 @@ func (c *LifecycleComponent) Start(ctx context.Context) error {
 		if derr := <-dns; err == nil {
 			err = derr
 		}
+		// The API server may have been away while the backends rolled
+		// out: a Service it left behind refuses its clients (#3455).
+		if err == nil {
+			err = c.installer.WaitEndpoints(ctx, c.timeout, c.installer.Namespace)
+		}
 	}
 	if err == nil && migrate {
 		if ierr := c.earlierStorage.Import(ctx); ierr != nil {
