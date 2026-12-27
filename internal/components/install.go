@@ -343,7 +343,10 @@ func (i *Installer) RestartClusterDNS(ctx context.Context, timeout time.Duration
 		return nil // a cluster without CoreDNS: nothing to wait for
 	}
 	i.logf("  restarted %s on the running network\n", strings.Join(names, ", "))
-	return i.waitRestarted(ctx, []restartTarget{clusterDNS}, want, stamp, deadline, timeout)
+	if err := i.waitRestarted(ctx, []restartTarget{clusterDNS}, want, stamp, deadline, timeout); err != nil {
+		return err
+	}
+	return i.WaitEndpoints(ctx, time.Until(deadline), clusterDNS.namespace)
 }
 
 // WaitClusterDNS waits until CoreDNS's Deployment is Available, on a
@@ -391,6 +394,11 @@ func (i *Installer) RestartKnative(ctx context.Context, timeout time.Duration) e
 			if err := i.waitRestarted(ctx, warmGate, want, stamp, deadline, timeout); err != nil {
 				return err
 			}
+			// The gateway is refused by a configuration server its
+			// Service does not list yet (#3455).
+			if err := i.WaitEndpoints(ctx, time.Until(deadline), "kube-system", "knative-serving"); err != nil {
+				return err
+			}
 		}
 		var restarted []string
 		for _, t := range stage {
@@ -410,7 +418,21 @@ func (i *Installer) RestartKnative(ctx context.Context, timeout time.Duration) e
 		return strings.Compare(a.namespace+"/"+a.name, b.namespace+"/"+b.name)
 	})
 	i.logf("  waiting for the restarted pods...\n")
-	return i.waitRestarted(ctx, all, want, stamp, deadline, timeout)
+	if err := i.waitRestarted(ctx, all, want, stamp, deadline, timeout); err != nil {
+		return err
+	}
+	if err := i.WaitEndpoints(ctx, time.Until(deadline), "kube-system", "knative-serving", "kourier-system"); err != nil {
+		return err
+	}
+	// The user's own Services, a Cloud Run revision's among them, are left
+	// behind the same way. One that cannot be synced is no reason to fail.
+	if err := i.WaitEndpoints(ctx, min(userEndpointsWait, time.Until(deadline))); err != nil {
+		if ctx.Err() != nil {
+			return err
+		}
+		i.logf("  warning: %v\n", err)
+	}
+	return nil
 }
 
 // promptProbes are the containers on a warm start's critical path whose

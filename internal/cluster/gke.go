@@ -434,6 +434,11 @@ func (g *GKE) join(ctx context.Context, kind, image, pool, name string) error {
 	// Cloud DNS for GKE's data plane (gkeclouddns.go, #2350 round 7):
 	// the address and resolvConf file the kubelet-config ConfigMap names.
 	if hasDNS {
+		// While the node still has the resolver Docker gave it. Without
+		// them the kubelet tries to pull, as it always did.
+		if err := g.carrySystemImages(ctx, kind, name); err != nil && ctx.Err() != nil {
+			return fail(err)
+		}
 		if err := g.configureNodeDNS(ctx, kind, name, g.nodeZone(kind, pool, name), nd, false, nd.NodeLocal); err != nil {
 			return fail(err)
 		}

@@ -311,10 +311,19 @@ func TestInterconnectToAnOnPremSiteThroughTheGoClient2383(t *testing.T) {
 			t.Fatalf("the sessions over the attachments: %v; the site: %s", rs, l.siteJSON())
 		}
 	}
-	// Both links up: both attachments turned up (#2383, round 4).
+	// Both links up: both attachments turned up (#2383, round 4). The
+	// site's change has its links set up again, which a BGP session
+	// outlives, and a link's state is read every few seconds, so an
+	// attachment may say so after the sessions do (main run 52036469504).
 	for _, n := range []string{ded, par} {
-		if a := getAtt(n); a.GetState() != "ACTIVE" || a.GetOperationalStatus() != "OS_ACTIVE" {
-			t.Fatalf("attachment %s, its link up: %v", n, a)
+		for deadline := time.Now().Add(time.Minute); ; time.Sleep(2 * time.Second) {
+			a := getAtt(n)
+			if a.GetState() == "ACTIVE" && a.GetOperationalStatus() == "OS_ACTIVE" {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("attachment %s, its link up: %v", n, a)
+			}
 		}
 	}
 	// listBgpRoutes (#2383, round 4): the Dedicated session's learned

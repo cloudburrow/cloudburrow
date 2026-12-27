@@ -21712,7 +21712,7 @@
           "test/compat/havpninterconnect2419_test.go:34 TestHAVPNOverInterconnectThroughTheGoClient2419",
           "test/compat/havpninterconnect2451_test.go:34 TestHAVPNOverPartnerInterconnectThroughTheGoClient2451",
           "test/compat/hybridattach2443_test.go:247 TestRunDirectVPCEgressOverVLANAttachments2443",
-          "test/compat/interconnect2383r3_test.go:425 TestGcloudInterconnectToAnOnPremSite2383",
+          "test/compat/interconnect2383r3_test.go:434 TestGcloudInterconnectToAnOnPremSite2383",
           "test/compat/interconnect2383r3_test.go:73 TestInterconnectToAnOnPremSiteThroughTheGoClient2383",
           "test/compat/interconnectmtu2423_test.go:32 TestInterconnectAttachmentMTUsThroughTheGoClient2423",
           "test/compat/ncc2425_test.go:37 TestNCCPolicyBasedRouteFromAVLANAttachment2425",
@@ -21788,7 +21788,7 @@
         "method": "compute.interconnects.getDiagnostics",
         "status": "Verified",
         "tests": [
-          "test/compat/interconnect2383r3_test.go:425 TestGcloudInterconnectToAnOnPremSite2383",
+          "test/compat/interconnect2383r3_test.go:434 TestGcloudInterconnectToAnOnPremSite2383",
           "test/compat/interconnect2383r3_test.go:73 TestInterconnectToAnOnPremSiteThroughTheGoClient2383",
           "test/compat/vpn2383_test.go:420 TestInterconnectPartnerAttachmentThroughTheGoClient2383"
         ]
@@ -23928,7 +23928,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/hybridgkerun2417_test.go:83 TestGKEPodsAndAnOnPremSiteOverHAVPN2417",
-          "test/compat/interconnect2383r3_test.go:425 TestGcloudInterconnectToAnOnPremSite2383",
+          "test/compat/interconnect2383r3_test.go:434 TestGcloudInterconnectToAnOnPremSite2383",
           "test/compat/interconnect2383r3_test.go:73 TestInterconnectToAnOnPremSiteThroughTheGoClient2383"
         ]
       },
@@ -23951,7 +23951,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudnateim2140_test.go:35 TestCloudNATEndpointIndependentMappingAndDynamicPorts2140",
-          "test/compat/interconnect2383r3_test.go:425 TestGcloudInterconnectToAnOnPremSite2383",
+          "test/compat/interconnect2383r3_test.go:434 TestGcloudInterconnectToAnOnPremSite2383",
           "test/compat/ncctraffic2400_test.go:179 TestNCCHybridSpokeOverHAVPN2400",
           "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient",
           "test/compat/terraform_vpc1578_test.go:394 TestTerraformComputeRouterAndNAT",
@@ -37541,7 +37541,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/gkerollback_test.go:261 TestGKEAutoUpgradePausesPastItsWindow",
-          "test/compat/gkeupgrade_test.go:248 TestGKEUpgradeMasterThenNodePool"
+          "test/compat/gkeupgrade_test.go:283 TestGKEUpgradeMasterThenNodePool"
         ]
       },
       {
@@ -37618,7 +37618,7 @@
         "method": "google.container.v1.ClusterManager/UpdateMaster",
         "status": "Verified",
         "tests": [
-          "test/compat/gkeupgrade_test.go:248 TestGKEUpgradeMasterThenNodePool"
+          "test/compat/gkeupgrade_test.go:283 TestGKEUpgradeMasterThenNodePool"
         ]
       },
       {

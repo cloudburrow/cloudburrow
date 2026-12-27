@@ -115,6 +115,14 @@ release's notes carry its entries, under "From v0.16.0 (tagged, never released)"
   and an instance looked up during that restart was taken for gone and left `TERMINATED` until
   started by hand. `up` now takes instances back, and starts Managed Service for Apache Kafka's
   brokers again, once the API server is done restarting, and a failed lookup is tried again.
+- `up` no longer leaves a service unreachable after the cluster's API server restarts, as it does
+  during an upgrade (#3455). Kubernetes could take up to 17 minutes to connect a Service to its
+  running pod again; Cloud Run's gateway then kept restarting and `up` did not finish. `up` now checks
+  that every Service lists its pods, and has Kubernetes look again at once at one that does not.
+- Upgrading a GKE node pool to 1.36 after its control plane works on a machine without a copy of the
+  earlier CoreDNS image (#3458). The new node could not download the image of its own DNS server, as
+  it needed that server to do so, and the upgrade failed with "NodeLocal DNSCache pod is not Ready".
+  A joining node is now given its cluster's system images by the control plane.
 - A Cloud Run service's mounted bucket is not left empty after an upgrade (#3450). The same restart of
   the API server could end the replacement of an earlier release's mount half way, for good. `up` now
   goes on with it once the API server answers.

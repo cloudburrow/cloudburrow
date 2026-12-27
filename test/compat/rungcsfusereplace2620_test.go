@@ -273,9 +273,9 @@ func olderMounter2620(pod map[string]any, project string) (string, error) {
 		}
 		c["volumeMounts"] = mounts
 	}
-	for _, k := range []string{"nodeName"} {
-		delete(spec, k)
-	}
+	delete(spec, "nodeName")
+	// No older version's mounter waited for the metadata server (#3452).
+	delete(spec, "initContainers")
 	var keep []any
 	for _, v := range vols {
 		if !strings.HasPrefix(v.(map[string]any)["name"].(string), "kube-api-access") {
