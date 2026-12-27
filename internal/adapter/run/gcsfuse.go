@@ -608,7 +608,7 @@ func (s *Server) awaitGCSMount(ctx context.Context, name, bucket string) error {
 		}
 		if err == nil {
 			last = strings.TrimSpace(out)
-		} else if k8s.IsUntilAnswered(ctx) && k8s.IsTransient(err.Error()) {
+		} else if k8s.IsUntilAnswered(ctx) && !k8s.IsVerdict(err.Error()) {
 			// The API server is away, which says nothing of the mount.
 			deadline = time.Now().Add(gcsFuseWait)
 		}

@@ -40,6 +40,24 @@ func TestIsTransient3101(t *testing.T) {
 	}
 }
 
+func TestIsVerdict3450(t *testing.T) {
+	t.Parallel()
+	for msg, want := range map[string]bool{
+		`Error from server (NotFound): pods "p" not found`:                                                      true,
+		`The Pod "p" is invalid: spec: Forbidden: pod updates may not change fields`:                            true,
+		`Error from server (BadRequest): container "gcsfuse" in pod "p" is waiting to start: ContainerCreating`: true,
+		`Error from server (AlreadyExists): error when creating "STDIN": pods "p" already exists`:               true,
+		`error: error validating "STDIN": error validating data: failed to download openapi: unknown`:           false,
+		`Error from server (Forbidden): pods is forbidden: User "kubernetes-admin" cannot list resource "pods"`: false,
+		`error: the server doesn't have a resource type "pods"`:                                                 false,
+		`Get "https://127.0.0.1:29400/api/v1/namespaces/default/pods/p": EOF`:                                   false,
+	} {
+		if got := IsVerdict(msg); got != want {
+			t.Errorf("IsVerdict(%q) = %v, want %v", msg, got, want)
+		}
+	}
+}
+
 func TestRetrySafe3101(t *testing.T) {
 	t.Parallel()
 	for args, want := range map[string]bool{

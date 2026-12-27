@@ -37,27 +37,32 @@ type fuseKube struct {
 	// server does while it starts again.
 	down int
 	// away makes the API server go away at the awayAt'th kubectl call, for
-	// two calls (awayLeft counts them down); with lost, the first of them
+	// three calls (awayLeft counts them down); with lost, the first of them
 	// does its work and only its answer is lost.
 	awayAt, awayLeft, n int
 	lost                bool
 }
 
-// errAway is what kubectl printed in Upgrade run 52018300185.
-var errAway = errors.New(`error when retrieving current configuration of: from server for: "STDIN": Get "https://127.0.0.1:29400/api/v1/namespaces/default/pods/p": EOF`)
+// errsAway are what kubectl printed in Upgrade runs 52018300185 and
+// 52022897184, as the API server went down and came up.
+var errsAway = []error{
+	errors.New(`error when retrieving current configuration of: from server for: "STDIN": Get "https://127.0.0.1:29400/api/v1/namespaces/default/pods/p": EOF`),
+	errors.New(`error: error validating "STDIN": error validating data: failed to download openapi: unknown; if you choose to ignore these errors, turn validation off with --validate=false`),
+	errors.New(`Error from server (Forbidden): persistentvolumeclaims is forbidden: User "kubernetes-admin" cannot list resource "persistentvolumeclaims" in API group "" in the namespace "default"`),
+}
 
 func (f *fuseKube) Run(_ context.Context, stdin string, args ...string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.n++; f.awayAt != 0 && f.n == f.awayAt {
-		f.awayLeft = 2
+		f.awayLeft = len(errsAway)
 	}
 	if f.awayLeft > 0 {
 		f.awayLeft--
 		if f.lost && f.n == f.awayAt {
 			_, _ = f.answer(stdin, args)
 		}
-		return "", errAway
+		return "", errsAway[len(errsAway)-1-f.awayLeft]
 	}
 	return f.answer(stdin, args)
 }
@@ -68,7 +73,7 @@ func (f *fuseKube) answer(stdin string, args []string) (string, error) {
 	case args[0] == "get" && args[1] == "service":
 		o, ok := f.services[args[2]]
 		if !ok {
-			return "", errors.New("services \"" + args[2] + "\" not found")
+			return "", errors.New("Error from server (NotFound): services \"" + args[2] + "\" not found")
 		}
 		b, err := json.Marshal(o)
 		return string(b), err
