@@ -54,6 +54,9 @@ type Server struct {
 	// nodeUnmount clears a replaced mounter's dead mount from the node
 	// (gcsfusereplace.go); nil leaves it.
 	nodeUnmount NodeUnmount
+	// mounterImage is a mounter's init container's (gateMounter); nil
+	// gives it none.
+	mounterImage MounterImage
 	// iamEnforced says IAM enforcement is on (gcsfusemigrate.go).
 	iamEnforced bool
 	// nodeRuntime ends a drained revision pod's containers on its node

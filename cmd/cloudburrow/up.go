@@ -1693,6 +1693,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// Cloud SQL for MySQL's managed connection pooling runs its thread
 	// pool from the storage image (#2141), built once an instance asks.
 	sqlThreadPoolImage = storageImg
+	if runSvc != nil {
+		runSvc.mounterImage = runadapter.MounterImage(storageImg)
+	}
 	// A Dataflow job's workers reach the Cloud SQL private IPs on their
 	// network (#2215) and the Memorystore for Redis instances authorized
 	// on it (#2266).

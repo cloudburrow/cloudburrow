@@ -519,3 +519,70 @@ func TestTheStartsPassOutlivesAnAPIServerRestart3450(t *testing.T) {
 		}
 	}
 }
+
+// A mounter whose gcsfuse asks the metadata server starts it only once the
+// server answers, at every start of its pod: gcsfuse keeps a first failure
+// for good, and the kubelet starts the pod seconds before `up` serves the
+// metadata server when an instance starts again (main run 52018186947,
+// #3452). An anonymous one, which never asks, does not wait.
+func TestAMounterWaitsForTheMetadataServer3452(t *testing.T) {
+	t.Parallel()
+	g := &runpb.GCSVolumeSource{Bucket: "data"}
+	asked := 0
+	s := fuseServer(&fuseKube{}, nil).WithMounterImage(func(context.Context) (string, error) {
+		if asked++; asked == 1 {
+			return "", errors.New("the cluster is starting")
+		}
+		return "dev.local/cloudburrow-storage:1", nil
+	})
+	for _, relay := range []*TraceRelayConfig{nil, testRelay} {
+		m, err := gcsFusePod("ns", "inst", "http://s:1", "proj-a", "", g, relay)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if relay == nil {
+			if _, err := s.gateMounter(context.Background(), m); err == nil {
+				t.Error("a deployment went on without the init container's image")
+			}
+			asked = 0 // The start's pass asks again.
+		}
+		if m, err = s.gateMounter(k8s.UntilAnswered(context.Background()), m); err != nil {
+			t.Fatal(err)
+		}
+		var pod struct {
+			Spec struct {
+				InitContainers []struct {
+					Image string
+					Args  []string
+				} `json:"initContainers"`
+				Containers []struct {
+					Name string
+					Env  []struct{ Name, Value string }
+				}
+			}
+		}
+		for _, doc := range strings.Split(m, "\n---\n") {
+			if strings.Contains(doc, "kind: Pod") {
+				if err := yaml.Unmarshal([]byte(doc), &pod); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if len(pod.Spec.InitContainers) != 1 || len(pod.Spec.Containers) != 1 {
+			t.Fatalf("the pod has %d init containers and %d containers; want one of each:\n%s", len(pod.Spec.InitContainers), len(pod.Spec.Containers), m)
+		}
+		host := ""
+		for _, e := range pod.Spec.Containers[0].Env {
+			if e.Name == "GCE_METADATA_HOST" {
+				host = e.Value
+			}
+		}
+		if c := pod.Spec.InitContainers[0]; host == "" || c.Image != "dev.local/cloudburrow-storage:1" || !slices.Equal(c.Args, []string{"wait-metadata", host}) {
+			t.Errorf("init container %+v; want it to wait for gcsfuse's metadata server %q", c, host)
+		}
+	}
+	anonymous := gcsFuseManifest("ns", "inst", "http://s:1", "proj-a", "", "run-gcsfuse-0123456789ab", "data", nil, true, nil)
+	if m, err := s.gateMounter(context.Background(), anonymous); err != nil || m != anonymous {
+		t.Errorf("an anonymous mounter that never asks the metadata server is made to wait: %v\n%s", err, m)
+	}
+}

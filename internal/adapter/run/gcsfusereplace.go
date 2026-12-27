@@ -326,7 +326,11 @@ func (s *Server) RefreshGCSFuse(ctx context.Context) (int, error) {
 	defer s.volumeMu.RUnlock()
 	var names []string
 	for _, m := range pending {
-		done, err := s.applyGCSFuse(ctx, m.name, m.account, m.apply(relay), relay)
+		manifest, err := s.gateMounter(ctx, m.apply(relay))
+		if err != nil {
+			return len(names), err
+		}
+		done, err := s.applyGCSFuse(ctx, m.name, m.account, manifest, relay)
 		if err != nil {
 			return len(names), err
 		}
