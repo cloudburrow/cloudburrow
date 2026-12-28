@@ -138,7 +138,7 @@ func TestGKEServiceLoadBalancerIPAndQuota2510(t *testing.T) {
 	}
 	// The manager's reservation is released: no address is named after
 	// the rule.
-	if _, err := addrs.Get(ctx, &computepb.GetAddressRequest{Project: p, Region: region, Address: frName}); computeCode(err) != 404 {
+	if err := lbAddressReleased(ctx, addrs, p, region, frName); computeCode(err) != 404 {
 		t.Errorf("the address manager's reservation %s: %v, want 404 (released)", frName, err)
 	}
 

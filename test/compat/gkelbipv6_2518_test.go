@@ -199,7 +199,7 @@ func TestGKEServiceIPv6AddressAndTierChange2518(t *testing.T) {
 	if err != nil || fr6.GetIPAddress() != ips[1]+"/96" || !v6Range.Contains(held) || fr6.GetIpVersion() != "IPV6" || fr6.GetNetworkTier() != "PREMIUM" {
 		t.Errorf("hold6's IPv6 rule %v (address %s), want a PREMIUM /96 of %s", fr6, ips[1], v6Range)
 	}
-	if _, err := addrs.Get(ctx, &computepb.GetAddressRequest{Project: p, Region: region, Address: rule6}); computeCode(err) != 404 {
+	if err := lbAddressReleased(ctx, addrs, p, region, rule6); computeCode(err) != 404 {
 		t.Errorf("the IPv6 hold %s after the sync: %v, want 404 (released)", rule6, err)
 	}
 
@@ -246,7 +246,7 @@ func TestGKEServiceIPv6AddressAndTierChange2518(t *testing.T) {
 		return fr.GetNetworkTier() + " " + fr.GetIPAddress()
 	}, func(s string) bool { return strings.HasPrefix(s, "STANDARD ") })
 	t.Logf("tier: %s, then %s", old, std)
-	if _, err := addrs.Get(ctx, &computepb.GetAddressRequest{Project: p, Region: region, Address: tierRule}); computeCode(err) != 404 {
+	if err := lbAddressReleased(ctx, addrs, p, region, tierRule); computeCode(err) != 404 {
 		t.Errorf("the hold %s after the Standard sync: %v, want 404 (released)", tierRule, err)
 	}
 }

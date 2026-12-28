@@ -180,7 +180,7 @@ func TestGKEServiceStaticIPAndTier2516(t *testing.T) {
 	if tfr.GetNetworkTier() != "STANDARD" || tfr.GetTarget() == "" {
 		t.Errorf("std's rule: tier %s target %s, want a STANDARD target pool rule", tfr.GetNetworkTier(), tfr.GetTarget())
 	}
-	if _, err := addrs.Get(ctx, &computepb.GetAddressRequest{Project: p, Region: region, Address: lb}); computeCode(err) != 404 {
+	if err := lbAddressReleased(ctx, addrs, p, region, lb); computeCode(err) != 404 {
 		t.Errorf("std's static IP %s after the sync: %v, want 404 (released)", lb, err)
 	}
 
@@ -235,5 +235,22 @@ func TestGKEServiceStaticIPAndTier2516(t *testing.T) {
 		IgnoreSafetyChecks: []pb.QuotaSafetyCheck{pb.QuotaSafetyCheck_QUOTA_DECREASE_PERCENTAGE_TOO_HIGH}})
 	if status.Code(err) != codes.FailedPrecondition || !strings.Contains(err.Error(), "QUOTA_DECREASE_BELOW_USAGE") {
 		t.Errorf("a preference of 0 for the cluster's network: %v, want FailedPrecondition QUOTA_DECREASE_BELOW_USAGE", err)
+	}
+}
+
+// lbAddressReleased waits up to 30 s for a load balancer's own static
+// address to be released and returns the last Get's error (404 once it is
+// gone). Every later sync of the Service reserves the rule's address again
+// for a moment, as cloud-provider's ensureStaticIP does, so one look can
+// find it. A leaked one never goes: a sync that finds the name taken does
+// not release it.
+func lbAddressReleased(ctx context.Context, addrs *computeapi.AddressesClient, project, region, name string) error {
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		_, err := addrs.Get(ctx, &computepb.GetAddressRequest{Project: project, Region: region, Address: name})
+		if computeCode(err) == 404 || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(250 * time.Millisecond)
 	}
 }

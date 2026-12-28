@@ -227,8 +227,22 @@ func TestTargetPoolStaticIP2516(t *testing.T) {
 		t.Fatalf("eph's address was not reserved and released: %v", api.writes)
 	}
 	// Steady: the same address over a second sync.
+	// Each sync reserves the rule's address again and releases it, as
+	// ensureStaticIP does, so it is there for a moment.
 	ip := res["default/eph"].IP
+	api.writes = nil
 	res, _, _ = r.Sync(cluster, nodeList, all, made)
+	reserved, released := false, false
+	for _, w := range api.writes {
+		reserved = reserved || w == "POST regions/us-central1/addresses"
+		released = released || w == "DELETE regions/us-central1/addresses/"+ephName
+	}
+	if !reserved || !released {
+		t.Fatalf("the second sync did not reserve and release eph's address: %v", api.writes)
+	}
+	if a := addresses(t, s); len(a) != 1 {
+		t.Fatalf("addresses %v after the second sync, want tp-ip alone", a)
+	}
 	if res["default/eph"].IP != ip {
 		t.Fatalf("eph's address moved: %s, then %s", ip, res["default/eph"].IP)
 	}
