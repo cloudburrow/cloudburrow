@@ -207,7 +207,7 @@ func TestGKEILBIPv6HoldAndEndpointType2542(t *testing.T) {
 	if err != nil || fr6.GetIPAddress() != ips[1]+"/96" || !intRange.Contains(held) || fr6.GetLoadBalancingScheme() != "INTERNAL" {
 		t.Fatalf("ilb46's IPv6 rule %v (address %s), want an INTERNAL /96 of %s", fr6, ips[1], intRange)
 	}
-	if _, err := addrs.Get(ctx, &computepb.GetAddressRequest{Project: p, Region: region, Address: rule6}); computeCode(err) != 404 {
+	if err := lbAddressReleased(ctx, addrs, p, region, rule6); computeCode(err) != 404 {
 		t.Errorf("the IPv6 hold %s after the sync: %v, want 404 (released)", rule6, err)
 	}
 	// A resync promotes the rule's /96 and releases it: the address stays.
@@ -224,7 +224,7 @@ func TestGKEILBIPv6HoldAndEndpointType2542(t *testing.T) {
 	if got := ingress(); got[1] != ips[1] || got[0] != ips[0] {
 		t.Errorf("ilb46's addresses after the resync %v, want %v", got, ips)
 	}
-	if _, err := addrs.Get(ctx, &computepb.GetAddressRequest{Project: p, Region: region, Address: rule6}); computeCode(err) != 404 {
+	if err := lbAddressReleased(ctx, addrs, p, region, rule6); computeCode(err) != 404 {
 		t.Errorf("the IPv6 hold %s after the resync: %v, want 404 (released)", rule6, err)
 	}
 

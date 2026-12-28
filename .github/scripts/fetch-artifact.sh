@@ -187,16 +187,19 @@ _rpc_curl1() {
 # them, from one ListArtifacts call of the results service: no pages, so
 # no row can move past one. Its fields are snake_case, as the service's
 # clients send them; either spelling of an answer is read. The newest of
-# a name (the highest id) first.
+# a name (the highest id) first. The last field is "<run>/<job>", the
+# backend IDs of what uploaded it: a re-run has a run ID of its own, but
+# lists the earlier attempts' artifacts under theirs (#3463).
 results_list() {
   local req out
   req=$(jq -cn --arg r "$FETCH_RESULTS_RUN" --arg j "$FETCH_RESULTS_JOB" --arg n "${1:-}" \
     '{workflow_run_backend_id: $r, workflow_job_run_backend_id: $j} + (if $n == "" then {} else {name_filter: $n} end)')
   out=$(rpc "the results service's artifacts of run $GITHUB_RUN_ID${1:+ named $1}" ListArtifacts "$req") || return 1
-  jq -r '(.artifacts // [])[]
+  jq -r --arg r "$FETCH_RESULTS_RUN" '(.artifacts // [])[]
     | [(.database_id // .databaseId), .name, (.size // 0),
        ((.digest // "") | if type == "object" then (.value // "") else . end),
-       (.workflow_job_run_backend_id // .workflowJobRunBackendId // "")] | @tsv' <<<"$out" |
+       ((.workflow_run_backend_id // .workflowRunBackendId // $r) + "/" +
+        (.workflow_job_run_backend_id // .workflowJobRunBackendId // ""))] | @tsv' <<<"$out" |
     sort -t$'\t' -k1,1nr
 }
 
@@ -493,10 +496,14 @@ fetch() {
   start=$(date +%s)
   if [ "$results" = 1 ]; then
     # The results service gives the blob's short-lived signed URL, asked
-    # for by the run, the uploading job and the name, as download-artifact
-    # asks for it.
+    # for by the uploading run (attempt) and job and the name, as
+    # download-artifact asks for it: asked for by this attempt's own run
+    # ID, an earlier attempt's artifact is a 404, and no re-run of failed
+    # jobs could download anything (main run 52070500758, #3463).
+    local run=${job%%/*}
+    job=${job#*/}
     [ -n "$job" ] || { echo "::error title=fetch-artifact.sh::$name: the results service named no job that uploaded it" >&2; return 1; }
-    req=$(jq -cn --arg r "$FETCH_RESULTS_RUN" --arg j "$job" --arg n "$name" '{workflow_run_backend_id: $r, workflow_job_run_backend_id: $j, name: $n}')
+    req=$(jq -cn --arg r "$run" --arg j "$job" --arg n "$name" '{workflow_run_backend_id: $r, workflow_job_run_backend_id: $j, name: $n}')
     url=$(rpc "the download URL of $name" GetSignedArtifactURL "$req" | jq -r '.signed_url // .signedUrl // empty') || { failed "$name" "its download URL could not be had"; return 1; }
   else
     # The API answers with a redirect to the blob's short-lived signed URL.

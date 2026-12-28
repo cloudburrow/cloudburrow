@@ -215,6 +215,19 @@ func TestBlockedNodesGetTheOnDemandImages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// ci.yml builds the block's watch once, not in every part (#3462).
+	ci, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`-o "$RUNNER_TEMP/test-binaries/kindblock" ./test/tools/kindblock`,
+		`echo "KINDBLOCK_PREBUILT=$RUNNER_TEMP/test-binaries/kindblock"`,
+	} {
+		if !strings.Contains(string(ci), want) {
+			t.Errorf("ci.yml does not have %s: every part compiles the block's watch", want)
+		}
+	}
 	if !strings.Contains(string(sh), "KINDBLOCK_FETCH_NODE_IMAGES") || !strings.Contains(string(sh), "-fetch-artifacts") {
 		t.Error("scripts/kind-egress-block.sh no longer passes KINDBLOCK_FETCH_NODE_IMAGES on as -fetch-artifacts")
 	}
