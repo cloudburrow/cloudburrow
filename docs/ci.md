@@ -361,7 +361,7 @@ not fit is split:
     environment and steps by YAML alias, and only their matrices are their own. The `changes` job
     writes the matrices with `compat_matrix`, each with whole shards in `COMPAT_SHARDS`' order:
     `compat-matrix` (storage to crossservice, 192 parts), `compat-matrix-b` (scale to
-    alloydbmetrics, 153; scale moved there with #2838's 21st vpcvms part) and `compat-matrix-c`
+    alloydbmetrics, 155; scale moved there with #2838's 21st vpcvms part) and `compat-matrix-c`
     (acceptance to remotehosts, 56; split from `compat-b` when #3147's 27 sqlreplicas parts took
     it to 206, with no whole shard that fitted in `compat`). It fails, naming the matrix, if any
     is over 256.
