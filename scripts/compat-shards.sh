@@ -1135,7 +1135,11 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # emulators from 14 parts to 15 (#3462, 2026-12-28): main run 52070500758's
 # emulators 3/14 was refused on both its runners (359 and 320 s of setup, up
 # in 186 and 148 s), the second one second short of its 461 planned seconds.
-COMPAT_SHARD_PARTS="storage:13 served:30 gke:39 gkeupgrade:8 computevms:14 vpcvms:21 run:31 crossservice:38 scale:9 emulators:15 memorystore:22 sql:48 sqlreplicas:28 alloydb:24 alloydbmetrics:8 acceptance:1 iam:5 localai:13 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
+# scale from 9 parts to 10 (2026-12-29): its 9/9 took 12.7, 12.6 and 12.4
+# minutes in main runs 52051372010, 52070500758 and 52292491515, the third
+# over 12 in a row; at 9 parts each plans up to 458 s, at 10 at most 409 s
+# but for the first's 452 (TestSecretTwoThousandVersions, one test).
+COMPAT_SHARD_PARTS="storage:13 served:30 gke:39 gkeupgrade:8 computevms:14 vpcvms:21 run:31 crossservice:38 scale:10 emulators:15 memorystore:22 sql:48 sqlreplicas:28 alloydb:24 alloydbmetrics:8 acceptance:1 iam:5 localai:13 localaispeech:13 alloydbai:5 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:6 managedkafka:12"
 # COMPAT_PART_SECONDS: the most seconds of tests (compat_part_seconds) a
 # part may plan, unless one test alone plans more (it cannot be split):
 # 480 s, which with a median setup (about 110 s) and `up` (about 60 s)
